@@ -64,7 +64,7 @@ strategy:
       priority_labels: [] # Optional label IDs sorted first in room lighting
     weather:
       entity: weather.forecast_home # Optional: auto-discovered
-      locations: [] # Optional extra weather locations
+      locations: [] # Optional extra weather locations (supports optional latitude, longitude, and timezone)
       outdoor_entities: [] # Optional extra outdoor sensor entity IDs
       outdoor_area_ids: [] # Optional area IDs treated as outdoor
       home_alert_min_level: yellow # yellow | orange | red

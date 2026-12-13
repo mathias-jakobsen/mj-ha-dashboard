@@ -612,6 +612,42 @@ export function extractActiveWarningsFromEntity(hass, alertEntityId, locationMet
   ];
 }
 
+function parseValidCoordinate(rawValue, minValue, maxValue) {
+  if (rawValue === null || rawValue === undefined || rawValue === "") {
+    return null;
+  }
+  const numericValue = Number(rawValue);
+  if (!Number.isFinite(numericValue) || numericValue < minValue || numericValue > maxValue) {
+    return null;
+  }
+  return numericValue;
+}
+
+function normalizeTimeZone(rawTimeZone) {
+  if (typeof rawTimeZone !== "string") {
+    return null;
+  }
+  const trimmed = rawTimeZone.trim();
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: trimmed });
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+function extractCoordinatesFromAttributes(attributes) {
+  const latitude = parseValidCoordinate(attributes?.latitude, -90, 90);
+  const longitude = parseValidCoordinate(attributes?.longitude, -180, 180);
+  if (latitude === null || longitude === null) {
+    return { latitude: null, longitude: null };
+  }
+  return { latitude, longitude };
+}
+
 /**
  * Normalizes optional config.locations entries into uniform objects.
  *
@@ -638,6 +674,7 @@ function normalizeConfiguredLocations(rawLocations) {
           }
         }
       }
+      const explicitCoordinates = extractCoordinatesFromAttributes(item);
       normalized.push({
         entity: item.entity.trim(),
         name: typeof item.name === "string" && item.name.trim() ? item.name.trim() : null,
@@ -645,6 +682,9 @@ function normalizeConfiguredLocations(rawLocations) {
         isHome: item.is_home === true,
         includeOutdoorSensors:
           item.include_outdoor_sensors === undefined ? null : Boolean(item.include_outdoor_sensors),
+        latitude: explicitCoordinates.latitude,
+        longitude: explicitCoordinates.longitude,
+        timezone: normalizeTimeZone(item.timezone || item.time_zone),
         alertEntities,
       });
     }
@@ -817,12 +857,29 @@ export function discoverWeatherLocations(hass, config = {}) {
     const friendlyName = String(attrs.friendly_name || entityId).trim();
     const regionCode = String(attrs.region_code || "").trim();
     const regionName = String(attrs.region_name || "").trim();
-    const latitude = attrs.latitude != null && !Number.isNaN(Number(attrs.latitude))
-      ? Number(attrs.latitude)
-      : null;
-    const longitude = attrs.longitude != null && !Number.isNaN(Number(attrs.longitude))
-      ? Number(attrs.longitude)
-      : null;
+    const configCoords =
+      configEntry?.latitude != null && configEntry?.longitude != null
+        ? { latitude: configEntry.latitude, longitude: configEntry.longitude }
+        : { latitude: null, longitude: null };
+    const weatherCoords = extractCoordinatesFromAttributes(attrs);
+    const personCoords = trackedPersonId
+      ? extractCoordinatesFromAttributes(hass.states?.[trackedPersonId]?.attributes)
+      : { latitude: null, longitude: null };
+    const trackedEntityCoords = trackedEntity
+      ? extractCoordinatesFromAttributes(hass.states?.[trackedEntity]?.attributes)
+      : { latitude: null, longitude: null };
+    const resolvedCoords =
+      configCoords.latitude !== null
+        ? configCoords
+        : weatherCoords.latitude !== null
+          ? weatherCoords
+          : personCoords.latitude !== null
+            ? personCoords
+            : trackedEntityCoords;
+    const timezone =
+      configEntry?.timezone ||
+      normalizeTimeZone(attrs.timezone || attrs.time_zone) ||
+      null;
 
     rawLocations.push({
       entityId,
@@ -841,8 +898,9 @@ export function discoverWeatherLocations(hass, config = {}) {
       ),
       regionCode,
       regionName,
-      latitude,
-      longitude,
+      latitude: resolvedCoords.latitude,
+      longitude: resolvedCoords.longitude,
+      timezone,
       uvEntityId: null,
       alertEntityIds: [],
       activeAlerts: [],
@@ -870,8 +928,23 @@ export function discoverWeatherLocations(hass, config = {}) {
     rawLocations[0] ||
     null;
 
+  const homeConfigCoords = extractCoordinatesFromAttributes(hass.config);
+  const homeZoneCoords = extractCoordinatesFromAttributes(hass.states?.["zone.home"]?.attributes);
+  const fallbackHomeCoords =
+    homeConfigCoords.latitude !== null ? homeConfigCoords : homeZoneCoords;
+  const homeTimeZone = normalizeTimeZone(hass.config?.time_zone);
+
   for (const loc of rawLocations) {
     loc.isHome = Boolean(homeLocation && loc.entityId === homeLocation.entityId);
+    if (loc.isHome) {
+      if (loc.latitude === null || loc.longitude === null) {
+        loc.latitude = fallbackHomeCoords.latitude;
+        loc.longitude = fallbackHomeCoords.longitude;
+      }
+      if (!loc.timezone) {
+        loc.timezone = homeTimeZone;
+      }
+    }
     if (loc.includeOutdoorSensors === null) {
       // Home static location always gets outdoor sensors; dynamic user also gets them while at home.
       const isUserAtHome =

@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc10] - 2026-12-13
+
+### Added
+- **Location-aware sun and moon astronomy:** Dynamically calculates dawn, sunrise, solar noon, sunset, dusk, daylight duration, live solar elevation, and azimuth using NOAA/Meeus solar ephemeris whenever the selected weather location is away from Home (including midnight sun and polar night handling), mirrors the moon disc automatically on the Southern Hemisphere, and supports optional `latitude`, `longitude`, and `timezone` fields on `weather.locations`.
+
+### Improved
+- **Weather card missing-coordinate and timezone handling:** Keeps Home Assistant's `sun.sun` entity when at or near Home, hides the Sun card cleanly for remote static locations that expose no coordinates (expanding the Moon card to full width in compact mode), and formats hourly, solar, and lunar timestamps in the selected location's timezone when available.
+
 ## [v1.0.0-rc09] - 2026-12-13
 
 ### Fixed

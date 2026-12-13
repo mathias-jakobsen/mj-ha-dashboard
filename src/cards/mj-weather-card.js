@@ -92,6 +92,8 @@ const TRANSLATIONS = {
     "sun.until_sunrise": "Sunrise in {duration}",
     "sun.above_horizon": "Above horizon",
     "sun.below_horizon": "Below horizon",
+    "sun.midnight_sun": "Midnight sun",
+    "sun.polar_night": "Polar night",
     "moon.title": "Moon",
     "moon.illumination": "{percent}% lit",
     "moon.age": "Day {days} of 29.5",
@@ -193,6 +195,8 @@ const TRANSLATIONS = {
     "sun.until_sunrise": "Solopgang om {duration}",
     "sun.above_horizon": "Over horisonten",
     "sun.below_horizon": "Under horisonten",
+    "sun.midnight_sun": "Midnatssol",
+    "sun.polar_night": "Polarnat",
     "moon.title": "Måne",
     "moon.illumination": "{percent}% belyst",
     "moon.age": "Dag {days} af 29,5",
@@ -337,9 +341,54 @@ function formatTemp(value, unit = "°C", decimals = 0) {
   return `${rounded}${unit === "°C" || unit === "°F" ? "°" : ` ${unit}`}`;
 }
 
-function formatTimeHHMM(dateValue) {
+function getBrowserTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+function formatTimeZoneShort(dateValue, timeZone, language) {
+  if (!timeZone || !dateValue || Number.isNaN(dateValue.getTime())) {
+    return "";
+  }
+  const browserTimeZone = getBrowserTimeZone();
+  if (browserTimeZone && browserTimeZone === timeZone) {
+    return "";
+  }
+  try {
+    const locale = language === "da" ? "da-DK" : "en-GB";
+    const parts = new Intl.DateTimeFormat(locale, {
+      timeZone,
+      timeZoneName: "short",
+    }).formatToParts(dateValue);
+    return parts.find((part) => part.type === "timeZoneName")?.value || "";
+  } catch {
+    return "";
+  }
+}
+
+function formatTimeHHMM(dateValue, timeZone = null) {
   if (!dateValue || Number.isNaN(dateValue.getTime())) {
     return "--:--";
+  }
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+        timeZone,
+      }).formatToParts(dateValue);
+      const hourPart = parts.find((part) => part.type === "hour")?.value;
+      const minutePart = parts.find((part) => part.type === "minute")?.value;
+      if (hourPart && minutePart) {
+        return `${hourPart.padStart(2, "0")}:${minutePart.padStart(2, "0")}`;
+      }
+    } catch {
+      // Fall back to local browser time if the timezone identifier is unsupported.
+    }
   }
   const hh = String(dateValue.getHours()).padStart(2, "0");
   const mm = String(dateValue.getMinutes()).padStart(2, "0");
@@ -632,9 +681,9 @@ function computeMoonAstronomy(nowDate = new Date()) {
 }
 
 /**
- * Renders a crisp, astronomically accurate SVG moon disc (Northern Hemisphere orientation).
+ * Renders a crisp, astronomically accurate SVG moon disc (automatically mirrored on the Southern Hemisphere).
  */
-function buildMoonDiscSvg(phaseFraction, size = 48) {
+function buildMoonDiscSvg(phaseFraction, size = 48, isSouthernHemisphere = false) {
   const r = 20;
   const cx = 24;
   const cy = 24;
@@ -658,6 +707,13 @@ function buildMoonDiscSvg(phaseFraction, size = 48) {
     litPath = `<path d="M ${cx} ${cy - r} A ${r} ${r} 0 0 0 ${cx} ${cy + r} A ${rx.toFixed(2)} ${r} 0 0 ${innerSweep} ${cx} ${cy - r} Z" fill="url(#mjMoonLit)" />`;
   }
 
+  const discContents = `
+    ${litPath}
+    <circle cx="19" cy="18" r="2.2" fill="rgba(120, 100, 50, 0.14)" />
+    <circle cx="29" cy="28" r="3" fill="rgba(120, 100, 50, 0.12)" />
+    <circle cx="26" cy="16" r="1.4" fill="rgba(120, 100, 50, 0.12)" />
+  `;
+
   return `
     <svg viewBox="0 0 48 48" width="${size}" height="${size}" class="moon-svg" aria-hidden="true">
       <defs>
@@ -668,21 +724,26 @@ function buildMoonDiscSvg(phaseFraction, size = 48) {
         </radialGradient>
       </defs>
       <circle cx="${cx}" cy="${cy}" r="${r}" fill="rgba(127, 138, 165, 0.22)" stroke="rgba(243, 217, 139, 0.35)" stroke-width="1" />
-      ${litPath}
-      <circle cx="19" cy="18" r="2.2" fill="rgba(120, 100, 50, 0.14)" />
-      <circle cx="29" cy="28" r="3" fill="rgba(120, 100, 50, 0.12)" />
-      <circle cx="26" cy="16" r="1.4" fill="rgba(120, 100, 50, 0.12)" />
+      ${isSouthernHemisphere ? `<g transform="translate(48, 0) scale(-1, 1)">${discContents}</g>` : discContents}
     </svg>
   `;
 }
 
-function formatPhaseDateShort(targetDate, nowDate, language) {
+function formatPhaseDateShort(targetDate, nowDate, language, timeZone = null) {
   if (!targetDate || Number.isNaN(targetDate.getTime())) {
-    return "--";
+    return { dateTime: "--", relative: "" };
   }
   const locale = language === "da" ? "da-DK" : "en-GB";
-  const datePart = targetDate.toLocaleDateString(locale, { day: "numeric", month: "short" });
-  const timePart = formatTimeHHMM(targetDate);
+  let datePart = "";
+  try {
+    datePart = targetDate.toLocaleDateString(
+      locale,
+      timeZone ? { day: "numeric", month: "short", timeZone } : { day: "numeric", month: "short" }
+    );
+  } catch {
+    datePart = targetDate.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  }
+  const timePart = formatTimeHHMM(targetDate, timeZone);
   const diffDays = Math.round((targetDate.getTime() - nowDate.getTime()) / 86400000);
   let rel = "";
   if (diffDays <= 0) rel = translate("moon.today", language);
@@ -694,7 +755,350 @@ function formatPhaseDateShort(targetDate, nowDate, language) {
   };
 }
 
-function computeSunInfo(hass, nowDate = new Date()) {
+const HOME_SUN_DISTANCE_KM = 15;
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+
+function computeDistanceKm(latA, lonA, latB, lonB) {
+  const deltaLat = (latB - latA) * DEG_TO_RAD;
+  const deltaLon = (lonB - lonA) * DEG_TO_RAD;
+  const sinHalfLat = Math.sin(deltaLat / 2);
+  const sinHalfLon = Math.sin(deltaLon / 2);
+  const haversine =
+    sinHalfLat * sinHalfLat +
+    Math.cos(latA * DEG_TO_RAD) * Math.cos(latB * DEG_TO_RAD) * sinHalfLon * sinHalfLon;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(Math.max(0, haversine))));
+}
+
+/**
+ * Computes NOAA / Jean Meeus solar ephemeris parameters at a given UTC timestamp.
+ */
+function computeSolarGeometry(unixMs) {
+  const julianDay = unixMs / 86400000 + 2440587.5;
+  const julianCentury = (julianDay - 2451545.0) / 36525.0;
+
+  const meanLongitudeDeg =
+    ((280.46646 + julianCentury * (36000.76983 + 0.0003032 * julianCentury)) % 360 + 360) % 360;
+  const meanAnomalyDeg =
+    357.52911 + julianCentury * (35999.05029 - 0.0001537 * julianCentury);
+  const meanAnomalyRad = meanAnomalyDeg * DEG_TO_RAD;
+  const earthEccentricity =
+    0.016708634 - julianCentury * (0.000042037 + 0.0000001267 * julianCentury);
+
+  const equationOfCenterDeg =
+    Math.sin(meanAnomalyRad) * (1.914602 - julianCentury * (0.004817 + 0.000014 * julianCentury)) +
+    Math.sin(2 * meanAnomalyRad) * (0.019993 - 0.000101 * julianCentury) +
+    Math.sin(3 * meanAnomalyRad) * 0.000289;
+
+  const trueLongitudeDeg = meanLongitudeDeg + equationOfCenterDeg;
+  const omegaRad = (125.04 - 1934.136 * julianCentury) * DEG_TO_RAD;
+  const apparentLongitudeRad = (trueLongitudeDeg - 0.00569 - 0.00478 * Math.sin(omegaRad)) * DEG_TO_RAD;
+
+  const meanObliquityDeg =
+    23 +
+    (26 +
+      (21.448 - julianCentury * (46.815 + julianCentury * (0.00059 - 0.001813 * julianCentury))) /
+        60) /
+      60;
+  const obliquityRad = (meanObliquityDeg + 0.00256 * Math.cos(omegaRad)) * DEG_TO_RAD;
+
+  const declinationRad = Math.asin(
+    Math.max(-1, Math.min(1, Math.sin(obliquityRad) * Math.sin(apparentLongitudeRad)))
+  );
+
+  const tanHalfObliquity = Math.tan(obliquityRad / 2);
+  const yFactor = tanHalfObliquity * tanHalfObliquity;
+  const meanLongitudeRad = meanLongitudeDeg * DEG_TO_RAD;
+  const equationOfTimeMinutes =
+    4 *
+    RAD_TO_DEG *
+    (yFactor * Math.sin(2 * meanLongitudeRad) -
+      2 * earthEccentricity * Math.sin(meanAnomalyRad) +
+      4 * earthEccentricity * yFactor * Math.sin(meanAnomalyRad) * Math.cos(2 * meanLongitudeRad) -
+      0.5 * yFactor * yFactor * Math.sin(4 * meanLongitudeRad) -
+      1.25 * earthEccentricity * earthEccentricity * Math.sin(2 * meanAnomalyRad));
+
+  return {
+    declinationRad,
+    equationOfTimeMinutes,
+  };
+}
+
+/**
+ * Computes instantaneous solar elevation (with NOAA atmospheric refraction) and azimuth.
+ */
+function computeSolarPositionAt(unixMs, latitudeDeg, longitudeDeg) {
+  const { declinationRad, equationOfTimeMinutes } = computeSolarGeometry(unixMs);
+  const utcDate = new Date(unixMs);
+  const utcMinutes =
+    utcDate.getUTCHours() * 60 + utcDate.getUTCMinutes() + utcDate.getUTCSeconds() / 60;
+  const trueSolarMinutes = ((utcMinutes + equationOfTimeMinutes + 4 * longitudeDeg) % 1440 + 1440) % 1440;
+  const hourAngleDeg = trueSolarMinutes / 4 - 180;
+  const hourAngleRad = hourAngleDeg * DEG_TO_RAD;
+  const latitudeRad = latitudeDeg * DEG_TO_RAD;
+
+  const cosZenith = Math.max(
+    -1,
+    Math.min(
+      1,
+      Math.sin(latitudeRad) * Math.sin(declinationRad) +
+        Math.cos(latitudeRad) * Math.cos(declinationRad) * Math.cos(hourAngleRad)
+    )
+  );
+  const zenithRad = Math.acos(cosZenith);
+  const rawElevationDeg = 90 - zenithRad * RAD_TO_DEG;
+
+  let refractionDeg = 0;
+  if (rawElevationDeg > 85) {
+    refractionDeg = 0;
+  } else if (rawElevationDeg > 5) {
+    const tanElev = Math.tan(rawElevationDeg * DEG_TO_RAD);
+    refractionDeg = (58.1 / tanElev - 0.07 / (tanElev ** 3) + 0.000086 / (tanElev ** 5)) / 3600;
+  } else if (rawElevationDeg > -0.575) {
+    refractionDeg =
+      (1735 +
+        rawElevationDeg *
+          (-518.2 + rawElevationDeg * (103.4 + rawElevationDeg * (-12.79 + rawElevationDeg * 0.711)))) /
+      3600;
+  } else {
+    const tanElev = Math.tan(rawElevationDeg * DEG_TO_RAD);
+    refractionDeg = tanElev !== 0 ? -20.774 / tanElev / 3600 : 0;
+  }
+
+  const elevationDeg = rawElevationDeg + refractionDeg;
+  const sinZenith = Math.sin(zenithRad);
+  let azimuthDeg = 180;
+  if (sinZenith > 1e-6 && Math.abs(Math.cos(latitudeRad)) > 1e-6) {
+    const cosAzimuth = Math.max(
+      -1,
+      Math.min(
+        1,
+        (Math.sin(latitudeRad) * cosZenith - Math.sin(declinationRad)) /
+          (Math.cos(latitudeRad) * sinZenith)
+      )
+    );
+    const rawAzimuthDeg = Math.acos(cosAzimuth) * RAD_TO_DEG;
+    azimuthDeg = hourAngleDeg > 0 ? (rawAzimuthDeg + 180) % 360 : (540 - rawAzimuthDeg) % 360;
+  }
+
+  return {
+    rawElevationDeg,
+    elevationDeg,
+    azimuthDeg,
+    isAboveHorizon: rawElevationDeg >= -0.833,
+  };
+}
+
+/**
+ * Computes solar noon, sunrise/sunset (90.833 deg), and civil dawn/dusk (96 deg) for one solar day.
+ */
+function computeSolarDayEvents(approxNoonMs, latitudeDeg, longitudeDeg) {
+  const dayMs = 86400000;
+  const latitudeRad = latitudeDeg * DEG_TO_RAD;
+
+  // Refine local solar noon near approxNoonMs using 2 iterations of Equation of Time.
+  let solarNoonMs = approxNoonMs;
+  for (let iteration = 0; iteration < 2; iteration += 1) {
+    const { equationOfTimeMinutes } = computeSolarGeometry(solarNoonMs);
+    const utcDayStartMs = Math.floor(solarNoonMs / dayMs) * dayMs;
+    let candidateNoonMs = utcDayStartMs + (720 - 4 * longitudeDeg - equationOfTimeMinutes) * 60000;
+    while (candidateNoonMs - approxNoonMs > dayMs / 2) {
+      candidateNoonMs -= dayMs;
+    }
+    while (candidateNoonMs - approxNoonMs < -dayMs / 2) {
+      candidateNoonMs += dayMs;
+    }
+    solarNoonMs = candidateNoonMs;
+  }
+
+  const computeCrossingPair = (zenithDeg) => {
+    const zenithRad = zenithDeg * DEG_TO_RAD;
+    const evaluateCosHourAngle = (timestampMs) => {
+      const { declinationRad } = computeSolarGeometry(timestampMs);
+      const denominator = Math.cos(latitudeRad) * Math.cos(declinationRad);
+      if (Math.abs(denominator) < 1e-10) {
+        return Math.sin(latitudeRad) * Math.sin(declinationRad) >= Math.cos(zenithRad) ? -2 : 2;
+      }
+      return (Math.cos(zenithRad) - Math.sin(latitudeRad) * Math.sin(declinationRad)) / denominator;
+    };
+
+    const initialCosHa = evaluateCosHourAngle(solarNoonMs);
+    if (initialCosHa < -1) {
+      return { riseMs: null, setMs: null, polarState: "midnight_sun" };
+    }
+    if (initialCosHa > 1) {
+      return { riseMs: null, setMs: null, polarState: "polar_night" };
+    }
+
+    const initialHalfSpanMs = Math.acos(initialCosHa) * RAD_TO_DEG * 4 * 60000;
+    let riseMs = solarNoonMs - initialHalfSpanMs;
+    let setMs = solarNoonMs + initialHalfSpanMs;
+
+    // Refine sunrise and sunset using solar declination & EoT at each crossing instant.
+    for (let iteration = 0; iteration < 2; iteration += 1) {
+      const riseCosHa = evaluateCosHourAngle(riseMs);
+      if (riseCosHa >= -1 && riseCosHa <= 1) {
+        const { equationOfTimeMinutes } = computeSolarGeometry(riseMs);
+        const utcDayStartMs = Math.floor(solarNoonMs / dayMs) * dayMs;
+        let refinedNoonMs = utcDayStartMs + (720 - 4 * longitudeDeg - equationOfTimeMinutes) * 60000;
+        while (refinedNoonMs - solarNoonMs > dayMs / 2) refinedNoonMs -= dayMs;
+        while (refinedNoonMs - solarNoonMs < -dayMs / 2) refinedNoonMs += dayMs;
+        riseMs = refinedNoonMs - Math.acos(riseCosHa) * RAD_TO_DEG * 4 * 60000;
+      }
+      const setCosHa = evaluateCosHourAngle(setMs);
+      if (setCosHa >= -1 && setCosHa <= 1) {
+        const { equationOfTimeMinutes } = computeSolarGeometry(setMs);
+        const utcDayStartMs = Math.floor(solarNoonMs / dayMs) * dayMs;
+        let refinedNoonMs = utcDayStartMs + (720 - 4 * longitudeDeg - equationOfTimeMinutes) * 60000;
+        while (refinedNoonMs - solarNoonMs > dayMs / 2) refinedNoonMs -= dayMs;
+        while (refinedNoonMs - solarNoonMs < -dayMs / 2) refinedNoonMs += dayMs;
+        setMs = refinedNoonMs + Math.acos(setCosHa) * RAD_TO_DEG * 4 * 60000;
+      }
+    }
+
+    return { riseMs, setMs, polarState: "normal" };
+  };
+
+  const horizonCrossing = computeCrossingPair(90.833);
+  const civilTwilight = computeCrossingPair(96.0);
+
+  return {
+    solarNoonMs,
+    riseMs: horizonCrossing.riseMs,
+    setMs: horizonCrossing.setMs,
+    dawnMs: civilTwilight.riseMs,
+    duskMs: civilTwilight.setMs,
+    polarState: horizonCrossing.polarState,
+  };
+}
+
+/**
+ * Computes complete solar schedule and live sky position for arbitrary coordinates.
+ */
+function computeSolarInfoForCoordinates(latitudeDeg, longitudeDeg, nowDate = new Date()) {
+  const nowMs = nowDate.getTime();
+  const dayMs = 86400000;
+  const solarOffsetMs = (longitudeDeg / 15) * 3600000;
+  const localSolarMidnightMs =
+    Math.floor((nowMs + solarOffsetMs) / dayMs) * dayMs - solarOffsetMs;
+  const approxTodayNoonMs = localSolarMidnightMs + dayMs / 2;
+
+  const todayEvents = computeSolarDayEvents(approxTodayNoonMs, latitudeDeg, longitudeDeg);
+  const tomorrowEvents = computeSolarDayEvents(approxTodayNoonMs + dayMs, latitudeDeg, longitudeDeg);
+  const positionNow = computeSolarPositionAt(nowMs, latitudeDeg, longitudeDeg);
+
+  if (todayEvents.polarState === "midnight_sun") {
+    const cycleProgress = Math.max(
+      0,
+      Math.min(1, ((nowMs - (todayEvents.solarNoonMs - dayMs / 2)) % dayMs + dayMs) % dayMs / dayMs)
+    );
+    return {
+      entityId: null,
+      isComputed: true,
+      polarState: "midnight_sun",
+      isAboveHorizon: true,
+      isPreDawn: false,
+      elevation: positionNow.elevationDeg,
+      azimuth: positionNow.azimuthDeg,
+      todayRise: null,
+      todaySet: null,
+      nextRising: null,
+      nextSetting: null,
+      nextDawn: null,
+      nextDusk: null,
+      nextNoon: new Date(todayEvents.solarNoonMs),
+      daylightMinutes: 1440,
+      dayProgress: cycleProgress,
+      minutesToTransition: null,
+    };
+  }
+
+  if (todayEvents.polarState === "polar_night") {
+    return {
+      entityId: null,
+      isComputed: true,
+      polarState: "polar_night",
+      isAboveHorizon: false,
+      isPreDawn: nowMs < todayEvents.solarNoonMs,
+      elevation: positionNow.elevationDeg,
+      azimuth: positionNow.azimuthDeg,
+      todayRise: null,
+      todaySet: null,
+      nextRising: null,
+      nextSetting: null,
+      nextDawn: todayEvents.dawnMs !== null ? new Date(todayEvents.dawnMs) : null,
+      nextDusk: todayEvents.duskMs !== null ? new Date(todayEvents.duskMs) : null,
+      nextNoon: new Date(todayEvents.solarNoonMs),
+      daylightMinutes: 0,
+      dayProgress: 0,
+      minutesToTransition: null,
+    };
+  }
+
+  const todayRise = todayEvents.riseMs !== null ? new Date(todayEvents.riseMs) : null;
+  const todaySet = todayEvents.setMs !== null ? new Date(todayEvents.setMs) : null;
+  const isAboveHorizon =
+    todayRise && todaySet
+      ? nowMs >= todayRise.getTime() && nowMs < todaySet.getTime()
+      : positionNow.isAboveHorizon;
+  const isPreDawn = Boolean(todayRise && nowMs < todayRise.getTime());
+
+  const nextRising =
+    todayRise && nowMs < todayRise.getTime()
+      ? todayRise
+      : tomorrowEvents.riseMs !== null
+        ? new Date(tomorrowEvents.riseMs)
+        : todayRise;
+  const nextSetting =
+    todaySet && nowMs < todaySet.getTime()
+      ? todaySet
+      : tomorrowEvents.setMs !== null
+        ? new Date(tomorrowEvents.setMs)
+        : todaySet;
+
+  let daylightMinutes = null;
+  let dayProgress = isAboveHorizon ? 0.5 : 0;
+  if (todayRise && todaySet && todaySet.getTime() > todayRise.getTime()) {
+    const spanMs = todaySet.getTime() - todayRise.getTime();
+    daylightMinutes = Math.round(spanMs / 60000);
+    if (isAboveHorizon) {
+      dayProgress = Math.max(0, Math.min(1, (nowMs - todayRise.getTime()) / spanMs));
+    } else {
+      dayProgress = isPreDawn ? 0 : 1;
+    }
+  }
+
+  const nextTransitionMs = isAboveHorizon
+    ? nextSetting
+      ? nextSetting.getTime() - nowMs
+      : null
+    : nextRising
+      ? nextRising.getTime() - nowMs
+      : null;
+
+  return {
+    entityId: null,
+    isComputed: true,
+    polarState: "normal",
+    isAboveHorizon,
+    isPreDawn,
+    elevation: positionNow.elevationDeg,
+    azimuth: positionNow.azimuthDeg,
+    todayRise,
+    todaySet,
+    nextRising,
+    nextSetting,
+    nextDawn: todayEvents.dawnMs !== null ? new Date(todayEvents.dawnMs) : null,
+    nextDusk: todayEvents.duskMs !== null ? new Date(todayEvents.duskMs) : null,
+    nextNoon: new Date(todayEvents.solarNoonMs),
+    daylightMinutes,
+    dayProgress,
+    minutesToTransition:
+      nextTransitionMs !== null ? Math.max(0, Math.round(nextTransitionMs / 60000)) : null,
+  };
+}
+
+function computeSunInfoFromEntity(hass, nowDate = new Date()) {
   const sunState = hass?.states?.["sun.sun"];
   if (!sunState) {
     return null;
@@ -757,9 +1161,19 @@ function computeSunInfo(hass, nowDate = new Date()) {
       ? nextRising.getTime() - nowMs
       : null;
 
+  const isPreDawn = Boolean(
+    !isAboveHorizon &&
+      (nextNoon
+        ? nextNoon.getTime() - nowMs < 12 * 3600000
+        : todayRise && nowMs < todayRise.getTime())
+  );
+
   return {
     entityId: "sun.sun",
+    isComputed: false,
+    polarState: "normal",
     isAboveHorizon,
+    isPreDawn,
     elevation: Number.isNaN(elevation) ? null : elevation,
     azimuth: Number.isNaN(azimuth) ? null : azimuth,
     todayRise,
@@ -775,7 +1189,64 @@ function computeSunInfo(hass, nowDate = new Date()) {
   };
 }
 
-function buildSunArcSvg(sunInfo, compact = false) {
+/**
+ * Resolves Sun data for the active location:
+ * - Home (or within 15 km of Home): uses Home Assistant's sun.sun entity.
+ * - Away / remote location with coordinates: dynamically calculates solar ephemeris.
+ * - Non-Home location without coordinates: returns null so the Sun card is hidden cleanly.
+ */
+function computeSunInfoForLocation(hass, activeLocation, nowDate = new Date()) {
+  const hasLocationCoords =
+    activeLocation?.latitude != null && activeLocation?.longitude != null;
+  if (activeLocation?.isHome) {
+    const entitySunInfo = computeSunInfoFromEntity(hass, nowDate);
+    if (entitySunInfo) {
+      return entitySunInfo;
+    }
+    return hasLocationCoords
+      ? computeSolarInfoForCoordinates(activeLocation.latitude, activeLocation.longitude, nowDate)
+      : null;
+  }
+
+  if (!hasLocationCoords) {
+    return null;
+  }
+
+  const homeLatitude =
+    hass?.config?.latitude != null
+      ? Number(hass.config.latitude)
+      : hass?.states?.["zone.home"]?.attributes?.latitude != null
+        ? Number(hass.states["zone.home"].attributes.latitude)
+        : null;
+  const homeLongitude =
+    hass?.config?.longitude != null
+      ? Number(hass.config.longitude)
+      : hass?.states?.["zone.home"]?.attributes?.longitude != null
+        ? Number(hass.states["zone.home"].attributes.longitude)
+        : null;
+
+  if (
+    homeLatitude !== null &&
+    homeLongitude !== null &&
+    Number.isFinite(homeLatitude) &&
+    Number.isFinite(homeLongitude) &&
+    computeDistanceKm(
+      activeLocation.latitude,
+      activeLocation.longitude,
+      homeLatitude,
+      homeLongitude
+    ) <= HOME_SUN_DISTANCE_KM
+  ) {
+    const entitySunInfo = computeSunInfoFromEntity(hass, nowDate);
+    if (entitySunInfo) {
+      return entitySunInfo;
+    }
+  }
+
+  return computeSolarInfoForCoordinates(activeLocation.latitude, activeLocation.longitude, nowDate);
+}
+
+function buildSunArcSvg(sunInfo, compact = false, timeZone = null) {
   const width = 260;
   const height = compact ? 76 : 94;
   const horizonY = compact ? 54 : 66;
@@ -820,13 +1291,19 @@ function buildSunArcSvg(sunInfo, compact = false) {
       .join(" ");
   } else {
     // Below horizon: place subtle dimmed marker on left (before sunrise) or right (after sunset).
-    const isPreDawn = sunInfo.nextRising && sunInfo.nextRising.getHours() >= 3 && new Date().getHours() < 12;
+    const isPreDawn = Boolean(sunInfo.isPreDawn);
     sunDotX = isPreDawn ? startX - 6 : endX + 6;
     sunDotY = horizonY + 10;
   }
 
-  const riseLabel = formatTimeHHMM(sunInfo.todayRise || sunInfo.nextRising);
-  const setLabel = formatTimeHHMM(sunInfo.todaySet || sunInfo.nextSetting);
+  const riseLabel =
+    sunInfo.polarState === "midnight_sun"
+      ? "00:00"
+      : formatTimeHHMM(sunInfo.todayRise || sunInfo.nextRising, timeZone);
+  const setLabel =
+    sunInfo.polarState === "midnight_sun"
+      ? "24:00"
+      : formatTimeHHMM(sunInfo.todaySet || sunInfo.nextSetting, timeZone);
 
   return `
     <svg viewBox="0 0 ${width} ${height}" class="sun-arc-svg" aria-hidden="true">
@@ -1339,7 +1816,7 @@ class MjWeatherCard extends HTMLElement {
     );
   }
 
-  _buildHourlySection(hours, tempUnit, precipUnit, windUnit, language, isCompact) {
+  _buildHourlySection(hours, tempUnit, precipUnit, windUnit, language, isCompact, displayTimeZone = null) {
     if (hours.length === 0) {
       return `
         <ha-card class="section-card">
@@ -1473,7 +1950,8 @@ class MjWeatherCard extends HTMLElement {
               ${sliced
                 .map((hour, idx) => {
                   const dt = new Date(hour.datetime);
-                  const label = idx === 0 ? translate("weather.now", language) : formatTimeHHMM(dt);
+                  const label =
+                    idx === 0 ? translate("weather.now", language) : formatTimeHHMM(dt, displayTimeZone);
                   const icon = CONDITION_ICONS[hour.condition] || "mdi:weather-cloudy";
                   const precipVal = Number(hour.precipitation || 0);
                   const precipProb = Number(hour.precipitation_probability || 0);
@@ -1620,23 +2098,28 @@ class MjWeatherCard extends HTMLElement {
     `;
   }
 
-  _buildSunCard(sunInfo, language, isCompact) {
+  _buildSunCard(sunInfo, language, isCompact, displayTimeZone = null) {
     if (!sunInfo) {
       return "";
     }
     const statusText =
-      sunInfo.minutesToTransition !== null
-        ? sunInfo.isAboveHorizon
-          ? translate("sun.until_sunset", language, {
-              duration: formatDurationMinutes(sunInfo.minutesToTransition, language),
-            })
-          : translate("sun.until_sunrise", language, {
-              duration: formatDurationMinutes(sunInfo.minutesToTransition, language),
-            })
-        : sunInfo.isAboveHorizon
-          ? translate("sun.above_horizon", language)
-          : translate("sun.below_horizon", language);
+      sunInfo.polarState === "midnight_sun"
+        ? translate("sun.midnight_sun", language)
+        : sunInfo.polarState === "polar_night"
+          ? translate("sun.polar_night", language)
+          : sunInfo.minutesToTransition !== null
+            ? sunInfo.isAboveHorizon
+              ? translate("sun.until_sunset", language, {
+                  duration: formatDurationMinutes(sunInfo.minutesToTransition, language),
+                })
+              : translate("sun.until_sunrise", language, {
+                  duration: formatDurationMinutes(sunInfo.minutesToTransition, language),
+                })
+            : sunInfo.isAboveHorizon
+              ? translate("sun.above_horizon", language)
+              : translate("sun.below_horizon", language);
 
+    const timeZoneTag = formatTimeZoneShort(new Date(), displayTimeZone, language);
     const daylightText =
       sunInfo.daylightMinutes !== null
         ? formatDurationMinutes(sunInfo.daylightMinutes, language)
@@ -1657,23 +2140,23 @@ class MjWeatherCard extends HTMLElement {
         <div class="sun-schedule">
           <div class="sun-step">
             <span class="sun-step-label">${escapeHtml(translate("sun.dawn", language))}</span>
-            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.nextDawn))}</span>
+            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.nextDawn, displayTimeZone))}</span>
           </div>
           <div class="sun-step">
             <span class="sun-step-label">${escapeHtml(translate("sun.sunrise", language))}</span>
-            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.todayRise || sunInfo.nextRising))}</span>
+            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.todayRise || sunInfo.nextRising, displayTimeZone))}</span>
           </div>
           <div class="sun-step">
             <span class="sun-step-label">${escapeHtml(translate("sun.noon", language))}</span>
-            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.nextNoon))}</span>
+            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.nextNoon, displayTimeZone))}</span>
           </div>
           <div class="sun-step">
             <span class="sun-step-label">${escapeHtml(translate("sun.sunset", language))}</span>
-            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.todaySet || sunInfo.nextSetting))}</span>
+            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.todaySet || sunInfo.nextSetting, displayTimeZone))}</span>
           </div>
           <div class="sun-step">
             <span class="sun-step-label">${escapeHtml(translate("sun.dusk", language))}</span>
-            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.nextDusk))}</span>
+            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.nextDusk, displayTimeZone))}</span>
           </div>
         </div>
         <div class="astro-foot-row">
@@ -1691,22 +2174,30 @@ class MjWeatherCard extends HTMLElement {
         </div>
       `;
 
+    const isClickable = Boolean(sunInfo.entityId);
+    const titleLabel = timeZoneTag
+      ? `${translate("sun.title", language)} · ${timeZoneTag}`
+      : translate("sun.title", language);
+
     return `
-      <ha-card class="section-card astro-card clickable" data-more-info="sun.sun" tabindex="0" role="button">
+      <ha-card
+        class="section-card astro-card ${isClickable ? "clickable" : ""}"
+        ${isClickable ? `data-more-info="${escapeHtml(sunInfo.entityId)}" tabindex="0" role="button"` : ""}
+      >
         <div class="card-header-row">
           <div class="card-header">
             <ha-icon icon="mdi:weather-sunny" style="color:#ffb300;"></ha-icon>
-            <span>${escapeHtml(translate("sun.title", language))}</span>
+            <span>${escapeHtml(titleLabel)}</span>
           </div>
           <span class="header-meta">${escapeHtml(statusText)}</span>
         </div>
-        ${buildSunArcSvg(sunInfo, isCompact)}
+        ${buildSunArcSvg(sunInfo, isCompact, displayTimeZone)}
         ${scheduleHtml}
       </ha-card>
     `;
   }
 
-  _buildMoonCard(hass, language, isCompact) {
+  _buildMoonCard(hass, activeLocation, language, isCompact) {
     const nowDate = new Date();
     const moonEntityId = discoverMoonEntity(hass);
     const moonAstro = computeMoonAstronomy(nowDate);
@@ -1716,9 +2207,12 @@ class MjWeatherCard extends HTMLElement {
         ? officialState
         : moonAstro.computedPhaseKey;
     const phaseLabel = translate(`moon.phase.${phaseKey}`, language);
+    const displayTimeZone = activeLocation?.timezone || null;
+    const isSouthernHemisphere =
+      activeLocation?.latitude != null && Number(activeLocation.latitude) < 0;
 
-    const nextFullFmt = formatPhaseDateShort(moonAstro.nextFullMoon, nowDate, language);
-    const nextNewFmt = formatPhaseDateShort(moonAstro.nextNewMoon, nowDate, language);
+    const nextFullFmt = formatPhaseDateShort(moonAstro.nextFullMoon, nowDate, language, displayTimeZone);
+    const nextNewFmt = formatPhaseDateShort(moonAstro.nextNewMoon, nowDate, language, displayTimeZone);
     const ageFormatted =
       language === "da"
         ? moonAstro.ageDays.toFixed(1).replace(".", ",")
@@ -1737,7 +2231,7 @@ class MjWeatherCard extends HTMLElement {
           <span class="header-meta">${escapeHtml(translate("moon.illumination", language, { percent: moonAstro.illuminationPercent }))}</span>
         </div>
         <div class="moon-main">
-          ${buildMoonDiscSvg(moonAstro.phaseFraction, isCompact ? 46 : 56)}
+          ${buildMoonDiscSvg(moonAstro.phaseFraction, isCompact ? 46 : 56, isSouthernHemisphere)}
           <div class="moon-info">
             <div class="moon-phase-name">${escapeHtml(phaseLabel)}</div>
             <div class="moon-age">${escapeHtml(translate("moon.age", language, { days: ageFormatted }))}</div>
@@ -1948,7 +2442,8 @@ class MjWeatherCard extends HTMLElement {
     const precipUnit = attrs.precipitation_unit || "mm";
     const pressureUnit = attrs.pressure_unit || "hPa";
     const visibilityUnit = attrs.visibility_unit || "km";
-    const sunState = this._hass.states?.["sun.sun"];
+    const displayTimeZone = activeLocation.timezone || null;
+    const sunInfo = computeSunInfoForLocation(this._hass, activeLocation);
     const moonEntityId = discoverMoonEntity(this._hass);
     const moonStateVal = moonEntityId ? this._hass.states?.[moonEntityId]?.state : "";
     const outdoorSensors = activeLocation.includeOutdoorSensors
@@ -1973,11 +2468,21 @@ class MjWeatherCard extends HTMLElement {
       }
     }
 
+    const sunSig = sunInfo
+      ? `${sunInfo.isComputed ? "C" : "E"}:${sunInfo.polarState}:${sunInfo.isAboveHorizon ? 1 : 0}:${sunInfo.elevation != null ? Math.round(sunInfo.elevation * 2) : ""}:${sunInfo.minutesToTransition ?? ""}`
+      : "none";
+    const coordSig =
+      activeLocation.latitude != null && activeLocation.longitude != null
+        ? `${activeLocation.latitude.toFixed(3)},${activeLocation.longitude.toFixed(3)}`
+        : "";
+
     const signature = [
       language,
       this._config.mode,
       weatherEntityId,
       locationContextLabel,
+      coordSig,
+      displayTimeZone || "",
       locations.map((loc) => `${loc.entityId}:${loc.name}:${loc.highestAlertLevel}`).join(","),
       condition,
       attrs.temperature,
@@ -1987,8 +2492,7 @@ class MjWeatherCard extends HTMLElement {
       attrs.pressure,
       attrs.cloud_coverage,
       resolvedUvIndex,
-      sunState?.state,
-      Math.round(Number(sunState?.attributes?.elevation || 0) * 2),
+      sunSig,
       moonStateVal,
       this._hourlyForecast.length,
       this._dailyForecast.length,
@@ -2294,7 +2798,8 @@ class MjWeatherCard extends HTMLElement {
       precipUnit,
       windUnit,
       language,
-      isCompact
+      isCompact,
+      displayTimeZone
     );
     const dailyHtml = isCompact
       ? ""
@@ -2306,9 +2811,8 @@ class MjWeatherCard extends HTMLElement {
           windUnit,
           language
         );
-    const sunInfo = computeSunInfo(this._hass);
-    const sunCardHtml = this._buildSunCard(sunInfo, language, isCompact);
-    const moonCardHtml = this._buildMoonCard(this._hass, language, isCompact);
+    const sunCardHtml = this._buildSunCard(sunInfo, language, isCompact, displayTimeZone);
+    const moonCardHtml = this._buildMoonCard(this._hass, activeLocation, language, isCompact);
 
     const layoutHtml = isCompact
       ? `
@@ -2317,7 +2821,7 @@ class MjWeatherCard extends HTMLElement {
           ${alertsHtml}
           ${heroCardHtml}
           ${hourlyHtml}
-          <div class="astro-pair">
+          <div class="astro-pair ${sunCardHtml ? "" : "single"}">
             ${sunCardHtml}
             ${moonCardHtml}
           </div>
@@ -2848,6 +3352,9 @@ class MjWeatherCard extends HTMLElement {
         @media (min-width: 520px) {
           .astro-pair {
             grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+          .astro-pair.single {
+            grid-template-columns: minmax(0, 1fr);
           }
         }
         .sun-arc-svg {
