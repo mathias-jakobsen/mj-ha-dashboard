@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc03] - 2026-12-13
+
+### Improved
+- **Mini player volume slider:** Added tap-versus-slide gesture disambiguation across the mute and close buttons so sliding horizontally anywhere on the volume pill—including over the mute icon at low volumes—always grabs the volume slider without accidentally muting or closing, while clean taps still mute or close as expected.
+
+### Fixed
+- **Home overview launcher tiles:** Cleared prior tile tracking on view navigation and suppressed entrance fade-in animations during initial page load so contextual tiles such as Media render immediately alongside all other Home tiles instead of fading in solo.
+
 ## [v1.0.0-rc02] - 2026-12-13
 
 ### Fixed

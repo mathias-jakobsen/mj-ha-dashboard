@@ -2169,6 +2169,7 @@ const NavbarPortalManager = {
         .volume-pill-control {
           position: relative;
           z-index: 2;
+          touch-action: none;
         }
         .volume-wash-meta {
           position: relative;
@@ -3066,8 +3067,18 @@ const NavbarPortalManager = {
         if (this.volumeOpen) {
           const volumeTargetId = primaryPlayer.volumeEntityId || primaryPlayer.entityId;
           const muteBtn = this.shadowRoot.getElementById("media-mute-btn");
+          const closeVolumeBtn = this.shadowRoot.getElementById("media-volume-close-btn");
+          const volumePillEl = this.shadowRoot.getElementById("media-pill");
+          const valueEl = this.shadowRoot.getElementById("media-volume-value");
+          let suppressNextButtonClick = false;
+
           muteBtn?.addEventListener("click", (clickEvent) => {
             clickEvent.stopPropagation();
+            if (suppressNextButtonClick) {
+              clickEvent.preventDefault();
+              suppressNextButtonClick = false;
+              return;
+            }
             triggerHaptic("light");
             this.scheduleVolumeAutoClose();
             hass?.callService("media_player", "volume_mute", {
@@ -3076,9 +3087,13 @@ const NavbarPortalManager = {
             });
           });
 
-          const closeVolumeBtn = this.shadowRoot.getElementById("media-volume-close-btn");
           closeVolumeBtn?.addEventListener("click", (clickEvent) => {
             clickEvent.stopPropagation();
+            if (suppressNextButtonClick) {
+              clickEvent.preventDefault();
+              suppressNextButtonClick = false;
+              return;
+            }
             triggerHaptic("selection");
             this.volumeOpen = false;
             this.isDraggingVolume = false;
@@ -3089,8 +3104,6 @@ const NavbarPortalManager = {
             this.render(true);
           });
 
-          const volumePillEl = this.shadowRoot.getElementById("media-pill");
-          const valueEl = this.shadowRoot.getElementById("media-volume-value");
           const sendVolume = (percentValue) => {
             const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
             hass?.callService("media_player", "volume_set", {
@@ -3103,6 +3116,9 @@ const NavbarPortalManager = {
             let activeVolPointerId = null;
             let volRafId = null;
             let latestVolClientX = 0;
+            let volStartX = 0;
+            let isDragEngaged = false;
+            const BUTTON_SLIDE_THRESHOLD = 8;
 
             const percentFromPillClientX = (clientX) => {
               const rect = volumePillEl.getBoundingClientRect();
@@ -3137,9 +3153,22 @@ const NavbarPortalManager = {
               }
             };
 
+            const engageVolumeDrag = (pointerId, clientX) => {
+              isDragEngaged = true;
+              this.isDraggingVolume = true;
+              volumePillEl.classList.add("is-dragging-volume");
+              try {
+                volumePillEl.setPointerCapture(pointerId);
+              } catch {
+                // Ignore capture failures.
+              }
+              const nextPercent = applyVolumeVisual(percentFromPillClientX(clientX));
+              queueThrottledVolumeCommit(nextPercent);
+            };
+
             const flushVolRaf = () => {
               volRafId = null;
-              if (activeVolPointerId === null) {
+              if (activeVolPointerId === null || !isDragEngaged) {
                 return;
               }
               const nextPercent = applyVolumeVisual(percentFromPillClientX(latestVolClientX));
@@ -3150,29 +3179,35 @@ const NavbarPortalManager = {
               if (pointerEvent.pointerType === "mouse" && pointerEvent.button !== 0) {
                 return;
               }
-              if (pointerEvent.target.closest("button")) {
+              suppressNextButtonClick = false;
+              const startedOnButton = Boolean(pointerEvent.target.closest("button"));
+              activeVolPointerId = pointerEvent.pointerId;
+              volStartX = pointerEvent.clientX;
+              latestVolClientX = pointerEvent.clientX;
+              if (startedOnButton) {
+                // Allow a clean tap on mute/close, but promote to volume sliding the instant the finger slides horizontally.
+                isDragEngaged = false;
                 return;
               }
               pointerEvent.stopPropagation();
-              activeVolPointerId = pointerEvent.pointerId;
-              latestVolClientX = pointerEvent.clientX;
-              this.isDraggingVolume = true;
-              volumePillEl.classList.add("is-dragging-volume");
-              try {
-                volumePillEl.setPointerCapture(pointerEvent.pointerId);
-              } catch {
-                // Ignore capture failures.
-              }
-              const nextPercent = applyVolumeVisual(percentFromPillClientX(pointerEvent.clientX));
-              queueThrottledVolumeCommit(nextPercent);
+              engageVolumeDrag(pointerEvent.pointerId, pointerEvent.clientX);
             });
 
             volumePillEl.addEventListener("pointermove", (pointerEvent) => {
               if (pointerEvent.pointerId !== activeVolPointerId) {
                 return;
               }
-              pointerEvent.stopPropagation();
               latestVolClientX = pointerEvent.clientX;
+              if (!isDragEngaged) {
+                if (Math.abs(pointerEvent.clientX - volStartX) < BUTTON_SLIDE_THRESHOLD) {
+                  return;
+                }
+                suppressNextButtonClick = true;
+                pointerEvent.stopPropagation();
+                engageVolumeDrag(pointerEvent.pointerId, pointerEvent.clientX);
+                return;
+              }
+              pointerEvent.stopPropagation();
               if (volRafId === null) {
                 volRafId = window.requestAnimationFrame(flushVolRaf);
               }
@@ -3182,10 +3217,15 @@ const NavbarPortalManager = {
               if (pointerEvent.pointerId !== activeVolPointerId) {
                 return;
               }
+              const wasDragging = isDragEngaged;
               activeVolPointerId = null;
+              isDragEngaged = false;
               if (volRafId !== null) {
                 window.cancelAnimationFrame(volRafId);
                 volRafId = null;
+              }
+              if (!wasDragging) {
+                return;
               }
               volumePillEl.classList.remove("is-dragging-volume");
               this.isDraggingVolume = false;
@@ -3198,6 +3238,11 @@ const NavbarPortalManager = {
                   percentFromPillClientX(pointerEvent.clientX)
                 );
                 sendVolume(finalPercent);
+              }
+              if (suppressNextButtonClick) {
+                window.setTimeout(() => {
+                  suppressNextButtonClick = false;
+                }, 0);
               }
               this.scheduleVolumeAutoClose();
             };

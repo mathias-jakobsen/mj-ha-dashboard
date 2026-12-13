@@ -443,12 +443,20 @@ class MjQuickLauncherCard extends HTMLElement {
     this._holdTimerId = null;
     this._heightAnimTimerId = null;
     this._prevItemKeys = new Set();
+    this._connectedAtMs = 0;
     this._calendarEventsCache = null;
     this._calendarFetchInFlight = false;
     this._calendarRefreshTimerId = null;
   }
 
+  connectedCallback() {
+    this._connectedAtMs = Date.now();
+    this._prevItemKeys = new Set();
+  }
+
   disconnectedCallback() {
+    this._prevItemKeys = new Set();
+    this._connectedAtMs = 0;
     if (this._holdTimerId !== null) {
       window.clearTimeout(this._holdTimerId);
       this._holdTimerId = null;
@@ -2222,6 +2230,8 @@ class MjQuickLauncherCard extends HTMLElement {
     }
     this.style.display = "block";
 
+    const isPostOpenSettled =
+      this._connectedAtMs > 0 && Date.now() - this._connectedAtMs > 1000;
     const itemsHtml = items
       .map((item) => {
         const accent = ACCENT_STYLES[item.color] || ACCENT_STYLES.primary;
@@ -2229,7 +2239,8 @@ class MjQuickLauncherCard extends HTMLElement {
           ? `background: ${accent.activeBg}; border-color: ${accent.activeBorder};`
           : "";
         const iconStyle = `color: ${accent.fg};`;
-        const isEntering = prevKeys.size > 0 && item.itemKey && !prevKeys.has(item.itemKey);
+        const isEntering =
+          isPostOpenSettled && prevKeys.size > 0 && item.itemKey && !prevKeys.has(item.itemKey);
         const enterClass = isEntering ? "tile-enter" : "";
 
         if (isGridLayout) {
@@ -2486,7 +2497,7 @@ class MjQuickLauncherCard extends HTMLElement {
 
     this._bindInteractionHandlers(items);
 
-    if (prevHeight > 0 && this.isConnected) {
+    if (isPostOpenSettled && prevHeight > 0 && this.isConnected) {
       const nextHeight = this.getBoundingClientRect().height;
       if (nextHeight > 0 && Math.abs(nextHeight - prevHeight) > 4) {
         this.style.height = `${prevHeight}px`;
