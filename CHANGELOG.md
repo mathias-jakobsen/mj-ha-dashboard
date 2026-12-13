@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-beta.7] - 2026-12-13
+
+### Improved
+- **Mini player volume:** Replaced the narrow bar with a full-pill wash slider inspired by the Area card, letting you slide anywhere across the pill with a live percentage pill, hairline fill, and Escape-to-close support.
+- **Mini player speaker group:** Added spring open and smooth exit animations to the speaker group drawer, and automatically dismiss it when swiping the mini player.
+- **Mini player transitions:** Keeps the mini player stationary across normal dashboard views while animating smoothly out when entering Media and back in when leaving Media.
+
+### Fixed
+- **Mini player swipe:** Eliminated deadzone sign-flip jitter and batched pointer frames with `requestAnimationFrame` and GPU `translate3d` for smooth 120 Hz swiping.
+- **Mini player tap reliability:** Raised touch slop and swipe velocity thresholds so tapping the mini player for more-info no longer triggers accidental player switches.
+
 ## [v1.0.0-beta.6] - 2026-12-13
 
 ### Improved

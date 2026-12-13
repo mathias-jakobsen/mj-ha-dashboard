@@ -971,10 +971,12 @@ const NavbarPortalManager = {
   lastSwipeDirection: null,
   lastMediaTransition: null,
   hadActiveMedia: false,
+  wasOnMediaRoute: false,
   wasMediaPillVisible: false,
   wasGroupDrawerOpen: false,
   swipeAnimTimer: null,
   exitAnimTimer: null,
+  drawerExitTimer: null,
   unmountHideTimer: null,
   volumeAutoCloseTimer: null,
   volumeCommitTimer: null,
@@ -990,6 +992,10 @@ const NavbarPortalManager = {
     if (this.exitAnimTimer !== null) {
       window.clearTimeout(this.exitAnimTimer);
       this.exitAnimTimer = null;
+    }
+    if (this.drawerExitTimer !== null) {
+      window.clearTimeout(this.drawerExitTimer);
+      this.drawerExitTimer = null;
     }
     if (this.unmountHideTimer !== null) {
       window.clearTimeout(this.unmountHideTimer);
@@ -1095,9 +1101,15 @@ const NavbarPortalManager = {
         });
       };
       const onKeyDown = (keyEvent) => {
-        if (keyEvent.key === "Escape" && this.groupOpen) {
-          this.groupOpen = false;
-          this.render(true);
+        if (keyEvent.key === "Escape") {
+          if (this.groupOpen) {
+            this.groupOpen = false;
+            this.render(true);
+          } else if (this.volumeOpen) {
+            this.volumeOpen = false;
+            this.isDraggingVolume = false;
+            this.render(true);
+          }
         }
       };
       window.addEventListener("location-changed", onLocationOrResize);
@@ -1181,6 +1193,7 @@ const NavbarPortalManager = {
           this.groupOpen = false;
           this.isDraggingVolume = false;
           this.hadActiveMedia = false;
+          this.wasOnMediaRoute = false;
           this.wasMediaPillVisible = false;
           this.wasGroupDrawerOpen = false;
           this.clearMediaTimers();
@@ -1380,6 +1393,7 @@ const NavbarPortalManager = {
 
     if (!force && signature === this.lastRenderSignature) {
       this.hadActiveMedia = hasActiveMedia;
+      this.wasOnMediaRoute = isMediaRoute;
       this.syncProgressTicker(primaryPlayer);
       return;
     }
@@ -1443,10 +1457,23 @@ const NavbarPortalManager = {
     }
 
     const prevHadActiveMedia = this.hadActiveMedia;
+    const prevWasOnMediaRoute = this.wasOnMediaRoute;
     const wasMediaPillVisible = this.wasMediaPillVisible;
     const wasGroupDrawerOpen = this.wasGroupDrawerOpen;
+    const shouldAnimateExit =
+      wasMediaPillVisible &&
+      !primaryPlayer &&
+      !this.mediaMinimized &&
+      ((prevHadActiveMedia && !hasActiveMedia) || (!prevWasOnMediaRoute && isMediaRoute));
+    const shouldAnimateAppear =
+      (!prevHadActiveMedia && hasActiveMedia) ||
+      (prevWasOnMediaRoute && !isMediaRoute && hasActiveMedia);
+    const isGroupDrawerNowOpen = Boolean(
+      primaryPlayer && !this.mediaMinimized && this.groupOpen && primaryPlayer.canGroup
+    );
+
     let leavingPillHtml = "";
-    if (prevHadActiveMedia && !hasActiveMedia && wasMediaPillVisible && !primaryPlayer && !this.mediaMinimized) {
+    if (shouldAnimateExit) {
       const existingPillEl = this.shadowRoot.getElementById("media-pill");
       if (existingPillEl) {
         const cloneEl = existingPillEl.cloneNode(true);
@@ -1463,12 +1490,29 @@ const NavbarPortalManager = {
       }
     }
 
+    let leavingDrawerHtml = "";
+    if (wasGroupDrawerOpen && !isGroupDrawerNowOpen) {
+      const existingDrawerEl = this.shadowRoot.getElementById("media-group-drawer");
+      if (existingDrawerEl) {
+        const drawerCloneEl = existingDrawerEl.cloneNode(true);
+        drawerCloneEl.removeAttribute("id");
+        drawerCloneEl.classList.remove("drawer-pop-in");
+        drawerCloneEl.classList.add("drawer-pop-out");
+        drawerCloneEl.setAttribute("aria-hidden", "true");
+        leavingDrawerHtml = drawerCloneEl.outerHTML;
+      }
+    }
+
     if (this.exitAnimTimer !== null) {
       window.clearTimeout(this.exitAnimTimer);
       this.exitAnimTimer = null;
     }
+    if (this.drawerExitTimer !== null) {
+      window.clearTimeout(this.drawerExitTimer);
+      this.drawerExitTimer = null;
+    }
 
-    let mediaOverlayHtml = leavingPillHtml;
+    let mediaOverlayHtml = `${leavingDrawerHtml}${leavingPillHtml}`;
     if (primaryPlayer) {
       const volumeIcon = primaryPlayer.isMuted
         ? "mdi:volume-off"
@@ -1605,18 +1649,30 @@ const NavbarPortalManager = {
 
         if (this.volumeOpen) {
           mediaOverlayHtml = `
+            ${leavingDrawerHtml}
             ${groupDrawerHtml}
             <div
               class="media-pill media-volume-open ${positionClass}"
-              style="${mediaBarStyle}"
+              style="${mediaBarStyle} --vol-pct:${primaryPlayer.volumePercent}%;"
               id="media-pill"
+              role="slider"
+              tabindex="0"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="${primaryPlayer.volumePercent}"
+              aria-label="${escapeHtml(translate("media.volume", language))}"
+              data-value="${primaryPlayer.volumePercent}"
             >
+              <div class="volume-wash-fill" id="media-volume-wash" aria-hidden="true"></div>
+              <div class="volume-hairline" aria-hidden="true">
+                <div class="volume-hairline-fill" id="media-volume-hairline"></div>
+              </div>
               ${
                 primaryPlayer.supportsMute
                   ? `
                     <button
                       type="button"
-                      class="media-btn ${primaryPlayer.isMuted ? "media-btn-muted" : ""}"
+                      class="media-btn volume-pill-control ${primaryPlayer.isMuted ? "media-btn-muted" : ""}"
                       id="media-mute-btn"
                       aria-label="${escapeHtml(translate("media.mute", language))}"
                     >
@@ -1624,36 +1680,18 @@ const NavbarPortalManager = {
                     </button>
                   `
                   : `
-                    <span class="media-icon media-icon-compact">
+                    <span class="media-icon media-icon-compact volume-pill-control">
                       <ha-icon icon="${volumeIcon}"></ha-icon>
                     </span>
                   `
               }
-              <div class="volume-track-wrap">
-                <div class="volume-header">
-                  <span class="volume-device">${escapeHtml(primaryPlayer.friendlyName)}</span>
-                  <span class="volume-value" id="media-volume-value">${primaryPlayer.volumePercent}%</span>
-                </div>
-                <div
-                  class="mj-slider-track"
-                  id="media-volume-slider"
-                  role="slider"
-                  tabindex="0"
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                  aria-valuenow="${primaryPlayer.volumePercent}"
-                  aria-label="${escapeHtml(translate("media.volume", language))}"
-                  data-value="${primaryPlayer.volumePercent}"
-                  style="--slider-pct:${primaryPlayer.volumePercent}%;--slider-ratio:${(primaryPlayer.volumePercent / 100).toFixed(4)};"
-                >
-                  <div class="mj-slider-rail">
-                    <div class="mj-slider-fill"><div class="mj-slider-thumb"></div></div>
-                  </div>
-                </div>
+              <div class="volume-wash-meta">
+                <span class="volume-device">${escapeHtml(primaryPlayer.friendlyName)}</span>
+                <span class="volume-pct-pill" id="media-volume-value">${primaryPlayer.volumePercent}%</span>
               </div>
               <button
                 type="button"
-                class="media-btn"
+                class="media-btn volume-pill-control"
                 id="media-volume-close-btn"
                 aria-label="${escapeHtml(translate("media.close_volume", language))}"
               >
@@ -1684,7 +1722,7 @@ const NavbarPortalManager = {
                 ? "slide-in-left"
                 : this.lastMediaTransition === "expand"
                   ? "pill-expand-in"
-                  : !prevHadActiveMedia && hasActiveMedia
+                  : shouldAnimateAppear
                     ? "pill-appear-in"
                     : "";
           this.lastSwipeDirection = null;
@@ -1720,6 +1758,7 @@ const NavbarPortalManager = {
             </div>
           `;
           mediaOverlayHtml = `
+            ${leavingDrawerHtml}
             ${groupDrawerHtml}
             ${swipeHintHtml}
             <div
@@ -1942,8 +1981,78 @@ const NavbarPortalManager = {
           transform: translateX(-50%) scale(1.05);
         }
         .media-pill.media-volume-open {
-          cursor: default;
+          cursor: ew-resize;
+          gap: 12px;
+          touch-action: none;
+        }
+        .media-pill.media-volume-open.is-dragging-volume {
+          border-color: rgba(76, 175, 80, 0.72);
+        }
+        .volume-wash-fill {
+          position: absolute;
+          top: 0;
+          left: 0;
+          bottom: 0;
+          width: var(--vol-pct, 0%);
+          background: linear-gradient(90deg, rgba(76, 175, 80, 0.16) 0%, rgba(76, 175, 80, 0.3) 100%);
+          border-right: 2px solid rgba(76, 175, 80, 0.65);
+          pointer-events: none;
+          z-index: 0;
+          transition: width 80ms linear;
+        }
+        .media-pill.is-dragging-volume .volume-wash-fill {
+          transition: none;
+        }
+        .volume-hairline {
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          height: 3px;
+          background: rgba(76, 175, 80, 0.14);
+          pointer-events: none;
+          z-index: 1;
+        }
+        .volume-hairline-fill {
+          height: 100%;
+          width: var(--vol-pct, 0%);
+          background: var(--green-color, #4caf50);
+          border-radius: 0 2px 2px 0;
+          transition: width 80ms linear;
+        }
+        .media-pill.is-dragging-volume .volume-hairline-fill {
+          transition: none;
+        }
+        .volume-pill-control {
+          position: relative;
+          z-index: 2;
+        }
+        .volume-wash-meta {
+          position: relative;
+          z-index: 1;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
           gap: 10px;
+          flex: 1;
+          min-width: 0;
+          pointer-events: none;
+        }
+        .volume-pct-pill {
+          font-size: 13px;
+          font-weight: 700;
+          line-height: 1;
+          padding: 5px 10px;
+          border-radius: 999px;
+          background: rgba(76, 175, 80, 0.22);
+          color: var(--green-color, #4caf50);
+          font-variant-numeric: tabular-nums;
+          flex-shrink: 0;
+          transition: transform 110ms ease, background-color 110ms ease;
+        }
+        .media-pill.is-dragging-volume .volume-pct-pill {
+          transform: scale(1.08);
+          background: rgba(76, 175, 80, 0.32);
         }
         .media-pill.media-paused {
           background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, transparent);
@@ -1991,31 +2100,41 @@ const NavbarPortalManager = {
           animation: mjPillExitOut 185ms cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
         }
         .media-group-drawer.drawer-pop-in {
-          animation: mjDrawerPopIn 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
+          transform-origin: bottom center;
+          animation: mjDrawerPopIn 230ms cubic-bezier(0.2, 0.95, 0.3, 1.04);
+        }
+        .media-group-drawer.drawer-pop-out {
+          transform-origin: bottom center;
+          pointer-events: none;
+          animation: mjDrawerPopOut 175ms cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
         }
         @keyframes mjSlideInRight {
-          from { opacity: 0; transform: translateX(84px); }
-          to { opacity: 1; transform: translateX(0); }
+          from { opacity: 0; transform: translate3d(84px, 0, 0); }
+          to { opacity: 1; transform: translate3d(0, 0, 0); }
         }
         @keyframes mjSlideInLeft {
-          from { opacity: 0; transform: translateX(-84px); }
-          to { opacity: 1; transform: translateX(0); }
+          from { opacity: 0; transform: translate3d(-84px, 0, 0); }
+          to { opacity: 1; transform: translate3d(0, 0, 0); }
         }
         @keyframes mjPillExpandIn {
-          from { opacity: 0; transform: translate(28px, 22px) scale(0.84); }
-          to { opacity: 1; transform: translate(0, 0) scale(1); }
+          from { opacity: 0; transform: translate3d(28px, 22px, 0) scale(0.84); }
+          to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
         }
         @keyframes mjPillAppearIn {
-          from { opacity: 0; transform: translateY(18px) scale(0.95); }
-          to { opacity: 1; transform: translateY(0) scale(1); }
+          from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.95); }
+          to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
         }
         @keyframes mjPillExitOut {
-          from { opacity: 1; transform: translateY(0) scale(1); }
-          to { opacity: 0; transform: translateY(16px) scale(0.95); }
+          from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+          to { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.95); }
         }
         @keyframes mjDrawerPopIn {
-          from { opacity: 0; transform: translateY(12px) scale(0.96); }
-          to { opacity: 1; transform: translateY(0) scale(1); }
+          from { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.94); }
+          to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+        }
+        @keyframes mjDrawerPopOut {
+          from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+          to { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.94); }
         }
         .media-fab.fab-pop-in {
           animation: mjFabPopIn 280ms cubic-bezier(0.18, 0.95, 0.3, 1.15);
@@ -2474,34 +2593,13 @@ const NavbarPortalManager = {
           border-radius: 0 2px 2px 0;
           transition: width 600ms linear;
         }
-        .volume-track-wrap {
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-          gap: 4px;
-          flex: 1;
-          min-width: 0;
-        }
-        .volume-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-        }
         .volume-device {
-          font-size: 11.5px;
+          font-size: 14px;
           font-weight: 600;
-          color: var(--primary-text-color, #ffffff);
+          color: var(--primary-text-color);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-        }
-        .volume-value {
-          font-size: 11.5px;
-          font-weight: 700;
-          color: #66bb6a;
-          font-variant-numeric: tabular-nums;
-          flex-shrink: 0;
         }
         .nav-shell {
           position: fixed;
@@ -2656,13 +2754,20 @@ const NavbarPortalManager = {
     `;
 
     this.hadActiveMedia = hasActiveMedia;
+    this.wasOnMediaRoute = isMediaRoute;
     this.wasMediaPillVisible = Boolean(primaryPlayer) && !this.mediaMinimized;
-    this.wasGroupDrawerOpen = Boolean(primaryPlayer) && !this.mediaMinimized && this.groupOpen && primaryPlayer.canGroup;
+    this.wasGroupDrawerOpen = isGroupDrawerNowOpen;
     if (leavingPillHtml) {
       this.exitAnimTimer = window.setTimeout(() => {
         this.exitAnimTimer = null;
         this.shadowRoot?.querySelectorAll(".pill-exit-out").forEach((el) => el.remove());
       }, 210);
+    }
+    if (leavingDrawerHtml) {
+      this.drawerExitTimer = window.setTimeout(() => {
+        this.drawerExitTimer = null;
+        this.shadowRoot?.querySelectorAll(".drawer-pop-out").forEach((el) => el.remove());
+      }, 195);
     }
 
     this.syncProgressTicker(primaryPlayer);
@@ -2862,7 +2967,7 @@ const NavbarPortalManager = {
             this.render(true);
           });
 
-          const sliderEl = this.shadowRoot.getElementById("media-volume-slider");
+          const volumePillEl = this.shadowRoot.getElementById("media-pill");
           const valueEl = this.shadowRoot.getElementById("media-volume-value");
           const sendVolume = (percentValue) => {
             const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
@@ -2872,38 +2977,130 @@ const NavbarPortalManager = {
             });
           };
 
-          bindAxisLockedSlider(sliderEl, {
-            min: 0,
-            max: 100,
-            onDragStart: () => {
-              this.isDraggingVolume = true;
-              this.scheduleVolumeAutoClose();
-            },
-            onInput: (nextPercent) => {
-              if (valueEl) {
-                valueEl.textContent = `${nextPercent}%`;
+          if (volumePillEl) {
+            let activeVolPointerId = null;
+            let volRafId = null;
+            let latestVolClientX = 0;
+
+            const percentFromPillClientX = (clientX) => {
+              const rect = volumePillEl.getBoundingClientRect();
+              if (rect.width <= 0) {
+                return 0;
               }
+              // Map the full pill width cleanly to 0-100% with small edge padding so 0% and 100% are effortless to hit.
+              const edgePad = 14;
+              const usableWidth = Math.max(1, rect.width - edgePad * 2);
+              const ratio = Math.max(0, Math.min(1, (clientX - (rect.left + edgePad)) / usableWidth));
+              return Math.round(ratio * 100);
+            };
+
+            const applyVolumeVisual = (nextPercent) => {
+              const clamped = Math.max(0, Math.min(100, Number(nextPercent)));
+              volumePillEl.style.setProperty("--vol-pct", `${clamped}%`);
+              volumePillEl.setAttribute("aria-valuenow", String(clamped));
+              volumePillEl.setAttribute("data-value", String(clamped));
+              if (valueEl) {
+                valueEl.textContent = `${clamped}%`;
+              }
+              return clamped;
+            };
+
+            const queueThrottledVolumeCommit = (nextPercent) => {
               this.scheduleVolumeAutoClose();
               if (this.volumeCommitTimer === null) {
                 this.volumeCommitTimer = window.setTimeout(() => {
                   this.volumeCommitTimer = null;
-                  sendVolume(Number(sliderEl.getAttribute("data-value") ?? nextPercent));
-                }, 120);
+                  sendVolume(Number(volumePillEl.getAttribute("data-value") ?? nextPercent));
+                }, 110);
               }
-            },
-            onCommit: (nextPercent) => {
+            };
+
+            const flushVolRaf = () => {
+              volRafId = null;
+              if (activeVolPointerId === null) {
+                return;
+              }
+              const nextPercent = applyVolumeVisual(percentFromPillClientX(latestVolClientX));
+              queueThrottledVolumeCommit(nextPercent);
+            };
+
+            volumePillEl.addEventListener("pointerdown", (pointerEvent) => {
+              if (pointerEvent.pointerType === "mouse" && pointerEvent.button !== 0) {
+                return;
+              }
+              if (pointerEvent.target.closest("button")) {
+                return;
+              }
+              pointerEvent.stopPropagation();
+              activeVolPointerId = pointerEvent.pointerId;
+              latestVolClientX = pointerEvent.clientX;
+              this.isDraggingVolume = true;
+              volumePillEl.classList.add("is-dragging-volume");
+              try {
+                volumePillEl.setPointerCapture(pointerEvent.pointerId);
+              } catch {
+                // Ignore capture failures.
+              }
+              const nextPercent = applyVolumeVisual(percentFromPillClientX(pointerEvent.clientX));
+              queueThrottledVolumeCommit(nextPercent);
+            });
+
+            volumePillEl.addEventListener("pointermove", (pointerEvent) => {
+              if (pointerEvent.pointerId !== activeVolPointerId) {
+                return;
+              }
+              pointerEvent.stopPropagation();
+              latestVolClientX = pointerEvent.clientX;
+              if (volRafId === null) {
+                volRafId = window.requestAnimationFrame(flushVolRaf);
+              }
+            });
+
+            const finishVolumeDrag = (pointerEvent, isCancelled) => {
+              if (pointerEvent.pointerId !== activeVolPointerId) {
+                return;
+              }
+              activeVolPointerId = null;
+              if (volRafId !== null) {
+                window.cancelAnimationFrame(volRafId);
+                volRafId = null;
+              }
+              volumePillEl.classList.remove("is-dragging-volume");
+              this.isDraggingVolume = false;
               if (this.volumeCommitTimer !== null) {
                 window.clearTimeout(this.volumeCommitTimer);
                 this.volumeCommitTimer = null;
               }
-              sendVolume(nextPercent);
+              if (!isCancelled) {
+                const finalPercent = applyVolumeVisual(
+                  percentFromPillClientX(pointerEvent.clientX)
+                );
+                sendVolume(finalPercent);
+              }
               this.scheduleVolumeAutoClose();
-            },
-            onDragEnd: () => {
-              this.isDraggingVolume = false;
-              this.scheduleVolumeAutoClose();
-            },
-          });
+            };
+
+            volumePillEl.addEventListener("pointerup", (pointerEvent) =>
+              finishVolumeDrag(pointerEvent, false)
+            );
+            volumePillEl.addEventListener("pointercancel", (pointerEvent) =>
+              finishVolumeDrag(pointerEvent, true)
+            );
+            volumePillEl.addEventListener("keydown", (keyEvent) => {
+              const current = Number(volumePillEl.getAttribute("data-value") ?? primaryPlayer.volumePercent);
+              if (keyEvent.key === "ArrowRight" || keyEvent.key === "ArrowUp") {
+                keyEvent.preventDefault();
+                const next = applyVolumeVisual(current + 5);
+                sendVolume(next);
+                this.scheduleVolumeAutoClose();
+              } else if (keyEvent.key === "ArrowLeft" || keyEvent.key === "ArrowDown") {
+                keyEvent.preventDefault();
+                const next = applyVolumeVisual(current - 5);
+                sendVolume(next);
+                this.scheduleVolumeAutoClose();
+              }
+            });
+          }
         } else {
           const artImgEl = this.shadowRoot.getElementById("media-art-img");
           if (artImgEl && primaryPlayer.pictureUrl) {
@@ -2985,17 +3182,51 @@ const NavbarPortalManager = {
 
           const mediaPillEl = this.shadowRoot.getElementById("media-pill");
           const swipeHintEl = this.shadowRoot.getElementById("media-swipe-hint");
-          const SWIPE_X_THRESHOLD = 52;
-          const SWIPE_Y_THRESHOLD = 44;
+          const SWIPE_DEADZONE = 14;
+          const SWIPE_X_THRESHOLD = 64;
+          const SWIPE_X_FLICK_DIST = 42;
+          const SWIPE_X_FLICK_VELOCITY = 0.55;
+          const SWIPE_Y_THRESHOLD = 48;
+          const SWIPE_Y_FLICK_DIST = 28;
+          const SWIPE_Y_FLICK_VELOCITY = 0.42;
           const fabDirectionSign = isDesktop && desktopPosition === "right" ? -1 : 1;
 
           let activePointerId = null;
           let pointerStartX = 0;
           let pointerStartY = 0;
+          let latestPointerX = 0;
+          let latestPointerY = 0;
           let pointerStartTime = 0;
           let trackingGesture = false;
           let gestureAxis = null;
           let thresholdReached = false;
+          let swipeRafId = null;
+
+          const dismissOpenGroupDrawerInPlace = () => {
+            if (!this.groupOpen) {
+              return;
+            }
+            this.groupOpen = false;
+            this.wasGroupDrawerOpen = false;
+            this.shadowRoot?.getElementById("media-group-backdrop")?.remove();
+            const drawerEl = this.shadowRoot?.getElementById("media-group-drawer");
+            if (drawerEl) {
+              drawerEl.removeAttribute("id");
+              drawerEl.classList.remove("drawer-pop-in");
+              drawerEl.classList.add("drawer-pop-out");
+              if (this.drawerExitTimer !== null) {
+                window.clearTimeout(this.drawerExitTimer);
+              }
+              this.drawerExitTimer = window.setTimeout(() => {
+                this.drawerExitTimer = null;
+                drawerEl.remove();
+              }, 195);
+            }
+            const groupBtnEl = this.shadowRoot?.getElementById("media-group-btn");
+            if (groupBtnEl && primaryPlayer.groupedMembersCount <= 1) {
+              groupBtnEl.classList.remove("media-btn-active");
+            }
+          };
 
           const clearSwipeHint = () => {
             swipeHintEl?.classList.remove(
@@ -3042,39 +3273,31 @@ const NavbarPortalManager = {
             }
           };
 
-          const handleWindowPointerMove = (pointerEvent) => {
-            if (!trackingGesture || pointerEvent.pointerId !== activePointerId || !mediaPillEl) {
+          const applySwipeFrame = () => {
+            swipeRafId = null;
+            if (!trackingGesture || !mediaPillEl) {
               return;
             }
-            const deltaX = pointerEvent.clientX - pointerStartX;
-            const deltaY = pointerEvent.clientY - pointerStartY;
-            if ((Math.abs(deltaX) > 6 || Math.abs(deltaY) > 6) && this.mediaHoldTimer !== null) {
-              window.clearTimeout(this.mediaHoldTimer);
-              this.mediaHoldTimer = null;
-            }
-            if (!gestureAxis && (Math.abs(deltaX) > 6 || Math.abs(deltaY) > 6)) {
-              gestureAxis = Math.abs(deltaX) >= Math.abs(deltaY) ? "x" : "y";
-              try {
-                mediaPillEl.setPointerCapture(pointerEvent.pointerId);
-              } catch {
-                // Ignore capture failures; window listeners guarantee tracking continues.
-              }
-            }
+            const deltaX = latestPointerX - pointerStartX;
+            const deltaY = latestPointerY - pointerStartY;
             if (gestureAxis === "x") {
-              const effectiveDx = deltaX - Math.sign(deltaX) * 6;
+              const effectiveDx =
+                Math.abs(deltaX) <= SWIPE_DEADZONE
+                  ? 0
+                  : deltaX - Math.sign(deltaX) * SWIPE_DEADZONE;
               if (playingPlayers.length > 1) {
                 const shiftX = computeSoftShift(effectiveDx, 130);
                 const isReady = Math.abs(deltaX) >= SWIPE_X_THRESHOLD;
                 mediaPillEl.style.transition = "none";
-                mediaPillEl.style.transform = `translateX(${shiftX.toFixed(1)}px)`;
+                mediaPillEl.style.transform = `translate3d(${shiftX.toFixed(1)}px, 0, 0)`;
                 mediaPillEl.style.opacity = String(
                   Math.max(0.45, 1 - Math.abs(shiftX) / 260).toFixed(2)
                 );
                 mediaPillEl.classList.toggle("swipe-ready", isReady);
                 if (swipeHintEl) {
                   swipeHintEl.classList.add("is-active");
-                  swipeHintEl.classList.toggle("dir-left", deltaX < 0);
-                  swipeHintEl.classList.toggle("dir-right", deltaX > 0);
+                  swipeHintEl.classList.toggle("dir-left", deltaX < -SWIPE_DEADZONE);
+                  swipeHintEl.classList.toggle("dir-right", deltaX > SWIPE_DEADZONE);
                   swipeHintEl.classList.remove("dir-down");
                   swipeHintEl.classList.toggle("swipe-ready", isReady);
                 }
@@ -3087,18 +3310,18 @@ const NavbarPortalManager = {
               } else {
                 const shiftX = computeSoftShift(effectiveDx * 0.25, 28);
                 mediaPillEl.style.transition = "none";
-                mediaPillEl.style.transform = `translateX(${shiftX.toFixed(1)}px)`;
+                mediaPillEl.style.transform = `translate3d(${shiftX.toFixed(1)}px, 0, 0)`;
               }
             } else if (gestureAxis === "y") {
-              if (deltaY > 0) {
-                const effectiveDy = Math.max(0, deltaY - 6);
+              if (deltaY > SWIPE_DEADZONE) {
+                const effectiveDy = deltaY - SWIPE_DEADZONE;
                 const shiftY = computeSoftShift(effectiveDy, 86);
                 const pullProgress = Math.min(1, effectiveDy / SWIPE_Y_THRESHOLD);
                 const shiftToFabX = fabDirectionSign * pullProgress * 22;
                 const scaleVal = Math.max(0.84, 1 - shiftY / 380);
                 const isReady = deltaY >= SWIPE_Y_THRESHOLD;
                 mediaPillEl.style.transition = "none";
-                mediaPillEl.style.transform = `translate(${shiftToFabX.toFixed(1)}px, ${shiftY.toFixed(1)}px) scale(${scaleVal.toFixed(3)})`;
+                mediaPillEl.style.transform = `translate3d(${shiftToFabX.toFixed(1)}px, ${shiftY.toFixed(1)}px, 0) scale(${scaleVal.toFixed(3)})`;
                 mediaPillEl.style.opacity = String(Math.max(0.32, 1 - shiftY / 135).toFixed(2));
                 mediaPillEl.classList.toggle("swipe-ready", isReady);
                 if (swipeHintEl) {
@@ -3112,10 +3335,16 @@ const NavbarPortalManager = {
                     triggerHaptic("light");
                   }
                 }
-              } else {
-                const upwardShift = Math.max(-12, deltaY * 0.16);
+              } else if (deltaY < -SWIPE_DEADZONE) {
+                const upwardShift = Math.max(-12, (deltaY + SWIPE_DEADZONE) * 0.16);
                 mediaPillEl.style.transition = "none";
-                mediaPillEl.style.transform = `translateY(${upwardShift.toFixed(1)}px)`;
+                mediaPillEl.style.transform = `translate3d(0, ${upwardShift.toFixed(1)}px, 0)`;
+                mediaPillEl.style.opacity = "1";
+                clearSwipeHint();
+                thresholdReached = false;
+              } else {
+                mediaPillEl.style.transition = "none";
+                mediaPillEl.style.transform = "translate3d(0, 0, 0)";
                 mediaPillEl.style.opacity = "1";
                 clearSwipeHint();
                 thresholdReached = false;
@@ -3123,7 +3352,37 @@ const NavbarPortalManager = {
             }
           };
 
+          const handleWindowPointerMove = (pointerEvent) => {
+            if (!trackingGesture || pointerEvent.pointerId !== activePointerId || !mediaPillEl) {
+              return;
+            }
+            latestPointerX = pointerEvent.clientX;
+            latestPointerY = pointerEvent.clientY;
+            const deltaX = latestPointerX - pointerStartX;
+            const deltaY = latestPointerY - pointerStartY;
+            if ((Math.abs(deltaX) > 10 || Math.abs(deltaY) > 10) && this.mediaHoldTimer !== null) {
+              window.clearTimeout(this.mediaHoldTimer);
+              this.mediaHoldTimer = null;
+            }
+            if (!gestureAxis && (Math.abs(deltaX) > SWIPE_DEADZONE || Math.abs(deltaY) > SWIPE_DEADZONE)) {
+              gestureAxis = Math.abs(deltaX) >= Math.abs(deltaY) ? "x" : "y";
+              dismissOpenGroupDrawerInPlace();
+              try {
+                mediaPillEl.setPointerCapture(pointerEvent.pointerId);
+              } catch {
+                // Ignore capture failures; window listeners guarantee tracking continues.
+              }
+            }
+            if (gestureAxis && swipeRafId === null) {
+              swipeRafId = window.requestAnimationFrame(applySwipeFrame);
+            }
+          };
+
           const detachWindowSwipeListeners = () => {
+            if (swipeRafId !== null) {
+              window.cancelAnimationFrame(swipeRafId);
+              swipeRafId = null;
+            }
             window.removeEventListener("pointermove", handleWindowPointerMove);
             window.removeEventListener("pointerup", handleWindowPointerUp);
             window.removeEventListener("pointercancel", handleWindowPointerCancel);
@@ -3152,7 +3411,8 @@ const NavbarPortalManager = {
 
             if (
               gestureAxis === "y" &&
-              (deltaY >= SWIPE_Y_THRESHOLD || (deltaY >= 22 && velocityY >= 0.28))
+              (deltaY >= SWIPE_Y_THRESHOLD ||
+                (deltaY >= SWIPE_Y_FLICK_DIST && velocityY >= SWIPE_Y_FLICK_VELOCITY && elapsedMs >= 40))
             ) {
               gestureConsumed = true;
               gestureAxis = null;
@@ -3161,7 +3421,7 @@ const NavbarPortalManager = {
               if (mediaPillEl) {
                 mediaPillEl.style.transition =
                   "transform 175ms cubic-bezier(0.32, 0, 0.2, 1), opacity 165ms ease";
-                mediaPillEl.style.transform = `translate(${fabDirectionSign * 56}px, 58px) scale(0.42)`;
+                mediaPillEl.style.transform = `translate3d(${fabDirectionSign * 56}px, 58px, 0) scale(0.42)`;
                 mediaPillEl.style.opacity = "0";
                 this.swipeAnimTimer = window.setTimeout(() => {
                   this.swipeAnimTimer = null;
@@ -3177,7 +3437,9 @@ const NavbarPortalManager = {
               gestureAxis === "x" &&
               playingPlayers.length > 1 &&
               (Math.abs(deltaX) >= SWIPE_X_THRESHOLD ||
-                (Math.abs(deltaX) >= 24 && velocityX >= 0.3))
+                (Math.abs(deltaX) >= SWIPE_X_FLICK_DIST &&
+                  velocityX >= SWIPE_X_FLICK_VELOCITY &&
+                  elapsedMs >= 40))
             ) {
               gestureConsumed = true;
               gestureAxis = null;
@@ -3190,7 +3452,7 @@ const NavbarPortalManager = {
               if (mediaPillEl) {
                 mediaPillEl.style.transition =
                   "transform 170ms cubic-bezier(0.2, 0, 0.2, 1), opacity 160ms ease";
-                mediaPillEl.style.transform = `translateX(${exitShift})`;
+                mediaPillEl.style.transform = `translate3d(${exitShift}, 0, 0)`;
                 mediaPillEl.style.opacity = "0";
                 this.swipeAnimTimer = window.setTimeout(() => {
                   this.swipeAnimTimer = null;
@@ -3202,7 +3464,9 @@ const NavbarPortalManager = {
               return;
             }
 
-            const hadDrag = Boolean(gestureAxis) && (Math.abs(deltaX) > 10 || Math.abs(deltaY) > 10);
+            const hadDrag =
+              Boolean(gestureAxis) &&
+              (Math.abs(deltaX) > SWIPE_DEADZONE || Math.abs(deltaY) > SWIPE_DEADZONE);
             if (hadDrag) {
               gestureConsumed = true;
             }
@@ -3253,6 +3517,8 @@ const NavbarPortalManager = {
             activePointerId = pointerEvent.pointerId;
             pointerStartX = pointerEvent.clientX;
             pointerStartY = pointerEvent.clientY;
+            latestPointerX = pointerStartX;
+            latestPointerY = pointerStartY;
             pointerStartTime = performance.now();
             gestureConsumed = false;
             trackingGesture = true;
