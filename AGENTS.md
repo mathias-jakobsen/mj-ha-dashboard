@@ -52,8 +52,21 @@ All AI interactions, JavaScript modules, custom cards, workflows, and documentat
   - Source modules live cleanly in `src/cards/` and `src/strategy/` (no `?v=` query suffixes on ES imports).
   - Always keep `src/strategy/config/defaults.js` (`STRATEGY_VERSION`), `package.json` (`version`), and `dist/mj-ha-dashboard.js` aligned with the release tag.
   - GitHub Actions builds and verifies `dist/mj-ha-dashboard.js` via `esbuild` and publishes the GitHub release asset automatically on every `v*` tag (pre-release for `*-beta.*`, stable release otherwise).
+- **Changelog & HACS release notes standard (mandatory for every beta & stable release)**:
+  - Maintain `CHANGELOG.md` in the repository root as the single source of truth; `.github/workflows/release.yml` automatically extracts the matching version section via `scripts/extract_release_notes.py` and publishes it as the GitHub / HACS release notes (including a compare link to the previous tag).
+  - `scripts/release.py` enforces that `## [vX.Y.Z...] - YYYY-MM-DD` exists at the top of `CHANGELOG.md` before tagging or pushing.
+  - **Language & tone**: Always write `CHANGELOG.md` in clear, user-facing **English**, using **Sentence case** and **zero emojis**.
+  - **Section structure** (include only subsections that apply; never include empty headings):
+    - `### Added` — new cards, features, or integrations
+    - `### Improved` — layout, responsiveness, UX, visual polish, or workflow improvements
+    - `### Fixed` — bug fixes
+    - `### Breaking changes` — only when user YAML or behavior changes require manual action
+  - **Bullet format**: Start every bullet with a bold component or view prefix followed by what changed for the user (avoid internal variable names), e.g.:
+    - `- **Mini player:** Fixed the volume slider collapsing on touch screens and prioritized active passthrough soundbar volume for TVs.`
+  - **Stable releases**: Summarize all notable changes accumulated across preceding beta releases into one clean, cohesive entry for stable HACS users.
 - **Streamlined release script (standard workflow)**:
-  - Use `scripts/release.py` for all beta and stable releases. It automatically bumps both `package.json` and `src/strategy/config/defaults.js`, runs `npm run check` (including rebuilding `dist/mj-ha-dashboard.js`), commits, creates the annotated `v*` tag, and pushes `main` + tag so HACS picks up the update immediately.
+  - Always add the new version section to `CHANGELOG.md` first (preview the next version/tag with `python3 scripts/release.py beta --dry-run` if unsure), then run `scripts/release.py`.
+  - Use `scripts/release.py` for all beta and stable releases. It verifies the `CHANGELOG.md` entry, automatically bumps both `package.json` and `src/strategy/config/defaults.js`, runs `npm run check` (including rebuilding `dist/mj-ha-dashboard.js`), commits, creates the annotated `v*` tag, and pushes `main` + tag so HACS picks up the update and formatted release notes immediately.
   - **Default testing cadence for code changes**: After completing any user-requested code change under `src/` (unless the user explicitly asks to hold off), automatically publish a new beta pre-release so the user can update and test immediately in Home Assistant via HACS ("Show beta versions").
   - **Docs/rules-only changes**: For documentation or rule updates that do not change runtime code (e.g. `AGENTS.md`, `README.md`), commit and push directly to `main` without creating a release tag.
   - **Beta pre-release** (tested via HACS "Show beta versions"):

@@ -10,10 +10,13 @@ import shutil
 import subprocess
 import sys
 
+from extract_release_notes import extract_section
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKAGE_JSON_PATH = ROOT / "package.json"
 DEFAULTS_JS_PATH = ROOT / "src" / "strategy" / "config" / "defaults.js"
 DIST_BUNDLE_PATH = ROOT / "dist" / "mj-ha-dashboard.js"
+CHANGELOG_PATH = ROOT / "CHANGELOG.md"
 
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$")
 STRATEGY_VERSION_RE = re.compile(r'(export\s+const\s+STRATEGY_VERSION\s*=\s*")([^"]+)(";)')
@@ -138,6 +141,11 @@ def main() -> int:
         action="store_true",
         help="Allow releasing from a branch other than main.",
     )
+    parser.add_argument(
+        "--skip-changelog-check",
+        action="store_true",
+        help="Skip verifying that CHANGELOG.md contains an entry for the target version.",
+    )
     args = parser.parse_args()
 
     env = build_command_env()
@@ -160,9 +168,23 @@ def main() -> int:
     if existing_tag.returncode == 0:
         raise SystemExit(f"Tag {tag_name} already exists locally.")
 
+    changelog_body = None
+    if CHANGELOG_PATH.exists():
+        changelog_body, _ = extract_section(CHANGELOG_PATH.read_text(encoding="utf-8"), tag_name)
+
     if args.dry_run:
-        print(f"Dry run: {current_version} -> {next_version} (tag {tag_name}, branch {branch})")
+        changelog_status = "present" if changelog_body else "missing"
+        print(
+            f"Dry run: {current_version} -> {next_version} "
+            f"(tag {tag_name}, branch {branch}, CHANGELOG.md section: {changelog_status})"
+        )
         return 0
+
+    if not args.skip_changelog_check and not changelog_body:
+        raise SystemExit(
+            f"Missing changelog entry for [{tag_name}] in CHANGELOG.md. "
+            f"Add a '## [{tag_name}] - YYYY-MM-DD' section before releasing."
+        )
 
     if not shutil.which("npm", path=env["PATH"]) or not shutil.which("node", path=env["PATH"]):
         raise SystemExit("Node.js and npm are required to build dist/mj-ha-dashboard.js.")

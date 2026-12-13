@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to MJ Home Dashboard are documented in this file.
+
+The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
+
+## [v1.0.0-beta.6] - 2026-12-13
+
+### Improved
+- **TV media card & mini player:** Automatically reads configured app artwork (`entity_picture`) and friendly app names from sibling Android TV Remote entities on the same device or area, with resilient fallback to Material Design Icons whenever no valid image is available or an image fails to load.
+
+## [v1.0.0-beta.5] - 2026-12-13
+
+### Added
+- **Android TV apps:** Added built-in app name and icon mapping for common global, Nordic, Google TV, and Sony TV package IDs, with automatic lookup in sibling Android TV Remote entities and readable fallback humanization for unknown packages.
+- **Music player:** Added instant spinner and loading status feedback when pressing Play after a pause so speaker wake-up is immediately visible.
+
+### Fixed
+- **Mini player:** Fixed the volume slider collapsing to 0 px height inside the volume bar and prioritized active passthrough soundbar volume when controlling TVs.
+- **Mini player:** Prevented the pop-in animation from replaying during page navigation so enter and exit transitions only trigger when playback actually starts or stops.
+
+## [v1.0.0-beta.4] - 2026-12-13
+
+### Added
+- **Calendar tile:** Upgraded Home overview calendar discovery to Home Assistant's `calendar.get_events` service with smart same-day prioritization, dedicated "All day" labels, and "+N today" counts when timed and all-day events share the same day.
+- **Mini player:** Added smooth appear, exit, and speaker-group drawer animations, and included active TVs in `on` state with automatic soundbar passthrough deduplication and speaker grouping inheritance.
+
+### Improved
+- **TV media card:** Deduplicated repeated app and source labels and replaced the browser `<select>` with a compact, theme-native source popover menu.
+- **Blinds & Climate view:** Matched cover card width and 2-row height to thermostat and air purifier tiles on Climate, and locked the Blinds popup to a balanced 2-column grid on wider screens.
+- **Automations view:** Made "By area" with Floor and Area headings the default view while keeping quick filter chips for Recent, Running, and Off.
+
+## [v1.0.0-beta.3] - 2026-12-13
+
+### Added
+- **TV media card:** Introduced the first-party `custom:mj-media-player-card` for TVs, smart displays, and standalone players across Media, Room views, and the Active media popup — calm single-row layout with a power button when off, full playback, source picker, and volume controls when active.
+- **Floor grouping:** Added Floor headings in Home Assistant's registry order to Active lights, Blinds, and Security popups as well as the Devices, Batteries, Sensors, and Automations views.
+
+### Improved
+- **Responsive popups:** Added container-query column grids in `custom:mj-popup-card` so Active lights scales 2 -> 3 -> 4 columns, Cameras display side-by-side on wide screens, and Blinds and Security popups scale cleanly across phone, unfolded foldable, tablet, and desktop.
+- **Blinds card:** Added responsive container layouts so buttons no longer stretch across wide screens.
+- **Quick launcher:** Switched wide-screen launcher grids from `auto-fit` to `auto-fill` so single active tiles (such as Active lights on the Lights view) keep a compact card width.
+- **Energy view:** Removed the redundant "Electricity prices" heading above the energy price card when a custom price card renders its own header.
+
+## [v1.0.0-beta.2] - 2026-12-13
+
+### Improved
+- **Mini player:** Dismissed the speaker group popup automatically when clicking outside it, clicking the mini player bar, or pressing Escape, without triggering underlying dashboard cards.
+- **Release workflow:** Added local Node.js 22 and `esbuild` build verification plus `scripts/release.py` for one-command HACS beta and stable releases.
+
+## [v1.0.0-beta.1] - 2026-12-13
+
+### Added
+- **Initial HACS release:** Registry-driven Home Assistant Lovelace dashboard strategy (`custom:mj-home`) with zero third-party HACS dependencies, single-file `esbuild` bundle, full English and Danish localization, and first-party custom cards suite.
