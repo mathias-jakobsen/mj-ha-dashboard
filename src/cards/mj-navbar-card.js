@@ -1000,6 +1000,10 @@ function hasLoadedHassStates(hass) {
 const NavbarPortalManager = {
   portalEl: null,
   shadowRoot: null,
+  styleEl: null,
+  exitLayerEl: null,
+  mainLayerEl: null,
+  stylesInstalled: false,
   activeHosts: new Set(),
   currentHost: null,
   lastHass: null,
@@ -1026,10 +1030,9 @@ const NavbarPortalManager = {
   hadActiveMedia: false,
   wasOnMediaRoute: false,
   wasMediaPillVisible: false,
+  wasMediaFabVisible: false,
   wasGroupDrawerOpen: false,
   swipeAnimTimer: null,
-  exitAnimTimer: null,
-  drawerExitTimer: null,
   pausedExpiryTimer: null,
   pausedExpiryTargetAt: 0,
   unmountHideTimer: null,
@@ -1048,18 +1051,48 @@ const NavbarPortalManager = {
     writeStoredMediaMinimized(nextValue);
   },
 
+  spawnExitAnimation(sourceElement, exitClassName, classesToRemove = [], durationMs = 240) {
+    if (!sourceElement || !this.exitLayerEl) {
+      return;
+    }
+    const cloneElement = sourceElement.cloneNode(true);
+    cloneElement.removeAttribute("id");
+    cloneElement.querySelectorAll("[id]").forEach((childEl) => childEl.removeAttribute("id"));
+    if (Array.isArray(classesToRemove) && classesToRemove.length > 0) {
+      cloneElement.classList.remove(...classesToRemove);
+    }
+    cloneElement.classList.add(exitClassName);
+    cloneElement.setAttribute("aria-hidden", "true");
+    cloneElement.style.pointerEvents = "none";
+    this.exitLayerEl.appendChild(cloneElement);
+
+    let isRemoved = false;
+    const removeClone = () => {
+      if (isRemoved) {
+        return;
+      }
+      isRemoved = true;
+      cloneElement.remove();
+    };
+    cloneElement.addEventListener("animationend", removeClone, { once: true });
+    window.setTimeout(removeClone, durationMs + 70);
+  },
+
+  clearExitLayer(selector = null) {
+    if (!this.exitLayerEl) {
+      return;
+    }
+    if (selector) {
+      this.exitLayerEl.querySelectorAll(selector).forEach((el) => el.remove());
+      return;
+    }
+    this.exitLayerEl.replaceChildren();
+  },
+
   clearMediaTimers() {
     if (this.swipeAnimTimer !== null) {
       window.clearTimeout(this.swipeAnimTimer);
       this.swipeAnimTimer = null;
-    }
-    if (this.exitAnimTimer !== null) {
-      window.clearTimeout(this.exitAnimTimer);
-      this.exitAnimTimer = null;
-    }
-    if (this.drawerExitTimer !== null) {
-      window.clearTimeout(this.drawerExitTimer);
-      this.drawerExitTimer = null;
     }
     if (this.pausedExpiryTimer !== null) {
       window.clearTimeout(this.pausedExpiryTimer);
@@ -1180,16 +1213,8 @@ const NavbarPortalManager = {
     this.wasGroupDrawerOpen = false;
     const drawerEl = this.shadowRoot?.getElementById("media-group-drawer");
     if (drawerEl) {
-      drawerEl.removeAttribute("id");
-      drawerEl.classList.remove("drawer-pop-in");
-      drawerEl.classList.add("drawer-pop-out");
-      if (this.drawerExitTimer !== null) {
-        window.clearTimeout(this.drawerExitTimer);
-      }
-      this.drawerExitTimer = window.setTimeout(() => {
-        this.drawerExitTimer = null;
-        drawerEl.remove();
-      }, 195);
+      this.spawnExitAnimation(drawerEl, "drawer-pop-out", ["drawer-pop-in"], 175);
+      drawerEl.remove();
     }
     const groupBtnEl = this.shadowRoot?.getElementById("media-group-btn");
     if (groupBtnEl && !groupBtnEl.querySelector(".btn-mini-badge")) {
@@ -1204,6 +1229,15 @@ const NavbarPortalManager = {
       this.portalEl.id = "mj-navbar-portal";
       this.portalEl.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:5;";
       this.shadowRoot = this.portalEl.attachShadow({ mode: "open" });
+      this.shadowRoot.innerHTML = `
+        <style id="mj-navbar-styles"></style>
+        <div id="mj-navbar-exit-layer"></div>
+        <div id="mj-navbar-main-layer"></div>
+      `;
+      this.styleEl = this.shadowRoot.getElementById("mj-navbar-styles");
+      this.exitLayerEl = this.shadowRoot.getElementById("mj-navbar-exit-layer");
+      this.mainLayerEl = this.shadowRoot.getElementById("mj-navbar-main-layer");
+      this.stylesInstalled = false;
       document.body.appendChild(this.portalEl);
     }
     if (!this.listenersInstalled) {
@@ -1345,7 +1379,9 @@ const NavbarPortalManager = {
           this.hadActiveMedia = false;
           this.wasOnMediaRoute = false;
           this.wasMediaPillVisible = false;
+          this.wasMediaFabVisible = false;
           this.wasGroupDrawerOpen = false;
+          this.clearExitLayer();
           this.clearMediaTimers();
         }
       }, 140);
@@ -1414,6 +1450,10 @@ const NavbarPortalManager = {
       this.lastRenderSignature = "";
       this.volumeOpen = false;
       this.groupOpen = false;
+      this.wasMediaPillVisible = false;
+      this.wasMediaFabVisible = false;
+      this.wasGroupDrawerOpen = false;
+      this.clearExitLayer();
       this.clearMediaTimers();
       return;
     }
@@ -1619,12 +1659,13 @@ const NavbarPortalManager = {
     const prevHadActiveMedia = this.hadActiveMedia;
     const prevWasOnMediaRoute = this.wasOnMediaRoute;
     const wasMediaPillVisible = this.wasMediaPillVisible;
+    const wasMediaFabVisible = this.wasMediaFabVisible;
     const wasGroupDrawerOpen = this.wasGroupDrawerOpen;
-    const shouldAnimateExit =
-      wasMediaPillVisible &&
+    const isMediaExiting =
       !primaryPlayer &&
-      !this.mediaMinimized &&
       ((prevHadActiveMedia && !hasActiveMedia) || (!prevWasOnMediaRoute && isMediaRoute));
+    const shouldAnimatePillExit = wasMediaPillVisible && isMediaExiting;
+    const shouldAnimateFabExit = wasMediaFabVisible && isMediaExiting;
     const shouldAnimateAppear =
       (!prevHadActiveMedia && hasActiveMedia) ||
       (prevWasOnMediaRoute && !isMediaRoute && hasActiveMedia);
@@ -1632,47 +1673,36 @@ const NavbarPortalManager = {
       primaryPlayer && !this.mediaMinimized && this.groupOpen && primaryPlayer.canGroup
     );
 
-    let leavingPillHtml = "";
-    if (shouldAnimateExit) {
-      const existingPillEl = this.shadowRoot.getElementById("media-pill");
-      if (existingPillEl) {
-        const cloneEl = existingPillEl.cloneNode(true);
-        cloneEl.removeAttribute("id");
-        cloneEl.classList.remove(
-          "slide-in-right",
-          "slide-in-left",
-          "pill-expand-in",
-          "pill-appear-in"
-        );
-        cloneEl.classList.add("pill-exit-out");
-        cloneEl.setAttribute("aria-hidden", "true");
-        leavingPillHtml = cloneEl.outerHTML;
+    if (primaryPlayer) {
+      this.clearExitLayer(".pill-exit-out, .fab-exit-out");
+    } else {
+      if (shouldAnimatePillExit) {
+        const existingPillEl = this.shadowRoot.getElementById("media-pill");
+        if (existingPillEl) {
+          this.spawnExitAnimation(
+            existingPillEl,
+            "pill-exit-out",
+            ["slide-in-right", "slide-in-left", "pill-expand-in", "pill-appear-in"],
+            240
+          );
+        }
+      }
+      if (shouldAnimateFabExit) {
+        const existingFabEl = this.shadowRoot.getElementById("media-fab");
+        if (existingFabEl) {
+          this.spawnExitAnimation(existingFabEl, "fab-exit-out", ["fab-pop-in"], 220);
+        }
       }
     }
 
-    let leavingDrawerHtml = "";
     if (wasGroupDrawerOpen && !isGroupDrawerNowOpen) {
       const existingDrawerEl = this.shadowRoot.getElementById("media-group-drawer");
       if (existingDrawerEl) {
-        const drawerCloneEl = existingDrawerEl.cloneNode(true);
-        drawerCloneEl.removeAttribute("id");
-        drawerCloneEl.classList.remove("drawer-pop-in");
-        drawerCloneEl.classList.add("drawer-pop-out");
-        drawerCloneEl.setAttribute("aria-hidden", "true");
-        leavingDrawerHtml = drawerCloneEl.outerHTML;
+        this.spawnExitAnimation(existingDrawerEl, "drawer-pop-out", ["drawer-pop-in"], 175);
       }
     }
 
-    if (this.exitAnimTimer !== null) {
-      window.clearTimeout(this.exitAnimTimer);
-      this.exitAnimTimer = null;
-    }
-    if (this.drawerExitTimer !== null) {
-      window.clearTimeout(this.drawerExitTimer);
-      this.drawerExitTimer = null;
-    }
-
-    let mediaOverlayHtml = `${leavingDrawerHtml}${leavingPillHtml}`;
+    let mediaOverlayHtml = "";
     if (primaryPlayer) {
       const volumeIcon = primaryPlayer.isMuted
         ? "mdi:volume-off"
@@ -1803,7 +1833,6 @@ const NavbarPortalManager = {
 
         if (this.volumeOpen) {
           mediaOverlayHtml = `
-            ${leavingDrawerHtml}
             ${groupDrawerHtml}
             <div
               class="media-pill media-volume-open ${positionClass}"
@@ -1912,7 +1941,6 @@ const NavbarPortalManager = {
             </div>
           `;
           mediaOverlayHtml = `
-            ${leavingDrawerHtml}
             ${groupDrawerHtml}
             ${swipeHintHtml}
             <div
@@ -2019,8 +2047,8 @@ const NavbarPortalManager = {
       }
     }
 
-    this.shadowRoot.innerHTML = `
-      <style>
+    if (!this.stylesInstalled && this.styleEl) {
+      this.styleEl.textContent = `
         :host {
           all: initial;
           font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
@@ -2243,7 +2271,7 @@ const NavbarPortalManager = {
         }
         .media-pill.pill-exit-out {
           pointer-events: none;
-          animation: mjPillExitOut 185ms cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
+          animation: mjPillExitOut 240ms cubic-bezier(0.4, 0, 0.6, 1) forwards;
         }
         .media-group-drawer.drawer-pop-in {
           transform-origin: bottom center;
@@ -2267,12 +2295,12 @@ const NavbarPortalManager = {
           to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
         }
         @keyframes mjPillAppearIn {
-          from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.95); }
+          from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.95); }
           to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
         }
         @keyframes mjPillExitOut {
           from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-          to { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.95); }
+          to { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.95); }
         }
         @keyframes mjDrawerPopIn {
           from { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.94); }
@@ -2285,9 +2313,17 @@ const NavbarPortalManager = {
         .media-fab.fab-pop-in {
           animation: mjFabPopIn 280ms cubic-bezier(0.18, 0.95, 0.3, 1.15);
         }
+        .media-fab.fab-exit-out {
+          pointer-events: none;
+          animation: mjFabExitOut 220ms cubic-bezier(0.4, 0, 0.7, 0.2) forwards;
+        }
         @keyframes mjFabPopIn {
           from { opacity: 0; transform: scale(0.45) translateY(-10px); }
           to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        @keyframes mjFabExitOut {
+          from { opacity: 1; transform: scale(1) translateY(0); }
+          to { opacity: 0; transform: scale(0.45) translateY(12px); }
         }
         .group-peer-row.is-pending {
           border-color: rgba(76, 175, 80, 0.42);
@@ -2863,7 +2899,12 @@ const NavbarPortalManager = {
         .nav-btn.selected .nav-label {
           font-weight: 600;
         }
-      </style>
+      `;
+      this.stylesInstalled = true;
+    }
+
+    if (this.mainLayerEl) {
+      this.mainLayerEl.innerHTML = `
       ${mediaOverlayHtml}
       <nav class="nav-shell ${modeClass}" style="${positionInlineStyle}" aria-label="Dashboard navigation">
         ${evaluatedRoutes
@@ -2888,23 +2929,13 @@ const NavbarPortalManager = {
           .join("")}
       </nav>
     `;
+    }
 
     this.hadActiveMedia = hasActiveMedia;
     this.wasOnMediaRoute = isMediaRoute;
     this.wasMediaPillVisible = Boolean(primaryPlayer) && !this.mediaMinimized;
+    this.wasMediaFabVisible = Boolean(primaryPlayer) && this.mediaMinimized;
     this.wasGroupDrawerOpen = isGroupDrawerNowOpen;
-    if (leavingPillHtml) {
-      this.exitAnimTimer = window.setTimeout(() => {
-        this.exitAnimTimer = null;
-        this.shadowRoot?.querySelectorAll(".pill-exit-out").forEach((el) => el.remove());
-      }, 210);
-    }
-    if (leavingDrawerHtml) {
-      this.drawerExitTimer = window.setTimeout(() => {
-        this.drawerExitTimer = null;
-        this.shadowRoot?.querySelectorAll(".drawer-pop-out").forEach((el) => el.remove());
-      }, 195);
-    }
 
     this.syncPausedExpiryTimer(rawPlayingPlayers);
     this.syncProgressTicker(primaryPlayer);

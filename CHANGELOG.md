@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc14] - 2026-12-13
+
+### Improved
+- **Mini player exit animations:** Added a persistent Shadow DOM exit-animation layer so leaving animations play smoothly to completion without being cut short by view switches or Home Assistant updates, matching the expanded bar's reverse slide-down exit and adding a matching shrink-out exit animation for the minimized corner button when playback ends or when entering the Media view.
+
 ## [v1.0.0-rc13] - 2026-12-13
 
 ### Fixed
