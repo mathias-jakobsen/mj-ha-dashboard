@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc11] - 2026-12-13
+
+### Fixed
+- **Mini player Sonos soundbar TV-audio handoff:** Stopped caching playing snapshots for TV-audio passthrough soundbars and tracks recent TV-audio passthrough state across reloads, so a Sonos soundbar leaving TV audio into `idle` or `paused` 15–30 minutes after the TV turns off no longer re-appears as a phantom paused player.
+- **Mini player paused TV & pause-expiry persistence:** Suppresses same-area TV-audio passthrough soundbars once the TV's 3-minute pause grace expires, and persists pause timestamps in `localStorage` so expired paused players do not reappear after page reloads or transient `off`/`standby`/`unavailable` reconnects.
+
 ## [v1.0.0-rc10] - 2026-12-13
 
 ### Added

@@ -279,10 +279,151 @@ const MEDIA_FEATURE_STOP = 4096;
 const MEDIA_FEATURE_PLAY = 16384;
 const MEDIA_FEATURE_GROUPING = 524288;
 const PAUSED_GRACE_MS = 3 * 60 * 1000;
+const PAUSED_RECORD_TTL_MS = 24 * 60 * 60 * 1000;
+const TV_PASSTHROUGH_COOLDOWN_MS = 4 * 60 * 60 * 1000;
+const PAUSED_MEDIA_STORAGE_KEY = "mj_navbar_paused_media_v1";
+const TV_PASSTHROUGH_STORAGE_KEY = "mj_navbar_tv_passthrough_v1";
 
 const FAILED_ARTWORK_URLS = new Set();
-const RECENTLY_PAUSED_MAP = new Map();
 const RECENTLY_PLAYING_SNAPSHOTS = new Map();
+
+function loadStoredPausedMediaMap() {
+  const map = new Map();
+  try {
+    const raw = window.localStorage?.getItem(PAUSED_MEDIA_STORAGE_KEY);
+    if (!raw) {
+      return map;
+    }
+    const parsed = JSON.parse(raw);
+    const nowMs = Date.now();
+    if (parsed && typeof parsed === "object") {
+      for (const [entityId, record] of Object.entries(parsed)) {
+        const pausedSinceMs = Number(record?.pausedSinceMs || 0);
+        if (
+          Number.isFinite(pausedSinceMs) &&
+          pausedSinceMs > 0 &&
+          nowMs - pausedSinceMs <= PAUSED_RECORD_TTL_MS
+        ) {
+          map.set(entityId, {
+            pausedSinceMs,
+            mediaKey: String(record?.mediaKey || ""),
+          });
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read or parse errors.
+  }
+  return map;
+}
+
+function saveStoredPausedMediaMap(map) {
+  try {
+    const nowMs = Date.now();
+    const payload = {};
+    for (const [entityId, record] of map.entries()) {
+      if (record && nowMs - record.pausedSinceMs <= PAUSED_RECORD_TTL_MS) {
+        payload[entityId] = {
+          pausedSinceMs: record.pausedSinceMs,
+          mediaKey: record.mediaKey || "",
+        };
+      }
+    }
+    window.localStorage?.setItem(PAUSED_MEDIA_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+function loadStoredTvPassthroughMap() {
+  const map = new Map();
+  try {
+    const raw = window.localStorage?.getItem(TV_PASSTHROUGH_STORAGE_KEY);
+    if (!raw) {
+      return map;
+    }
+    const parsed = JSON.parse(raw);
+    const nowMs = Date.now();
+    if (parsed && typeof parsed === "object") {
+      for (const [entityId, seenAt] of Object.entries(parsed)) {
+        const seenAtMs = Number(seenAt || 0);
+        if (
+          Number.isFinite(seenAtMs) &&
+          seenAtMs > 0 &&
+          nowMs - seenAtMs <= TV_PASSTHROUGH_COOLDOWN_MS
+        ) {
+          map.set(entityId, seenAtMs);
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read or parse errors.
+  }
+  return map;
+}
+
+function saveStoredTvPassthroughMap(map) {
+  try {
+    const nowMs = Date.now();
+    const payload = {};
+    for (const [entityId, seenAtMs] of map.entries()) {
+      if (nowMs - seenAtMs <= TV_PASSTHROUGH_COOLDOWN_MS) {
+        payload[entityId] = seenAtMs;
+      }
+    }
+    window.localStorage?.setItem(TV_PASSTHROUGH_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+const RECENTLY_PAUSED_MAP = loadStoredPausedMediaMap();
+const TV_PASSTHROUGH_SEEN_MAP = loadStoredTvPassthroughMap();
+
+function setPausedMediaRecord(entityId, pausedSinceMs, mediaKey = "") {
+  const existing = RECENTLY_PAUSED_MAP.get(entityId);
+  if (existing && existing.pausedSinceMs === pausedSinceMs && existing.mediaKey === mediaKey) {
+    return;
+  }
+  RECENTLY_PAUSED_MAP.set(entityId, { pausedSinceMs, mediaKey });
+  saveStoredPausedMediaMap(RECENTLY_PAUSED_MAP);
+}
+
+function deletePausedMediaRecord(entityId) {
+  if (!RECENTLY_PAUSED_MAP.has(entityId)) {
+    return;
+  }
+  RECENTLY_PAUSED_MAP.delete(entityId);
+  saveStoredPausedMediaMap(RECENTLY_PAUSED_MAP);
+}
+
+function markTvPassthroughSeen(entityId, nowMs) {
+  const previousSeenAt = TV_PASSTHROUGH_SEEN_MAP.get(entityId) || 0;
+  TV_PASSTHROUGH_SEEN_MAP.set(entityId, nowMs);
+  if (!previousSeenAt || nowMs - previousSeenAt >= 60000) {
+    saveStoredTvPassthroughMap(TV_PASSTHROUGH_SEEN_MAP);
+  }
+}
+
+function clearTvPassthroughSeen(entityId) {
+  if (!TV_PASSTHROUGH_SEEN_MAP.has(entityId)) {
+    return;
+  }
+  TV_PASSTHROUGH_SEEN_MAP.delete(entityId);
+  saveStoredTvPassthroughMap(TV_PASSTHROUGH_SEEN_MAP);
+}
+
+function isRecentlySeenTvPassthrough(entityId, nowMs) {
+  const seenAtMs = TV_PASSTHROUGH_SEEN_MAP.get(entityId) || 0;
+  if (!seenAtMs) {
+    return false;
+  }
+  if (nowMs - seenAtMs > TV_PASSTHROUGH_COOLDOWN_MS) {
+    clearTvPassthroughSeen(entityId);
+    return false;
+  }
+  return true;
+}
 const TV_PASSTHROUGH_EXACT_RE =
   /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
 const TV_PASSTHROUGH_KEYWORD_RE = /\b(tv|e?arc|optical|hdmi|line[- ]?in)\b/i;
@@ -692,9 +833,6 @@ function discoverPlayingMedia(hass, config) {
     const isTvOn = isTv && rawState === "on";
     if (!isPlaying && !isBuffering && !isPausedState && !isIdleState && !isTvOn) {
       RECENTLY_PLAYING_SNAPSHOTS.delete(entityId);
-      if (rawState === "off" || rawState === "standby") {
-        RECENTLY_PAUSED_MAP.delete(entityId);
-      }
       continue;
     }
 
@@ -708,12 +846,41 @@ function discoverPlayingMedia(hass, config) {
       ? resolveTvAppPresentation(hass, entityId, rawMediaTitle)
       : null;
     const mediaTitle = tvPresentation?.name || rawMediaTitle;
+    const appName = attributes.app_name || "";
+    const rawMediaArtist = attributes.media_artist || attributes.media_series_title || "";
+    const mediaDuration = Number(attributes.media_duration || 0);
+    const isTvPassthrough =
+      !isTv &&
+      isTvAudioPassthrough({
+        isTv,
+        source: attributes.source || "",
+        mediaTitle,
+        appName,
+        mediaArtist: rawMediaArtist,
+        mediaDuration,
+      });
+
+    // Never keep playing snapshots for TV-audio passthrough soundbars, and remember that they were on TV audio
+    // so when Sonos/soundbar later leaves TV audio into idle/paused it does not ghost-appear in the mini player.
+    if (isTvPassthrough) {
+      RECENTLY_PLAYING_SNAPSHOTS.delete(entityId);
+      markTvPassthroughSeen(entityId, nowMs);
+    }
 
     let isPaused = isPausedState;
     let pausedExpiresAt = 0;
     if (isPausedState || isIdleState) {
-      // Never surface idle players unless they were actively observed playing/buffering in this session.
-      if (isIdleState && !cachedSnapshot && !RECENTLY_PAUSED_MAP.has(entityId)) {
+      // Suppress soundbars exiting TV-audio passthrough into idle/paused without ever playing real non-TV media.
+      if (!isTv && !cachedSnapshot && (isTvPassthrough || isRecentlySeenTvPassthrough(entityId, nowMs))) {
+        continue;
+      }
+      const existingPauseRecord = RECENTLY_PAUSED_MAP.get(entityId) || null;
+      const hasUnexpiredPauseRecord = Boolean(
+        existingPauseRecord && nowMs - existingPauseRecord.pausedSinceMs <= PAUSED_GRACE_MS
+      );
+      // Never surface idle players unless they were actively observed playing/buffering in this session
+      // or have an unexpired pause countdown from a recent playback session.
+      if (isIdleState && !cachedSnapshot && !hasUnexpiredPauseRecord) {
         continue;
       }
       if (!mediaTitle && !cachedSnapshot) {
@@ -722,7 +889,8 @@ function discoverPlayingMedia(hass, config) {
       const parsedLastChanged = stateObject.last_changed ? Date.parse(stateObject.last_changed) : 0;
       const validLastChangedMs =
         Number.isFinite(parsedLastChanged) && parsedLastChanged > 0 ? parsedLastChanged : 0;
-      let pausedSinceMs = RECENTLY_PAUSED_MAP.get(entityId) || 0;
+      const mediaKey = `${mediaTitle}|${rawMediaArtist}|${Math.round(Number(attributes.media_position || 0))}|${attributes.media_position_updated_at || ""}`;
+      let pausedSinceMs = existingPauseRecord?.pausedSinceMs || 0;
       if (!pausedSinceMs) {
         if (cachedSnapshot) {
           pausedSinceMs =
@@ -730,20 +898,24 @@ function discoverPlayingMedia(hass, config) {
               ? Math.min(nowMs, validLastChangedMs)
               : nowMs;
         } else {
-          const parsedDuration = Number(attributes.media_duration || 0);
           const parsedPosition = Number(attributes.media_position || 0);
           const parsedPosUpdated = attributes.media_position_updated_at
             ? Date.parse(attributes.media_position_updated_at)
             : 0;
-          if (
-            parsedDuration > 0 &&
-            Number.isFinite(parsedPosUpdated) &&
-            parsedPosUpdated > 0
-          ) {
-            const maxPossibleEndMs =
-              parsedPosUpdated + Math.max(0, parsedDuration - Math.max(0, parsedPosition)) * 1000 + 30000;
-            if (nowMs - maxPossibleEndMs > PAUSED_GRACE_MS) {
-              RECENTLY_PAUSED_MAP.set(entityId, maxPossibleEndMs);
+          if (Number.isFinite(parsedPosUpdated) && parsedPosUpdated > 0) {
+            if (mediaDuration > 0) {
+              const maxPossibleEndMs =
+                parsedPosUpdated + Math.max(0, mediaDuration - Math.max(0, parsedPosition)) * 1000 + 30000;
+              if (nowMs - maxPossibleEndMs > PAUSED_GRACE_MS) {
+                setPausedMediaRecord(entityId, maxPossibleEndMs, mediaKey);
+                RECENTLY_PLAYING_SNAPSHOTS.delete(entityId);
+                continue;
+              }
+            } else if (
+              nowMs - parsedPosUpdated > PAUSED_GRACE_MS &&
+              validLastChangedMs > parsedPosUpdated + 30000
+            ) {
+              setPausedMediaRecord(entityId, parsedPosUpdated, mediaKey);
               RECENTLY_PLAYING_SNAPSHOTS.delete(entityId);
               continue;
             }
@@ -751,29 +923,24 @@ function discoverPlayingMedia(hass, config) {
           pausedSinceMs = validLastChangedMs > 0 ? Math.min(nowMs, validLastChangedMs) : 0;
         }
         if (pausedSinceMs > 0) {
-          RECENTLY_PAUSED_MAP.set(entityId, pausedSinceMs);
+          setPausedMediaRecord(entityId, pausedSinceMs, mediaKey);
         }
       }
       if (!pausedSinceMs || nowMs - pausedSinceMs > PAUSED_GRACE_MS) {
         RECENTLY_PLAYING_SNAPSHOTS.delete(entityId);
         if (pausedSinceMs > 0) {
-          RECENTLY_PAUSED_MAP.set(entityId, pausedSinceMs);
+          setPausedMediaRecord(entityId, pausedSinceMs, mediaKey);
         }
         continue;
       }
       isPaused = true;
       pausedExpiresAt = pausedSinceMs + PAUSED_GRACE_MS;
-    } else if (isPlaying || isBuffering || isTvOn) {
-      RECENTLY_PAUSED_MAP.delete(entityId);
     }
 
     const platform = entityEntry?.platform || "";
     const friendlyName = attributes.friendly_name || entityId;
-    const appName = attributes.app_name || "";
     const mediaArtist =
-      attributes.media_artist ||
-      attributes.media_series_title ||
-      (isPaused && cachedSnapshot ? cachedSnapshot.mediaArtist : "");
+      rawMediaArtist || (isPaused && cachedSnapshot ? cachedSnapshot.mediaArtist : "");
     const rawPictureUrl =
       attributes.entity_picture_local ||
       attributes.entity_picture ||
@@ -786,20 +953,10 @@ function discoverPlayingMedia(hass, config) {
       !FAILED_ARTWORK_URLS.has(cleanPictureUrl)
         ? cleanPictureUrl
         : "";
-    if (isPlaying || isBuffering) {
-      RECENTLY_PLAYING_SNAPSHOTS.set(entityId, {
-        mediaTitle,
-        mediaArtist,
-        pictureUrl,
-        source: attributes.source || "",
-        lastActiveAt: nowMs,
-      });
-    }
     const isHdmiInput =
       isTv &&
       (/\bhdmi\b/i.test(String(mediaTitle)) || /\bhdmi\b/i.test(String(attributes.source || "")));
     const supportedFeatures = Number(attributes.supported_features || 0);
-    const mediaDuration = Number(attributes.media_duration || 0);
     const mediaPosition = Number(attributes.media_position || 0);
     const mediaPositionUpdatedAt = attributes.media_position_updated_at
       ? Date.parse(attributes.media_position_updated_at)
@@ -847,6 +1004,7 @@ function discoverPlayingMedia(hass, config) {
       platform,
       isTv,
       isTvOn,
+      isTvPassthrough,
       usePowerPrimary,
       appName,
       playerState: rawState,
@@ -898,7 +1056,7 @@ function discoverPlayingMedia(hass, config) {
 
   // Generic same-area TV + soundbar deduplication:
   // 1. Collapse a soundbar playing TV audio into the active TV (inheriting volume & speaker grouping).
-  // 2. Suppress phantom TV-audio passthrough on a soundbar when every TV in that area is off/standby.
+  // 2. Suppress phantom TV-audio passthrough on a soundbar whenever every TV in that area is off, standby, idle, or paused past grace.
   const activeTvByArea = new Map();
   for (const player of rawPlaying) {
     if (player.isTv && player.areaId && !hiddenFollowers.has(player.entityId)) {
@@ -907,13 +1065,12 @@ function discoverPlayingMedia(hass, config) {
       }
     }
   }
-  const awakeTvStates = new Set(["on", "playing", "paused", "buffering"]);
   const pairedSoundbarByTvId = new Map();
   for (const player of rawPlaying) {
     if (hiddenFollowers.has(player.entityId) || player.isTv || !player.areaId) {
       continue;
     }
-    if (!isTvAudioPassthrough(player)) {
+    if (!player.isTvPassthrough) {
       continue;
     }
     const matchingTv = activeTvByArea.get(player.areaId);
@@ -925,12 +1082,28 @@ function discoverPlayingMedia(hass, config) {
       continue;
     }
     const areaTvStates = tvStatesByArea.get(player.areaId);
-    if (
-      Array.isArray(areaTvStates) &&
-      areaTvStates.length > 0 &&
-      !areaTvStates.some((tvState) => awakeTvStates.has(tvState))
-    ) {
+    if (Array.isArray(areaTvStates) && areaTvStates.length > 0) {
       hiddenFollowers.add(player.entityId);
+    }
+  }
+
+  // Only record playing snapshots and clear pause/TV-passthrough history for genuinely active non-hidden players.
+  for (const player of rawPlaying) {
+    if (hiddenFollowers.has(player.entityId)) {
+      continue;
+    }
+    if ((player.isPlaying || player.isBuffering) && !player.isTvPassthrough) {
+      clearTvPassthroughSeen(player.entityId);
+      deletePausedMediaRecord(player.entityId);
+      RECENTLY_PLAYING_SNAPSHOTS.set(player.entityId, {
+        mediaTitle: player.mediaTitle,
+        mediaArtist: player.mediaArtist,
+        pictureUrl: player.pictureUrl,
+        source: player.source,
+        lastActiveAt: nowMs,
+      });
+    } else if (player.isTvOn) {
+      deletePausedMediaRecord(player.entityId);
     }
   }
 
@@ -3374,12 +3547,12 @@ const NavbarPortalManager = {
               return;
             }
             if (primaryPlayer.isPaused) {
-              RECENTLY_PAUSED_MAP.delete(primaryPlayer.entityId);
+              deletePausedMediaRecord(primaryPlayer.entityId);
               hass?.callService("media_player", primaryPlayer.playService, {
                 entity_id: primaryPlayer.entityId,
               });
             } else {
-              RECENTLY_PAUSED_MAP.set(primaryPlayer.entityId, Date.now());
+              setPausedMediaRecord(primaryPlayer.entityId, Date.now(), "");
               hass?.callService("media_player", primaryPlayer.pauseService, {
                 entity_id: primaryPlayer.entityId,
               });
