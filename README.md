@@ -66,8 +66,8 @@ strategy:
       outdoor_entities: [] # Optional extra outdoor sensor entity IDs
       outdoor_area_ids: [] # Optional area IDs treated as outdoor
     energy:
-      price_entity: null # Optional spot price sensor (e.g. Energi Data Service)
-      chart_card: null # Optional custom chart card (e.g. custom:mj-energy-price-card)
+      price_entity: null # Optional: auto-discovered from electricity price devices along with sibling thresholds, highlights, and cheapest window
+      chart_card: null # Optional: defaults automatically to custom:mj-energy-price-card when hourly/15-min price data is available
     vehicles:
       label: vehicle # Label used to auto-discover EV / vehicle devices
       items: []

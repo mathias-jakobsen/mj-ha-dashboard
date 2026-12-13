@@ -37,6 +37,7 @@ import {
   resolveFloorIcon,
   resolveWeatherEntity,
 } from "../helpers/registries.js";
+import { discoverEnergyPriceSetup } from "../helpers/energy.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { resolveHomeStaticWeatherEntity } from "../helpers/weather.js";
 
@@ -90,6 +91,7 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
     vehicles,
   } = context;
 
+  const energySetup = discoverEnergyPriceSetup(hass, options);
   const usePopups = isBubblePopupsEnabled(options);
   const items = [];
 
@@ -164,7 +166,8 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
       kind: "vehicles_attention",
       vehicles: vehicleAttentionSpecs,
       low_battery_threshold: Number(options?.home?.ev_low_battery_threshold ?? 35),
-      price_level_entity: options?.energy?.price_level_entity || null,
+      price_level_entity: energySetup.priceLevelEntity || null,
+      in_cheapest_window_entity: energySetup.inCheapestWindowEntity || null,
     });
 
     const weatherEntityId = resolveHomeStaticWeatherEntity(hass, options);
@@ -213,13 +216,14 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
     });
   }
 
-  const priceEntityId = options?.energy?.price_entity;
-  if (priceEntityId && hass?.states?.[priceEntityId]) {
+  if (energySetup.priceEntity && hass?.states?.[energySetup.priceEntity]) {
     items.push({
       kind: "energy_price",
-      entity: priceEntityId,
-      price_level_entity: options?.energy?.price_level_entity || null,
-      remaining_lowest_entity: options?.energy?.remaining_lowest_entity || null,
+      entity: energySetup.priceEntity,
+      price_level_entity: energySetup.priceLevelEntity || null,
+      remaining_lowest_entity: energySetup.remainingLowestEntity || null,
+      cheapest_window_entity: energySetup.cheapestWindowEntity || null,
+      in_cheapest_window_entity: energySetup.inCheapestWindowEntity || null,
       navigation_path: usePopups ? "#energy" : "energy",
       hold_navigation_path: "energy",
     });
@@ -395,7 +399,7 @@ export function generateHomeView(options, hass) {
   const overlayFooterSection = buildOverlayFooterSection(
     [
       buildNavbarCard(options, language, { hasEnergy, hasVehicles }),
-      buildEnergyPopup(options, language),
+      buildEnergyPopup(hass, options, language),
       buildActiveLightsPopup(hass, options, language, houseLightEntities),
       buildActiveMediaPopup(hass, options, language, houseMediaEntities),
       buildCoversPopup(hass, options, language, houseCoverEntities),

@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc07] - 2026-12-13
+
+### Added
+- **Zero-config electricity price discovery:** Automatically discovers electricity price devices across integrations (including Danish Energy Prices, Energi Data Service, Nordpool, Stromligning, Tibber, and EPEX Spot) and pairs sibling entities on the same Home Assistant device for price level, daily min/max highlights, cheapest continuous window, and editable low/medium/high threshold controls without manual YAML.
+- **Energy price breakdown:** Automatically displays a color-coded current price breakdown bar and component chips (spot price, grid tariff with charge owner, system and transmission tariffs, electricity tax, and surcharge, plus price area and VAT status) inside the interactive energy price card whenever breakdown attributes are present.
+- **Cheapest window live highlights:** Adds the cheapest continuous window to Energy daily highlights, highlights the planner bar with an "Active now" badge when the cheapest window is active, and surfaces live "Cheapest window now" status and EV cheap-power hints on the Home quick launcher.
+
+### Improved
+- **Energy price card standalone discovery and 15-minute resolution:** Automatically resolves sibling threshold numbers, price level, and cheapest window entities directly from the sensor's Home Assistant device even when used standalone, updates chart colors and threshold lines immediately when threshold sliders change, and scales x-axis hour labels and bar spacing cleanly for 15-minute (96/192-slot) price data.
+- **Weather card UV index and region labels:** Automatically pairs sibling UV index sensors on the same weather device (such as Dynamic Weather's UV index sensor) as a fallback when UV is not exposed as a weather entity attribute, and filters raw out-of-region codes from location subtitles.
+
 ## [v1.0.0-rc06] - 2026-12-13
 
 ### Fixed

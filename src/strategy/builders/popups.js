@@ -69,12 +69,12 @@ export function buildOverlayFooterSection(overlayCards, columnSpan = 3) {
 /**
  * Builds the #energy HA-style pop-up with clean "Full view" header action button and full chart body.
  */
-export function buildEnergyPopup(options, language) {
+export function buildEnergyPopup(hass, options, language) {
   if (!isBubblePopupsEnabled(options)) {
     return null;
   }
 
-  const chartCard = buildEnergyChartCard(options, { fullWidth: true });
+  const chartCard = buildEnergyChartCard(hass, options, { fullWidth: true });
   if (!chartCard) {
     return null;
   }

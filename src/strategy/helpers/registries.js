@@ -2,6 +2,7 @@
  * Home Assistant registry discovery, visibility filtering, area/floor grouping, and sorting helpers.
  */
 
+import { discoverEnergyPriceSetup } from "./energy.js";
 import { resolveUserDefaultWeatherEntity } from "./weather.js";
 
 const ALERT_BINARY_DEVICE_CLASSES = new Set([
@@ -1144,8 +1145,8 @@ export function getHouseEnergySensors(hass, options, excludedVehicleEntitySet = 
  * @returns {boolean} True when Energy view has content to display.
  */
 export function hasEnergyView(hass, options, excludedVehicleEntitySet = null) {
-  const priceEntity = options?.energy?.price_entity;
-  if (priceEntity && hass?.states?.[priceEntity]) {
+  const energySetup = discoverEnergyPriceSetup(hass, options);
+  if (energySetup.priceEntity) {
     return true;
   }
   return getHouseEnergySensors(hass, options, excludedVehicleEntitySet).length > 0;

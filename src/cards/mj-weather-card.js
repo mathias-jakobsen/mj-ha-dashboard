@@ -1956,6 +1956,22 @@ class MjWeatherCard extends HTMLElement {
       : [];
     const activeAlerts = activeLocation.activeAlerts || [];
     const locationContextLabel = resolveLocationContextLabel(this._hass, activeLocation);
+    let resolvedUvIndex = null;
+    if (attrs.uv_index != null && !Number.isNaN(Number(attrs.uv_index))) {
+      resolvedUvIndex = Number(attrs.uv_index);
+    } else if (activeLocation.uvEntityId && this._hass.states?.[activeLocation.uvEntityId]) {
+      const siblingUvRaw = this._hass.states[activeLocation.uvEntityId].state;
+      const siblingUvNum = Number(siblingUvRaw);
+      if (
+        siblingUvRaw !== "unavailable" &&
+        siblingUvRaw !== "unknown" &&
+        siblingUvRaw !== "" &&
+        !Number.isNaN(siblingUvNum) &&
+        Number.isFinite(siblingUvNum)
+      ) {
+        resolvedUvIndex = siblingUvNum;
+      }
+    }
 
     const signature = [
       language,
@@ -1970,7 +1986,7 @@ class MjWeatherCard extends HTMLElement {
       attrs.wind_bearing,
       attrs.pressure,
       attrs.cloud_coverage,
-      attrs.uv_index,
+      resolvedUvIndex,
       sunState?.state,
       Math.round(Number(sunState?.attributes?.elevation || 0) * 2),
       moonStateVal,
@@ -2171,15 +2187,18 @@ class MjWeatherCard extends HTMLElement {
           targetEntityId: weatherEntityId,
         });
       }
-      if (attrs.uv_index != null) {
-        const uvMeta = describeUvIndex(attrs.uv_index, language);
+      if (resolvedUvIndex != null) {
+        const uvMeta = describeUvIndex(resolvedUvIndex, language);
         metricTiles.push({
           label: translate("weather.uv", language),
-          value: Number(attrs.uv_index).toFixed(1),
+          value: resolvedUvIndex.toFixed(1),
           sub: uvMeta.label,
           icon: "mdi:sun-wireless-outline",
           color: uvMeta.color,
-          targetEntityId: findOutdoorSensorForClass("uv_index"),
+          targetEntityId:
+            activeLocation.uvEntityId ||
+            findOutdoorSensorForClass("uv_index") ||
+            weatherEntityId,
         });
       }
       if (attrs.visibility != null) {

@@ -40,7 +40,9 @@ const TRANSLATIONS = {
     "live.media_on": "On",
     "live.energy_price": "Electricity",
     "live.cheap_now": "Cheap now",
+    "live.cheapest_window_now": "Cheapest window now",
     "live.lowest_at": "Lowest {time}",
+    "live.cheapest_window_at": "Best {time}",
     "live.blinds": "Blinds",
     "live.blinds_count": "{count} blinds",
     "live.blinds_open_count": "{count} open",
@@ -126,7 +128,9 @@ const TRANSLATIONS = {
     "live.media_on": "Tændt",
     "live.energy_price": "Elpris",
     "live.cheap_now": "Billig nu",
+    "live.cheapest_window_now": "Billigste vindue nu",
     "live.lowest_at": "Billigst {time}",
+    "live.cheapest_window_at": "Bedst {time}",
     "live.blinds": "Gardiner",
     "live.blinds_count": "{count} gardiner",
     "live.blinds_open_count": "{count} åbne",
@@ -856,6 +860,16 @@ class MjQuickLauncherCard extends HTMLElement {
       const levelValue = levelEntityId
         ? String(hass.states[levelEntityId]?.state || "").toLowerCase()
         : "";
+      const inCheapestWindowEntityId = rawItem.in_cheapest_window_entity;
+      const cheapestWindowEntityId = rawItem.cheapest_window_entity;
+      const isInCheapestWindow =
+        Boolean(
+          inCheapestWindowEntityId && hass.states[inCheapestWindowEntityId]?.state === "on"
+        ) ||
+        Boolean(
+          cheapestWindowEntityId &&
+            hass.states[cheapestWindowEntityId]?.attributes?.is_active_now === true
+        );
 
       const levelVisuals = {
         low: { color: "green", icon: "mdi:leaf", isActive: true },
@@ -863,24 +877,42 @@ class MjQuickLauncherCard extends HTMLElement {
         high: { color: "red", icon: "mdi:flash-alert", isActive: true },
         extreme: { color: "purple", icon: "mdi:alert-octagon", isActive: true },
       };
-      const visual = levelVisuals[levelValue] || {
-        color: "primary",
-        icon: "mdi:flash",
-        isActive: false,
-      };
+      const visual = isInCheapestWindow
+        ? { color: "green", icon: "mdi:leaf", isActive: true }
+        : levelVisuals[levelValue] || {
+            color: "primary",
+            icon: "mdi:flash",
+            isActive: false,
+          };
 
       let subtitle = translate("live.energy_price", language);
-      if (levelValue === "low") {
+      if (isInCheapestWindow) {
+        subtitle = translate("live.cheapest_window_now", language);
+      } else if (levelValue === "low") {
         subtitle = translate("live.cheap_now", language);
-      } else if (rawItem.remaining_lowest_entity && hass.states[rawItem.remaining_lowest_entity]) {
-        const lowestWindowRaw = String(
-          hass.states[rawItem.remaining_lowest_entity]?.attributes?.time_window || ""
-        ).trim();
-        const timeMatch = lowestWindowRaw.match(/(\d{1,2}:\d{2})/);
-        if (timeMatch) {
-          subtitle = translate("live.lowest_at", language, {
-            time: timeMatch[1],
+      } else {
+        const cheapestWindowRaw =
+          cheapestWindowEntityId && hass.states[cheapestWindowEntityId]
+            ? String(hass.states[cheapestWindowEntityId]?.attributes?.time_window || "").trim()
+            : "";
+        const windowTimeMatch = cheapestWindowRaw.match(/(\d{1,2}:\d{2})/);
+        if (windowTimeMatch) {
+          subtitle = translate("live.cheapest_window_at", language, {
+            time: windowTimeMatch[1],
           });
+        } else if (
+          rawItem.remaining_lowest_entity &&
+          hass.states[rawItem.remaining_lowest_entity]
+        ) {
+          const lowestWindowRaw = String(
+            hass.states[rawItem.remaining_lowest_entity]?.attributes?.time_window || ""
+          ).trim();
+          const timeMatch = lowestWindowRaw.match(/(\d{1,2}:\d{2})/);
+          if (timeMatch) {
+            subtitle = translate("live.lowest_at", language, {
+              time: timeMatch[1],
+            });
+          }
         }
       }
 
@@ -1023,7 +1055,11 @@ class MjQuickLauncherCard extends HTMLElement {
       const priceLevelValue = rawItem.price_level_entity
         ? String(hass.states[rawItem.price_level_entity]?.state || "").toLowerCase()
         : "";
-      const isCheapPowerNow = priceLevelValue === "low";
+      const isInCheapestWindow = Boolean(
+        rawItem.in_cheapest_window_entity &&
+          hass.states[rawItem.in_cheapest_window_entity]?.state === "on"
+      );
+      const isCheapPowerNow = priceLevelValue === "low" || isInCheapestWindow;
       const nowMs = Date.now();
       const maxEtaHorizonMs = 6 * 60 * 60 * 1000;
       const attentionMatches = [];

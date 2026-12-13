@@ -16,6 +16,7 @@ import {
   supportsMediaPlayback,
   supportsMediaVolume,
 } from "../helpers/capabilities.js";
+import { discoverEnergyPriceSetup } from "../helpers/energy.js";
 import { getEntityDomain, getEntityRegistryEntry } from "../helpers/registries.js";
 
 const SENSOR_DEVICE_CLASS_COLORS = {
@@ -375,31 +376,68 @@ export function buildCameraCard(entityId) {
 }
 
 /**
- * Builds the configured energy price chart card (e.g. custom:mj-energy-price-card)
- * or falls back cleanly to a native sensor graph card when no custom card is configured.
+ * Builds the electricity price chart card (auto-selecting custom:mj-energy-price-card when
+ * multi-slot price arrays are present, honoring explicit options.energy.chart_card overrides,
+ * and falling back to a native sensor graph card for scalar-only price sensors).
  *
+ * @param {Object} hass - Home Assistant state object.
  * @param {Object} options - Merged strategy options.
  * @param {Object} [layoutOptions={}] - Optional fullWidth flag.
  * @returns {Object|null} Energy chart card config or null if no price entity exists.
  */
-export function buildEnergyChartCard(options, layoutOptions = {}) {
+export function buildEnergyChartCard(hass, options, layoutOptions = {}) {
   const energyOptions = options?.energy || {};
-  const priceEntity = energyOptions.price_entity;
+  const energySetup = discoverEnergyPriceSetup(hass, options);
+  const priceEntity = energySetup.priceEntity;
   if (!priceEntity) {
     return null;
   }
 
+  const autoWiredOptions = {};
+  if (energySetup.thresholds.low) {
+    autoWiredOptions.absolute_low_entity = energySetup.thresholds.low;
+  }
+  if (energySetup.thresholds.medium) {
+    autoWiredOptions.absolute_medium_entity = energySetup.thresholds.medium;
+  }
+  if (energySetup.thresholds.high) {
+    autoWiredOptions.absolute_high_entity = energySetup.thresholds.high;
+  }
+  if (energySetup.priceLevelEntity) {
+    autoWiredOptions.price_level_entity = energySetup.priceLevelEntity;
+  }
+  if (energySetup.cheapestWindowEntity) {
+    autoWiredOptions.cheapest_window_entity = energySetup.cheapestWindowEntity;
+  }
+  if (energySetup.inCheapestWindowEntity) {
+    autoWiredOptions.in_cheapest_window_entity = energySetup.inCheapestWindowEntity;
+  }
+
   const configuredChart = energyOptions.chart_card;
   if (configuredChart && configuredChart.type) {
+    const isFirstPartyChart = configuredChart.type === "custom:mj-energy-price-card";
     const chartConfig = {
       type: configuredChart.type,
       entity: priceEntity,
+      ...(isFirstPartyChart ? autoWiredOptions : {}),
       ...(configuredChart.options || {}),
     };
     if (layoutOptions.fullWidth) {
       chartConfig.grid_options = { columns: "full" };
     }
     return chartConfig;
+  }
+
+  if (energySetup.hasPriceSeries) {
+    const interactiveChartCard = {
+      type: "custom:mj-energy-price-card",
+      entity: priceEntity,
+      ...autoWiredOptions,
+    };
+    if (layoutOptions.fullWidth) {
+      interactiveChartCard.grid_options = { columns: "full" };
+    }
+    return interactiveChartCard;
   }
 
   const nativeGraphCard = {

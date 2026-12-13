@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.0.0-rc06";
+export const STRATEGY_VERSION = "1.0.0-rc07";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -51,6 +51,8 @@ export const DEFAULT_OPTIONS = {
     today_highest_entity: null,
     tomorrow_lowest_entity: null,
     tomorrow_highest_entity: null,
+    cheapest_window_entity: null,
+    in_cheapest_window_entity: null,
     threshold_entities: [],
     related_entities: [],
     chart_card: null,

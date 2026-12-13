@@ -54,6 +54,8 @@ export const TRANSLATIONS = {
 
     // Energy labels
     "energy.current_price": "Current price",
+    "energy.cheapest_window": "Cheapest window",
+    "energy.cheapest_window_now": "Cheapest window now",
     "energy.lowest_remaining_today": "Lowest remaining today",
     "energy.lowest_remaining_short": "Lowest left",
     "energy.lowest_today": "Lowest today",
@@ -215,6 +217,8 @@ export const TRANSLATIONS = {
 
     // Energy labels
     "energy.current_price": "Aktuel pris",
+    "energy.cheapest_window": "Billigste vindue",
+    "energy.cheapest_window_now": "Billigste vindue nu",
     "energy.lowest_remaining_today": "Laveste tilbage i dag",
     "energy.lowest_remaining_short": "Billigst",
     "energy.lowest_today": "Laveste i dag",

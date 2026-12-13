@@ -2,12 +2,19 @@
  * MJ Energy Price Card
  * Generic, native-look interactive electricity price chart and timeline card for Home Assistant.
  *
- * Compatible with Energi Data Service, Nordpool, Tibber, Stromligning, EPEX Spot, and any
- * sensor exposing raw_today/raw_tomorrow, today/tomorrow, or prices/data arrays.
- * Supports hybrid relative + absolute thresholds, Home Assistant visual UI editor (getConfigForm),
- * smooth touch/mouse scrubbing, full period highlighting, dynamic threshold lines, direct
- * min/max price labels, conditional extreme-peak legend, and per-device preference persistence.
+ * Compatible with Danish Energy Prices, Energi Data Service, Nordpool, Tibber, Stromligning,
+ * EPEX Spot, and any sensor exposing raw_today/raw_tomorrow, today/tomorrow, or prices/data arrays.
+ * Supports automatic device sibling discovery (thresholds, price level, cheapest window),
+ * current price breakdown, 15-minute and 60-minute resolution, hybrid relative + absolute
+ * thresholds, Home Assistant visual UI editor (getConfigForm), smooth touch/mouse scrubbing,
+ * full period highlighting, dynamic threshold lines, direct min/max price labels, conditional
+ * extreme-peak legend, and per-device preference persistence.
  */
+
+import {
+  discoverEnergyPriceSetup,
+  discoverEnergyPriceSiblings,
+} from "../strategy/helpers/energy.js";
 
 const TRANSLATIONS = {
   da: {
@@ -30,8 +37,17 @@ const TRANSLATIONS = {
     "kpi.average": "Gennemsnit",
     "planner.label": "Bedste tidspunkt",
     "planner.badge": "Bedste",
+    "planner.active_now": "Aktiv nu",
     "planner.average_prefix": "snit",
     "planner.no_window": "Ikke nok kommende timer",
+    "breakdown.title": "Prisopdeling nu",
+    "breakdown.spot": "Spotpris",
+    "breakdown.grid_tariff": "Nettarif",
+    "breakdown.system_transmission": "System & transmission",
+    "breakdown.electricity_tax": "Elafgift",
+    "breakdown.surcharge": "Tillæg",
+    "breakdown.vat_included": "Inkl. moms",
+    "breakdown.vat_excluded": "Ekskl. moms",
     "inspect.lowest_tag": "Dagens laveste",
     "inspect.highest_tag": "Dagens højeste",
     "inspect.best_window_tag": "Bedste vindue",
@@ -65,8 +81,17 @@ const TRANSLATIONS = {
     "kpi.average": "Average",
     "planner.label": "Best time window",
     "planner.badge": "Best",
+    "planner.active_now": "Active now",
     "planner.average_prefix": "avg",
     "planner.no_window": "Not enough upcoming hours",
+    "breakdown.title": "Current price breakdown",
+    "breakdown.spot": "Spot price",
+    "breakdown.grid_tariff": "Grid tariff",
+    "breakdown.system_transmission": "System & transmission",
+    "breakdown.electricity_tax": "Electricity tax",
+    "breakdown.surcharge": "Surcharge",
+    "breakdown.vat_included": "Incl. VAT",
+    "breakdown.vat_excluded": "Excl. VAT",
     "inspect.lowest_tag": "Daily lowest",
     "inspect.highest_tag": "Daily highest",
     "inspect.best_window_tag": "Best window",
@@ -102,9 +127,19 @@ const FORM_FIELD_LABELS = {
   show_extreme_labels: "Show min and max price labels on chart",
   show_kpis: "Show lowest and highest summary tiles",
   show_planner: "Show best time window planner",
+  show_breakdown: "Show current price breakdown (when available)",
   show_periods: "Show price period chips",
   show_legend: "Show color legend",
 };
+
+function escapeHtml(rawValue) {
+  return String(rawValue ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 function resolveLanguage(config, hass) {
   const configured =
@@ -183,6 +218,8 @@ class MjEnergyPriceCard extends HTMLElement {
     this._lockedSlotKey = null;
     this._selectedPeriodId = null;
     this._hasLoadedPreferences = false;
+    this._hasStoredWindowHours = false;
+    this._hasAppliedEntityDefaultWindow = false;
     this._lastStateSignature = null;
     this._renderContext = null;
     this._chartGeometry = null;
@@ -393,6 +430,10 @@ class MjEnergyPriceCard extends HTMLElement {
               selector: { boolean: {} },
             },
             {
+              name: "show_breakdown",
+              selector: { boolean: {} },
+            },
+            {
               name: "show_periods",
               selector: { boolean: {} },
             },
@@ -409,7 +450,9 @@ class MjEnergyPriceCard extends HTMLElement {
 
   static getStubConfig(hass, entities = []) {
     const states = hass?.states || {};
+    const discoveredSetup = discoverEnergyPriceSetup(hass);
     const candidateEntity =
+      discoveredSetup.priceEntity ||
       entities.find((entityId) => {
         if (!entityId.startsWith("sensor.")) {
           return false;
@@ -422,11 +465,11 @@ class MjEnergyPriceCard extends HTMLElement {
         );
       }) ||
       entities.find((entityId) =>
-        /^sensor\.(energi_data_service|nordpool|tibber|epex|stromligning)/.test(
+        /^sensor\.(danish_energy_prices|energi_data_service|nordpool|tibber|epex|stromligning)/.test(
           entityId
         )
       ) ||
-      "sensor.energi_data_service";
+      "sensor.danish_energy_prices_current_price";
 
     const stub = {
       entity: candidateEntity,
@@ -437,18 +480,35 @@ class MjEnergyPriceCard extends HTMLElement {
       show_extreme_labels: true,
       show_kpis: true,
       show_planner: true,
+      show_breakdown: true,
       show_periods: true,
       show_legend: true,
     };
 
-    if (states["input_number.energy_price_threshold_low"]) {
-      stub.absolute_low_entity = "input_number.energy_price_threshold_low";
+    const lowThresholdEntity =
+      discoveredSetup.thresholds.low ||
+      (states["input_number.energy_price_threshold_low"]
+        ? "input_number.energy_price_threshold_low"
+        : null);
+    const mediumThresholdEntity =
+      discoveredSetup.thresholds.medium ||
+      (states["input_number.energy_price_threshold_medium"]
+        ? "input_number.energy_price_threshold_medium"
+        : null);
+    const highThresholdEntity =
+      discoveredSetup.thresholds.high ||
+      (states["input_number.energy_price_threshold_high"]
+        ? "input_number.energy_price_threshold_high"
+        : null);
+
+    if (lowThresholdEntity) {
+      stub.absolute_low_entity = lowThresholdEntity;
     }
-    if (states["input_number.energy_price_threshold_medium"]) {
-      stub.absolute_medium_entity = "input_number.energy_price_threshold_medium";
+    if (mediumThresholdEntity) {
+      stub.absolute_medium_entity = mediumThresholdEntity;
     }
-    if (states["input_number.energy_price_threshold_high"]) {
-      stub.absolute_high_entity = "input_number.energy_price_threshold_high";
+    if (highThresholdEntity) {
+      stub.absolute_high_entity = highThresholdEntity;
     }
 
     return stub;
@@ -471,6 +531,9 @@ class MjEnergyPriceCard extends HTMLElement {
       default_window_hours: [1, 2, 3, 4].includes(Number(config.default_window_hours))
         ? Number(config.default_window_hours)
         : 2,
+      has_explicit_window_hours: [1, 2, 3, 4].includes(
+        Number(config.default_window_hours)
+      ),
       low_ratio:
         typeof config.low_ratio === "number" ? config.low_ratio : 0.25,
       high_ratio:
@@ -478,6 +541,9 @@ class MjEnergyPriceCard extends HTMLElement {
       absolute_low_entity: config.absolute_low_entity || "",
       absolute_medium_entity: config.absolute_medium_entity || "",
       absolute_high_entity: config.absolute_high_entity || "",
+      price_level_entity: config.price_level_entity || "",
+      cheapest_window_entity: config.cheapest_window_entity || "",
+      in_cheapest_window_entity: config.in_cheapest_window_entity || "",
       absolute_low_price:
         typeof config.absolute_low_price === "number"
           ? config.absolute_low_price
@@ -495,6 +561,7 @@ class MjEnergyPriceCard extends HTMLElement {
       show_extreme_labels: config.show_extreme_labels !== false,
       show_kpis: config.show_kpis !== false,
       show_planner: config.show_planner !== false,
+      show_breakdown: config.show_breakdown !== false,
       show_periods: config.show_periods !== false,
       show_legend: config.show_legend !== false,
     };
@@ -505,6 +572,8 @@ class MjEnergyPriceCard extends HTMLElement {
       this._viewMode = nextConfig.default_view;
       this._rangeMode = nextConfig.default_range;
       this._windowHours = nextConfig.default_window_hours;
+      this._hasStoredWindowHours = false;
+      this._hasAppliedEntityDefaultWindow = false;
       this._loadPreferences();
       this._hasLoadedPreferences = true;
     } else {
@@ -548,6 +617,7 @@ class MjEnergyPriceCard extends HTMLElement {
         }
         if ([1, 2, 3, 4].includes(Number(parsed.windowHours))) {
           this._windowHours = Number(parsed.windowHours);
+          this._hasStoredWindowHours = true;
         }
       }
     } catch (_err) {
@@ -590,37 +660,96 @@ class MjEnergyPriceCard extends HTMLElement {
     };
   }
 
+  _resolveLinkedEntities() {
+    const states = this._hass?.states || {};
+    const siblings = discoverEnergyPriceSiblings(this._hass, this._config?.entity);
+    const pickExisting = (configuredId, siblingId) => {
+      if (configuredId && states[configuredId]) {
+        return configuredId;
+      }
+      if (siblingId && states[siblingId]) {
+        return siblingId;
+      }
+      return "";
+    };
+    return {
+      lowEntity: pickExisting(
+        this._config?.absolute_low_entity,
+        siblings.thresholds.low
+      ),
+      mediumEntity: pickExisting(
+        this._config?.absolute_medium_entity,
+        siblings.thresholds.medium
+      ),
+      highEntity: pickExisting(
+        this._config?.absolute_high_entity,
+        siblings.thresholds.high
+      ),
+      priceLevelEntity: pickExisting(
+        this._config?.price_level_entity,
+        siblings.priceLevelEntity
+      ),
+      cheapestWindowEntity: pickExisting(
+        this._config?.cheapest_window_entity,
+        siblings.cheapestWindowEntity
+      ),
+      inCheapestWindowEntity: pickExisting(
+        this._config?.in_cheapest_window_entity,
+        siblings.inCheapestWindowEntity
+      ),
+    };
+  }
+
   _computeStateSignature() {
     if (!this._hass || !this._config.entity) {
       return "";
     }
     const entityState = this._hass.states[this._config.entity];
-    const lowState = this._config.absolute_low_entity
-      ? this._hass.states[this._config.absolute_low_entity]?.state
+    const attrs = entityState?.attributes || {};
+    const linked = this._resolveLinkedEntities();
+    const lowState = linked.lowEntity
+      ? this._hass.states[linked.lowEntity]?.state
       : "";
-    const mediumState = this._config.absolute_medium_entity
-      ? this._hass.states[this._config.absolute_medium_entity]?.state
+    const mediumState = linked.mediumEntity
+      ? this._hass.states[linked.mediumEntity]?.state
       : "";
-    const highState = this._config.absolute_high_entity
-      ? this._hass.states[this._config.absolute_high_entity]?.state
+    const highState = linked.highEntity
+      ? this._hass.states[linked.highEntity]?.state
+      : "";
+    const priceLevelState = linked.priceLevelEntity
+      ? this._hass.states[linked.priceLevelEntity]?.state
+      : "";
+    const inCheapestWindowState = linked.inCheapestWindowEntity
+      ? this._hass.states[linked.inCheapestWindowEntity]?.state
+      : "";
+    const cheapestWindowState = linked.cheapestWindowEntity
+      ? `${this._hass.states[linked.cheapestWindowEntity]?.state}:${this._hass.states[linked.cheapestWindowEntity]?.attributes?.time_window || ""}`
       : "";
     const currentMinuteBucket = Math.floor(Date.now() / 60000);
     return [
       entityState?.state,
       entityState?.last_updated,
-      entityState?.attributes?.tomorrow_valid,
+      attrs.tomorrow_valid,
+      attrs.spot_price,
+      attrs.grid_tariff,
+      attrs.system_tariff,
+      attrs.transmission_tariff,
+      attrs.electricity_tax,
+      attrs.supplier_surcharge,
       lowState,
       mediumState,
       highState,
+      priceLevelState,
+      inCheapestWindowState,
+      cheapestWindowState,
       this._hass.language,
       currentMinuteBucket,
     ].join("|");
   }
 
-  _resolveThreshold(entityKey, staticKey) {
-    const entityId = this._config[entityKey];
-    if (entityId && this._hass?.states?.[entityId]) {
-      const numericState = Number(this._hass.states[entityId].state);
+  _resolveThreshold(linkedEntityId, staticKey, levelAttrKey, priceLevelEntityId) {
+    if (linkedEntityId && this._hass?.states?.[linkedEntityId]) {
+      const numericState = Number(this._hass.states[linkedEntityId].state);
       if (!Number.isNaN(numericState) && Number.isFinite(numericState)) {
         return numericState;
       }
@@ -628,6 +757,18 @@ class MjEnergyPriceCard extends HTMLElement {
     const staticValue = this._config[staticKey];
     if (typeof staticValue === "number" && !Number.isNaN(staticValue)) {
       return staticValue;
+    }
+    if (priceLevelEntityId && levelAttrKey && this._hass?.states?.[priceLevelEntityId]) {
+      const attrValue = Number(
+        this._hass.states[priceLevelEntityId].attributes?.[levelAttrKey]
+      );
+      if (
+        this._hass.states[priceLevelEntityId].attributes?.[levelAttrKey] != null &&
+        !Number.isNaN(attrValue) &&
+        Number.isFinite(attrValue)
+      ) {
+        return attrValue;
+      }
     }
     return null;
   }
@@ -1115,8 +1256,17 @@ class MjEnergyPriceCard extends HTMLElement {
 
     const slotCount = visibleSlots.length;
     const slotWidth = plotWidth / Math.max(1, slotCount);
-    const barGap = slotCount > 36 ? 1.5 : slotCount > 24 ? 2.5 : 4;
-    const barWidth = Math.max(2, slotWidth - barGap);
+    const barGap =
+      slotCount > 96
+        ? 0.4
+        : slotCount > 48
+          ? 0.8
+          : slotCount > 36
+            ? 1.5
+            : slotCount > 24
+              ? 2.5
+              : 4;
+    const barWidth = Math.max(1.2, slotWidth - barGap);
 
     this._chartGeometry = {
       svgWidth,
@@ -1245,7 +1395,11 @@ class MjEnergyPriceCard extends HTMLElement {
     let nowLineMarkup = "";
     let selectedCenterX = null;
 
-    const labelStep = slotCount > 40 ? 6 : slotCount > 24 ? 4 : 3;
+    const totalHours = visibleSlots.reduce(
+      (sum, slot) => sum + (slot.intervalMinutes || 60) / 60,
+      0
+    );
+    const labelStep = totalHours > 36 ? 6 : totalHours > 24 ? 4 : 3;
     const hasSelectedPeriod = Boolean(
       selectedPeriodKeys && selectedPeriodKeys.size
     );
@@ -1658,6 +1812,141 @@ class MjEnergyPriceCard extends HTMLElement {
     }
   }
 
+  _renderPriceBreakdown(attributes, language, currencySuffix) {
+    if (!this._config.show_breakdown || !attributes || typeof attributes !== "object") {
+      return "";
+    }
+
+    const toFiniteNumber = (rawValue) => {
+      if (rawValue === null || rawValue === undefined || rawValue === "") {
+        return null;
+      }
+      const parsed = Number(rawValue);
+      return Number.isNaN(parsed) || !Number.isFinite(parsed) ? null : parsed;
+    };
+
+    const spotPrice = toFiniteNumber(attributes.spot_price);
+    const gridTariff = toFiniteNumber(attributes.grid_tariff);
+    const systemTariff = toFiniteNumber(attributes.system_tariff);
+    const transmissionTariff = toFiniteNumber(attributes.transmission_tariff);
+    const electricityTax = toFiniteNumber(attributes.electricity_tax);
+    const supplierSurcharge = toFiniteNumber(attributes.supplier_surcharge);
+
+    const hasSystemOrTransmission =
+      systemTariff !== null || transmissionTariff !== null;
+    const combinedSystemTransmission = hasSystemOrTransmission
+      ? (systemTariff || 0) + (transmissionTariff || 0)
+      : null;
+
+    const chargeOwner = String(attributes.charge_owner || "").trim();
+    const gridTariffLabel = chargeOwner
+      ? `${translate("breakdown.grid_tariff", language)} (${chargeOwner})`
+      : translate("breakdown.grid_tariff", language);
+
+    const components = [];
+    if (spotPrice !== null) {
+      components.push({
+        label: translate("breakdown.spot", language),
+        value: spotPrice,
+        color: spotPrice < 0 ? "var(--energy-tier-low, var(--success-color, #43a047))" : "var(--primary-color)",
+      });
+    }
+    if (gridTariff !== null && Math.abs(gridTariff) > 0.0001) {
+      components.push({
+        label: gridTariffLabel,
+        value: gridTariff,
+        color: "#009688",
+      });
+    }
+    if (
+      combinedSystemTransmission !== null &&
+      Math.abs(combinedSystemTransmission) > 0.0001
+    ) {
+      components.push({
+        label: translate("breakdown.system_transmission", language),
+        value: combinedSystemTransmission,
+        color: "#7e57c2",
+      });
+    }
+    if (electricityTax !== null && Math.abs(electricityTax) > 0.0001) {
+      components.push({
+        label: translate("breakdown.electricity_tax", language),
+        value: electricityTax,
+        color: "#fb8c00",
+      });
+    }
+    if (supplierSurcharge !== null && Math.abs(supplierSurcharge) > 0.0001) {
+      components.push({
+        label: translate("breakdown.surcharge", language),
+        value: supplierSurcharge,
+        color: "#78909c",
+      });
+    }
+
+    if (components.length < 2) {
+      return "";
+    }
+
+    const positiveTotal = components.reduce(
+      (sum, item) => sum + Math.max(0, item.value),
+      0
+    );
+    const segmentsHtml =
+      positiveTotal > 0
+        ? components
+            .filter((item) => item.value > 0)
+            .map((item) => {
+              const widthPercent = (item.value / positiveTotal) * 100;
+              return `
+                <div
+                  class="breakdown-segment"
+                  style="width: ${widthPercent.toFixed(2)}%; background-color: ${item.color};"
+                  title="${escapeHtml(item.label)}: ${formatPriceValue(item.value, language, this._hass)} ${escapeHtml(currencySuffix)}"
+                ></div>
+              `;
+            })
+            .join("")
+        : "";
+
+    const metaParts = [];
+    if (attributes.price_area) {
+      metaParts.push(escapeHtml(attributes.price_area));
+    }
+    if (typeof attributes.vat_included === "boolean") {
+      metaParts.push(
+        translate(
+          attributes.vat_included
+            ? "breakdown.vat_included"
+            : "breakdown.vat_excluded",
+          language
+        )
+      );
+    }
+
+    return `
+      <div class="breakdown-card">
+        <div class="breakdown-header">
+          <span class="breakdown-title">${translate("breakdown.title", language)}</span>
+          ${metaParts.length ? `<span class="breakdown-meta">${metaParts.join(" · ")}</span>` : ""}
+        </div>
+        ${segmentsHtml ? `<div class="breakdown-bar">${segmentsHtml}</div>` : ""}
+        <div class="breakdown-items">
+          ${components
+            .map(
+              (item) => `
+            <span class="breakdown-item">
+              <span class="breakdown-dot" style="background-color: ${item.color};"></span>
+              <span class="breakdown-label">${escapeHtml(item.label)}</span>
+              <span class="breakdown-val ${item.value < 0 ? "is-negative" : ""}">${formatPriceValue(item.value, language, this._hass)}</span>
+            </span>
+          `
+            )
+            .join("")}
+        </div>
+      </div>
+    `;
+  }
+
   _renderInternal() {
     if (!this.shadowRoot || !this._hass) {
       return;
@@ -1694,20 +1983,49 @@ class MjEnergyPriceCard extends HTMLElement {
     }
 
     const attributes = entityState.attributes || {};
+    const linkedEntities = this._resolveLinkedEntities();
     const currencySuffix =
       this._config.currency_suffix ||
       attributes.unit_of_measurement ||
       translate("unit.currency_per_kwh", language);
 
+    // Sync initial planner window duration with a sibling cheapest_window sensor when user has not set one.
+    if (
+      !this._hasStoredWindowHours &&
+      !this._hasAppliedEntityDefaultWindow &&
+      !this._config.has_explicit_window_hours &&
+      linkedEntities.cheapestWindowEntity
+    ) {
+      const entityDuration = Math.round(
+        Number(
+          this._hass.states[linkedEntities.cheapestWindowEntity]?.attributes
+            ?.duration_hours
+        )
+      );
+      if ([1, 2, 3, 4].includes(entityDuration)) {
+        this._windowHours = entityDuration;
+        this._hasAppliedEntityDefaultWindow = true;
+      }
+    }
+
     const thresholds = {
-      low: this._resolveThreshold("absolute_low_entity", "absolute_low_price"),
+      low: this._resolveThreshold(
+        linkedEntities.lowEntity,
+        "absolute_low_price",
+        "low_threshold",
+        linkedEntities.priceLevelEntity
+      ),
       medium: this._resolveThreshold(
-        "absolute_medium_entity",
-        "absolute_medium_price"
+        linkedEntities.mediumEntity,
+        "absolute_medium_price",
+        "medium_threshold",
+        linkedEntities.priceLevelEntity
       ),
       high: this._resolveThreshold(
-        "absolute_high_entity",
-        "absolute_high_price"
+        linkedEntities.highEntity,
+        "absolute_high_price",
+        "high_threshold",
+        linkedEntities.priceLevelEntity
       ),
     };
 
@@ -1821,7 +2139,18 @@ class MjEnergyPriceCard extends HTMLElement {
     const displayCurrentPrice = Number.isNaN(currentPriceValue)
       ? currentSlot?.price
       : currentPriceValue;
-    const currentTier = currentSlot ? currentSlot.tier : "medium";
+    const linkedPriceLevelState = linkedEntities.priceLevelEntity
+      ? String(
+          this._hass.states[linkedEntities.priceLevelEntity]?.state || ""
+        ).toLowerCase()
+      : "";
+    const currentTier = ["low", "medium", "high", "extreme"].includes(
+      linkedPriceLevelState
+    )
+      ? linkedPriceLevelState
+      : currentSlot
+        ? currentSlot.tier
+        : "medium";
 
     const rangeMinSlot = visibleSlots.length
       ? visibleSlots.reduce(
@@ -1986,13 +2315,38 @@ class MjEnergyPriceCard extends HTMLElement {
       `
       : "";
 
+    const linkedWindowDuration = linkedEntities.cheapestWindowEntity
+      ? Math.round(
+          Number(
+            this._hass.states[linkedEntities.cheapestWindowEntity]?.attributes
+              ?.duration_hours
+          )
+        )
+      : null;
+    const isLinkedWindowActiveNow =
+      Boolean(
+        linkedEntities.inCheapestWindowEntity &&
+          this._hass.states[linkedEntities.inCheapestWindowEntity]?.state === "on"
+      ) &&
+      (!linkedWindowDuration || linkedWindowDuration === this._windowHours);
+    const isComputedBestWindowNow = Boolean(
+      bestWindow && currentSlot && bestWindow.keys?.has(currentSlot.key)
+    );
+    const isBestWindowActiveNow =
+      isLinkedWindowActiveNow || isComputedBestWindowNow;
+
     const plannerHtml = this._config.show_planner
       ? `
-        <div class="planner-bar ${this._selectedPeriodId === "best_window" ? "active" : ""}">
+        <div class="planner-bar ${this._selectedPeriodId === "best_window" ? "active" : ""} ${isBestWindowActiveNow ? "is-live-now" : ""}">
           <div class="planner-left">
             <div class="planner-title">
-              <ha-icon icon="mdi:washing-machine"></ha-icon>
+              <ha-icon icon="${isBestWindowActiveNow ? "mdi:leaf" : "mdi:washing-machine"}"></ha-icon>
               <span>${translate("planner.label", language)}</span>
+              ${
+                isBestWindowActiveNow
+                  ? `<span class="planner-active-badge">${translate("planner.active_now", language)}</span>`
+                  : ""
+              }
             </div>
             <button type="button" class="planner-result" ${bestWindow ? 'data-period-id="best_window"' : "disabled"}>
               ${
@@ -2016,6 +2370,12 @@ class MjEnergyPriceCard extends HTMLElement {
         </div>
       `
       : "";
+
+    const breakdownHtml = this._renderPriceBreakdown(
+      attributes,
+      language,
+      currencySuffix
+    );
 
     const periodsHtml =
       this._config.show_periods && upcomingPeriods.length
@@ -2136,6 +2496,7 @@ class MjEnergyPriceCard extends HTMLElement {
           ${visualizationHtml}
           ${kpisHtml}
           ${plannerHtml}
+          ${breakdownHtml}
           ${periodsHtml}
           ${legendHtml}
         </div>
@@ -2691,6 +3052,91 @@ class MjEnergyPriceCard extends HTMLElement {
         .planner-bar.active {
           border-color: var(--primary-color);
           background: color-mix(in srgb, var(--primary-color) 15%, transparent);
+        }
+        .planner-bar.is-live-now {
+          border-color: color-mix(in srgb, var(--energy-tier-low) 45%, var(--divider-color, transparent));
+          background: color-mix(in srgb, var(--energy-tier-low) 10%, transparent);
+        }
+        .planner-bar.is-live-now .planner-title {
+          color: var(--energy-tier-low);
+        }
+        .planner-active-badge {
+          display: inline-flex;
+          align-items: center;
+          padding: 1px 7px;
+          border-radius: 999px;
+          font-size: 10.5px;
+          font-weight: 600;
+          background: color-mix(in srgb, var(--energy-tier-low) 18%, transparent);
+          color: var(--energy-tier-low);
+        }
+        .breakdown-card {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          padding: 10px 12px;
+          border-radius: 12px;
+          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
+          background: var(--secondary-background-color, rgba(127, 127, 127, 0.05));
+        }
+        .breakdown-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+        .breakdown-title {
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--secondary-text-color);
+        }
+        .breakdown-meta {
+          font-size: 11px;
+          color: var(--secondary-text-color);
+        }
+        .breakdown-bar {
+          display: flex;
+          width: 100%;
+          height: 8px;
+          border-radius: 999px;
+          overflow: hidden;
+          gap: 2px;
+          background: color-mix(in srgb, var(--divider-color, rgba(127, 127, 127, 0.25)) 60%, transparent);
+        }
+        .breakdown-segment {
+          height: 100%;
+          min-width: 3px;
+          border-radius: 2px;
+        }
+        .breakdown-items {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px 12px;
+          font-size: 11.5px;
+          color: var(--secondary-text-color);
+        }
+        .breakdown-item {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+        }
+        .breakdown-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          flex-shrink: 0;
+        }
+        .breakdown-label {
+          color: var(--secondary-text-color);
+        }
+        .breakdown-val {
+          font-weight: 600;
+          color: var(--primary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        .breakdown-val.is-negative {
+          color: var(--energy-tier-low);
         }
         .planner-left {
           display: flex;

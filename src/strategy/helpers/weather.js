@@ -681,10 +681,12 @@ export function resolveLocationContextLabel(hass, location) {
     }
   }
   const regionName = String(location.regionName || "").trim();
+  const regionNameLower = regionName.toLowerCase();
   if (
     regionName &&
-    !parts.some((part) => part.toLowerCase() === regionName.toLowerCase()) &&
-    regionName.toLowerCase() !== String(location.name || "").toLowerCase()
+    !["outside_denmark", "unknown", "unavailable", "none"].includes(regionNameLower) &&
+    !parts.some((part) => part.toLowerCase() === regionNameLower) &&
+    regionNameLower !== String(location.name || "").toLowerCase()
   ) {
     parts.push(regionName);
   }
@@ -841,6 +843,7 @@ export function discoverWeatherLocations(hass, config = {}) {
       regionName,
       latitude,
       longitude,
+      uvEntityId: null,
       alertEntityIds: [],
       activeAlerts: [],
       highestAlertLevel: "none",
@@ -941,6 +944,34 @@ export function discoverWeatherLocations(hass, config = {}) {
   for (const loc of rawLocations) {
     if (loc.deviceId && !locationByDeviceId.has(loc.deviceId)) {
       locationByDeviceId.set(loc.deviceId, loc);
+    }
+  }
+
+  // Pair sibling UV index sensor on the same weather device (e.g. dynamic_weather sensor.<slug>_uv_index).
+  if (locationByDeviceId.size > 0 && hass.entities) {
+    for (const [entityId, entityEntry] of Object.entries(hass.entities)) {
+      if (!entityId.startsWith("sensor.") || !entityEntry?.device_id) {
+        continue;
+      }
+      const ownerLocation = locationByDeviceId.get(entityEntry.device_id);
+      if (!ownerLocation || ownerLocation.uvEntityId) {
+        continue;
+      }
+      if (!isEntityAllowed(hass, entityId, excludedEntities, excludedLabels)) {
+        continue;
+      }
+      const stateObj = hass.states?.[entityId];
+      const translationKeyLower = String(entityEntry.translation_key || "").toLowerCase();
+      const idLower = entityId.toLowerCase();
+      const unitLower = String(stateObj?.attributes?.unit_of_measurement || "").toLowerCase();
+      const isUvSensor =
+        translationKeyLower === "uv_index" ||
+        idLower.endsWith("_uv_index") ||
+        idLower.includes("uv_index") ||
+        unitLower === "uv index";
+      if (isUvSensor) {
+        ownerLocation.uvEntityId = entityId;
+      }
     }
   }
   const alertsByDeviceId = new Map();
