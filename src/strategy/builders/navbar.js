@@ -8,7 +8,7 @@ import { t } from "../config/translations.js";
 
 export function buildNavbarCard(options, language, featureFlags = {}) {
   const navigationOptions = options?.navigation || {};
-  if (navigationOptions.use_navbar_card === false) {
+  if (navigationOptions.use_navbar === false) {
     return null;
   }
 
@@ -95,7 +95,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
     mobile_show_labels: navigationOptions.mobile_show_labels !== false,
     show_media_player: navigationOptions.show_media_player !== false,
     media_require_area: navigationOptions.media_require_area === true,
-    media_popup_hash: navigationOptions.use_bubble_popups !== false ? "#active-media" : "",
+    media_popup_hash: navigationOptions.use_popups !== false ? "#active-media" : "",
     excluded_entities: options?.exclusions?.entities || [],
     excluded_devices: options?.exclusions?.devices || [],
     excluded_areas: options?.exclusions?.areas || [],

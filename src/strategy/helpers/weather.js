@@ -730,7 +730,7 @@ export function discoverWeatherLocations(hass, config = {}) {
     config?.vehicle_label || config?.vehicles?.label || "vehicle"
   ).toLowerCase();
   const configuredHomeEntity =
-    config?.home_weather_entity || config?.home?.weather_entity || config?.entity || null;
+    config?.home_weather_entity || config?.weather?.entity || config?.entity || null;
   const configuredLocations = normalizeConfiguredLocations(
     config?.locations || config?.weather?.locations || []
   );

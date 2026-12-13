@@ -32,8 +32,8 @@ import {
   stateCondition,
 } from "../helpers/visibility.js";
 
-export function isBubblePopupsEnabled(options) {
-  return options?.navigation?.use_bubble_popups !== false;
+export function isPopupsEnabled(options) {
+  return options?.navigation?.use_popups !== false;
 }
 
 function buildNativeStylePopup(hash, title, icon, contentCards, popupOptions = {}) {
@@ -70,7 +70,7 @@ export function buildOverlayFooterSection(overlayCards, columnSpan = 3) {
  * Builds the #energy HA-style pop-up with clean "Full view" header action button and full chart body.
  */
 export function buildEnergyPopup(hass, options, language) {
-  if (!isBubblePopupsEnabled(options)) {
+  if (!isPopupsEnabled(options)) {
     return null;
   }
 
@@ -115,7 +115,7 @@ export function buildActiveLightsPopup(
   popupOptions = {}
 ) {
   if (
-    !isBubblePopupsEnabled(options) ||
+    !isPopupsEnabled(options) ||
     !Array.isArray(houseLightEntities) ||
     houseLightEntities.length === 0
   ) {
@@ -123,7 +123,7 @@ export function buildActiveLightsPopup(
   }
 
   const includeFullViewButton = popupOptions.includeFullViewButton !== false;
-  const masterLightEntity = options?.home?.all_lights_entity;
+  const masterLightEntity = options?.lighting?.all_lights_entity;
   const turnOffTarget =
     masterLightEntity && hass?.states?.[masterLightEntity]
       ? masterLightEntity
@@ -273,7 +273,7 @@ export function buildActiveLightsPopup(
  */
 export function buildActiveMediaPopup(hass, options, language, houseMediaEntities) {
   if (
-    !isBubblePopupsEnabled(options) ||
+    !isPopupsEnabled(options) ||
     !Array.isArray(houseMediaEntities) ||
     houseMediaEntities.length === 0
   ) {
@@ -359,7 +359,7 @@ export function buildActiveMediaPopup(hass, options, language, houseMediaEntitie
  */
 export function buildCoversPopup(hass, options, language, houseCoverEntities) {
   if (
-    !isBubblePopupsEnabled(options) ||
+    !isPopupsEnabled(options) ||
     !Array.isArray(houseCoverEntities) ||
     houseCoverEntities.length === 0
   ) {
@@ -480,7 +480,7 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
  */
 export function buildCamerasPopup(hass, options, language, houseCameraEntities) {
   if (
-    !isBubblePopupsEnabled(options) ||
+    !isPopupsEnabled(options) ||
     !Array.isArray(houseCameraEntities) ||
     houseCameraEntities.length === 0
   ) {
@@ -601,7 +601,7 @@ export function buildCamerasPopup(hass, options, language, houseCameraEntities) 
  * which vehicle to preheat on cold mornings without guessing.
  */
 export function buildVehiclePreheatPopup(hass, options, language, vehicles) {
-  if (options?.navigation?.use_bubble_popups === false || !Array.isArray(vehicles)) {
+  if (!isPopupsEnabled(options) || !Array.isArray(vehicles)) {
     return null;
   }
 
@@ -674,7 +674,7 @@ export function buildVehiclePreheatPopup(hass, options, language, vehicles) {
 }
 
 export function buildHouseModePopup(hass, options, language) {
-  if (!isBubblePopupsEnabled(options)) {
+  if (!isPopupsEnabled(options)) {
     return null;
   }
 
@@ -719,7 +719,7 @@ export function buildHouseModePopup(hass, options, language) {
 }
 
 export function buildRoomDevicesPopup(hass, areaEntry, areaDevices, options, language) {
-  if (!isBubblePopupsEnabled(options)) {
+  if (!isPopupsEnabled(options)) {
     return null;
   }
 
@@ -845,7 +845,7 @@ function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activ
  */
 export function buildSecurityPerimeterPopup(hass, options, language, perimeterSafetyIds) {
   if (
-    !isBubblePopupsEnabled(options) ||
+    !isPopupsEnabled(options) ||
     !Array.isArray(perimeterSafetyIds) ||
     perimeterSafetyIds.length === 0
   ) {
@@ -891,7 +891,7 @@ export function buildSecurityPerimeterPopup(hass, options, language, perimeterSa
  */
 export function buildSecurityActivityPopup(hass, options, language, activitySensorIds) {
   if (
-    !isBubblePopupsEnabled(options) ||
+    !isPopupsEnabled(options) ||
     !Array.isArray(activitySensorIds) ||
     activitySensorIds.length === 0
   ) {
@@ -935,7 +935,7 @@ export function buildSecurityActivityPopup(hass, options, language, activitySens
  * with a header shortcut to open the full 2-column Weather view.
  */
 export function buildWeatherPopup(hass, options, language) {
-  if (!isBubblePopupsEnabled(options)) {
+  if (!isPopupsEnabled(options)) {
     return null;
   }
   const weatherEntityId = resolveWeatherEntity(hass, options);
@@ -951,7 +951,7 @@ export function buildWeatherPopup(hass, options, language) {
       {
         type: "custom:mj-weather-card",
         entity: "",
-        home_weather_entity: options?.home?.weather_entity || null,
+        home_weather_entity: options?.weather?.entity || null,
         locations: options?.weather?.locations || [],
         mode: "compact",
         outdoor_entities: options?.weather?.outdoor_entities || [],

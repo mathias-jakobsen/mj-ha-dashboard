@@ -19,7 +19,7 @@ export function generateDashboardConfig(options, hass) {
   const areas = getAreas(hass, options);
   const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
-  const useNavbarCard = options?.navigation?.use_navbar_card !== false;
+  const useNavbar = options?.navigation?.use_navbar !== false;
 
   const views = [
     {
@@ -32,7 +32,7 @@ export function generateDashboardConfig(options, hass) {
       title: t("views.media", language),
       path: "media",
       icon: "mdi:speaker-multiple",
-      subview: useNavbarCard,
+      subview: useNavbar,
       strategy: { type: "custom:mj-home-media", options },
     },
   ];
@@ -42,7 +42,7 @@ export function generateDashboardConfig(options, hass) {
       title: t("views.energy", language),
       path: "energy",
       icon: "mdi:flash",
-      subview: useNavbarCard,
+      subview: useNavbar,
       strategy: { type: "custom:mj-home-energy", options },
     });
   }
@@ -52,7 +52,7 @@ export function generateDashboardConfig(options, hass) {
       title: t("views.vehicles", language),
       path: "vehicles",
       icon: "mdi:car-electric",
-      subview: useNavbarCard,
+      subview: useNavbar,
       strategy: { type: "custom:mj-home-vehicles", options },
     });
 
@@ -104,7 +104,7 @@ export function generateDashboardConfig(options, hass) {
       title: t(secondarySpec.titleKey, language),
       path: secondarySpec.path,
       icon: secondarySpec.icon,
-      subview: useNavbarCard,
+      subview: useNavbar,
       strategy: { type: secondarySpec.strategyType, options },
     });
   }

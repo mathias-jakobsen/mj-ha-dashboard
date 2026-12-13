@@ -120,7 +120,7 @@ export function generateLightsView(options, hass) {
 
   const houseLightEntities = getHouseLightEntities(hass, options, vehicleEntityIdSet);
   const houseSceneEntities = getEntitiesByDomain(hass, "scene", options, filterOptions);
-  const masterLightEntity = options?.home?.all_lights_entity;
+  const masterLightEntity = options?.lighting?.all_lights_entity;
   const turnOffAllTarget =
     masterLightEntity && hass?.states?.[masterLightEntity]
       ? masterLightEntity
@@ -422,8 +422,8 @@ export function generateMediaView(options, hass) {
           default_tab: "library",
           entities: maMediaEntities,
           ...(maConfigEntryId ? { config_entry_id: maConfigEntryId } : {}),
-          excluded_entities: options.excluded_entities,
-          excluded_labels: options.excluded_labels,
+          excluded_entities: options?.exclusions?.entities || [],
+          excluded_labels: options?.exclusions?.labels || [],
           grid_options: { columns: "full", rows: "auto" },
         },
       ],
@@ -1020,7 +1020,7 @@ export function generateWeatherView(options, hass) {
         {
           type: "custom:mj-weather-card",
           entity: "",
-          home_weather_entity: options?.home?.weather_entity || null,
+          home_weather_entity: options?.weather?.entity || null,
           locations: options?.weather?.locations || [],
           mode: "full",
           outdoor_entities: options?.weather?.outdoor_entities || [],

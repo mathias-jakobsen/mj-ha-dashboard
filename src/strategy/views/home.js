@@ -24,7 +24,7 @@ import {
   buildOverlayFooterSection,
   buildVehiclePreheatPopup,
   buildWeatherPopup,
-  isBubblePopupsEnabled,
+  isPopupsEnabled,
 } from "../builders/popups.js";
 import {
   getAreasByFloor,
@@ -92,14 +92,14 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
   } = context;
 
   const energySetup = discoverEnergyPriceSetup(hass, options);
-  const usePopups = isBubblePopupsEnabled(options);
+  const usePopups = isPopupsEnabled(options);
   const items = [];
 
   if (houseLightEntities.length > 0) {
     items.push({
       kind: "active_lights",
       entities: houseLightEntities,
-      master_entity: options?.home?.all_lights_entity || null,
+      master_entity: options?.lighting?.all_lights_entity || null,
       always_show: true,
       navigation_path: usePopups ? "#active-lights" : "lights",
       inactive_navigation_path: "lights",
@@ -125,7 +125,7 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
     if (resolveWeatherEntity(hass, options)) {
       items.push({
         kind: "weather_alerts",
-        home_weather_entity: options?.home?.weather_entity || null,
+        home_weather_entity: options?.weather?.entity || null,
         locations: options?.weather?.locations || [],
         min_level: options?.weather?.home_alert_min_level || "yellow",
         excluded_entities: options?.exclusions?.entities || [],

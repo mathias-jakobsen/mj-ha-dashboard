@@ -23,7 +23,7 @@ import { buildNavbarCard } from "../builders/navbar.js";
 import {
   buildOverlayFooterSection,
   buildRoomDevicesPopup,
-  isBubblePopupsEnabled,
+  isPopupsEnabled,
 } from "../builders/popups.js";
 import {
   getAreaEntities,
@@ -67,7 +67,7 @@ export function generateRoomView(options, hass, areaId) {
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
   const hasVehicles = vehicles.length > 0;
 
-  const masterLightEntity = options?.home?.all_lights_entity || null;
+  const masterLightEntity = options?.lighting?.all_lights_entity || null;
   const areaEntities = getAreaEntities(hass, areaId, options, {
     excludedVehicleEntitySet: vehicleEntityIdSet,
   }).filter((entityId) => entityId !== masterLightEntity);
@@ -389,7 +389,7 @@ export function generateRoomView(options, hass, areaId) {
 
   // Uniform tile-style Devices entry matching all other cards on the dashboard.
   const areaDevices = getDevicesByArea(hass, areaId, options);
-  const usePopups = isBubblePopupsEnabled(options);
+  const usePopups = isPopupsEnabled(options);
   if (options?.rooms?.show_device_shortcut !== false && areaDevices.length > 0) {
     if (usePopups) {
       sections.push({

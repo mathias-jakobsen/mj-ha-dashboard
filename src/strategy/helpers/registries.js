@@ -940,7 +940,7 @@ export function resolveWeatherEntity(hass, options) {
   if (resolved) {
     return resolved;
   }
-  const configuredWeather = options?.home?.weather_entity;
+  const configuredWeather = options?.weather?.entity;
   if (configuredWeather && hass?.states?.[configuredWeather]) {
     return configuredWeather;
   }
@@ -968,7 +968,7 @@ export function getPersonEntities(hass, options) {
  * @returns {Array<string>} House light entity IDs.
  */
 export function getHouseLightEntities(hass, options, excludedVehicleEntitySet = null) {
-  const masterLightEntity = options?.home?.all_lights_entity || null;
+  const masterLightEntity = options?.lighting?.all_lights_entity || null;
   const lightEntities = getEntitiesByDomain(hass, "light", options, {
     excludedVehicleEntitySet,
   }).filter((entityId) => entityId !== masterLightEntity);

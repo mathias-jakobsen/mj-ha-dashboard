@@ -3,25 +3,24 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.0.0-rc07";
+export const STRATEGY_VERSION = "1.0.0-rc08";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
   title: null,
   language: null,
   navigation: {
-    use_navbar_card: true,
-    use_bubble_popups: true,
+    use_navbar: true,
+    use_popups: true,
     show_media_player: true,
+    media_require_area: false,
     desktop_position: "left",
     desktop_min_width: 1024,
     mobile_mode: "docked",
     mobile_show_labels: true,
   },
   home: {
-    weather_entity: null,
     house_mode_entity: null,
-    all_lights_entity: null,
     quick_scenes: [],
     quick_launcher: [],
     preheat_temp_threshold: 5,
@@ -35,9 +34,11 @@ export const DEFAULT_OPTIONS = {
     show_attention_section: true,
   },
   lighting: {
+    all_lights_entity: null,
     priority_labels: [],
   },
   weather: {
+    entity: null,
     locations: [],
     outdoor_entities: [],
     outdoor_area_ids: [],

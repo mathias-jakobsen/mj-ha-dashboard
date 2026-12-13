@@ -4,6 +4,21 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc08] - 2026-12-13
+
+### Improved
+- **Strategy configuration defaults:** Added `navigation.media_require_area` explicitly to the default strategy configuration and updated the README configuration reference to match all supported sections.
+
+### Fixed
+- **Media view exclusions:** Passed `exclusions.entities` and `exclusions.labels` properly to the Music Assistant card on the Media view instead of undefined top-level keys.
+
+### Breaking changes
+- **Strategy option naming cleanup:** Replaced legacy third-party card names and consolidated domain options before the 1.0.0 stable release:
+  - `navigation.use_navbar_card` is now `navigation.use_navbar`
+  - `navigation.use_bubble_popups` is now `navigation.use_popups`
+  - `home.weather_entity` is now `weather.entity`
+  - `home.all_lights_entity` is now `lighting.all_lights_entity`
+
 ## [v1.0.0-rc07] - 2026-12-13
 
 ### Added

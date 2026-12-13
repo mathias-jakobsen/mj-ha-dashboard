@@ -46,31 +46,37 @@ strategy:
   options:
     dashboard_path: home-dashboard # Optional: auto-detected from URL when omitted
     navigation:
-      use_navbar_card: true
-      use_bubble_popups: true
+      use_navbar: true
+      use_popups: true
       show_media_player: true
+      media_require_area: false
       desktop_position: left # left | right | bottom
       desktop_min_width: 1024
       mobile_mode: docked # docked | floating
       mobile_show_labels: true
     home:
-      weather_entity: weather.forecast_home # Optional: auto-discovered
       house_mode_entity: input_select.house_mode # Optional badge
-      all_lights_entity: light.all_house_lights # Optional master light group
       show_attention_section: true
       preheat_temp_threshold: 5
       ev_low_battery_threshold: 35
     lighting:
+      all_lights_entity: light.all_house_lights # Optional master light group
       priority_labels: [] # Optional label IDs sorted first in room lighting
     weather:
+      entity: weather.forecast_home # Optional: auto-discovered
+      locations: [] # Optional extra weather locations
       outdoor_entities: [] # Optional extra outdoor sensor entity IDs
       outdoor_area_ids: [] # Optional area IDs treated as outdoor
+      home_alert_min_level: yellow # yellow | orange | red
     energy:
       price_entity: null # Optional: auto-discovered from electricity price devices along with sibling thresholds, highlights, and cheapest window
       chart_card: null # Optional: defaults automatically to custom:mj-energy-price-card when hourly/15-min price data is available
     vehicles:
       label: vehicle # Label used to auto-discover EV / vehicle devices
       items: []
+    rooms:
+      floor_order: []
+      show_device_shortcut: true
     system:
       low_battery_threshold: 20
       show_repairs: true

@@ -17,7 +17,7 @@ import { getPersonEntities, resolveWeatherEntity } from "../helpers/registries.j
 export function buildHomeHeaderBadges(hass, options, language) {
   void language;
   const badges = [];
-  const usePopups = options?.navigation?.use_bubble_popups !== false;
+  const usePopups = options?.navigation?.use_popups !== false;
 
   // 1. Person presence badges (auto-discovered).
   const personEntities = getPersonEntities(hass, options);
