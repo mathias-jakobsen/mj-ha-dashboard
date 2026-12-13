@@ -278,10 +278,11 @@ const MEDIA_FEATURE_TURN_OFF = 256;
 const MEDIA_FEATURE_STOP = 4096;
 const MEDIA_FEATURE_PLAY = 16384;
 const MEDIA_FEATURE_GROUPING = 524288;
-const PAUSED_GRACE_MS = 15 * 60 * 1000;
+const PAUSED_GRACE_MS = 3 * 60 * 1000;
 
 const FAILED_ARTWORK_URLS = new Set();
 const RECENTLY_PAUSED_MAP = new Map();
+const RECENTLY_PLAYING_SNAPSHOTS = new Map();
 const TV_PASSTHROUGH_EXACT_RE =
   /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
 const TV_PASSTHROUGH_KEYWORD_RE = /\b(tv|e?arc|optical|hdmi|line[- ]?in)\b/i;
@@ -686,43 +687,65 @@ function discoverPlayingMedia(hass, config) {
     const isTv = attributes.device_class === "tv";
     const isPlaying = rawState === "playing";
     const isBuffering = rawState === "buffering";
-    const isPaused = rawState === "paused";
+    const isPausedState = rawState === "paused";
+    const isIdleState = rawState === "idle";
     const isTvOn = isTv && rawState === "on";
-    if (!isPlaying && !isBuffering && !isPaused && !isTvOn) {
+    if (!isPlaying && !isBuffering && !isPausedState && !isIdleState && !isTvOn) {
+      RECENTLY_PAUSED_MAP.delete(entityId);
+      RECENTLY_PLAYING_SNAPSHOTS.delete(entityId);
       continue;
     }
 
+    const cachedSnapshot = RECENTLY_PLAYING_SNAPSHOTS.get(entityId) || null;
     const rawMediaTitle =
-      attributes.media_title || attributes.app_name || (isTv ? attributes.source || "" : "");
+      attributes.media_title ||
+      attributes.app_name ||
+      (isTv ? attributes.source || "" : "") ||
+      ((isPausedState || isIdleState) && cachedSnapshot ? cachedSnapshot.mediaTitle : "");
     const tvPresentation = isTv
       ? resolveTvAppPresentation(hass, entityId, rawMediaTitle)
       : null;
     const mediaTitle = tvPresentation?.name || rawMediaTitle;
-    if (isPaused) {
-      if (!mediaTitle && !attributes.source) {
+
+    let isPaused = isPausedState;
+    let pausedExpiresAt = 0;
+    if (isPausedState || isIdleState) {
+      if (isTv && isIdleState && !cachedSnapshot && !RECENTLY_PAUSED_MAP.has(entityId)) {
         continue;
       }
-      const lastUpdatedMs = stateObject.last_updated ? Date.parse(stateObject.last_updated) : 0;
+      if (!mediaTitle && !attributes.source && !cachedSnapshot) {
+        continue;
+      }
+      if (cachedSnapshot && !RECENTLY_PAUSED_MAP.has(entityId)) {
+        RECENTLY_PAUSED_MAP.set(entityId, nowMs);
+      }
+      const lastChangedMs = stateObject.last_changed ? Date.parse(stateObject.last_changed) : 0;
       const localPausedMs = RECENTLY_PAUSED_MAP.get(entityId) || 0;
-      const mostRecentPauseMs = Math.max(
-        Number.isFinite(lastUpdatedMs) ? lastUpdatedMs : 0,
-        localPausedMs
-      );
-      if (!mostRecentPauseMs || nowMs - mostRecentPauseMs > PAUSED_GRACE_MS) {
+      const pausedSinceMs =
+        localPausedMs || (Number.isFinite(lastChangedMs) ? lastChangedMs : 0);
+      if (!pausedSinceMs || nowMs - pausedSinceMs > PAUSED_GRACE_MS) {
+        RECENTLY_PAUSED_MAP.delete(entityId);
+        RECENTLY_PLAYING_SNAPSHOTS.delete(entityId);
         continue;
       }
-    } else if (isPlaying) {
+      isPaused = true;
+      pausedExpiresAt = pausedSinceMs + PAUSED_GRACE_MS;
+    } else if (isPlaying || isBuffering) {
       RECENTLY_PAUSED_MAP.delete(entityId);
     }
 
     const platform = entityEntry?.platform || "";
     const friendlyName = attributes.friendly_name || entityId;
     const appName = attributes.app_name || "";
-    const mediaArtist = attributes.media_artist || attributes.media_series_title || "";
+    const mediaArtist =
+      attributes.media_artist ||
+      attributes.media_series_title ||
+      (isPaused && cachedSnapshot ? cachedSnapshot.mediaArtist : "");
     const rawPictureUrl =
       attributes.entity_picture_local ||
       attributes.entity_picture ||
-      (isTv ? tvPresentation?.pictureUrl || "" : "");
+      (isTv ? tvPresentation?.pictureUrl || "" : "") ||
+      (isPaused && cachedSnapshot ? cachedSnapshot.pictureUrl : "");
     const cleanPictureUrl = String(rawPictureUrl || "").trim();
     const pictureUrl =
       cleanPictureUrl &&
@@ -730,6 +753,15 @@ function discoverPlayingMedia(hass, config) {
       !FAILED_ARTWORK_URLS.has(cleanPictureUrl)
         ? cleanPictureUrl
         : "";
+    if (isPlaying || isBuffering) {
+      RECENTLY_PLAYING_SNAPSHOTS.set(entityId, {
+        mediaTitle,
+        mediaArtist,
+        pictureUrl,
+        source: attributes.source || "",
+        lastActiveAt: nowMs,
+      });
+    }
     const isHdmiInput =
       isTv &&
       (/\bhdmi\b/i.test(String(mediaTitle)) || /\bhdmi\b/i.test(String(attributes.source || "")));
@@ -787,6 +819,7 @@ function discoverPlayingMedia(hass, config) {
       playerState: rawState,
       isPlaying,
       isPaused,
+      pausedExpiresAt,
       isBuffering,
       friendlyName,
       mediaTitle,
@@ -977,6 +1010,7 @@ const NavbarPortalManager = {
   swipeAnimTimer: null,
   exitAnimTimer: null,
   drawerExitTimer: null,
+  pausedExpiryTimer: null,
   unmountHideTimer: null,
   volumeAutoCloseTimer: null,
   volumeCommitTimer: null,
@@ -996,6 +1030,10 @@ const NavbarPortalManager = {
     if (this.drawerExitTimer !== null) {
       window.clearTimeout(this.drawerExitTimer);
       this.drawerExitTimer = null;
+    }
+    if (this.pausedExpiryTimer !== null) {
+      window.clearTimeout(this.pausedExpiryTimer);
+      this.pausedExpiryTimer = null;
     }
     if (this.unmountHideTimer !== null) {
       window.clearTimeout(this.unmountHideTimer);
@@ -1038,6 +1076,31 @@ const NavbarPortalManager = {
         this.render(true);
       }
     }, 6000);
+  },
+
+  syncPausedExpiryTimer(players) {
+    if (this.pausedExpiryTimer !== null) {
+      window.clearTimeout(this.pausedExpiryTimer);
+      this.pausedExpiryTimer = null;
+    }
+    if (!Array.isArray(players) || players.length === 0) {
+      return;
+    }
+    let soonestExpiry = 0;
+    for (const player of players) {
+      if (player.isPaused && player.pausedExpiresAt > 0) {
+        if (soonestExpiry === 0 || player.pausedExpiresAt < soonestExpiry) {
+          soonestExpiry = player.pausedExpiresAt;
+        }
+      }
+    }
+    if (soonestExpiry > 0) {
+      const delayMs = Math.max(250, soonestExpiry - Date.now() + 150);
+      this.pausedExpiryTimer = window.setTimeout(() => {
+        this.pausedExpiryTimer = null;
+        this.render(true);
+      }, delayMs);
+    }
   },
 
   syncProgressTicker(primaryPlayer) {
@@ -1437,6 +1500,7 @@ const NavbarPortalManager = {
     if (!force && signature === this.lastRenderSignature) {
       this.hadActiveMedia = hasActiveMedia;
       this.wasOnMediaRoute = isMediaRoute;
+      this.syncPausedExpiryTimer(rawPlayingPlayers);
       this.syncProgressTicker(primaryPlayer);
       return;
     }
@@ -2787,6 +2851,7 @@ const NavbarPortalManager = {
       }, 195);
     }
 
+    this.syncPausedExpiryTimer(rawPlayingPlayers);
     this.syncProgressTicker(primaryPlayer);
 
     if (primaryPlayer) {
