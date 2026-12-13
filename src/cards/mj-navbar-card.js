@@ -1009,6 +1009,38 @@ function isRouteSelected(route, pathname, basePath) {
   return false;
 }
 
+const MEDIA_MINIMIZED_STORAGE_KEY = "mj_navbar_media_minimized_v1";
+
+function readStoredMediaMinimized() {
+  try {
+    return window.localStorage?.getItem(MEDIA_MINIMIZED_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredMediaMinimized(isMinimized) {
+  try {
+    if (isMinimized) {
+      window.localStorage?.setItem(MEDIA_MINIMIZED_STORAGE_KEY, "1");
+    } else {
+      window.localStorage?.removeItem(MEDIA_MINIMIZED_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+function hasLoadedHassStates(hass) {
+  if (!hass?.states || typeof hass.states !== "object") {
+    return false;
+  }
+  for (const _ in hass.states) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Shared singleton viewport portal so switching views inside the dashboard never flashes or duplicates the bar.
  */
@@ -1017,6 +1049,8 @@ const NavbarPortalManager = {
   shadowRoot: null,
   activeHosts: new Set(),
   currentHost: null,
+  lastHass: null,
+  hasRenderedWithHass: false,
   resizeObserver: null,
   themeMutationObserver: null,
   colorSchemeMediaQuery: null,
@@ -1026,7 +1060,7 @@ const NavbarPortalManager = {
   lastThemeKey: "",
   panelRect: { left: 0, width: window.innerWidth },
   selectedMediaEntityId: null,
-  mediaMinimized: false,
+  mediaMinimized: readStoredMediaMinimized(),
   volumeOpen: false,
   groupOpen: false,
   isDraggingVolume: false,
@@ -1051,6 +1085,15 @@ const NavbarPortalManager = {
   mediaHoldTimer: null,
   progressInterval: null,
   activeProgressMeta: null,
+
+  setMediaMinimized(isMinimized) {
+    const nextValue = Boolean(isMinimized);
+    if (this.mediaMinimized === nextValue) {
+      return;
+    }
+    this.mediaMinimized = nextValue;
+    writeStoredMediaMinimized(nextValue);
+  },
 
   clearMediaTimers() {
     if (this.swipeAnimTimer !== null) {
@@ -1324,6 +1367,9 @@ const NavbarPortalManager = {
       window.clearTimeout(this.unmountHideTimer);
       this.unmountHideTimer = null;
     }
+    if (hostElement?._hass) {
+      this.lastHass = hostElement._hass;
+    }
     this.activeHosts.add(hostElement);
     this.currentHost = hostElement;
     this.ensurePortal();
@@ -1347,6 +1393,8 @@ const NavbarPortalManager = {
         if (this.activeHosts.size === 0 && this.portalEl) {
           this.portalEl.style.display = "none";
           this.lastRenderSignature = "";
+          this.lastHass = null;
+          this.hasRenderedWithHass = false;
           this.volumeOpen = false;
           this.groupOpen = false;
           this.isDraggingVolume = false;
@@ -1407,7 +1455,10 @@ const NavbarPortalManager = {
 
     const host = this.currentHost;
     const config = host._config || {};
-    const hass = host._hass || null;
+    const hass = host._hass || this.lastHass || null;
+    if (hass) {
+      this.lastHass = hass;
+    }
     const routes = Array.isArray(config.routes) ? config.routes : [];
     const basePath = String(config.base_path || "").replace(/\/+$/, "");
     const pathname = window.location.pathname || "/";
@@ -1457,6 +1508,10 @@ const NavbarPortalManager = {
     });
 
     const isMediaRoute = pathname.replace(/\/+$/, "").endsWith("/media");
+    const hasStatesLoaded = hasLoadedHassStates(hass);
+    if (hasStatesLoaded) {
+      this.hasRenderedWithHass = true;
+    }
     const rawPlayingPlayers = discoverPlayingMedia(hass, config);
     const hasActiveMedia = rawPlayingPlayers.length > 0;
     const playingPlayers = isMediaRoute ? [] : rawPlayingPlayers;
@@ -1473,10 +1528,12 @@ const NavbarPortalManager = {
       }
     }
     const primaryPlayer = playingPlayers[activePlayerIndex] || null;
+    if (hasStatesLoaded && config.show_media_player !== false && !hasActiveMedia) {
+      this.setMediaMinimized(false);
+    }
     if (!primaryPlayer) {
       this.volumeOpen = false;
       this.groupOpen = false;
-      this.mediaMinimized = false;
       this.pendingGroupPeers.clear();
     } else {
       if (!primaryPlayer.supportsVolume) {
@@ -1685,7 +1742,8 @@ const NavbarPortalManager = {
           : "media-mobile-docked";
 
       if (this.mediaMinimized) {
-        const fabAnimClass = this.lastMediaTransition === "minimize" ? "fab-pop-in" : "";
+        const fabAnimClass =
+          this.lastMediaTransition === "minimize" || shouldAnimateAppear ? "fab-pop-in" : "";
         this.lastMediaTransition = null;
         mediaOverlayHtml = `
           <button
@@ -2912,7 +2970,7 @@ const NavbarPortalManager = {
         this.shadowRoot.getElementById("media-fab")?.addEventListener("click", () => {
           triggerHaptic("selection");
           this.lastMediaTransition = "expand";
-          this.mediaMinimized = false;
+          this.setMediaMinimized(false);
           this.render(true);
         });
       } else {
@@ -2970,7 +3028,7 @@ const NavbarPortalManager = {
         const minimizeMediaBar = () => {
           triggerHaptic("selection");
           this.lastMediaTransition = "minimize";
-          this.mediaMinimized = true;
+          this.setMediaMinimized(true);
           this.groupOpen = false;
           this.volumeOpen = false;
           this.isDraggingVolume = false;
@@ -3860,8 +3918,20 @@ class MjNavbarCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const isFirstHass = !this._hass && Boolean(hass);
     this._hass = hass;
+    if (hass) {
+      NavbarPortalManager.lastHass = hass;
+    }
     if (!this.isConnected) {
+      return;
+    }
+    if (isFirstHass && !NavbarPortalManager.hasRenderedWithHass) {
+      if (this._hassThrottleTimer !== null) {
+        window.clearTimeout(this._hassThrottleTimer);
+        this._hassThrottleTimer = null;
+      }
+      NavbarPortalManager.render(false);
       return;
     }
     if (this._hassThrottleTimer !== null) {

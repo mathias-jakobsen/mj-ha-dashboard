@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc09] - 2026-12-13
+
+### Fixed
+- **Mini player minimized state:** Preserves the minimized corner button across all dashboard view switches (including visiting the Media view and page reloads), retains live Home Assistant state during view transitions to prevent flicker, and only resets once all active media playback actually stops.
+
 ## [v1.0.0-rc08] - 2026-12-13
 
 ### Improved
