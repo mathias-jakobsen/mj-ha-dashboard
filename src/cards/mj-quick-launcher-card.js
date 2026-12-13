@@ -15,6 +15,17 @@
  */
 
 import {
+  deletePlayingSnapshot,
+  evaluatePausedOrIdlePlayer,
+  getPlayingSnapshot,
+  isTvAudioPassthrough,
+  markTvPassthroughSeen,
+  recordActiveMediaPlayer,
+  resolveSoonestPausedExpiry,
+  setPausedMediaRecord,
+} from "../strategy/helpers/media_activity.js";
+import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
+import {
   collectHomeRelevantWeatherAlerts,
   getAlertIcon,
   getAlertLevelStyle,
@@ -468,16 +479,31 @@ class MjQuickLauncherCard extends HTMLElement {
     this._calendarEventsCache = null;
     this._calendarFetchInFlight = false;
     this._calendarRefreshTimerId = null;
+    this._mediaPausedExpiryTimerId = null;
+    this._mediaPausedExpiryTargetAt = 0;
+    this._onAppForeground = () => {
+      if (!document.hidden && this.isConnected && this._hass) {
+        const nextSignature = this._computeSignature();
+        if (nextSignature !== this._lastRenderSignature) {
+          this._lastRenderSignature = nextSignature;
+          this._render();
+        }
+      }
+    };
   }
 
   connectedCallback() {
     this._connectedAtMs = Date.now();
     this._prevItemKeys = new Set();
+    window.addEventListener("focus", this._onAppForeground);
+    document.addEventListener("visibilitychange", this._onAppForeground);
   }
 
   disconnectedCallback() {
     this._prevItemKeys = new Set();
     this._connectedAtMs = 0;
+    window.removeEventListener("focus", this._onAppForeground);
+    document.removeEventListener("visibilitychange", this._onAppForeground);
     if (this._holdTimerId !== null) {
       window.clearTimeout(this._holdTimerId);
       this._holdTimerId = null;
@@ -490,9 +516,49 @@ class MjQuickLauncherCard extends HTMLElement {
       window.clearInterval(this._calendarRefreshTimerId);
       this._calendarRefreshTimerId = null;
     }
+    if (this._mediaPausedExpiryTimerId !== null) {
+      window.clearTimeout(this._mediaPausedExpiryTimerId);
+      this._mediaPausedExpiryTimerId = null;
+    }
+    this._mediaPausedExpiryTargetAt = 0;
     this.style.height = "";
     this.style.transition = "";
     this.style.overflow = "";
+  }
+
+  _syncMediaPausedExpiryTimer(soonestExpiry) {
+    if (!soonestExpiry || soonestExpiry <= 0) {
+      if (this._mediaPausedExpiryTimerId !== null) {
+        window.clearTimeout(this._mediaPausedExpiryTimerId);
+        this._mediaPausedExpiryTimerId = null;
+      }
+      this._mediaPausedExpiryTargetAt = 0;
+      return;
+    }
+    if (
+      this._mediaPausedExpiryTimerId !== null &&
+      this._mediaPausedExpiryTargetAt === soonestExpiry
+    ) {
+      return;
+    }
+    if (this._mediaPausedExpiryTimerId !== null) {
+      window.clearTimeout(this._mediaPausedExpiryTimerId);
+      this._mediaPausedExpiryTimerId = null;
+    }
+    this._mediaPausedExpiryTargetAt = soonestExpiry;
+    const delayMs = Math.max(250, soonestExpiry - Date.now() + 150);
+    this._mediaPausedExpiryTimerId = window.setTimeout(() => {
+      this._mediaPausedExpiryTimerId = null;
+      this._mediaPausedExpiryTargetAt = 0;
+      if (!this.isConnected || !this._hass) {
+        return;
+      }
+      const nextSignature = this._computeSignature();
+      if (nextSignature !== this._lastRenderSignature) {
+        this._lastRenderSignature = nextSignature;
+        this._render();
+      }
+    }, delayMs);
   }
 
   static getConfigForm() {
@@ -770,61 +836,173 @@ class MjQuickLauncherCard extends HTMLElement {
       const candidateIds = (rawItem.entities || []).filter((entityId) =>
         isEntityVisible(hass, entityId, excludedSet)
       );
-      const tvPassthroughRe =
-        /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
+      const nowMs = Date.now();
       const tvStatesByArea = new Map();
-      const resolveArea = (eid) => resolveEntityAreaWithParents(hass, hass.entities?.[eid]) || "";
-      for (const eid of candidateIds) {
-        const st = hass.states?.[eid];
-        const areaId = resolveArea(eid);
-        if (st?.attributes?.device_class === "tv" && areaId) {
+      const resolveArea = (entityId) => resolveEntityAreaWithParents(hass, hass.entities?.[entityId]) || "";
+      const rawPlayers = [];
+
+      for (const entityId of candidateIds) {
+        const stateObject = hass.states?.[entityId];
+        if (!stateObject) {
+          continue;
+        }
+        const attributes = stateObject.attributes || {};
+        const areaId = resolveArea(entityId);
+        const rawState = stateObject.state;
+        const isTv = attributes.device_class === "tv";
+        if (isTv && areaId) {
           if (!tvStatesByArea.has(areaId)) {
             tvStatesByArea.set(areaId, []);
           }
-          tvStatesByArea.get(areaId).push(String(st.state || ""));
+          tvStatesByArea.get(areaId).push(String(rawState || ""));
         }
+
+        const isPlaying = rawState === "playing";
+        const isBuffering = rawState === "buffering";
+        const isPausedState = rawState === "paused";
+        const isIdleState = rawState === "idle";
+        const isTvOn = isTv && rawState === "on";
+        if (!isPlaying && !isBuffering && !isPausedState && !isIdleState && !isTvOn) {
+          deletePlayingSnapshot(entityId);
+          continue;
+        }
+
+        const cachedSnapshot = getPlayingSnapshot(entityId);
+        const rawMediaTitle =
+          attributes.media_title ||
+          attributes.app_name ||
+          (isTv ? attributes.source || "" : "") ||
+          ((isPausedState || isIdleState) && cachedSnapshot ? cachedSnapshot.mediaTitle : "");
+        const tvPresentation = isTv
+          ? resolveTvAppPresentation(hass, entityId, rawMediaTitle)
+          : null;
+        const mediaTitle = tvPresentation?.name || rawMediaTitle;
+        const appName = attributes.app_name || "";
+        const rawMediaArtist = attributes.media_artist || attributes.media_series_title || "";
+        const mediaDuration = Number(attributes.media_duration || 0);
+        const isTvPassthrough =
+          !isTv &&
+          isTvAudioPassthrough({
+            isTv,
+            source: attributes.source || "",
+            mediaTitle,
+            appName,
+            mediaArtist: rawMediaArtist,
+            mediaDuration,
+          });
+
+        if (isTvPassthrough) {
+          deletePlayingSnapshot(entityId);
+          markTvPassthroughSeen(entityId, nowMs);
+        }
+
+        let isPaused = isPausedState;
+        let pausedExpiresAt = 0;
+        if (isPausedState || isIdleState) {
+          const pauseEvaluation = evaluatePausedOrIdlePlayer({
+            entityId,
+            stateObject,
+            isTv,
+            isIdleState,
+            isTvPassthrough,
+            mediaTitle,
+            mediaArtist: rawMediaArtist,
+            mediaDuration,
+            nowMs,
+          });
+          if (!pauseEvaluation.isActive) {
+            continue;
+          }
+          isPaused = true;
+          pausedExpiresAt = pauseEvaluation.pausedExpiresAt;
+        }
+
+        const groupMembers = Array.isArray(attributes.group_members)
+          ? attributes.group_members.filter((memberId) => typeof memberId === "string")
+          : [];
+
+        rawPlayers.push({
+          entityId,
+          areaId,
+          isTv,
+          isTvOn,
+          isPlaying,
+          isBuffering,
+          isPaused,
+          pausedExpiresAt,
+          isTvPassthrough,
+          groupMembers,
+          friendlyName: attributes.friendly_name || entityId,
+          mediaTitle,
+          mediaArtist:
+            rawMediaArtist || (isPaused && cachedSnapshot ? cachedSnapshot.mediaArtist : ""),
+          pictureUrl:
+            attributes.entity_picture_local ||
+            attributes.entity_picture ||
+            (isPaused && cachedSnapshot ? cachedSnapshot.pictureUrl : "") ||
+            "",
+          source: attributes.source || "",
+        });
       }
-      const activeIds = candidateIds.filter((entityId) => {
-        const stateObject = hass.states[entityId];
-        if (!stateObject) {
-          return false;
-        }
-        const stateValue = stateObject.state;
-        const attrs = stateObject.attributes || {};
-        const isTv = attrs.device_class === "tv";
-        if (isTv) {
-          return ["on", "playing", "paused", "buffering"].includes(stateValue);
-        }
-        if (!["playing", "paused", "buffering"].includes(stateValue)) {
-          return false;
-        }
-        // Hide soundbar TV-audio passthrough whenever a TV exists in the same area (both when TV is on and off).
-        const areaId = resolveArea(entityId);
-        const areaTvStates = areaId ? tvStatesByArea.get(areaId) : null;
-        if (Array.isArray(areaTvStates) && areaTvStates.length > 0) {
-          const title = String(attrs.media_title || attrs.app_name || "").trim();
-          const src = String(attrs.source || "").trim();
-          if ((title && tvPassthroughRe.test(title)) || (src && tvPassthroughRe.test(src))) {
-            return false;
+
+      // Collapse secondary members of active speaker groups under their active group leader.
+      const playerById = new Map(rawPlayers.map((player) => [player.entityId, player]));
+      const hiddenFollowers = new Set();
+      for (const player of rawPlayers) {
+        if (player.groupMembers.length > 1) {
+          const leaderId = player.groupMembers[0];
+          if (leaderId && playerById.has(leaderId)) {
+            for (const memberId of player.groupMembers) {
+              if (memberId !== leaderId) {
+                hiddenFollowers.add(memberId);
+              }
+            }
           }
         }
-        return true;
-      });
-      if (activeIds.length === 0) {
+      }
+
+      // Suppress same-area soundbar TV-audio passthrough whenever any TV exists in that area.
+      for (const player of rawPlayers) {
+        if (hiddenFollowers.has(player.entityId) || player.isTv || !player.areaId) {
+          continue;
+        }
+        if (!player.isTvPassthrough) {
+          continue;
+        }
+        const areaTvStates = tvStatesByArea.get(player.areaId);
+        if (Array.isArray(areaTvStates) && areaTvStates.length > 0) {
+          hiddenFollowers.add(player.entityId);
+        }
+      }
+
+      const activePlayers = [];
+      for (const player of rawPlayers) {
+        if (hiddenFollowers.has(player.entityId)) {
+          continue;
+        }
+        recordActiveMediaPlayer(player, nowMs);
+        activePlayers.push(player);
+      }
+
+      if (activePlayers.length === 0) {
         return null;
       }
 
+      const activeIds = activePlayers.map((player) => player.entityId);
+      const pausedExpiresAt = resolveSoonestPausedExpiry(activePlayers);
+
       let title = rawItem.name || translate("live.playing_now", language);
-      let subtitle = translate("live.media_active_count", language, { count: activeIds.length });
-      if (activeIds.length === 1) {
-        const singleState = hass.states[activeIds[0]];
-        title = singleState?.attributes?.friendly_name || title;
-        const mediaTitle = singleState?.attributes?.media_title;
-        if (mediaTitle) {
-          subtitle = String(mediaTitle);
-        } else if (singleState.state === "paused") {
+      let subtitle = translate("live.media_active_count", language, { count: activePlayers.length });
+      if (activePlayers.length === 1) {
+        const singlePlayer = activePlayers[0];
+        title = singlePlayer.friendlyName || title;
+        if (singlePlayer.mediaTitle) {
+          subtitle = singlePlayer.isPaused
+            ? `${translate("live.media_paused", language)} · ${singlePlayer.mediaTitle}`
+            : String(singlePlayer.mediaTitle);
+        } else if (singlePlayer.isPaused) {
           subtitle = translate("live.media_paused", language);
-        } else if (singleState.state === "on") {
+        } else if (singlePlayer.isTvOn) {
           subtitle = translate("live.media_on", language);
         } else {
           subtitle = translate("live.media_playing", language);
@@ -837,6 +1015,7 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: rawItem.icon || "mdi:speaker-play",
         color: "green",
         isActive: true,
+        pausedExpiresAt,
         tapAction: {
           type: "navigate",
           navigationPath: rawItem.navigation_path || "#active-media",
@@ -2144,6 +2323,14 @@ class MjQuickLauncherCard extends HTMLElement {
       });
     }
 
+    const soonestPausedExpiry = resolvedItems.reduce((soonest, item) => {
+      if (item.pausedExpiresAt > 0 && (soonest === 0 || item.pausedExpiresAt < soonest)) {
+        return item.pausedExpiresAt;
+      }
+      return soonest;
+    }, 0);
+    this._syncMediaPausedExpiryTimer(soonestPausedExpiry);
+
     return resolvedItems;
   }
 
@@ -2204,6 +2391,10 @@ class MjQuickLauncherCard extends HTMLElement {
         }
       }
       if (speakerIds.length > 0) {
+        const nowMs = Date.now();
+        for (const speakerId of speakerIds) {
+          setPausedMediaRecord(speakerId, nowMs, "");
+        }
         this._hass.callService("media_player", "media_pause", { entity_id: speakerIds });
       }
       if (tvIds.length > 0) {

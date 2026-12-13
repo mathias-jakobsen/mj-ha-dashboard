@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc12] - 2026-12-13
+
+### Improved
+- **Home media launcher tile:** Unified the Home quick launcher's "Media" tile with the mini player's shared media-activity engine so both apply the exact same 3-minute pause grace window, speaker group leader deduplication, Sonos/soundbar TV-audio passthrough suppression, and automatic expiry timer when paused playback times out.
+
 ## [v1.0.0-rc11] - 2026-12-13
 
 ### Fixed
