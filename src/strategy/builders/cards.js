@@ -484,6 +484,36 @@ export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
 }
 
 /**
+ * Builds our state-aware first-party media player card (custom:mj-media-player-card):
+ * calm single-row card with Power button when off, rich playback + source + volume card when active.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Media player entity ID.
+ * @param {Object} [cardOptions={}] - Optional name, useEntityNameOnly, visibility, gridOptions.
+ * @returns {Object} custom:mj-media-player-card configuration.
+ */
+export function buildMediaPlayerCard(hass, entityId, cardOptions = {}) {
+  const cardConfig = {
+    type: "custom:mj-media-player-card",
+    entity: entityId,
+    grid_options: cardOptions.gridOptions || { columns: 12 },
+  };
+  if (cardOptions.name) {
+    cardConfig.name = cardOptions.name;
+  } else if (cardOptions.useEntityNameOnly) {
+    const entityEntry = getEntityRegistryEntry(hass, entityId);
+    const shortName = entityEntry?.name || entityEntry?.original_name;
+    if (shortName && String(shortName).trim()) {
+      cardConfig.name = String(shortName).trim();
+    }
+  }
+  if (Array.isArray(cardOptions.visibility) && cardOptions.visibility.length > 0) {
+    cardConfig.visibility = cardOptions.visibility;
+  }
+  return cardConfig;
+}
+
+/**
  * Builds a clean, subtle empty-state heading card.
  *
  * @param {string} messageText - Localized empty state message in Sentence case.

@@ -10,6 +10,7 @@ import "../cards/mj-batteries-card.js";
 import "../cards/mj-cover-card.js";
 import "../cards/mj-devices-card.js";
 import "../cards/mj-energy-price-card.js";
+import "../cards/mj-media-player-card.js";
 import "../cards/mj-music-card.js";
 import "../cards/mj-nav-tile-card.js";
 import "../cards/mj-navbar-card.js";

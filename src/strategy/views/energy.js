@@ -33,22 +33,21 @@ export function generateEnergyView(options, hass) {
 
   const sections = [];
 
-  // 1. Primary interactive chart section (full 2-column width for balanced 50/50 split below).
+  // 1. Primary interactive chart section (skip redundant heading when custom price card renders its own header).
   const chartCard = buildEnergyChartCard(options, { fullWidth: true });
+  const hasCustomChartCard = Boolean(energyOptions.chart_card && energyOptions.chart_card.type);
   if (chartCard) {
     sections.push({
       type: "grid",
       column_span: 2,
-      cards: [
-        buildSectionHeading(t("sections.electricity_prices", language), "mdi:flash"),
-        chartCard,
-      ],
+      cards: hasCustomChartCard
+        ? [chartCard]
+        : [buildSectionHeading(t("sections.electricity_prices", language), "mdi:flash"), chartCard],
     });
   }
 
   // 2. Daily highlights section (skip duplicate Current price when custom chart card already displays it).
   const highlightCards = [];
-  const hasCustomChartCard = Boolean(energyOptions.chart_card && energyOptions.chart_card.type);
   if (
     !hasCustomChartCard &&
     energyOptions.price_entity &&

@@ -235,9 +235,10 @@ class MjCoverCard extends HTMLElement {
       <style>
         :host {
           display: block;
+          container-type: inline-size;
         }
         ha-card {
-          padding: 10px 12px 12px;
+          padding: 10px 12px;
           box-sizing: border-box;
           display: flex;
           flex-direction: column;
@@ -249,6 +250,7 @@ class MjCoverCard extends HTMLElement {
           gap: 12px;
           cursor: pointer;
           min-width: 0;
+          flex: 1;
           -webkit-tap-highlight-color: transparent;
         }
         .icon-badge {
@@ -284,7 +286,8 @@ class MjCoverCard extends HTMLElement {
         }
         .controls-bar {
           display: grid;
-          gap: 8px;
+          grid-template-columns: repeat(var(--cover-control-count, 4), minmax(0, 1fr));
+          gap: 6px;
         }
         .ctrl-btn {
           appearance: none;
@@ -292,21 +295,23 @@ class MjCoverCard extends HTMLElement {
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
           color: var(--primary-text-color);
           border-radius: 10px;
-          height: 38px;
+          height: 36px;
           padding: 0 8px;
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          gap: 5px;
+          gap: 4px;
           cursor: pointer;
           font-family: inherit;
           font-size: 12px;
           font-weight: 500;
+          white-space: nowrap;
           transition: background-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
         .ctrl-btn ha-icon {
           --mdc-icon-size: 18px;
+          flex-shrink: 0;
         }
         .ctrl-btn:hover {
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
@@ -314,6 +319,46 @@ class MjCoverCard extends HTMLElement {
         .ctrl-btn:active {
           transform: scale(0.95);
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
+        }
+        @container (max-width: 259px) {
+          .ctrl-label {
+            display: none;
+          }
+          .ctrl-btn {
+            padding: 0;
+          }
+        }
+        @container (min-width: 320px) {
+          ha-card {
+            flex-direction: row;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+          }
+          .controls-bar {
+            display: inline-flex;
+            align-items: center;
+            flex-shrink: 0;
+            gap: 6px;
+          }
+          .ctrl-btn {
+            width: 36px;
+            min-width: 36px;
+            padding: 0;
+          }
+          .ctrl-label {
+            display: none;
+          }
+        }
+        @container (min-width: 480px) {
+          .ctrl-btn {
+            width: auto;
+            min-width: 58px;
+            padding: 0 10px;
+          }
+          .ctrl-label {
+            display: inline;
+          }
         }
       </style>
       <ha-card>
@@ -326,13 +371,13 @@ class MjCoverCard extends HTMLElement {
             ${snap.subtitle ? `<span class="cover-state">${escapeHtml(snap.subtitle)}</span>` : ""}
           </div>
         </div>
-        <div class="controls-bar" style="grid-template-columns: repeat(${controls.length}, minmax(0, 1fr));">
+        <div class="controls-bar" style="--cover-control-count: ${controls.length};">
           ${controls
             .map(
               (control) => `
-                <button type="button" class="ctrl-btn" data-cover-action="${control.action}" aria-label="${escapeHtml(control.label)}">
+                <button type="button" class="ctrl-btn" data-cover-action="${control.action}" aria-label="${escapeHtml(control.label)}" title="${escapeHtml(control.label)}">
                   <ha-icon icon="${control.icon}"></ha-icon>
-                  <span>${escapeHtml(control.label)}</span>
+                  <span class="ctrl-label">${escapeHtml(control.label)}</span>
                 </button>
               `
             )

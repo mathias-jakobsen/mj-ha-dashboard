@@ -25,6 +25,7 @@ const TRANSLATIONS = {
     "empty.no_devices": "No devices found",
     "empty.no_matches": "No devices match this filter",
     "section.unassigned": "Other devices",
+    "section.other_areas": "Other areas",
     "search.placeholder": "Search devices...",
     "search.toggle": "Search devices",
     "search.clear": "Clear search",
@@ -49,6 +50,7 @@ const TRANSLATIONS = {
     "empty.no_devices": "Ingen enheder fundet",
     "empty.no_matches": "Ingen enheder matcher filteret",
     "section.unassigned": "Øvrige enheder",
+    "section.other_areas": "Øvrige områder",
     "search.placeholder": "Søg i enheder...",
     "search.toggle": "Søg i enheder",
     "search.clear": "Ryd søgning",
@@ -77,6 +79,30 @@ const DOMAIN_ICON_PRIORITY = [
   ["button", "mdi:gesture-tap-button"],
   ["update", "mdi:package-up"],
 ];
+
+function resolveFloorIcon(floorEntry) {
+  if (floorEntry?.icon) {
+    return floorEntry.icon;
+  }
+  const level = floorEntry?.level;
+  if (level === null || level === undefined) {
+    return "mdi:home-floor-a";
+  }
+  const numericLevel = Number(level);
+  if (Number.isNaN(numericLevel)) {
+    return "mdi:home-floor-a";
+  }
+  if (numericLevel === -1) {
+    return "mdi:home-floor-negative-1";
+  }
+  if (numericLevel < -1) {
+    return "mdi:home-floor-b";
+  }
+  if (numericLevel >= 0 && numericLevel <= 3) {
+    return `mdi:home-floor-${numericLevel}`;
+  }
+  return "mdi:home-floor-a";
+}
 
 function resolveLanguage(config, hass) {
   const rawLanguage =
@@ -489,34 +515,22 @@ class MjDevicesCard extends HTMLElement {
     return `${language}#${this._activeFilter}#${this._searchOpen ? 1 : 0}#${this._searchQuery}#${compactDigest}`;
   }
 
-  _groupRecordsByArea(records, language) {
+  _groupRecordsByFloorAndArea(records, language) {
     if (this._config.area_id) {
-      return [{ groupTitle: null, areaId: this._config.area_id, items: records }];
+      return [
+        {
+          floorTitle: null,
+          floorIcon: null,
+          areaGroups: [{ groupTitle: null, areaId: this._config.area_id, items: records }],
+        },
+      ];
     }
 
-    // Preserve Home Assistant's native Floor -> Area registry order.
     const areas = Object.values(this._hass?.areas || {});
     const floors = Object.values(this._hass?.floors || {});
-    const orderedAreaIds = [];
-    const seenAreaIds = new Set();
-
-    for (const floorEntry of floors) {
-      for (const areaEntry of areas) {
-        if (areaEntry.floor_id === floorEntry.floor_id && !seenAreaIds.has(areaEntry.area_id)) {
-          orderedAreaIds.push(areaEntry.area_id);
-          seenAreaIds.add(areaEntry.area_id);
-        }
-      }
-    }
-    for (const areaEntry of areas) {
-      if (!seenAreaIds.has(areaEntry.area_id)) {
-        orderedAreaIds.push(areaEntry.area_id);
-        seenAreaIds.add(areaEntry.area_id);
-      }
-    }
-
     const byArea = new Map();
     const unassigned = [];
+
     for (const record of records) {
       if (record.areaId && this._hass?.areas?.[record.areaId]) {
         if (!byArea.has(record.areaId)) {
@@ -528,29 +542,75 @@ class MjDevicesCard extends HTMLElement {
       }
     }
 
-    const groups = [];
-    for (const areaId of orderedAreaIds) {
-      const items = byArea.get(areaId);
-      if (items && items.length > 0) {
-        const areaObj = this._hass.areas[areaId];
-        groups.push({
-          groupTitle: areaObj.name,
-          groupIcon: areaObj.icon || "mdi:home-outline",
-          areaId,
-          items,
+    const seenAreaIds = new Set();
+    const floorSections = [];
+
+    for (const floorEntry of floors) {
+      const areaGroups = [];
+      for (const areaEntry of areas) {
+        if (areaEntry.floor_id === floorEntry.floor_id && !seenAreaIds.has(areaEntry.area_id)) {
+          seenAreaIds.add(areaEntry.area_id);
+          const items = byArea.get(areaEntry.area_id);
+          if (items && items.length > 0) {
+            areaGroups.push({
+              groupTitle: areaEntry.name,
+              groupIcon: areaEntry.icon || "mdi:home-outline",
+              areaId: areaEntry.area_id,
+              items,
+            });
+          }
+        }
+      }
+      if (areaGroups.length > 0) {
+        floorSections.push({
+          floorTitle: floorEntry.name,
+          floorIcon: resolveFloorIcon(floorEntry),
+          areaGroups,
         });
       }
     }
-    if (unassigned.length > 0) {
-      groups.push({
-        groupTitle: translate("section.unassigned", language),
-        groupIcon: "mdi:home-group",
-        areaId: null,
-        items: unassigned,
+
+    const unassignedAreaGroups = [];
+    for (const areaEntry of areas) {
+      if (!seenAreaIds.has(areaEntry.area_id)) {
+        seenAreaIds.add(areaEntry.area_id);
+        const items = byArea.get(areaEntry.area_id);
+        if (items && items.length > 0) {
+          unassignedAreaGroups.push({
+            groupTitle: areaEntry.name,
+            groupIcon: areaEntry.icon || "mdi:home-outline",
+            areaId: areaEntry.area_id,
+            items,
+          });
+        }
+      }
+    }
+
+    const hasAssignedFloors = floorSections.length > 0;
+    if (unassignedAreaGroups.length > 0) {
+      floorSections.push({
+        floorTitle: hasAssignedFloors ? translate("section.other_areas", language) : null,
+        floorIcon: hasAssignedFloors ? "mdi:home-group" : null,
+        areaGroups: unassignedAreaGroups,
       });
     }
 
-    return groups;
+    if (unassigned.length > 0) {
+      floorSections.push({
+        floorTitle: hasAssignedFloors ? translate("section.unassigned", language) : null,
+        floorIcon: hasAssignedFloors ? "mdi:devices" : null,
+        areaGroups: [
+          {
+            groupTitle: hasAssignedFloors ? null : translate("section.unassigned", language),
+            groupIcon: "mdi:home-group",
+            areaId: null,
+            items: unassigned,
+          },
+        ],
+      });
+    }
+
+    return floorSections;
   }
 
   _renderDeviceRow(record, language) {
@@ -633,16 +693,24 @@ class MjDevicesCard extends HTMLElement {
     if (filteredRecords.length === 0) {
       return `<div class="empty-state">${escapeHtml(translate("empty.no_matches", language))}</div>`;
     }
-    const groups = this._groupRecordsByArea(filteredRecords, language);
-    return groups
-      .map((group) => {
-        const groupHeader = group.groupTitle
-          ? `<div class="group-header"><ha-icon icon="${escapeHtml(group.groupIcon || "mdi:home-outline")}"></ha-icon><span>${escapeHtml(group.groupTitle)}</span></div>`
+    const floorSections = this._groupRecordsByFloorAndArea(filteredRecords, language);
+    return floorSections
+      .map((floorSection) => {
+        const floorHeader = floorSection.floorTitle
+          ? `<div class="floor-heading"><ha-icon icon="${escapeHtml(floorSection.floorIcon || "mdi:home-floor-a")}"></ha-icon><span>${escapeHtml(floorSection.floorTitle)}</span></div>`
           : "";
-        const rowsHtml = group.items
-          .map((record) => this._renderDeviceRow(record, language))
+        const areaGroupsHtml = floorSection.areaGroups
+          .map((group) => {
+            const groupHeader = group.groupTitle
+              ? `<div class="group-header"><ha-icon icon="${escapeHtml(group.groupIcon || "mdi:home-outline")}"></ha-icon><span>${escapeHtml(group.groupTitle)}</span></div>`
+              : "";
+            const rowsHtml = group.items
+              .map((record) => this._renderDeviceRow(record, language))
+              .join("");
+            return `<div class="device-group">${groupHeader}<div class="device-list">${rowsHtml}</div></div>`;
+          })
           .join("");
-        return `<div class="device-group">${groupHeader}<div class="device-list">${rowsHtml}</div></div>`;
+        return `<div class="floor-section">${floorHeader}${areaGroupsHtml}</div>`;
       })
       .join("");
   }
@@ -893,6 +961,30 @@ class MjDevicesCard extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 14px;
+        }
+        .floor-section {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        .floor-section + .floor-section {
+          margin-top: 8px;
+        }
+        .floor-heading {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 16px;
+          font-weight: 500;
+          line-height: 24px;
+          letter-spacing: 0.1px;
+          color: var(--primary-text-color);
+          padding: 4px 2px 0;
+          --mdc-icon-size: 20px;
+        }
+        .floor-heading ha-icon {
+          flex-shrink: 0;
+          color: var(--primary-text-color);
         }
         .device-group {
           display: flex;

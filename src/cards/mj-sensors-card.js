@@ -151,6 +151,30 @@ function loadSharedCardHelpers() {
   return sharedCardHelpersPromise;
 }
 
+function resolveFloorIcon(floorEntry) {
+  if (floorEntry?.icon) {
+    return floorEntry.icon;
+  }
+  const level = floorEntry?.level;
+  if (level === null || level === undefined) {
+    return "mdi:home-floor-a";
+  }
+  const numericLevel = Number(level);
+  if (Number.isNaN(numericLevel)) {
+    return "mdi:home-floor-a";
+  }
+  if (numericLevel === -1) {
+    return "mdi:home-floor-negative-1";
+  }
+  if (numericLevel < -1) {
+    return "mdi:home-floor-b";
+  }
+  if (numericLevel >= 0 && numericLevel <= 3) {
+    return `mdi:home-floor-${numericLevel}`;
+  }
+  return "mdi:home-floor-a";
+}
+
 function resolveLanguage(config, hass) {
   const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
   return String(rawLanguage).split("-")[0].toLowerCase();
@@ -939,78 +963,109 @@ class MjSensorsCard extends HTMLElement {
       return;
     }
 
-    const groups = new Map();
     const sortedForArea = [...filtered].sort(
       (recordA, recordB) =>
         recordA.floorRank - recordB.floorRank ||
         recordA.areaRank - recordB.areaRank ||
         recordA.name.localeCompare(recordB.name)
     );
+    const floorsByKey = new Map();
+    let hasAssignedFloors = false;
     for (const record of sortedForArea) {
+      const areaObj = record.areaId ? this._hass?.areas?.[record.areaId] : null;
+      const floorObj = areaObj?.floor_id ? this._hass?.floors?.[areaObj.floor_id] : null;
+      if (floorObj) {
+        hasAssignedFloors = true;
+      }
+      const floorKey = floorObj?.floor_id || "__other_floor__";
+      if (!floorsByKey.has(floorKey)) {
+        floorsByKey.set(floorKey, {
+          floorId: floorObj?.floor_id || null,
+          floorTitle: floorObj?.name || translate("group.other_areas", language),
+          floorIcon: floorObj ? resolveFloorIcon(floorObj) : "mdi:home-group",
+          areas: new Map(),
+        });
+      }
+      const floorBucket = floorsByKey.get(floorKey);
       const groupKey = record.areaId || "__other__";
-      if (!groups.has(groupKey)) {
-        const areaIcon = record.areaId
-          ? this._hass?.areas?.[record.areaId]?.icon || "mdi:home-outline"
-          : "mdi:home-group";
-        groups.set(groupKey, {
+      if (!floorBucket.areas.has(groupKey)) {
+        const areaIcon = areaObj?.icon || "mdi:home-outline";
+        floorBucket.areas.set(groupKey, {
           title: record.areaName || translate("group.other_areas", language),
-          icon: areaIcon,
+          icon: record.areaId ? areaIcon : "mdi:home-group",
+          isUnassigned: !record.areaId,
           items: [],
         });
       }
-      groups.get(groupKey).items.push(record);
+      floorBucket.areas.get(groupKey).items.push(record);
     }
 
     const useDeviceGrouping = this._activeFilter === "all" && this._sortMode === "area";
 
-    for (const group of groups.values()) {
-      const groupEl = document.createElement("div");
-      groupEl.className = "area-group";
-      const headingEl = document.createElement("div");
-      headingEl.className = "group-heading";
-      headingEl.innerHTML = `<ha-icon icon="${escapeHtml(group.icon)}"></ha-icon><span>${escapeHtml(group.title)}</span>`;
-      const gridEl = document.createElement("div");
-      gridEl.className = "sensor-grid";
-
-      if (useDeviceGrouping) {
-        const byDevice = new Map();
-        const standalone = [];
-        for (const record of group.items) {
-          if (record.deviceId && record.deviceName) {
-            if (!byDevice.has(record.deviceId)) {
-              byDevice.set(record.deviceId, { name: record.deviceName, items: [] });
-            }
-            byDevice.get(record.deviceId).items.push(record);
-          } else {
-            standalone.push(record);
-          }
-        }
-
-        const multiSensorDevices = [];
-        for (const devGroup of byDevice.values()) {
-          if (devGroup.items.length >= 2) {
-            multiSensorDevices.push(devGroup);
-          } else {
-            standalone.push(...devGroup.items);
-          }
-        }
-        multiSensorDevices.sort((a, b) => a.name.localeCompare(b.name));
-
-        for (const devGroup of multiSensorDevices) {
-          gridEl.appendChild(this._buildDeviceSensorCard(devGroup.name, devGroup.items));
-        }
-        for (const record of standalone) {
-          gridEl.appendChild(this._buildTileSlot(record, false));
-        }
-      } else {
-        for (const record of group.items) {
-          gridEl.appendChild(this._buildTileSlot(record, false));
-        }
+    for (const floorBucket of floorsByKey.values()) {
+      const floorSectionEl = document.createElement("div");
+      floorSectionEl.className = "floor-section";
+      if (hasAssignedFloors) {
+        const floorHeadingEl = document.createElement("div");
+        floorHeadingEl.className = "floor-heading";
+        floorHeadingEl.innerHTML = `<ha-icon icon="${escapeHtml(floorBucket.floorIcon)}"></ha-icon><span>${escapeHtml(floorBucket.floorTitle)}</span>`;
+        floorSectionEl.appendChild(floorHeadingEl);
       }
 
-      groupEl.appendChild(headingEl);
-      groupEl.appendChild(gridEl);
-      container.appendChild(groupEl);
+      for (const group of floorBucket.areas.values()) {
+        const groupEl = document.createElement("div");
+        groupEl.className = "area-group";
+        const showAreaHeading = !(hasAssignedFloors && !floorBucket.floorId && group.isUnassigned && floorBucket.areas.size === 1);
+        if (showAreaHeading) {
+          const headingEl = document.createElement("div");
+          headingEl.className = "group-heading";
+          headingEl.innerHTML = `<ha-icon icon="${escapeHtml(group.icon)}"></ha-icon><span>${escapeHtml(group.title)}</span>`;
+          groupEl.appendChild(headingEl);
+        }
+        const gridEl = document.createElement("div");
+        gridEl.className = "sensor-grid";
+
+        if (useDeviceGrouping) {
+          const byDevice = new Map();
+          const standalone = [];
+          for (const record of group.items) {
+            if (record.deviceId && record.deviceName) {
+              if (!byDevice.has(record.deviceId)) {
+                byDevice.set(record.deviceId, { name: record.deviceName, items: [] });
+              }
+              byDevice.get(record.deviceId).items.push(record);
+            } else {
+              standalone.push(record);
+            }
+          }
+
+          const multiSensorDevices = [];
+          for (const devGroup of byDevice.values()) {
+            if (devGroup.items.length >= 2) {
+              multiSensorDevices.push(devGroup);
+            } else {
+              standalone.push(...devGroup.items);
+            }
+          }
+          multiSensorDevices.sort((a, b) => a.name.localeCompare(b.name));
+
+          for (const devGroup of multiSensorDevices) {
+            gridEl.appendChild(this._buildDeviceSensorCard(devGroup.name, devGroup.items));
+          }
+          for (const record of standalone) {
+            gridEl.appendChild(this._buildTileSlot(record, false));
+          }
+        } else {
+          for (const record of group.items) {
+            gridEl.appendChild(this._buildTileSlot(record, false));
+          }
+        }
+
+        groupEl.appendChild(gridEl);
+        floorSectionEl.appendChild(groupEl);
+      }
+
+      container.appendChild(floorSectionEl);
     }
   }
 
@@ -1277,6 +1332,30 @@ class MjSensorsCard extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 14px;
+        }
+        .floor-section {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        .floor-section + .floor-section {
+          margin-top: 8px;
+        }
+        .floor-heading {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 16px;
+          font-weight: 500;
+          line-height: 24px;
+          letter-spacing: 0.1px;
+          color: var(--primary-text-color);
+          padding: 4px 2px 0;
+          --mdc-icon-size: 20px;
+        }
+        .floor-heading ha-icon {
+          flex-shrink: 0;
+          color: var(--primary-text-color);
         }
         .area-group {
           display: flex;

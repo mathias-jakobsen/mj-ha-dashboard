@@ -11,6 +11,7 @@ import {
   buildEmptyStateCard,
   buildEnergyChartCard,
   buildEntityTileCard,
+  buildMediaPlayerCard,
 } from "./cards.js";
 import {
   buildAreaNavigationHeading,
@@ -22,6 +23,7 @@ import {
   getHouseSafetyMotionEntities,
   groupEntitiesByFloorAndArea,
   resolveEntityAreaId,
+  resolveFloorIcon,
   resolveWeatherEntity,
 } from "../helpers/registries.js";
 import {
@@ -145,12 +147,7 @@ export function buildActiveLightsPopup(
   const { floorSections, unassignedAreaGroups, unassignedEntities } =
     groupEntitiesByFloorAndArea(hass, houseLightEntities, options);
 
-  const orderedAreaGroups = [
-    ...floorSections.flatMap((floorSection) => floorSection.areaGroups),
-    ...unassignedAreaGroups,
-  ];
-
-  for (const areaGroup of orderedAreaGroups) {
+  const pushAreaLightsGroup = (areaGroup) => {
     const areaActiveVisibility = anyEntityActiveVisibility(areaGroup.entities, ["on"]);
     contentCards.push(
       buildAreaNavigationHeading(areaGroup.area, {
@@ -162,6 +159,8 @@ export function buildActiveLightsPopup(
     contentCards.push({
       type: "grid",
       columns: 2,
+      columns_md: 3,
+      columns_lg: 4,
       square: false,
       visibility: areaActiveVisibility,
       cards: areaGroup.entities.map((lightEntityId) =>
@@ -172,19 +171,51 @@ export function buildActiveLightsPopup(
         })
       ),
     });
+  };
+
+  const hasFloors = floorSections.length > 0;
+  for (const floorSection of floorSections) {
+    const floorEntities = floorSection.areaGroups.flatMap((group) => group.entities);
+    const floorActiveVisibility = anyEntityActiveVisibility(floorEntities, ["on"]);
+    contentCards.push(
+      buildSectionHeading(floorSection.floor.name, resolveFloorIcon(floorSection.floor), {
+        headingStyle: "title",
+        visibility: floorActiveVisibility,
+      })
+    );
+    for (const areaGroup of floorSection.areaGroups) {
+      pushAreaLightsGroup(areaGroup);
+    }
+  }
+
+  if (unassignedAreaGroups.length > 0) {
+    if (hasFloors) {
+      const unassignedAreaEntities = unassignedAreaGroups.flatMap((group) => group.entities);
+      contentCards.push(
+        buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group", {
+          headingStyle: "title",
+          visibility: anyEntityActiveVisibility(unassignedAreaEntities, ["on"]),
+        })
+      );
+    }
+    for (const areaGroup of unassignedAreaGroups) {
+      pushAreaLightsGroup(areaGroup);
+    }
   }
 
   if (unassignedEntities.length > 0) {
     const unassignedActiveVisibility = anyEntityActiveVisibility(unassignedEntities, ["on"]);
     contentCards.push(
       buildSectionHeading(t("lights.unassigned", language), "mdi:lightbulb-group-outline", {
-        headingStyle: "subtitle",
+        headingStyle: hasFloors ? "title" : "subtitle",
         visibility: unassignedActiveVisibility,
       })
     );
     contentCards.push({
       type: "grid",
       columns: 2,
+      columns_md: 3,
+      columns_lg: 4,
       square: false,
       visibility: unassignedActiveVisibility,
       cards: unassignedEntities.map((lightEntityId) =>
@@ -230,7 +261,7 @@ export function buildActiveLightsPopup(
     "mdi:lightbulb-on",
     contentCards,
     {
-      widthDesktop: "600px",
+      widthDesktop: "820px",
       subButtons,
     }
   );
@@ -281,8 +312,7 @@ export function buildActiveMediaPopup(hass, options, language, houseMediaEntitie
         });
       }
     }
-    return buildEntityTileCard(hass, mediaEntityId, {
-      compact: false,
+    return buildMediaPlayerCard(hass, mediaEntityId, {
       gridOptions: { columns: 12 },
       visibility: rules,
     });
@@ -340,32 +370,71 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
   const { floorSections, unassignedAreaGroups, unassignedEntities } =
     groupEntitiesByFloorAndArea(hass, houseCoverEntities, options);
 
-  const orderedAreaGroups = [
-    ...floorSections.flatMap((floorSection) => floorSection.areaGroups),
-    ...unassignedAreaGroups,
-  ];
-
-  for (const areaGroup of orderedAreaGroups) {
+  const pushAreaCoversGroup = (areaGroup) => {
     contentCards.push(
       buildAreaNavigationHeading(areaGroup.area, {
         headingStyle: "subtitle",
       })
     );
-    for (const coverEntityId of areaGroup.entities) {
-      contentCards.push(
+    contentCards.push({
+      type: "grid",
+      columns: 1,
+      columns_md: areaGroup.entities.length > 1 ? 2 : 1,
+      columns_lg: areaGroup.entities.length > 1 ? 2 : 1,
+      square: false,
+      cards: areaGroup.entities.map((coverEntityId) =>
         buildCoverCard(hass, coverEntityId, {
           useEntityNameOnly: true,
         })
-      );
+      ),
+    });
+  };
+
+  const hasFloors = floorSections.length > 0;
+  for (const floorSection of floorSections) {
+    contentCards.push(
+      buildSectionHeading(floorSection.floor.name, resolveFloorIcon(floorSection.floor), {
+        headingStyle: "title",
+      })
+    );
+    for (const areaGroup of floorSection.areaGroups) {
+      pushAreaCoversGroup(areaGroup);
     }
   }
 
-  for (const coverEntityId of unassignedEntities) {
-    contentCards.push(
-      buildCoverCard(hass, coverEntityId, {
-        useEntityNameOnly: false,
-      })
-    );
+  if (unassignedAreaGroups.length > 0) {
+    if (hasFloors) {
+      contentCards.push(
+        buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group", {
+          headingStyle: "title",
+        })
+      );
+    }
+    for (const areaGroup of unassignedAreaGroups) {
+      pushAreaCoversGroup(areaGroup);
+    }
+  }
+
+  if (unassignedEntities.length > 0) {
+    if (hasFloors) {
+      contentCards.push(
+        buildSectionHeading(t("sections.blinds", language), "mdi:blinds", {
+          headingStyle: "title",
+        })
+      );
+    }
+    contentCards.push({
+      type: "grid",
+      columns: 1,
+      columns_md: unassignedEntities.length > 1 ? 2 : 1,
+      columns_lg: unassignedEntities.length > 1 ? 2 : 1,
+      square: false,
+      cards: unassignedEntities.map((coverEntityId) =>
+        buildCoverCard(hass, coverEntityId, {
+          useEntityNameOnly: false,
+        })
+      ),
+    });
   }
 
   return buildNativeStylePopup(
@@ -374,7 +443,7 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
     "mdi:blinds",
     contentCards,
     {
-      widthDesktop: "580px",
+      widthDesktop: "760px",
       subButtons: [
         {
           name: t("actions.open_all", language),
@@ -447,7 +516,7 @@ export function buildCamerasPopup(hass, options, language, houseCameraEntities) 
     }
   }
 
-  const contentCards = [];
+  const cameraBlockCards = [];
   for (const cameraId of houseCameraEntities) {
     const cameraEntry = getEntityRegistryEntry(hass, cameraId);
     const deviceId = cameraEntry?.device_id;
@@ -478,15 +547,30 @@ export function buildCamerasPopup(hass, options, language, houseCameraEntities) 
       });
     }
 
-    contentCards.push(
-      buildSectionHeading(cameraTitle, "mdi:cctv", {
-        headingStyle: "subtitle",
-        navigationPath: areaEntry ? `room_${areaEntry.area_id}` : undefined,
-        badges: headingBadges,
-      }),
-      buildCameraCard(cameraId)
-    );
+    cameraBlockCards.push({
+      type: "vertical-stack",
+      cards: [
+        buildSectionHeading(cameraTitle, "mdi:cctv", {
+          headingStyle: "subtitle",
+          navigationPath: areaEntry ? `room_${areaEntry.area_id}` : undefined,
+          badges: headingBadges,
+        }),
+        buildCameraCard(cameraId),
+      ],
+    });
   }
+
+  const hasMultipleCameras = cameraBlockCards.length > 1;
+  const contentCards = [
+    {
+      type: "grid",
+      columns: 1,
+      columns_md: hasMultipleCameras ? 2 : 1,
+      columns_lg: hasMultipleCameras ? 2 : 1,
+      square: false,
+      cards: cameraBlockCards,
+    },
+  ];
 
   return buildNativeStylePopup(
     "#cameras",
@@ -494,7 +578,7 @@ export function buildCamerasPopup(hass, options, language, houseCameraEntities) 
     "mdi:cctv",
     contentCards,
     {
-      widthDesktop: "680px",
+      widthDesktop: hasMultipleCameras ? "860px" : "680px",
       subButtons: [
         {
           name: t("energy.open_full_view", language),
@@ -611,12 +695,18 @@ export function buildHouseModePopup(hass, options, language) {
     buildSectionHeading(t("sections.quick_scenes", language), "mdi:palette-outline", {
       headingStyle: "subtitle",
     }),
-    ...quickScenes.map((sceneEntityId) =>
-      buildEntityTileCard(hass, sceneEntityId, {
-        compact: true,
-        gridOptions: { columns: 6 },
-      })
-    ),
+    {
+      type: "grid",
+      columns: 2,
+      columns_md: 3,
+      columns_lg: 3,
+      square: false,
+      cards: quickScenes.map((sceneEntityId) =>
+        buildEntityTileCard(hass, sceneEntityId, {
+          compact: true,
+        })
+      ),
+    },
   ];
 
   return buildNativeStylePopup(
@@ -664,13 +754,21 @@ export function buildRoomDevicesPopup(hass, areaEntry, areaDevices, options, lan
 function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activeStates, tileColor) {
   const { floorSections, unassignedAreaGroups, unassignedEntities } =
     groupEntitiesByFloorAndArea(hass, entityIds, options);
-  const orderedAreaGroups = [
-    ...floorSections.flatMap((floorSection) => floorSection.areaGroups),
-    ...unassignedAreaGroups,
-  ];
   const cards = [];
 
-  for (const areaGroup of orderedAreaGroups) {
+  const buildActiveTile = (entityId, useEntityNameOnly) =>
+    buildEntityTileCard(hass, entityId, {
+      useEntityNameOnly,
+      compact: true,
+      color: tileColor,
+      visibility: [
+        activeStates.length === 1
+          ? stateCondition(entityId, activeStates[0])
+          : { condition: "state", entity: entityId, state: activeStates },
+      ],
+    });
+
+  const pushAreaSecurityGroup = (areaGroup) => {
     const areaActiveVisibility = anyEntityActiveVisibility(areaGroup.entities, activeStates);
     cards.push(
       buildAreaNavigationHeading(areaGroup.area, {
@@ -678,20 +776,44 @@ function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activ
         visibility: areaActiveVisibility,
       })
     );
-    for (const entityId of areaGroup.entities) {
+    cards.push({
+      type: "grid",
+      columns: 1,
+      columns_md: 2,
+      columns_lg: 2,
+      square: false,
+      visibility: areaActiveVisibility,
+      cards: areaGroup.entities.map((entityId) => buildActiveTile(entityId, true)),
+    });
+  };
+
+  const hasFloors = floorSections.length > 0;
+  for (const floorSection of floorSections) {
+    const floorEntities = floorSection.areaGroups.flatMap((group) => group.entities);
+    const floorActiveVisibility = anyEntityActiveVisibility(floorEntities, activeStates);
+    cards.push(
+      buildSectionHeading(floorSection.floor.name, resolveFloorIcon(floorSection.floor), {
+        headingStyle: "title",
+        visibility: floorActiveVisibility,
+      })
+    );
+    for (const areaGroup of floorSection.areaGroups) {
+      pushAreaSecurityGroup(areaGroup);
+    }
+  }
+
+  if (unassignedAreaGroups.length > 0) {
+    if (hasFloors) {
+      const unassignedAreaEntities = unassignedAreaGroups.flatMap((group) => group.entities);
       cards.push(
-        buildEntityTileCard(hass, entityId, {
-          useEntityNameOnly: true,
-          compact: true,
-          color: tileColor,
-          gridOptions: { columns: 12 },
-          visibility: [
-            activeStates.length === 1
-              ? stateCondition(entityId, activeStates[0])
-              : { condition: "state", entity: entityId, state: activeStates },
-          ],
+        buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group", {
+          headingStyle: "title",
+          visibility: anyEntityActiveVisibility(unassignedAreaEntities, activeStates),
         })
       );
+    }
+    for (const areaGroup of unassignedAreaGroups) {
+      pushAreaSecurityGroup(areaGroup);
     }
   }
 
@@ -699,24 +821,19 @@ function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activ
     const unassignedActiveVisibility = anyEntityActiveVisibility(unassignedEntities, activeStates);
     cards.push(
       buildSectionHeading(t("rooms.other_areas", language), "mdi:home-outline", {
-        headingStyle: "subtitle",
+        headingStyle: hasFloors ? "title" : "subtitle",
         visibility: unassignedActiveVisibility,
       })
     );
-    for (const entityId of unassignedEntities) {
-      cards.push(
-        buildEntityTileCard(hass, entityId, {
-          compact: true,
-          color: tileColor,
-          gridOptions: { columns: 12 },
-          visibility: [
-            activeStates.length === 1
-              ? stateCondition(entityId, activeStates[0])
-              : { condition: "state", entity: entityId, state: activeStates },
-          ],
-        })
-      );
-    }
+    cards.push({
+      type: "grid",
+      columns: 1,
+      columns_md: 2,
+      columns_lg: 2,
+      square: false,
+      visibility: unassignedActiveVisibility,
+      cards: unassignedEntities.map((entityId) => buildActiveTile(entityId, false)),
+    });
   }
 
   return cards;
@@ -764,7 +881,7 @@ export function buildSecurityPerimeterPopup(hass, options, language, perimeterSa
     t("security.doors_and_safety", language),
     "mdi:shield-home-outline",
     [allClearCard, ...activeCards],
-    { widthDesktop: "540px" }
+    { widthDesktop: "680px" }
   );
 }
 
@@ -809,7 +926,7 @@ export function buildSecurityActivityPopup(hass, options, language, activitySens
     t("security.indoor_activity", language),
     "mdi:motion-sensor",
     [allQuietCard, ...activeCards],
-    { widthDesktop: "540px" }
+    { widthDesktop: "680px" }
   );
 }
 

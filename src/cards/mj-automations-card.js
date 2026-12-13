@@ -16,6 +16,7 @@ const TRANSLATIONS = {
     "filter.running": "Running",
     "filter.disabled": "Off",
     "group.house_and_system": "House & system",
+    "group.other_areas": "Other areas",
     "status.running": "Running",
     "status.running_multi": "{count} running",
     "time.just_now": "Just now",
@@ -41,6 +42,7 @@ const TRANSLATIONS = {
     "filter.running": "Kører",
     "filter.disabled": "Slået fra",
     "group.house_and_system": "Hus & system",
+    "group.other_areas": "Øvrige områder",
     "status.running": "Kører",
     "status.running_multi": "{count} kører",
     "time.just_now": "Lige nu",
@@ -61,6 +63,30 @@ const TRANSLATIONS = {
 };
 
 const FILTER_STORAGE_KEY = "mj_automations_filter_v2";
+
+function resolveFloorIcon(floorEntry) {
+  if (floorEntry?.icon) {
+    return floorEntry.icon;
+  }
+  const level = floorEntry?.level;
+  if (level === null || level === undefined) {
+    return "mdi:home-floor-a";
+  }
+  const numericLevel = Number(level);
+  if (Number.isNaN(numericLevel)) {
+    return "mdi:home-floor-a";
+  }
+  if (numericLevel === -1) {
+    return "mdi:home-floor-negative-1";
+  }
+  if (numericLevel < -1) {
+    return "mdi:home-floor-b";
+  }
+  if (numericLevel >= 0 && numericLevel <= 3) {
+    return `mdi:home-floor-${numericLevel}`;
+  }
+  return "mdi:home-floor-a";
+}
 
 function resolveLanguage(config, hass) {
   const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
@@ -397,36 +423,70 @@ class MjAutomationsCard extends HTMLElement {
           recordB.runningCount - recordA.runningCount ||
           recordA.shortName.localeCompare(recordB.shortName)
       );
-      const groups = new Map();
+      const floorsByKey = new Map();
+      let hasAssignedFloors = false;
       for (const record of sortedByArea) {
+        const areaObj = record.areaId ? this._hass?.areas?.[record.areaId] : null;
+        const floorObj = areaObj?.floor_id ? this._hass?.floors?.[areaObj.floor_id] : null;
+        if (floorObj) {
+          hasAssignedFloors = true;
+        }
+        const floorKey = floorObj?.floor_id || (record.areaId ? "__other_floor__" : "__house_floor__");
+        if (!floorsByKey.has(floorKey)) {
+          floorsByKey.set(floorKey, {
+            floorId: floorObj?.floor_id || null,
+            isHouseBucket: !record.areaId,
+            floorTitle: floorObj
+              ? floorObj.name
+              : record.areaId
+                ? translate("group.other_areas", language)
+                : translate("group.house_and_system", language),
+            floorIcon: floorObj
+              ? resolveFloorIcon(floorObj)
+              : record.areaId
+                ? "mdi:home-group"
+                : "mdi:robot-outline",
+            areas: new Map(),
+          });
+        }
+        const floorBucket = floorsByKey.get(floorKey);
         const groupKey = record.areaId || "__house__";
-        if (!groups.has(groupKey)) {
-          const areaIcon = record.areaId
-            ? this._hass?.areas?.[record.areaId]?.icon || "mdi:home-outline"
-            : "mdi:home-group";
-          groups.set(groupKey, {
+        if (!floorBucket.areas.has(groupKey)) {
+          const areaIcon = areaObj?.icon || "mdi:home-outline";
+          floorBucket.areas.set(groupKey, {
             title: record.areaName || translate("group.house_and_system", language),
-            icon: areaIcon,
+            icon: record.areaId ? areaIcon : "mdi:home-group",
+            isHouse: !record.areaId,
             items: [],
           });
         }
-        groups.get(groupKey).items.push(record);
+        floorBucket.areas.get(groupKey).items.push(record);
       }
 
-      return Array.from(groups.values())
-        .map(
-          (group) => `
-            <div class="area-group">
-              <div class="group-heading">
-                <ha-icon icon="${escapeHtml(group.icon)}"></ha-icon>
-                <span>${escapeHtml(group.title)}</span>
-              </div>
-              <div class="auto-grid">
-                ${group.items.map((record) => renderRow(record, true)).join("")}
-              </div>
-            </div>
-          `
-        )
+      return Array.from(floorsByKey.values())
+        .map((floorBucket) => {
+          const floorHeaderHtml = hasAssignedFloors
+            ? `<div class="floor-heading"><ha-icon icon="${escapeHtml(floorBucket.floorIcon)}"></ha-icon><span>${escapeHtml(floorBucket.floorTitle)}</span></div>`
+            : "";
+          const areaGroupsHtml = Array.from(floorBucket.areas.values())
+            .map((group) => {
+              const showAreaHeading = !(hasAssignedFloors && floorBucket.isHouseBucket && group.isHouse);
+              return `
+                <div class="area-group">
+                  ${
+                    showAreaHeading
+                      ? `<div class="group-heading"><ha-icon icon="${escapeHtml(group.icon)}"></ha-icon><span>${escapeHtml(group.title)}</span></div>`
+                      : ""
+                  }
+                  <div class="auto-grid">
+                    ${group.items.map((record) => renderRow(record, true)).join("")}
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+          return `<div class="floor-section">${floorHeaderHtml}${areaGroupsHtml}</div>`;
+        })
         .join("");
     }
 
@@ -690,6 +750,30 @@ class MjAutomationsCard extends HTMLElement {
         .chip-count {
           font-size: 11px;
           opacity: 0.8;
+        }
+        .floor-section {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        .floor-section + .floor-section {
+          margin-top: 8px;
+        }
+        .floor-heading {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 16px;
+          font-weight: 500;
+          line-height: 24px;
+          letter-spacing: 0.1px;
+          color: var(--primary-text-color);
+          padding: 4px 2px 0;
+          --mdc-icon-size: 20px;
+        }
+        .floor-heading ha-icon {
+          flex-shrink: 0;
+          color: var(--primary-text-color);
         }
         .area-group {
           display: flex;

@@ -10,6 +10,7 @@ import {
   buildCoverCard,
   buildEmptyStateCard,
   buildEntityTileCard,
+  buildMediaPlayerCard,
 } from "../builders/cards.js";
 import { buildAreaNavigationHeading, buildSectionHeading } from "../builders/headings.js";
 import { buildNavbarSection } from "../builders/navbar.js";
@@ -438,9 +439,8 @@ export function generateMediaView(options, hass) {
         cards: [
           buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
           ...nonMaMediaEntities.map((entityId) =>
-            buildEntityTileCard(hass, entityId, {
-              compact: false,
-              gridOptions: { columns: 6 },
+            buildMediaPlayerCard(hass, entityId, {
+              gridOptions: { columns: 12 },
             })
           ),
         ],
@@ -459,8 +459,7 @@ export function generateMediaView(options, hass) {
         const perEntityConditions = statesToMatch.map((st) => stateCondition(mediaEntityId, st));
         activeConditions.push(...perEntityConditions);
         activeCards.push(
-          buildEntityTileCard(hass, mediaEntityId, {
-            compact: false,
+          buildMediaPlayerCard(hass, mediaEntityId, {
             gridOptions: { columns: 12 },
             visibility: [orCondition(perEntityConditions)],
           })
@@ -498,7 +497,10 @@ export function generateMediaView(options, hass) {
         options,
         language,
         (entityId, isInsideArea) =>
-          buildEntityTileCard(hass, entityId, { useEntityNameOnly: isInsideArea }),
+          buildMediaPlayerCard(hass, entityId, {
+            useEntityNameOnly: isInsideArea,
+            gridOptions: { columns: 12 },
+          }),
         { title: t("media.unassigned", language), icon: "mdi:speaker-multiple" }
       )
     );

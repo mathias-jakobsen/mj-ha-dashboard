@@ -55,6 +55,30 @@ const TRANSLATIONS = {
   },
 };
 
+function resolveFloorIcon(floorEntry) {
+  if (floorEntry?.icon) {
+    return floorEntry.icon;
+  }
+  const level = floorEntry?.level;
+  if (level === null || level === undefined) {
+    return "mdi:home-floor-a";
+  }
+  const numericLevel = Number(level);
+  if (Number.isNaN(numericLevel)) {
+    return "mdi:home-floor-a";
+  }
+  if (numericLevel === -1) {
+    return "mdi:home-floor-negative-1";
+  }
+  if (numericLevel < -1) {
+    return "mdi:home-floor-b";
+  }
+  if (numericLevel >= 0 && numericLevel <= 3) {
+    return `mdi:home-floor-${numericLevel}`;
+  }
+  return "mdi:home-floor-a";
+}
+
 function resolveLanguage(config, hass) {
   const raw = config?.language || hass?.locale?.language || hass?.language || "en";
   return String(raw).split("-")[0].toLowerCase();
@@ -245,9 +269,7 @@ class MjBatteriesCard extends HTMLElement {
     const floors = hass.floors || {};
 
     const floorOrder = new Map(
-      Object.values(floors)
-        .sort((a, b) => (a.level ?? 999) - (b.level ?? 999) || String(a.name || "").localeCompare(String(b.name || "")))
-        .map((floor, idx) => [floor.floor_id, idx])
+      Object.values(floors).map((floor, idx) => [floor.floor_id, idx])
     );
     const areaOrder = new Map(
       Object.values(areas)
@@ -591,6 +613,30 @@ class MjBatteriesCard extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 14px;
+        }
+        .floor-section {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        .floor-section + .floor-section {
+          margin-top: 8px;
+        }
+        .floor-heading {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 16px;
+          font-weight: 500;
+          line-height: 24px;
+          letter-spacing: 0.1px;
+          color: var(--primary-text-color);
+          padding: 4px 2px 0;
+          --mdc-icon-size: 20px;
+        }
+        .floor-heading ha-icon {
+          flex-shrink: 0;
+          color: var(--primary-text-color);
         }
         .area-group {
           display: flex;
@@ -984,7 +1030,6 @@ class MjBatteriesCard extends HTMLElement {
     if (filtered.length === 0) {
       bodyHtml = `<div class="empty-state">${escapeHtml(translate("empty.no_batteries", language))}</div>`;
     } else if (this._sortMode === "area") {
-      const byArea = new Map();
       const sorted = [...filtered].sort(
         (a, b) =>
           a.floorRank - b.floorRank ||
@@ -992,34 +1037,60 @@ class MjBatteriesCard extends HTMLElement {
           a.sortValue - b.sortValue ||
           a.name.localeCompare(b.name)
       );
+      const floorsByKey = new Map();
+      let hasAssignedFloors = false;
       for (const rec of sorted) {
-        const key = rec.areaId || "__other__";
-        if (!byArea.has(key)) {
-          const areaIcon = rec.areaId
-            ? this._hass?.areas?.[rec.areaId]?.icon || "mdi:home-outline"
-            : "mdi:home-group";
-          byArea.set(key, {
+        const areaObj = rec.areaId ? this._hass?.areas?.[rec.areaId] : null;
+        const floorObj = areaObj?.floor_id ? this._hass?.floors?.[areaObj.floor_id] : null;
+        if (floorObj) {
+          hasAssignedFloors = true;
+        }
+        const floorKey = floorObj?.floor_id || "__other_floor__";
+        if (!floorsByKey.has(floorKey)) {
+          floorsByKey.set(floorKey, {
+            floorId: floorObj?.floor_id || null,
+            floorTitle: floorObj?.name || translate("group.other_areas", language),
+            floorIcon: floorObj ? resolveFloorIcon(floorObj) : "mdi:home-group",
+            areas: new Map(),
+          });
+        }
+        const floorBucket = floorsByKey.get(floorKey);
+        const areaKey = rec.areaId || "__other__";
+        if (!floorBucket.areas.has(areaKey)) {
+          const areaIcon = areaObj?.icon || "mdi:home-outline";
+          floorBucket.areas.set(areaKey, {
             title: rec.areaName || translate("group.other_areas", language),
-            icon: areaIcon,
+            icon: rec.areaId ? areaIcon : "mdi:home-group",
+            isUnassigned: !rec.areaId,
             items: [],
           });
         }
-        byArea.get(key).items.push(rec);
+        floorBucket.areas.get(areaKey).items.push(rec);
       }
-      bodyHtml = Array.from(byArea.values())
-        .map(
-          (group) => `
-            <div class="area-group">
-              <div class="group-heading">
-                <ha-icon icon="${escapeHtml(group.icon)}"></ha-icon>
-                <span>${escapeHtml(group.title)}</span>
-              </div>
-              <div class="batt-grid">
-                ${group.items.map((rec) => this._renderBatteryCardHtml(rec, language)).join("")}
-              </div>
-            </div>
-          `
-        )
+      bodyHtml = Array.from(floorsByKey.values())
+        .map((floorBucket) => {
+          const floorHeaderHtml = hasAssignedFloors
+            ? `<div class="floor-heading"><ha-icon icon="${escapeHtml(floorBucket.floorIcon)}"></ha-icon><span>${escapeHtml(floorBucket.floorTitle)}</span></div>`
+            : "";
+          const areaGroupsHtml = Array.from(floorBucket.areas.values())
+            .map((group) => {
+              const showAreaHeading = !(hasAssignedFloors && !floorBucket.floorId && group.isUnassigned && floorBucket.areas.size === 1);
+              return `
+                <div class="area-group">
+                  ${
+                    showAreaHeading
+                      ? `<div class="group-heading"><ha-icon icon="${escapeHtml(group.icon)}"></ha-icon><span>${escapeHtml(group.title)}</span></div>`
+                      : ""
+                  }
+                  <div class="batt-grid">
+                    ${group.items.map((rec) => this._renderBatteryCardHtml(rec, language)).join("")}
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+          return `<div class="floor-section">${floorHeaderHtml}${areaGroupsHtml}</div>`;
+        })
         .join("");
     } else {
       const sorted = [...filtered].sort(

@@ -2118,7 +2118,7 @@ class MjQuickLauncherCard extends HTMLElement {
           flex-shrink: 0;
         }
 
-        /* Responsive native launcher grid (Bubble Quick Launcher inspired) */
+        /* Responsive native launcher grid (auto-fill prevents single active tiles from stretching full-width) */
         .launcher-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2126,7 +2126,7 @@ class MjQuickLauncherCard extends HTMLElement {
         }
         @container (min-width: 520px) {
           .launcher-grid {
-            grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
           }
         }
         .launcher-tile {

@@ -14,6 +14,7 @@ import {
   buildCoverCard,
   buildEmptyStateCard,
   buildEntityTileCard,
+  buildMediaPlayerCard,
   buildSensorTrendTileCard,
   resolveCoverMyPositionButton,
 } from "../builders/cards.js";
@@ -304,7 +305,10 @@ export function generateRoomView(options, hass, areaId) {
     const mediaCards = [
       buildSectionHeading(t("rooms.media", language), "mdi:speaker"),
       ...mediaEntities.map((entityId) =>
-        buildEntityTileCard(hass, entityId, { useEntityNameOnly: true })
+        buildMediaPlayerCard(hass, entityId, {
+          useEntityNameOnly: true,
+          gridOptions: { columns: 12 },
+        })
       ),
       ...mediaButtons.map((entityId) =>
         buildEntityTileCard(hass, entityId, {

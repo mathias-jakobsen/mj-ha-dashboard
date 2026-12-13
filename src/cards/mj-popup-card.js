@@ -398,6 +398,8 @@ class MjPopupCard extends HTMLElement {
           color: var(--primary-text-color);
         }
         .popup-content-root {
+          container-type: inline-size;
+          width: 100%;
           display: flex;
           flex-direction: column;
           gap: 10px;
@@ -417,8 +419,25 @@ class MjPopupCard extends HTMLElement {
         }
         .nested-grid {
           display: grid;
+          grid-template-columns: repeat(var(--popup-cols-sm, 2), minmax(0, 1fr));
           gap: 8px;
           align-items: start;
+        }
+        @container (min-width: 520px) {
+          .nested-grid {
+            grid-template-columns: repeat(var(--popup-cols-md, var(--popup-cols-sm, 2)), minmax(0, 1fr));
+          }
+        }
+        @container (min-width: 720px) {
+          .nested-grid {
+            grid-template-columns: repeat(var(--popup-cols-lg, var(--popup-cols-md, var(--popup-cols-sm, 2))), minmax(0, 1fr));
+          }
+        }
+        .nested-stack {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          min-width: 0;
         }
         .nested-slot {
           min-width: 0;
@@ -724,6 +743,83 @@ class MjPopupCard extends HTMLElement {
     }
   }
 
+  _createCardEntry(cardConfig, isNested = false) {
+    if (!cardConfig || typeof cardConfig !== "object") {
+      return null;
+    }
+
+    const slotEl = document.createElement("div");
+    slotEl.className = isNested ? "nested-slot" : "card-slot";
+    if (!isNested) {
+      slotEl.style.gridColumn = `span ${resolveGridSpan(cardConfig)}`;
+    }
+
+    if (cardConfig.type === "grid" && Array.isArray(cardConfig.cards)) {
+      const baseColumns = Math.max(1, Number(cardConfig.columns ?? 2));
+      const mediumColumns = Math.max(1, Number(cardConfig.columns_md ?? baseColumns));
+      const wideColumns = Math.max(1, Number(cardConfig.columns_lg ?? mediumColumns));
+      const nestedGridEl = document.createElement("div");
+      nestedGridEl.className = "nested-grid";
+      nestedGridEl.style.setProperty("--popup-cols-sm", String(baseColumns));
+      nestedGridEl.style.setProperty("--popup-cols-md", String(mediumColumns));
+      nestedGridEl.style.setProperty("--popup-cols-lg", String(wideColumns));
+
+      const nestedEntries = [];
+      for (const childConfig of cardConfig.cards) {
+        const childEntry = this._createCardEntry(childConfig, true);
+        if (childEntry) {
+          nestedGridEl.appendChild(childEntry.slot);
+          nestedEntries.push(childEntry);
+        }
+      }
+
+      slotEl.appendChild(nestedGridEl);
+      return {
+        isContainer: true,
+        slot: slotEl,
+        visibility: cardConfig.visibility || null,
+        children: nestedEntries,
+      };
+    }
+
+    if (cardConfig.type === "vertical-stack" && Array.isArray(cardConfig.cards)) {
+      const stackEl = document.createElement("div");
+      stackEl.className = "nested-stack";
+      const stackEntries = [];
+      for (const childConfig of cardConfig.cards) {
+        const childEntry = this._createCardEntry(childConfig, true);
+        if (childEntry) {
+          stackEl.appendChild(childEntry.slot);
+          stackEntries.push(childEntry);
+        }
+      }
+
+      slotEl.appendChild(stackEl);
+      return {
+        isContainer: true,
+        slot: slotEl,
+        visibility: cardConfig.visibility || null,
+        children: stackEntries,
+      };
+    }
+
+    try {
+      const cardEl = this._cardHelpers.createCardElement(cardConfig);
+      if (this._hass) {
+        cardEl.hass = this._hass;
+      }
+      slotEl.appendChild(cardEl);
+      return {
+        isContainer: false,
+        element: cardEl,
+        slot: slotEl,
+        visibility: cardConfig.visibility || null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async _buildChildCards() {
     if (!this._cardsGridEl) {
       return;
@@ -740,71 +836,35 @@ class MjPopupCard extends HTMLElement {
     const cardConfigs = Array.isArray(this._config.cards) ? this._config.cards : [];
 
     for (const cardConfig of cardConfigs) {
-      if (!cardConfig || typeof cardConfig !== "object") {
-        continue;
-      }
-
-      const slotEl = document.createElement("div");
-      slotEl.className = "card-slot";
-      slotEl.style.gridColumn = `span ${resolveGridSpan(cardConfig)}`;
-
-      if (cardConfig.type === "grid" && Array.isArray(cardConfig.cards)) {
-        const columns = Math.max(1, Number(cardConfig.columns ?? 2));
-        const nestedGridEl = document.createElement("div");
-        nestedGridEl.className = "nested-grid";
-        nestedGridEl.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
-
-        const nestedEntries = [];
-        for (const childConfig of cardConfig.cards) {
-          try {
-            const childEl = this._cardHelpers.createCardElement(childConfig);
-            if (this._hass) {
-              childEl.hass = this._hass;
-            }
-            const nestedSlotEl = document.createElement("div");
-            nestedSlotEl.className = "nested-slot";
-            nestedSlotEl.appendChild(childEl);
-            nestedGridEl.appendChild(nestedSlotEl);
-            nestedEntries.push({
-              element: childEl,
-              slot: nestedSlotEl,
-              visibility: childConfig.visibility || null,
-            });
-          } catch {
-            // Skip malformed child card gracefully.
-          }
-        }
-
-        slotEl.appendChild(nestedGridEl);
-        this._cardsGridEl.appendChild(slotEl);
-        this._builtEntries.push({
-          isGrid: true,
-          slot: slotEl,
-          visibility: cardConfig.visibility || null,
-          children: nestedEntries,
-        });
-        continue;
-      }
-
-      try {
-        const cardEl = this._cardHelpers.createCardElement(cardConfig);
-        if (this._hass) {
-          cardEl.hass = this._hass;
-        }
-        slotEl.appendChild(cardEl);
-        this._cardsGridEl.appendChild(slotEl);
-        this._builtEntries.push({
-          isGrid: false,
-          element: cardEl,
-          slot: slotEl,
-          visibility: cardConfig.visibility || null,
-        });
-      } catch {
-        // Skip unsupported card config gracefully.
+      const entry = this._createCardEntry(cardConfig, false);
+      if (entry) {
+        this._cardsGridEl.appendChild(entry.slot);
+        this._builtEntries.push(entry);
       }
     }
 
     this._cardsBuilt = true;
+  }
+
+  _syncEntryVisibility(entry, parentVisible) {
+    const entryVisible = parentVisible && isCardVisible(this._hass, entry.visibility);
+    if (entry.isContainer) {
+      let visibleChildren = 0;
+      for (const child of entry.children) {
+        if (this._syncEntryVisibility(child, entryVisible)) {
+          visibleChildren += 1;
+        }
+      }
+      const containerVisible = entryVisible && visibleChildren > 0;
+      entry.slot.hidden = !containerVisible;
+      return containerVisible;
+    }
+
+    entry.slot.hidden = !entryVisible;
+    if (entryVisible && "hass" in entry.element) {
+      entry.element.hass = this._hass;
+    }
+    return entryVisible;
   }
 
   _propagateHassAndVisibility() {
@@ -813,34 +873,9 @@ class MjPopupCard extends HTMLElement {
     }
 
     let visibleCount = 0;
-
     for (const entry of this._builtEntries) {
-      const topVisible = isCardVisible(this._hass, entry.visibility);
-      if (entry.isGrid) {
-        let visibleChildren = 0;
-        for (const child of entry.children) {
-          const childVisible = topVisible && isCardVisible(this._hass, child.visibility);
-          child.slot.hidden = !childVisible;
-          if (childVisible) {
-            visibleChildren += 1;
-            if ("hass" in child.element) {
-              child.element.hass = this._hass;
-            }
-          }
-        }
-        const gridHasVisible = topVisible && visibleChildren > 0;
-        entry.slot.hidden = !gridHasVisible;
-        if (gridHasVisible) {
-          visibleCount += 1;
-        }
-      } else {
-        entry.slot.hidden = !topVisible;
-        if (topVisible) {
-          visibleCount += 1;
-          if ("hass" in entry.element) {
-            entry.element.hass = this._hass;
-          }
-        }
+      if (this._syncEntryVisibility(entry, true)) {
+        visibleCount += 1;
       }
     }
 
