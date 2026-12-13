@@ -12,7 +12,6 @@ import {
 import {
   collectHomeRelevantWeatherAlerts,
   discoverWeatherLocations,
-  getAlertLevelStyle,
 } from "../strategy/helpers/weather.js";
 
 const TRANSLATIONS = {
@@ -103,9 +102,15 @@ const COLOR_TOKENS = {
     bg: "rgba(var(--rgb-success-color, 76, 175, 80), 0.18)",
     fg: "var(--success-color, #4caf50)",
   },
+  yellow: {
+    bg: "rgba(249, 168, 37, 0.18)",
+    fg: "#f9a825",
+    onFg: "#1c1c1c",
+  },
   amber: {
     bg: "rgba(var(--rgb-state-light-color, 255, 193, 7), 0.2)",
     fg: "var(--state-light-active-color, #ffc107)",
+    onFg: "#1c1c1c",
   },
   orange: {
     bg: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.18)",
@@ -396,6 +401,7 @@ class MjNavTileCard extends HTMLElement {
       show_chevron: true,
       show_badge: false,
       badge_color: "",
+      badge_icon: "",
       badge_count: 0,
       live_metric: "",
       low_battery_threshold: 20,
@@ -455,6 +461,7 @@ class MjNavTileCard extends HTMLElement {
     let color = this._config.color || "neutral";
     let showBadge = Boolean(this._config.show_badge);
     let badgeColor = this._config.badge_color || "";
+    let badgeIcon = this._config.badge_icon || "";
     let badgeCount = Math.max(0, Number(this._config.badge_count || 0));
 
     const liveMetric = this._config.live_metric;
@@ -592,13 +599,20 @@ class MjNavTileCard extends HTMLElement {
             vehicle_label: this._config.vehicle_label || "vehicle",
           });
           if (alertSummary.warnings.length > 0) {
-            const levelStyle = getAlertLevelStyle(alertSummary.highestLevel);
+            const highestLevel = alertSummary.highestLevel || "yellow";
             showBadge = true;
-            badgeColor = levelStyle.launcherColor === "amber" ? "orange" : levelStyle.launcherColor;
-            badgeCount = alertSummary.warnings.length;
+            badgeColor =
+              highestLevel === "red"
+                ? "red"
+                : highestLevel === "orange"
+                  ? "orange"
+                  : "yellow";
+            badgeIcon = "mdi:exclamation";
+            badgeCount = 0;
           } else {
             showBadge = false;
             badgeColor = "";
+            badgeIcon = "";
             badgeCount = 0;
           }
         }
@@ -629,7 +643,7 @@ class MjNavTileCard extends HTMLElement {
       }
     }
 
-    return { subtitle, icon, color, showBadge, badgeColor, badgeCount };
+    return { subtitle, icon, color, showBadge, badgeColor, badgeIcon, badgeCount };
   }
 
   getCardSize() {
@@ -650,7 +664,8 @@ class MjNavTileCard extends HTMLElement {
       return;
     }
 
-    const { subtitle, icon, color, showBadge, badgeColor, badgeCount } = this._resolvePresentation();
+    const { subtitle, icon, color, showBadge, badgeColor, badgeIcon, badgeCount } =
+      this._resolvePresentation();
     const signature = [
       this._config.title,
       subtitle,
@@ -658,6 +673,7 @@ class MjNavTileCard extends HTMLElement {
       color,
       showBadge ? 1 : 0,
       badgeColor,
+      badgeIcon,
       badgeCount,
       this._config.navigation_path,
       this._config.show_chevron !== false ? 1 : 0,
@@ -669,12 +685,15 @@ class MjNavTileCard extends HTMLElement {
 
     const colorSpec = COLOR_TOKENS[color] || COLOR_TOKENS.neutral;
     const isClickable = Boolean(this._config.navigation_path);
-    const hasBadge = showBadge || badgeCount > 0;
+    const hasBadge = showBadge || badgeCount > 0 || Boolean(badgeIcon);
     const badgeToken = COLOR_TOKENS[badgeColor] || COLOR_TOKENS[color] || COLOR_TOKENS.orange;
+    const badgeForeground = badgeToken.onFg || "#ffffff";
     const badgeHtml = hasBadge
-      ? badgeCount > 0
-        ? `<span class="icon-badge count" style="background: ${badgeToken.fg};">${badgeCount > 99 ? "99+" : badgeCount}</span>`
-        : `<span class="icon-badge dot" style="background: ${badgeToken.fg};"></span>`
+      ? badgeIcon
+        ? `<span class="icon-badge icon" style="background: ${badgeToken.fg}; color: ${badgeForeground};"><ha-icon icon="${escapeHtml(badgeIcon)}"></ha-icon></span>`
+        : badgeCount > 0
+          ? `<span class="icon-badge count" style="background: ${badgeToken.fg}; color: ${badgeForeground};">${badgeCount > 99 ? "99+" : badgeCount}</span>`
+          : `<span class="icon-badge dot" style="background: ${badgeToken.fg};"></span>`
       : "";
     const subtitleHtml = subtitle
       ? `<div class="tile-subtitle">${escapeHtml(subtitle)}</div>`
@@ -730,6 +749,15 @@ class MjNavTileCard extends HTMLElement {
           width: 10px;
           height: 10px;
           border-radius: 50%;
+        }
+        .icon-badge.icon {
+          width: 17px;
+          height: 17px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          --mdc-icon-size: 13px;
         }
         .icon-badge.count {
           min-width: 17px;

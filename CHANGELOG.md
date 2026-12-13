@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc17] - 2026-12-13
+
+### Improved
+- **Weather navigation tile alert badge:** Replaced the numeric count badge (`1`) on the Weather tile with an exclamation icon badge colored to match the active warning severity level (yellow with high-contrast dark icon, orange, or red).
+
 ## [v1.0.0-rc16] - 2026-12-13
 
 ### Improved
