@@ -238,16 +238,16 @@ class MjCoverCard extends HTMLElement {
           container-type: inline-size;
         }
         ha-card {
-          padding: 10px 12px;
+          padding: 12px;
           box-sizing: border-box;
           display: flex;
           flex-direction: column;
-          gap: 10px;
+          gap: 12px;
         }
         .top-row {
           display: flex;
           align-items: center;
-          gap: 12px;
+          gap: 10px;
           cursor: pointer;
           min-width: 0;
           flex: 1;
@@ -295,8 +295,8 @@ class MjCoverCard extends HTMLElement {
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
           color: var(--primary-text-color);
           border-radius: 10px;
-          height: 36px;
-          padding: 0 8px;
+          height: 40px;
+          padding: 0 6px;
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -320,7 +320,7 @@ class MjCoverCard extends HTMLElement {
           transform: scale(0.95);
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
         }
-        @container (max-width: 259px) {
+        @container (max-width: 279px) {
           .ctrl-label {
             display: none;
           }
@@ -328,8 +328,9 @@ class MjCoverCard extends HTMLElement {
             padding: 0;
           }
         }
-        @container (min-width: 320px) {
+        @container (min-width: 360px) {
           ha-card {
+            padding: 10px 12px;
             flex-direction: row;
             align-items: center;
             justify-content: space-between;
@@ -344,13 +345,14 @@ class MjCoverCard extends HTMLElement {
           .ctrl-btn {
             width: 36px;
             min-width: 36px;
+            height: 36px;
             padding: 0;
           }
           .ctrl-label {
             display: none;
           }
         }
-        @container (min-width: 480px) {
+        @container (min-width: 500px) {
           .ctrl-btn {
             width: auto;
             min-width: 58px;

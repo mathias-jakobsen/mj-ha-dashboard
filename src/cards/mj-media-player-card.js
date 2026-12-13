@@ -96,6 +96,26 @@ function translate(translationKey, language = "en") {
   return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
 }
 
+const THEME_CSS_VARS = [
+  "--ha-card-background",
+  "--card-background-color",
+  "--primary-background-color",
+  "--secondary-background-color",
+  "--primary-text-color",
+  "--secondary-text-color",
+  "--primary-color",
+  "--divider-color",
+  "--ha-card-border-color",
+  "--green-color",
+  "--rgb-primary-text-color",
+];
+
+function normalizeComparableText(rawText) {
+  return String(rawText ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9æøå]+/g, "");
+}
+
 function escapeHtml(rawText) {
   return String(rawText ?? "")
     .replace(/&/g, "&amp;")
@@ -331,6 +351,13 @@ class MjMediaPlayerCard extends HTMLElement {
     this._isDraggingVolume = false;
     this._hasPendingRender = false;
     this._volumeCommitTimer = null;
+    this._sourceMenuPortal = null;
+    this._boundMenuKeyDown = (keyEvent) => {
+      if (keyEvent.key === "Escape") {
+        this._closeSourceMenu();
+      }
+    };
+    this._boundMenuResize = () => this._closeSourceMenu();
   }
 
   static getConfigForm() {
@@ -379,6 +406,7 @@ class MjMediaPlayerCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._closeSourceMenu();
     if (this._volumeCommitTimer !== null) {
       window.clearTimeout(this._volumeCommitTimer);
       this._volumeCommitTimer = null;
@@ -489,25 +517,63 @@ class MjMediaPlayerCard extends HTMLElement {
       ? attributes.source_list.filter((item) => typeof item === "string" && item.trim())
       : [];
 
-    const activeBadge = currentSource || appName || stateLabel;
-    const primaryLine = mediaTitle || appName || currentSource || stateLabel;
-    const secondaryLineParts = [];
-    if (mediaArtist && mediaArtist !== primaryLine) {
-      secondaryLineParts.push(mediaArtist);
-    }
-    if (appName && appName !== primaryLine && appName !== mediaArtist) {
-      secondaryLineParts.push(appName);
-    } else if (currentSource && currentSource !== primaryLine && currentSource !== mediaArtist) {
-      secondaryLineParts.push(currentSource);
-    }
-    if (secondaryLineParts.length === 0 && primaryLine !== stateLabel) {
-      secondaryLineParts.push(stateLabel);
-    }
-    const secondaryLine = secondaryLineParts.join(" · ");
-
     const canControlPlayback = supportsPlay || supportsPause || supportsStop;
     const showSourcePicker =
       config.show_source_picker !== false && supportsSelectSource && sourceList.length > 0;
+
+    const normalizedTitle = normalizeComparableText(mediaTitle);
+    const normalizedArtist = normalizeComparableText(mediaArtist);
+    const normalizedApp = normalizeComparableText(appName);
+    const normalizedSource = normalizeComparableText(currentSource);
+    const normalizedDisplayName = normalizeComparableText(displayName);
+
+    const isTitleSameAsSourceOrApp =
+      !normalizedTitle ||
+      (normalizedSource && normalizedTitle === normalizedSource) ||
+      (normalizedApp && normalizedTitle === normalizedApp) ||
+      (normalizedDisplayName && normalizedTitle === normalizedDisplayName);
+
+    // Only show a subtle status chip for playback state (never repeat the source name already shown in the picker).
+    const activeBadge =
+      isPlaying || isPaused || isBuffering
+        ? stateLabel
+        : !showSourcePicker && currentSource && normalizedSource !== normalizedDisplayName
+          ? currentSource
+          : "";
+
+    let primaryLine = "";
+    let secondaryLine = "";
+
+    if (!isTitleSameAsSourceOrApp) {
+      primaryLine = mediaTitle;
+      const secondaryParts = [];
+      if (mediaArtist && normalizedArtist !== normalizedTitle) {
+        secondaryParts.push(mediaArtist);
+      }
+      if (
+        !showSourcePicker &&
+        appName &&
+        normalizedApp !== normalizedTitle &&
+        normalizedApp !== normalizedArtist
+      ) {
+        secondaryParts.push(appName);
+      } else if (
+        !showSourcePicker &&
+        currentSource &&
+        normalizedSource !== normalizedTitle &&
+        normalizedSource !== normalizedArtist
+      ) {
+        secondaryParts.push(currentSource);
+      }
+      secondaryLine = secondaryParts.join(" · ");
+    } else if (showSourcePicker) {
+      // Source picker pill already displays the active app/input; keep header calm with a single status line.
+      primaryLine = "";
+      secondaryLine = activeBadge ? "" : stateLabel;
+    } else {
+      primaryLine = currentSource || appName || "";
+      secondaryLine = primaryLine && primaryLine !== stateLabel ? stateLabel : !primaryLine ? stateLabel : "";
+    }
 
     return {
       language,
@@ -572,6 +638,203 @@ class MjMediaPlayerCard extends HTMLElement {
       snap.hasNumericVolume ? snap.volumePercent : -1,
       snap.isMuted ? 1 : 0,
     ].join("|");
+  }
+
+  _closeSourceMenu() {
+    window.removeEventListener("keydown", this._boundMenuKeyDown);
+    window.removeEventListener("resize", this._boundMenuResize);
+    window.removeEventListener("location-changed", this._boundMenuResize);
+    if (this._sourceMenuPortal) {
+      if (this._sourceMenuPortal.parentNode) {
+        this._sourceMenuPortal.parentNode.removeChild(this._sourceMenuPortal);
+      }
+      this._sourceMenuPortal = null;
+    }
+    const triggerButton = this.shadowRoot?.getElementById("source-trigger-btn");
+    if (triggerButton) {
+      triggerButton.classList.remove("is-open");
+      triggerButton.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  _openSourceMenu(triggerElement, snap) {
+    this._closeSourceMenu();
+    if (!triggerElement || !Array.isArray(snap.sourceList) || snap.sourceList.length === 0) {
+      return;
+    }
+
+    triggerElement.classList.add("is-open");
+    triggerElement.setAttribute("aria-expanded", "true");
+
+    const portalElement = document.createElement("div");
+    portalElement.style.cssText = "position:fixed;inset:0;z-index:20;pointer-events:auto;";
+
+    try {
+      const hostComputed = window.getComputedStyle(this);
+      const haRoot = document.querySelector("home-assistant");
+      const haComputed = haRoot ? window.getComputedStyle(haRoot) : null;
+      const rootComputed = document.documentElement
+        ? window.getComputedStyle(document.documentElement)
+        : null;
+      for (const cssVar of THEME_CSS_VARS) {
+        const resolvedValue =
+          hostComputed?.getPropertyValue(cssVar)?.trim() ||
+          haComputed?.getPropertyValue(cssVar)?.trim() ||
+          rootComputed?.getPropertyValue(cssVar)?.trim() ||
+          "";
+        if (resolvedValue) {
+          portalElement.style.setProperty(cssVar, resolvedValue);
+        }
+      }
+    } catch {
+      // Ignore computed style errors.
+    }
+
+    const triggerRect = triggerElement.getBoundingClientRect();
+    const menuWidth = Math.max(200, Math.min(270, Math.round(triggerRect.width + 48)));
+    const estimatedHeight = Math.min(288, snap.sourceList.length * 42 + 16);
+    const spaceBelow = window.innerHeight - triggerRect.bottom - 16;
+    const spaceAbove = triggerRect.top - 16;
+    const shouldOpenUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+    const clampedLeft = Math.max(
+      12,
+      Math.min(window.innerWidth - menuWidth - 12, Math.round(triggerRect.right - menuWidth))
+    );
+    const positionCss = shouldOpenUpward
+      ? `left:${clampedLeft}px;bottom:${Math.max(12, Math.round(window.innerHeight - triggerRect.top + 6))}px;width:${menuWidth}px;`
+      : `left:${clampedLeft}px;top:${Math.max(12, Math.round(triggerRect.bottom + 6))}px;width:${menuWidth}px;`;
+
+    const shadow = portalElement.attachShadow({ mode: "open" });
+    shadow.innerHTML = `
+      <style>
+        :host {
+          all: initial;
+          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+        }
+        .menu-backdrop {
+          position: fixed;
+          inset: 0;
+          background: transparent;
+          -webkit-tap-highlight-color: transparent;
+          touch-action: manipulation;
+        }
+        .source-menu {
+          position: fixed;
+          box-sizing: border-box;
+          max-height: 288px;
+          overflow-y: auto;
+          padding: 6px;
+          border-radius: 16px;
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 96%, transparent);
+          -webkit-backdrop-filter: blur(20px);
+          backdrop-filter: blur(20px);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
+          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+          transform-origin: ${shouldOpenUpward ? "bottom right" : "top right"};
+          animation: mjSourceMenuIn 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
+        }
+        @keyframes mjSourceMenuIn {
+          from {
+            opacity: 0;
+            transform: scale(0.94) translateY(${shouldOpenUpward ? "6px" : "-6px"});
+          }
+          to {
+            opacity: 1;
+            transform: scale(1) translateY(0);
+          }
+        }
+        .source-option {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--primary-text-color);
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 500;
+          line-height: 1.25;
+          text-align: left;
+          width: 100%;
+          min-height: 38px;
+          padding: 8px 10px;
+          border-radius: 10px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 120ms ease;
+        }
+        .source-option:hover {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
+        }
+        .source-option.is-selected {
+          background: rgba(76, 175, 80, 0.15);
+          color: var(--green-color, #4caf50);
+          font-weight: 600;
+        }
+        .source-option-label {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .source-option ha-icon {
+          --mdc-icon-size: 18px;
+          flex-shrink: 0;
+        }
+      </style>
+      <div class="menu-backdrop" id="menu-backdrop" aria-hidden="true"></div>
+      <div class="source-menu" role="listbox" style="${positionCss}" aria-label="${escapeHtml(translate("action.source", snap.language))}">
+        ${snap.sourceList
+          .map((sourceName) => {
+            const isSelected = sourceName === snap.currentSource;
+            return `
+              <button
+                type="button"
+                role="option"
+                aria-selected="${isSelected ? "true" : "false"}"
+                class="source-option ${isSelected ? "is-selected" : ""}"
+                data-source="${escapeHtml(sourceName)}"
+              >
+                <span class="source-option-label">${escapeHtml(sourceName)}</span>
+                ${isSelected ? `<ha-icon icon="mdi:check"></ha-icon>` : ""}
+              </button>
+            `;
+          })
+          .join("")}
+      </div>
+    `;
+
+    shadow.getElementById("menu-backdrop")?.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
+      this._closeSourceMenu();
+    });
+
+    shadow.querySelectorAll(".source-option").forEach((optionButton) => {
+      optionButton.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
+        const selectedSource = optionButton.getAttribute("data-source");
+        this._closeSourceMenu();
+        if (!selectedSource || selectedSource === snap.currentSource) {
+          return;
+        }
+        triggerHaptic("selection");
+        this._hass?.callService("media_player", "select_source", {
+          entity_id: snap.entityId,
+          source: selectedSource,
+        });
+      });
+    });
+
+    document.body.appendChild(portalElement);
+    this._sourceMenuPortal = portalElement;
+    window.addEventListener("keydown", this._boundMenuKeyDown);
+    window.addEventListener("resize", this._boundMenuResize);
+    window.addEventListener("location-changed", this._boundMenuResize);
   }
 
   _openMoreInfo() {
@@ -654,7 +917,11 @@ class MjMediaPlayerCard extends HTMLElement {
                   : ""
               }
             </div>
-            <span class="media-primary">${escapeHtml(snap.primaryLine)}</span>
+            ${
+              snap.primaryLine
+                ? `<span class="media-primary">${escapeHtml(snap.primaryLine)}</span>`
+                : ""
+            }
             ${
               snap.secondaryLine
                 ? `<span class="media-secondary">${escapeHtml(snap.secondaryLine)}</span>`
@@ -728,23 +995,18 @@ class MjMediaPlayerCard extends HTMLElement {
                 ${
                   snap.showSourcePicker
                     ? `
-                      <label class="source-picker">
-                        <ha-icon icon="mdi:import"></ha-icon>
-                        <select id="source-select" aria-label="${escapeHtml(translate("action.source", snap.language))}">
-                          ${
-                            !snap.currentSource || !snap.sourceList.includes(snap.currentSource)
-                              ? `<option value="" selected disabled>${escapeHtml(snap.currentSource || translate("action.source", snap.language))}</option>`
-                              : ""
-                          }
-                          ${snap.sourceList
-                            .map(
-                              (sourceName) =>
-                                `<option value="${escapeHtml(sourceName)}" ${sourceName === snap.currentSource ? "selected" : ""}>${escapeHtml(sourceName)}</option>`
-                            )
-                            .join("")}
-                        </select>
+                      <button
+                        type="button"
+                        class="source-trigger"
+                        id="source-trigger-btn"
+                        aria-haspopup="listbox"
+                        aria-expanded="false"
+                        aria-label="${escapeHtml(translate("action.source", snap.language))}"
+                      >
+                        <ha-icon class="source-lead-icon" icon="mdi:import"></ha-icon>
+                        <span class="source-trigger-label">${escapeHtml(snap.currentSource || translate("action.source", snap.language))}</span>
                         <ha-icon class="source-chevron" icon="mdi:chevron-down"></ha-icon>
-                      </label>
+                      </button>
                     `
                     : ""
                 }
@@ -1019,44 +1281,55 @@ class MjMediaPlayerCard extends HTMLElement {
           align-items: center;
           gap: 8px;
         }
-        .source-picker {
-          position: relative;
+        .source-trigger {
+          appearance: none;
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          height: 34px;
-          padding: 0 26px 0 10px;
+          height: 36px;
+          padding: 0 10px 0 11px;
           border-radius: 999px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
-          color: var(--primary-text-color);
-          max-width: 100%;
-          min-width: 0;
-          flex: 0 1 auto;
-          --mdc-icon-size: 16px;
-        }
-        .source-picker select {
-          appearance: none;
-          -webkit-appearance: none;
-          border: none;
-          background: transparent;
           color: var(--primary-text-color);
           font-family: inherit;
           font-size: 12.5px;
           font-weight: 500;
-          max-width: 160px;
+          max-width: 100%;
+          min-width: 0;
           cursor: pointer;
-          outline: none;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
         }
-        .source-picker select option {
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--primary-text-color);
+        .source-trigger:hover {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
+        }
+        .source-trigger:active {
+          transform: scale(0.96);
+        }
+        .source-trigger.is-open {
+          border-color: rgba(76, 175, 80, 0.45);
+          background: rgba(76, 175, 80, 0.14);
+        }
+        .source-lead-icon {
+          --mdc-icon-size: 16px;
+          color: var(--green-color, #4caf50);
+          flex-shrink: 0;
+        }
+        .source-trigger-label {
+          max-width: 148px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
         .source-chevron {
-          position: absolute;
-          right: 8px;
-          pointer-events: none;
+          --mdc-icon-size: 16px;
           color: var(--secondary-text-color);
+          flex-shrink: 0;
+          transition: transform 160ms ease;
+        }
+        .source-trigger.is-open .source-chevron {
+          transform: rotate(180deg);
         }
         .volume-row {
           display: flex;
@@ -1234,17 +1507,15 @@ class MjMediaPlayerCard extends HTMLElement {
       this._hass?.callService("media_player", "media_next_track", { entity_id: snap.entityId });
     });
 
-    this.shadowRoot.getElementById("source-select")?.addEventListener("change", (changeEvent) => {
-      changeEvent.stopPropagation();
-      const nextSource = changeEvent.target?.value;
-      if (!nextSource) {
-        return;
-      }
+    const sourceTriggerElement = this.shadowRoot.getElementById("source-trigger-btn");
+    sourceTriggerElement?.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
       triggerHaptic("selection");
-      this._hass?.callService("media_player", "select_source", {
-        entity_id: snap.entityId,
-        source: nextSource,
-      });
+      if (this._sourceMenuPortal) {
+        this._closeSourceMenu();
+      } else {
+        this._openSourceMenu(sourceTriggerElement, snap);
+      }
     });
 
     this.shadowRoot.getElementById("mute-btn")?.addEventListener("click", (clickEvent) => {

@@ -379,8 +379,8 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
     contentCards.push({
       type: "grid",
       columns: 1,
-      columns_md: areaGroup.entities.length > 1 ? 2 : 1,
-      columns_lg: areaGroup.entities.length > 1 ? 2 : 1,
+      columns_md: 2,
+      columns_lg: 2,
       square: false,
       cards: areaGroup.entities.map((coverEntityId) =>
         buildCoverCard(hass, coverEntityId, {
@@ -426,8 +426,8 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
     contentCards.push({
       type: "grid",
       columns: 1,
-      columns_md: unassignedEntities.length > 1 ? 2 : 1,
-      columns_lg: unassignedEntities.length > 1 ? 2 : 1,
+      columns_md: 2,
+      columns_lg: 2,
       square: false,
       cards: unassignedEntities.map((coverEntityId) =>
         buildCoverCard(hass, coverEntityId, {
@@ -443,7 +443,7 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
     "mdi:blinds",
     contentCards,
     {
-      widthDesktop: "760px",
+      widthDesktop: "640px",
       subButtons: [
         {
           name: t("actions.open_all", language),

@@ -334,7 +334,7 @@ export function generateClimateView(options, hass) {
       if (entityId.startsWith("cover.")) {
         return buildCoverCard(hass, entityId, {
           useEntityNameOnly: isInsideArea,
-          gridOptions: { columns: 12 },
+          gridOptions: { columns: 6 },
         });
       }
       return buildEntityTileCard(hass, entityId, {

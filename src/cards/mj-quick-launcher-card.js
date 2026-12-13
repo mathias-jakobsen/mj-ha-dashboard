@@ -57,7 +57,10 @@ const TRANSLATIONS = {
     "live.preheat_before_event": "{temp} · Before {time}",
     "live.calendar": "Calendar",
     "live.calendar_now": "Now",
+    "live.calendar_all_day": "All day",
     "live.calendar_tomorrow": "Tomorrow {time}",
+    "live.calendar_tomorrow_all_day": "Tomorrow · All day",
+    "live.calendar_more_today": "+{count} today",
     "live.alert": "Alert",
     "live.alerts_count": "{count} active",
     "live.perimeter": "Doors & safety",
@@ -135,7 +138,10 @@ const TRANSLATIONS = {
     "live.preheat_before_event": "{temp} · Før {time}",
     "live.calendar": "Kalender",
     "live.calendar_now": "Nu",
+    "live.calendar_all_day": "Hele dagen",
     "live.calendar_tomorrow": "I morgen {time}",
+    "live.calendar_tomorrow_all_day": "I morgen · Hele dagen",
+    "live.calendar_more_today": "+{count} i dag",
     "live.alert": "Advarsel",
     "live.alerts_count": "{count} aktive",
     "live.perimeter": "Døre & sikkerhed",
@@ -437,6 +443,9 @@ class MjQuickLauncherCard extends HTMLElement {
     this._holdTimerId = null;
     this._heightAnimTimerId = null;
     this._prevItemKeys = new Set();
+    this._calendarEventsCache = null;
+    this._calendarFetchInFlight = false;
+    this._calendarRefreshTimerId = null;
   }
 
   disconnectedCallback() {
@@ -447,6 +456,10 @@ class MjQuickLauncherCard extends HTMLElement {
     if (this._heightAnimTimerId !== null) {
       window.clearTimeout(this._heightAnimTimerId);
       this._heightAnimTimerId = null;
+    }
+    if (this._calendarRefreshTimerId !== null) {
+      window.clearInterval(this._calendarRefreshTimerId);
+      this._calendarRefreshTimerId = null;
     }
     this.style.height = "";
     this.style.transition = "";
@@ -537,6 +550,139 @@ class MjQuickLauncherCard extends HTMLElement {
       columns: 12,
       min_columns: 6,
     };
+  }
+
+  _parseCalendarBoundary(rawBoundary) {
+    if (!rawBoundary) {
+      return { timestampMs: Number.NaN, isAllDay: false };
+    }
+    const text = String(rawBoundary).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+      const [year, month, day] = text.split("-").map(Number);
+      return {
+        timestampMs: new Date(year, month - 1, day, 0, 0, 0, 0).getTime(),
+        isAllDay: true,
+      };
+    }
+    const parsedDate = new Date(text.includes("T") ? text : text.replace(" ", "T"));
+    return {
+      timestampMs: parsedDate.getTime(),
+      isAllDay: false,
+    };
+  }
+
+  _ensureCalendarEventsFresh(calendarIds) {
+    const hass = this._hass;
+    if (!hass || typeof hass.callWS !== "function" || !Array.isArray(calendarIds) || calendarIds.length === 0) {
+      return;
+    }
+
+    const stateDigest = calendarIds
+      .map((calendarId) => {
+        const st = hass.states?.[calendarId];
+        return `${calendarId}:${st?.state || ""}:${st?.attributes?.message || ""}:${st?.attributes?.start_time || ""}`;
+      })
+      .join("|");
+
+    const nowMs = Date.now();
+    const isCacheFresh =
+      this._calendarEventsCache &&
+      this._calendarEventsCache.stateDigest === stateDigest &&
+      nowMs - this._calendarEventsCache.fetchedAtMs < 300000;
+
+    if (isCacheFresh || this._calendarFetchInFlight) {
+      return;
+    }
+
+    this._calendarFetchInFlight = true;
+    const nowDate = new Date(nowMs);
+    const startOfToday = new Date(
+      nowDate.getFullYear(),
+      nowDate.getMonth(),
+      nowDate.getDate(),
+      0,
+      0,
+      0,
+      0
+    );
+    const endWindow = new Date(startOfToday.getTime() + 48 * 60 * 60 * 1000);
+
+    const padTwo = (value) => String(value).padStart(2, "0");
+    const formatLocalIso = (dateObj) =>
+      `${dateObj.getFullYear()}-${padTwo(dateObj.getMonth() + 1)}-${padTwo(dateObj.getDate())}T${padTwo(dateObj.getHours())}:${padTwo(dateObj.getMinutes())}:${padTwo(dateObj.getSeconds())}`;
+
+    hass
+      .callWS({
+        type: "call_service",
+        domain: "calendar",
+        service: "get_events",
+        service_data: {
+          start_date_time: formatLocalIso(startOfToday),
+          end_date_time: formatLocalIso(endWindow),
+        },
+        target: { entity_id: calendarIds },
+        return_response: true,
+      })
+      .then((wsResult) => {
+        const responseMap = wsResult?.response || wsResult || {};
+        const normalizedEvents = [];
+        for (const calendarId of calendarIds) {
+          const calendarPayload = responseMap?.[calendarId];
+          const rawEvents = Array.isArray(calendarPayload?.events) ? calendarPayload.events : [];
+          for (const rawEvent of rawEvents) {
+            const summary = String(rawEvent?.summary || rawEvent?.message || "").trim();
+            if (!summary) {
+              continue;
+            }
+            const startMeta = this._parseCalendarBoundary(rawEvent?.start);
+            const endMeta = this._parseCalendarBoundary(rawEvent?.end);
+            if (Number.isNaN(startMeta.timestampMs)) {
+              continue;
+            }
+            const isAllDay = startMeta.isAllDay || endMeta.isAllDay;
+            const fallbackEndMs = isAllDay
+              ? startMeta.timestampMs + 86400000
+              : startMeta.timestampMs + 3600000;
+            normalizedEvents.push({
+              calendarId,
+              summary,
+              startRaw: rawEvent?.start,
+              startMs: startMeta.timestampMs,
+              endMs: Number.isNaN(endMeta.timestampMs) ? fallbackEndMs : endMeta.timestampMs,
+              isAllDay,
+            });
+          }
+        }
+        this._calendarEventsCache = {
+          stateDigest,
+          fetchedAtMs: Date.now(),
+          events: normalizedEvents,
+        };
+        if (this.isConnected) {
+          this._lastRenderSignature = "";
+          this._render();
+        }
+      })
+      .catch(() => {
+        // Keep graceful fallback to hass.states when calendar.get_events is unavailable.
+        this._calendarEventsCache = {
+          stateDigest,
+          fetchedAtMs: Date.now(),
+          events: null,
+        };
+      })
+      .finally(() => {
+        this._calendarFetchInFlight = false;
+      });
+
+    if (this._calendarRefreshTimerId === null) {
+      this._calendarRefreshTimerId = window.setInterval(() => {
+        if (this.isConnected && this._hass) {
+          this._lastRenderSignature = "";
+          this._render();
+        }
+      }, 60000);
+    }
   }
 
   _resolveDynamicItem(rawItem, language, excludedSet) {
@@ -1170,73 +1316,184 @@ class MjQuickLauncherCard extends HTMLElement {
         return null;
       }
 
-      const nowMs = Date.now();
-      const horizonMs = 18 * 60 * 60 * 1000;
-      let soonestEvent = null;
+      this._ensureCalendarEventsFresh(calendarIds);
 
-      for (const calendarId of calendarIds) {
-        const stateObject = hass.states[calendarId];
-        if (!stateObject) {
-          continue;
-        }
-        const message = stateObject.attributes?.message;
-        const startTimeRaw = stateObject.attributes?.start_time;
-        if (stateObject.state === "on" && message) {
-          soonestEvent = {
-            message,
-            subtitle: translate("live.calendar_now", language),
-            startMs: nowMs,
-            isActive: true,
-          };
-          break;
-        }
-        if (message && startTimeRaw) {
-          const parsedStartDate = new Date(startTimeRaw);
-          const parsedStartMs = parsedStartDate.getTime();
-          if (
-            !Number.isNaN(parsedStartMs) &&
-            parsedStartMs >= nowMs &&
-            parsedStartMs - nowMs <= horizonMs
-          ) {
-            if (!soonestEvent || parsedStartMs < soonestEvent.startMs) {
-              const nowDate = new Date(nowMs);
-              const startOfToday = new Date(
-                nowDate.getFullYear(),
-                nowDate.getMonth(),
-                nowDate.getDate()
-              ).getTime();
-              const startOfEventDay = new Date(
-                parsedStartDate.getFullYear(),
-                parsedStartDate.getMonth(),
-                parsedStartDate.getDate()
-              ).getTime();
-              const dayDiff = Math.round((startOfEventDay - startOfToday) / 86400000);
-              const shortTime = formatShortTime(startTimeRaw);
-              const subtitle =
-                dayDiff >= 1
-                  ? translate("live.calendar_tomorrow", language, { time: shortTime })
-                  : shortTime;
-              soonestEvent = {
-                message,
-                subtitle,
-                startMs: parsedStartMs,
-                isActive: false,
-              };
+      const nowMs = Date.now();
+      const nowDate = new Date(nowMs);
+      const startOfTodayMs = new Date(
+        nowDate.getFullYear(),
+        nowDate.getMonth(),
+        nowDate.getDate(),
+        0,
+        0,
+        0,
+        0
+      ).getTime();
+      const startOfTomorrowMs = startOfTodayMs + 86400000;
+      const horizonMs = 18 * 60 * 60 * 1000;
+
+      const cachedEvents = Array.isArray(this._calendarEventsCache?.events)
+        ? this._calendarEventsCache.events
+        : null;
+
+      let chosenEvent = null;
+
+      if (cachedEvents !== null) {
+        const ongoingTimed = [];
+        const upcomingTimedToday = [];
+        const allDayToday = [];
+        const upcomingTomorrow = [];
+
+        for (const eventItem of cachedEvents) {
+          if (eventItem.isAllDay) {
+            if (eventItem.startMs <= startOfTodayMs && eventItem.endMs > startOfTodayMs) {
+              allDayToday.push(eventItem);
+            } else if (
+              eventItem.startMs >= startOfTomorrowMs &&
+              eventItem.startMs - nowMs <= horizonMs
+            ) {
+              upcomingTomorrow.push(eventItem);
+            }
+          } else {
+            if (eventItem.endMs <= nowMs) {
+              continue;
+            }
+            if (eventItem.startMs <= nowMs && eventItem.endMs > nowMs) {
+              ongoingTimed.push(eventItem);
+            } else if (eventItem.startMs > nowMs && eventItem.startMs < startOfTomorrowMs) {
+              upcomingTimedToday.push(eventItem);
+            } else if (
+              eventItem.startMs >= startOfTomorrowMs &&
+              eventItem.startMs - nowMs <= horizonMs
+            ) {
+              upcomingTomorrow.push(eventItem);
             }
           }
         }
+
+        ongoingTimed.sort((a, b) => a.endMs - b.endMs || a.startMs - b.startMs);
+        upcomingTimedToday.sort((a, b) => a.startMs - b.startMs);
+        upcomingTomorrow.sort(
+          (a, b) =>
+            (a.isAllDay === b.isAllDay ? 0 : a.isAllDay ? 1 : -1) || a.startMs - b.startMs
+        );
+
+        const remainingTodayCount =
+          ongoingTimed.length + upcomingTimedToday.length + allDayToday.length;
+        const extraTodaySuffix =
+          remainingTodayCount > 1
+            ? ` · ${translate("live.calendar_more_today", language, { count: remainingTodayCount - 1 })}`
+            : "";
+
+        if (ongoingTimed.length > 0) {
+          chosenEvent = {
+            message: ongoingTimed[0].summary,
+            subtitle: `${translate("live.calendar_now", language)}${extraTodaySuffix}`,
+            isActive: true,
+          };
+        } else if (upcomingTimedToday.length > 0) {
+          const nextTimed = upcomingTimedToday[0];
+          const shortTime = formatShortTime(nextTimed.startRaw);
+          chosenEvent = {
+            message: nextTimed.summary,
+            subtitle: `${shortTime}${extraTodaySuffix}`,
+            isActive: false,
+          };
+        } else if (allDayToday.length > 0) {
+          chosenEvent = {
+            message: allDayToday[0].summary,
+            subtitle: `${translate("live.calendar_all_day", language)}${extraTodaySuffix}`,
+            isActive: true,
+          };
+        } else if (upcomingTomorrow.length > 0) {
+          const nextTomorrow = upcomingTomorrow[0];
+          const subtitle = nextTomorrow.isAllDay
+            ? translate("live.calendar_tomorrow_all_day", language)
+            : translate("live.calendar_tomorrow", language, {
+                time: formatShortTime(nextTomorrow.startRaw),
+              });
+          chosenEvent = {
+            message: nextTomorrow.summary,
+            subtitle,
+            isActive: false,
+          };
+        }
+      } else {
+        // Immediate fallback using hass.states before get_events completes or when unsupported.
+        let activeTimed = null;
+        let activeAllDay = null;
+        let soonestUpcoming = null;
+
+        for (const calendarId of calendarIds) {
+          const stateObject = hass.states[calendarId];
+          if (!stateObject) {
+            continue;
+          }
+          const message = stateObject.attributes?.message;
+          const startTimeRaw = stateObject.attributes?.start_time;
+          const isAllDayAttr = stateObject.attributes?.all_day === true;
+          if (stateObject.state === "on" && message) {
+            if (isAllDayAttr) {
+              if (!activeAllDay) {
+                activeAllDay = {
+                  message,
+                  subtitle: translate("live.calendar_all_day", language),
+                  isActive: true,
+                };
+              }
+            } else if (!activeTimed) {
+              activeTimed = {
+                message,
+                subtitle: translate("live.calendar_now", language),
+                isActive: true,
+              };
+            }
+            continue;
+          }
+          if (message && startTimeRaw) {
+            const parsedStartMeta = this._parseCalendarBoundary(startTimeRaw);
+            const parsedStartMs = parsedStartMeta.timestampMs;
+            if (
+              !Number.isNaN(parsedStartMs) &&
+              parsedStartMs >= nowMs &&
+              parsedStartMs - nowMs <= horizonMs
+            ) {
+              if (!soonestUpcoming || parsedStartMs < soonestUpcoming.startMs) {
+                const isTomorrow = parsedStartMs >= startOfTomorrowMs;
+                const isAllDay = isAllDayAttr || parsedStartMeta.isAllDay;
+                const subtitle = isTomorrow
+                  ? isAllDay
+                    ? translate("live.calendar_tomorrow_all_day", language)
+                    : translate("live.calendar_tomorrow", language, {
+                        time: formatShortTime(startTimeRaw),
+                      })
+                  : isAllDay
+                    ? translate("live.calendar_all_day", language)
+                    : formatShortTime(startTimeRaw);
+                soonestUpcoming = {
+                  message,
+                  subtitle,
+                  startMs: parsedStartMs,
+                  isActive: false,
+                };
+              }
+            }
+          }
+        }
+
+        chosenEvent = activeTimed || (soonestUpcoming && soonestUpcoming.startMs < startOfTomorrowMs ? soonestUpcoming : null) || activeAllDay || soonestUpcoming;
       }
 
-      if (!soonestEvent) {
+      if (!chosenEvent) {
         return null;
       }
 
       return {
-        name: soonestEvent.message,
-        subtitle: soonestEvent.subtitle || translate("live.calendar", language),
+        name: chosenEvent.message,
+        subtitle: chosenEvent.subtitle || translate("live.calendar", language),
         icon: "mdi:calendar-clock",
         color: "indigo",
-        isActive: soonestEvent.isActive,
+        isActive: chosenEvent.isActive,
         tapAction: {
           type: "navigate",
           navigationPath: rawItem.navigation_path || "calendar",

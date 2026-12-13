@@ -28,6 +28,7 @@ const TRANSLATIONS = {
     "editor.show_media_player": "Show floating Now Playing bar",
     "media.pause": "Pause",
     "media.play": "Play",
+    "media.turn_off": "Turn off",
     "media.paused_state": "Paused",
     "media.buffering_state": "Loading...",
     "media.next": "Next track",
@@ -58,6 +59,7 @@ const TRANSLATIONS = {
     "editor.show_media_player": "Vis svævende Afspiller nu-bar",
     "media.pause": "Pause",
     "media.play": "Afspil",
+    "media.turn_off": "Sluk",
     "media.paused_state": "Sat på pause",
     "media.buffering_state": "Indlæser...",
     "media.next": "Næste nummer",
@@ -270,6 +272,7 @@ const MEDIA_FEATURE_PAUSE = 1;
 const MEDIA_FEATURE_VOLUME_SET = 4;
 const MEDIA_FEATURE_VOLUME_MUTE = 8;
 const MEDIA_FEATURE_NEXT_TRACK = 32;
+const MEDIA_FEATURE_TURN_OFF = 256;
 const MEDIA_FEATURE_STOP = 4096;
 const MEDIA_FEATURE_PLAY = 16384;
 const MEDIA_FEATURE_GROUPING = 524288;
@@ -678,14 +681,17 @@ function discoverPlayingMedia(hass, config) {
       }
       tvStatesByArea.get(areaId).push(String(rawState || ""));
     }
+    const isTv = attributes.device_class === "tv";
     const isPlaying = rawState === "playing";
     const isBuffering = rawState === "buffering";
     const isPaused = rawState === "paused";
-    if (!isPlaying && !isBuffering && !isPaused) {
+    const isTvOn = isTv && rawState === "on";
+    if (!isPlaying && !isBuffering && !isPaused && !isTvOn) {
       continue;
     }
 
-    const mediaTitle = attributes.media_title || attributes.app_name || "";
+    const mediaTitle =
+      attributes.media_title || attributes.app_name || (isTv ? attributes.source || "" : "");
     if (isPaused) {
       if (!mediaTitle && !attributes.source) {
         continue;
@@ -710,7 +716,6 @@ function discoverPlayingMedia(hass, config) {
     const rawPictureUrl = attributes.entity_picture_local || attributes.entity_picture || "";
     const pictureUrl =
       rawPictureUrl && !FAILED_ARTWORK_URLS.has(rawPictureUrl) ? rawPictureUrl : "";
-    const isTv = attributes.device_class === "tv";
     const isHdmiInput =
       isTv &&
       (/\bhdmi\b/i.test(String(mediaTitle)) || /\bhdmi\b/i.test(String(attributes.source || "")));
@@ -728,20 +733,28 @@ function discoverPlayingMedia(hass, config) {
     const supportsPause = (supportedFeatures & MEDIA_FEATURE_PAUSE) !== 0;
     const supportsPlay = (supportedFeatures & MEDIA_FEATURE_PLAY) !== 0;
     const supportsStop = (supportedFeatures & MEDIA_FEATURE_STOP) !== 0;
+    const supportsTurnOff = (supportedFeatures & MEDIA_FEATURE_TURN_OFF) !== 0;
     const supportsGrouping = (supportedFeatures & MEDIA_FEATURE_GROUPING) !== 0;
     const groupMembers = Array.isArray(attributes.group_members)
       ? attributes.group_members.filter((memberId) => typeof memberId === "string")
       : [];
-    const pauseService = supportsPause
-      ? "media_pause"
-      : supportsStop
-        ? "media_stop"
-        : "media_play_pause";
+    const usePowerPrimary = isTvOn && supportsTurnOff;
+    const pauseService = usePowerPrimary
+      ? "turn_off"
+      : supportsPause
+        ? "media_pause"
+        : supportsStop
+          ? "media_stop"
+          : "media_play_pause";
     const playService = supportsPlay ? "media_play" : "media_play_pause";
-    const pauseIcon = !supportsPause && supportsStop ? "mdi:stop" : "mdi:pause";
+    const pauseIcon = usePowerPrimary
+      ? "mdi:power"
+      : !supportsPause && supportsStop
+        ? "mdi:stop"
+        : "mdi:pause";
 
     const priorityScore =
-      (isPlaying ? 6 : isBuffering ? 5 : 0) +
+      (isPlaying ? 6 : isBuffering ? 5 : isTvOn ? 2 : 0) +
       (isTv ? 0 : 4) +
       (mediaArtist ? 3 : 0) +
       (mediaDuration > 0 ? 2 : 0) +
@@ -754,6 +767,8 @@ function discoverPlayingMedia(hass, config) {
       areaId,
       platform,
       isTv,
+      isTvOn,
+      usePowerPrimary,
       appName,
       playerState: rawState,
       isPlaying,
@@ -765,7 +780,7 @@ function discoverPlayingMedia(hass, config) {
       source: attributes.source || "",
       pictureUrl,
       icon: attributes.icon || (isTv ? "mdi:television-play" : "mdi:music-note"),
-      supportsNext: !isHdmiInput && (supportedFeatures & MEDIA_FEATURE_NEXT_TRACK) !== 0,
+      supportsNext: !isTvOn && !isHdmiInput && (supportedFeatures & MEDIA_FEATURE_NEXT_TRACK) !== 0,
       supportsVolume: (supportedFeatures & MEDIA_FEATURE_VOLUME_SET) !== 0,
       supportsMute: (supportedFeatures & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
       supportsGrouping,
@@ -939,7 +954,10 @@ const NavbarPortalManager = {
   pendingGroupPeers: new Map(),
   lastSwipeDirection: null,
   lastMediaTransition: null,
+  wasMediaPillVisible: false,
+  wasGroupDrawerOpen: false,
   swipeAnimTimer: null,
+  exitAnimTimer: null,
   volumeAutoCloseTimer: null,
   volumeCommitTimer: null,
   mediaHoldTimer: null,
@@ -951,6 +969,12 @@ const NavbarPortalManager = {
       window.clearTimeout(this.swipeAnimTimer);
       this.swipeAnimTimer = null;
     }
+    if (this.exitAnimTimer !== null) {
+      window.clearTimeout(this.exitAnimTimer);
+      this.exitAnimTimer = null;
+    }
+    this.wasMediaPillVisible = false;
+    this.wasGroupDrawerOpen = false;
     if (typeof this.activeSwipeCleanup === "function") {
       const cleanup = this.activeSwipeCleanup;
       this.activeSwipeCleanup = null;
@@ -1379,7 +1403,32 @@ const NavbarPortalManager = {
       }
     }
 
-    let mediaOverlayHtml = "";
+    const wasMediaPillVisible = this.wasMediaPillVisible;
+    const wasGroupDrawerOpen = this.wasGroupDrawerOpen;
+    let leavingPillHtml = "";
+    if (wasMediaPillVisible && !primaryPlayer && !this.mediaMinimized) {
+      const existingPillEl = this.shadowRoot.getElementById("media-pill");
+      if (existingPillEl) {
+        const cloneEl = existingPillEl.cloneNode(true);
+        cloneEl.removeAttribute("id");
+        cloneEl.classList.remove(
+          "slide-in-right",
+          "slide-in-left",
+          "pill-expand-in",
+          "pill-appear-in"
+        );
+        cloneEl.classList.add("pill-exit-out");
+        cloneEl.setAttribute("aria-hidden", "true");
+        leavingPillHtml = cloneEl.outerHTML;
+      }
+    }
+
+    if (this.exitAnimTimer !== null) {
+      window.clearTimeout(this.exitAnimTimer);
+      this.exitAnimTimer = null;
+    }
+
+    let mediaOverlayHtml = leavingPillHtml;
     if (primaryPlayer) {
       const volumeIcon = primaryPlayer.isMuted
         ? "mdi:volume-off"
@@ -1420,6 +1469,7 @@ const NavbarPortalManager = {
             ? primaryPlayer.groupMembers
             : [primaryPlayer.entityId]
         );
+        const drawerAnimClass = !wasGroupDrawerOpen && this.groupOpen ? "drawer-pop-in" : "";
         const groupDrawerHtml =
           this.groupOpen && primaryPlayer.canGroup
             ? `
@@ -1429,7 +1479,7 @@ const NavbarPortalManager = {
                 aria-hidden="true"
               ></div>
               <div
-                class="media-group-drawer ${positionClass}"
+                class="media-group-drawer ${positionClass} ${drawerAnimClass}"
                 style="${groupDrawerStyle}"
                 id="media-group-drawer"
               >
@@ -1579,9 +1629,11 @@ const NavbarPortalManager = {
                   .filter(Boolean)
                   .join(" · ")
               : primaryPlayer.subtitle;
-          const primaryControlLabel = primaryPlayer.isPaused
-            ? translate("media.play", language)
-            : translate("media.pause", language);
+          const primaryControlLabel = primaryPlayer.usePowerPrimary
+            ? translate("media.turn_off", language)
+            : primaryPlayer.isPaused
+              ? translate("media.play", language)
+              : translate("media.pause", language);
           const primaryControlInner = primaryPlayer.isBuffering
             ? `<span class="mj-spin"></span>`
             : `<ha-icon icon="${escapeHtml(primaryPlayer.isPaused ? "mdi:play" : primaryPlayer.pauseIcon)}"></ha-icon>`;
@@ -1592,7 +1644,9 @@ const NavbarPortalManager = {
                 ? "slide-in-left"
                 : this.lastMediaTransition === "expand"
                   ? "pill-expand-in"
-                  : "";
+                  : !wasMediaPillVisible
+                    ? "pill-appear-in"
+                    : "";
           this.lastSwipeDirection = null;
           this.lastMediaTransition = null;
           const prevPlayer =
@@ -1889,6 +1943,16 @@ const NavbarPortalManager = {
         .media-pill.pill-expand-in {
           animation: mjPillExpandIn 250ms cubic-bezier(0.18, 0.9, 0.25, 1);
         }
+        .media-pill.pill-appear-in {
+          animation: mjPillAppearIn 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
+        }
+        .media-pill.pill-exit-out {
+          pointer-events: none;
+          animation: mjPillExitOut 185ms cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
+        }
+        .media-group-drawer.drawer-pop-in {
+          animation: mjDrawerPopIn 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
+        }
         @keyframes mjSlideInRight {
           from { opacity: 0; transform: translateX(84px); }
           to { opacity: 1; transform: translateX(0); }
@@ -1900,6 +1964,18 @@ const NavbarPortalManager = {
         @keyframes mjPillExpandIn {
           from { opacity: 0; transform: translate(28px, 22px) scale(0.84); }
           to { opacity: 1; transform: translate(0, 0) scale(1); }
+        }
+        @keyframes mjPillAppearIn {
+          from { opacity: 0; transform: translateY(18px) scale(0.95); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes mjPillExitOut {
+          from { opacity: 1; transform: translateY(0) scale(1); }
+          to { opacity: 0; transform: translateY(16px) scale(0.95); }
+        }
+        @keyframes mjDrawerPopIn {
+          from { opacity: 0; transform: translateY(12px) scale(0.96); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
         }
         .media-fab.fab-pop-in {
           animation: mjFabPopIn 280ms cubic-bezier(0.18, 0.95, 0.3, 1.15);
@@ -2534,6 +2610,15 @@ const NavbarPortalManager = {
       </nav>
     `;
 
+    this.wasMediaPillVisible = Boolean(primaryPlayer) && !this.mediaMinimized;
+    this.wasGroupDrawerOpen = Boolean(primaryPlayer) && !this.mediaMinimized && this.groupOpen && primaryPlayer.canGroup;
+    if (leavingPillHtml) {
+      this.exitAnimTimer = window.setTimeout(() => {
+        this.exitAnimTimer = null;
+        this.shadowRoot?.querySelectorAll(".pill-exit-out").forEach((el) => el.remove());
+      }, 210);
+    }
+
     this.syncProgressTicker(primaryPlayer);
 
     if (primaryPlayer) {
@@ -2825,6 +2910,12 @@ const NavbarPortalManager = {
           this.shadowRoot.getElementById("media-pause-btn")?.addEventListener("click", (clickEvent) => {
             clickEvent.stopPropagation();
             triggerHaptic("light");
+            if (primaryPlayer.usePowerPrimary) {
+              hass?.callService("media_player", "turn_off", {
+                entity_id: primaryPlayer.entityId,
+              });
+              return;
+            }
             if (primaryPlayer.isPaused) {
               RECENTLY_PAUSED_MAP.delete(primaryPlayer.entityId);
               hass?.callService("media_player", primaryPlayer.playService, {
@@ -3099,7 +3190,7 @@ const NavbarPortalManager = {
           };
 
           mediaPillEl?.addEventListener("animationend", () => {
-            mediaPillEl.classList.remove("slide-in-right", "slide-in-left", "pill-expand-in");
+            mediaPillEl.classList.remove("slide-in-right", "slide-in-left", "pill-expand-in", "pill-appear-in");
           });
 
           mediaPillEl?.addEventListener("pointerdown", (pointerEvent) => {
@@ -3112,7 +3203,7 @@ const NavbarPortalManager = {
             if (trackingGesture || this.swipeAnimTimer !== null) {
               return;
             }
-            mediaPillEl.classList.remove("slide-in-right", "slide-in-left", "pill-expand-in");
+            mediaPillEl.classList.remove("slide-in-right", "slide-in-left", "pill-expand-in", "pill-appear-in");
             activePointerId = pointerEvent.pointerId;
             pointerStartX = pointerEvent.clientX;
             pointerStartY = pointerEvent.clientY;

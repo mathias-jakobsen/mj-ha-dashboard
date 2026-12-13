@@ -62,7 +62,7 @@ const TRANSLATIONS = {
   },
 };
 
-const FILTER_STORAGE_KEY = "mj_automations_filter_v2";
+const FILTER_STORAGE_KEY = "mj_automations_filter_v3";
 
 function resolveFloorIcon(floorEntry) {
   if (floorEntry?.icon) {
@@ -157,7 +157,7 @@ class MjAutomationsCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._config = {};
     this._hass = null;
-    this._activeFilter = this._readStorage(FILTER_STORAGE_KEY, "recent");
+    this._activeFilter = this._readStorage(FILTER_STORAGE_KEY, "by_area");
     this._searchOpen = false;
     this._searchQuery = "";
     this._lastRenderSignature = "";
@@ -598,8 +598,8 @@ class MjAutomationsCard extends HTMLElement {
     const contentHtml = this._buildResultsHtml(allRecords, language);
 
     const filterChips = [
-      { key: "recent", label: translate("filter.recent", language), count: allRecords.length, tone: "" },
       { key: "by_area", label: translate("filter.by_area", language), count: allRecords.length, tone: "" },
+      { key: "recent", label: translate("filter.recent", language), count: allRecords.length, tone: "" },
       {
         key: "running",
         label: translate("filter.running", language),
