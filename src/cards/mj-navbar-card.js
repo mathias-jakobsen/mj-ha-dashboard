@@ -1050,9 +1050,16 @@ const NavbarPortalManager = {
           }
         });
       };
+      const onKeyDown = (keyEvent) => {
+        if (keyEvent.key === "Escape" && this.groupOpen) {
+          this.groupOpen = false;
+          this.render(true);
+        }
+      };
       window.addEventListener("location-changed", onLocationOrResize);
       window.addEventListener("popstate", onLocationOrResize);
       window.addEventListener("resize", onLocationOrResize);
+      window.addEventListener("keydown", onKeyDown);
       if (typeof window.matchMedia === "function") {
         this.colorSchemeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
         this.colorSchemeMediaQuery?.addEventListener?.("change", onThemeEnvironmentChange);
@@ -1180,6 +1187,7 @@ const NavbarPortalManager = {
       this.portalEl.style.display = "none";
       this.lastRenderSignature = "";
       this.volumeOpen = false;
+      this.groupOpen = false;
       this.clearMediaTimers();
       return;
     }
@@ -1415,6 +1423,11 @@ const NavbarPortalManager = {
         const groupDrawerHtml =
           this.groupOpen && primaryPlayer.canGroup
             ? `
+              <div
+                class="media-group-backdrop"
+                id="media-group-backdrop"
+                aria-hidden="true"
+              ></div>
               <div
                 class="media-group-drawer ${positionClass}"
                 style="${groupDrawerStyle}"
@@ -1745,7 +1758,7 @@ const NavbarPortalManager = {
           padding: 12px 16px;
           border-radius: 22px;
           overflow: hidden;
-          z-index: 5;
+          z-index: 6;
           background:
             linear-gradient(135deg, rgba(76, 175, 80, 0.14) 0%, rgba(76, 175, 80, 0.03) 52%, transparent 100%),
             color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 93%, transparent);
@@ -2182,6 +2195,15 @@ const NavbarPortalManager = {
           0%, 100% { opacity: 1; transform: scale(1); }
           50% { opacity: 0.45; transform: scale(0.82); }
         }
+        .media-group-backdrop {
+          position: fixed;
+          inset: 0;
+          pointer-events: auto;
+          background: transparent;
+          z-index: 5;
+          -webkit-tap-highlight-color: transparent;
+          touch-action: manipulation;
+        }
         .media-group-drawer {
           position: fixed;
           pointer-events: auto;
@@ -2196,7 +2218,7 @@ const NavbarPortalManager = {
           backdrop-filter: blur(22px);
           border: 1px solid rgba(76, 175, 80, 0.28);
           box-shadow: 0 10px 32px rgba(0, 0, 0, 0.38);
-          z-index: 6;
+          z-index: 7;
         }
         .media-group-drawer.media-mobile-docked {
           bottom: max(180px, calc(170px + env(safe-area-inset-bottom, 0px)));
@@ -2527,6 +2549,10 @@ const NavbarPortalManager = {
           if (!config.media_popup_hash) {
             return false;
           }
+          if (this.groupOpen) {
+            this.groupOpen = false;
+            this.render(true);
+          }
           if (window.location.hash !== config.media_popup_hash) {
             window.location.hash = config.media_popup_hash;
           }
@@ -2542,6 +2568,10 @@ const NavbarPortalManager = {
         };
 
         const openPlayerMoreInfo = () => {
+          if (this.groupOpen) {
+            this.groupOpen = false;
+            this.render(true);
+          }
           const dispatchTarget = host.isConnected ? host : document.querySelector("home-assistant");
           dispatchTarget?.dispatchEvent(
             new CustomEvent("hass-more-info", {
@@ -2578,6 +2608,18 @@ const NavbarPortalManager = {
         };
 
         if (this.groupOpen && primaryPlayer.canGroup) {
+          this.shadowRoot
+            .getElementById("media-group-backdrop")
+            ?.addEventListener("click", (clickEvent) => {
+              clickEvent.stopPropagation();
+              if (this.isDraggingVolume) {
+                return;
+              }
+              triggerHaptic("selection");
+              this.groupOpen = false;
+              this.render(true);
+            });
+
           this.shadowRoot.getElementById("media-group-close-btn")?.addEventListener("click", (clickEvent) => {
             clickEvent.stopPropagation();
             triggerHaptic("selection");
@@ -3113,6 +3155,12 @@ const NavbarPortalManager = {
             }
             if (gestureConsumed) {
               gestureConsumed = false;
+              return;
+            }
+            if (this.groupOpen) {
+              triggerHaptic("selection");
+              this.groupOpen = false;
+              this.render(true);
               return;
             }
             triggerHaptic("selection");
