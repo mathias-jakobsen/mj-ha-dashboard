@@ -131,9 +131,19 @@ export function humanizeAndroidPackageId(packageId) {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-function findSiblingRemoteActivity(hass, mediaEntityId) {
+function normalizePictureUrl(attributes) {
+  const candidate = String(
+    attributes?.entity_picture_local || attributes?.entity_picture || ""
+  ).trim();
+  if (!candidate || candidate.toLowerCase() === "none") {
+    return "";
+  }
+  return candidate;
+}
+
+function findSiblingAndroidTvInfo(hass, mediaEntityId) {
   if (!hass?.states || !hass?.entities) {
-    return null;
+    return { activity: "", pictureUrl: "" };
   }
   const mediaEntry = hass.entities[mediaEntityId];
   const targetDeviceId = mediaEntry?.device_id || null;
@@ -142,43 +152,76 @@ function findSiblingRemoteActivity(hass, mediaEntityId) {
     (targetDeviceId ? hass.devices?.[targetDeviceId]?.area_id : null) ||
     null;
 
-  let sameAreaCandidate = null;
+  let activity = "";
+  let pictureUrl = "";
+  let fallbackAreaActivity = "";
+  let fallbackAreaPicture = "";
+
   for (const [candidateId, candidateState] of Object.entries(hass.states)) {
-    if (!candidateId.startsWith("remote.") || !candidateState) {
+    if (!candidateState || candidateId === mediaEntityId) {
+      continue;
+    }
+    const isRemote = candidateId.startsWith("remote.");
+    const isMediaPlayer = candidateId.startsWith("media_player.");
+    if (!isRemote && !isMediaPlayer) {
       continue;
     }
     const candidateEntry = hass.entities[candidateId];
-    const currentActivity = String(candidateState.attributes?.current_activity || "").trim();
-    if (!currentActivity) {
-      continue;
-    }
-    if (targetDeviceId && candidateEntry?.device_id === targetDeviceId) {
-      return currentActivity;
-    }
+    const isAndroidTvRemote = candidateEntry?.platform === "androidtv_remote";
+    const isSameDevice = Boolean(targetDeviceId && candidateEntry?.device_id === targetDeviceId);
     const candidateAreaId =
       candidateEntry?.area_id ||
       (candidateEntry?.device_id ? hass.devices?.[candidateEntry.device_id]?.area_id : null) ||
       null;
-    if (
-      !sameAreaCandidate &&
-      targetAreaId &&
-      candidateAreaId === targetAreaId &&
-      candidateEntry?.platform === "androidtv_remote"
-    ) {
-      sameAreaCandidate = currentActivity;
+    const isSameAreaAndroidTv = Boolean(
+      targetAreaId && candidateAreaId === targetAreaId && isAndroidTvRemote
+    );
+
+    if (!isSameDevice && !isSameAreaAndroidTv) {
+      continue;
+    }
+    const stateVal = String(candidateState.state || "").toLowerCase();
+    if (["off", "standby", "unavailable", "unknown"].includes(stateVal)) {
+      continue;
+    }
+
+    const candidateAttrs = candidateState.attributes || {};
+    const candidateActivity = isRemote
+      ? String(candidateAttrs.current_activity || "").trim()
+      : String(candidateAttrs.app_name || candidateAttrs.source || "").trim();
+    const candidatePicture = normalizePictureUrl(candidateAttrs);
+
+    if (isSameDevice) {
+      if (!activity && candidateActivity) {
+        activity = candidateActivity;
+      }
+      if (!pictureUrl && candidatePicture) {
+        pictureUrl = candidatePicture;
+      }
+    } else if (isSameAreaAndroidTv) {
+      if (!fallbackAreaActivity && candidateActivity) {
+        fallbackAreaActivity = candidateActivity;
+      }
+      if (!fallbackAreaPicture && candidatePicture) {
+        fallbackAreaPicture = candidatePicture;
+      }
     }
   }
-  return sameAreaCandidate;
+
+  return {
+    activity: activity || fallbackAreaActivity,
+    pictureUrl: pictureUrl || fallbackAreaPicture,
+  };
 }
 
 /**
- * Resolves a human-friendly app/activity label and optional Material Design Icon for a TV/media player.
- * Handles raw Android package names in media_title, app_name, app_id, source, or sibling androidtv_remote.
+ * Resolves a human-friendly app/activity label, entity picture URL (preferring the entity's own
+ * entity_picture and falling back to a sibling androidtv_remote entity), and fallback MDI icon.
  *
  * @param {Object} hass - Home Assistant state object.
  * @param {string} entityId - Media player entity ID.
  * @param {string} rawText - Candidate title, app_name, or source text.
- * @returns {{ name: string, icon: string|null, isPackageMapped: boolean }}
+ * @returns {{ name: string, icon: string|null, pictureUrl: string, isPackageMapped: boolean }}
  */
 export function resolveTvAppPresentation(hass, entityId, rawText) {
   const attributes = hass?.states?.[entityId]?.attributes || {};
@@ -187,11 +230,28 @@ export function resolveTvAppPresentation(hass, entityId, rawText) {
   const lowerTrimmed = trimmed.toLowerCase();
   const lowerAppId = appId.toLowerCase();
 
-  // 1. Direct exact catalog lookup on rawText or app_id.
+  const ownPictureUrl = normalizePictureUrl(attributes);
+  const siblingInfo = findSiblingAndroidTvInfo(hass, entityId);
+  const resolvedPictureUrl = ownPictureUrl || siblingInfo.pictureUrl;
+  const remoteActivity = siblingInfo.activity;
+
+  // 1. If sibling androidtv_remote already has a user-configured friendly name for a raw package ID, prefer it.
+  if (isAndroidPackageId(trimmed) && remoteActivity && !isAndroidPackageId(remoteActivity)) {
+    const knownForPkg = KNOWN_TV_APPS[lowerTrimmed] || KNOWN_TV_APPS[lowerAppId] || null;
+    return {
+      name: remoteActivity,
+      icon: knownForPkg?.icon || "mdi:television-play",
+      pictureUrl: resolvedPictureUrl,
+      isPackageMapped: true,
+    };
+  }
+
+  // 2. Direct exact catalog lookup on rawText or app_id.
   if (lowerTrimmed && KNOWN_TV_APPS[lowerTrimmed]) {
     return {
       name: KNOWN_TV_APPS[lowerTrimmed].name,
       icon: KNOWN_TV_APPS[lowerTrimmed].icon,
+      pictureUrl: resolvedPictureUrl,
       isPackageMapped: true,
     };
   }
@@ -200,33 +260,27 @@ export function resolveTvAppPresentation(hass, entityId, rawText) {
       return {
         name: KNOWN_TV_APPS[lowerAppId].name,
         icon: KNOWN_TV_APPS[lowerAppId].icon,
+        pictureUrl: resolvedPictureUrl,
         isPackageMapped: true,
       };
     }
     return {
       name: trimmed,
       icon: KNOWN_TV_APPS[lowerAppId].icon,
+      pictureUrl: resolvedPictureUrl,
       isPackageMapped: false,
     };
   }
 
-  // 2. If rawText is a raw Android package ID, check sibling androidtv_remote's current_activity
-  //    (users may have configured custom friendly app names in HA's Android TV Remote integration).
+  // 3. Fallback humanization for unknown raw Android package IDs.
   if (isAndroidPackageId(trimmed)) {
-    const remoteActivity = findSiblingRemoteActivity(hass, entityId);
     if (remoteActivity) {
       const lowerRemote = remoteActivity.toLowerCase();
       if (KNOWN_TV_APPS[lowerRemote]) {
         return {
           name: KNOWN_TV_APPS[lowerRemote].name,
           icon: KNOWN_TV_APPS[lowerRemote].icon,
-          isPackageMapped: true,
-        };
-      }
-      if (!isAndroidPackageId(remoteActivity)) {
-        return {
-          name: remoteActivity,
-          icon: "mdi:television-play",
+          pictureUrl: resolvedPictureUrl,
           isPackageMapped: true,
         };
       }
@@ -234,17 +288,18 @@ export function resolveTvAppPresentation(hass, entityId, rawText) {
     return {
       name: humanizeAndroidPackageId(trimmed),
       icon: "mdi:apps",
+      pictureUrl: resolvedPictureUrl,
       isPackageMapped: true,
     };
   }
 
-  // 3. Even if rawText is already friendly (e.g. "TV 2 Play"), check sibling remote for a matching icon.
-  const remoteActivity = findSiblingRemoteActivity(hass, entityId);
+  // 4. Even if rawText is already friendly (e.g. "TV 2 Play"), resolve matching icon from sibling activity if available.
   const remoteKnown = remoteActivity ? KNOWN_TV_APPS[remoteActivity.toLowerCase()] : null;
 
   return {
     name: trimmed,
     icon: remoteKnown?.icon || null,
+    pictureUrl: resolvedPictureUrl,
     isPackageMapped: false,
   };
 }

@@ -719,9 +719,17 @@ function discoverPlayingMedia(hass, config) {
     const friendlyName = attributes.friendly_name || entityId;
     const appName = attributes.app_name || "";
     const mediaArtist = attributes.media_artist || attributes.media_series_title || "";
-    const rawPictureUrl = attributes.entity_picture_local || attributes.entity_picture || "";
+    const rawPictureUrl =
+      attributes.entity_picture_local ||
+      attributes.entity_picture ||
+      (isTv ? tvPresentation?.pictureUrl || "" : "");
+    const cleanPictureUrl = String(rawPictureUrl || "").trim();
     const pictureUrl =
-      rawPictureUrl && !FAILED_ARTWORK_URLS.has(rawPictureUrl) ? rawPictureUrl : "";
+      cleanPictureUrl &&
+      cleanPictureUrl.toLowerCase() !== "none" &&
+      !FAILED_ARTWORK_URLS.has(cleanPictureUrl)
+        ? cleanPictureUrl
+        : "";
     const isHdmiInput =
       isTv &&
       (/\bhdmi\b/i.test(String(mediaTitle)) || /\bhdmi\b/i.test(String(attributes.source || "")));

@@ -518,8 +518,15 @@ class MjMediaPlayerCard extends HTMLElement {
         : baseIcon;
     const stateLabel = translate(`state.${rawState}`, language);
 
-    const rawPicture = attributes.entity_picture_local || attributes.entity_picture || "";
-    const pictureUrl = rawPicture && !FAILED_ARTWORK_URLS.has(rawPicture) ? rawPicture : "";
+    const rawPicture =
+      attributes.entity_picture_local ||
+      attributes.entity_picture ||
+      (isTv ? titlePresentation.pictureUrl || appPresentation.pictureUrl || sourcePresentation.pictureUrl || "" : "");
+    const cleanPicture = String(rawPicture || "").trim();
+    const pictureUrl =
+      cleanPicture && cleanPicture.toLowerCase() !== "none" && !FAILED_ARTWORK_URLS.has(cleanPicture)
+        ? cleanPicture
+        : "";
 
     const mediaTitle = titlePresentation.name || rawMediaTitle;
     const mediaArtist = String(
