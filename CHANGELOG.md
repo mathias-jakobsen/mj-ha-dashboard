@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-beta.9] - 2026-12-13
+
+### Improved
+- **Speaker grouping layout:** Centered check and plus icons cleanly inside their checkboxes across both the mini player and music card, and aligned the mini player's per-speaker volume slider flush under the checkbox to match the music card.
+
+### Fixed
+- **Mini player speaker group:** Replaced the invisible blocking backdrop with a non-blocking outside interaction listener that animates the drawer closed in-place, so tapping the navigation bar or scrolling works on the very first tap.
+
 ## [v1.0.0-beta.8] - 2026-12-13
 
 ### Improved

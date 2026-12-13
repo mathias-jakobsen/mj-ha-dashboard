@@ -2274,7 +2274,16 @@ class MjMusicCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          --mdc-icon-size: 15px;
+          line-height: 0;
+          --mdc-icon-size: 16px;
+        }
+        .check-box ha-icon {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          width: var(--mdc-icon-size);
+          height: var(--mdc-icon-size);
+          line-height: 0;
         }
         .check-box.checked {
           background: #4caf50;

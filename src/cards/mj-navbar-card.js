@@ -1077,6 +1077,32 @@ const NavbarPortalManager = {
     }
   },
 
+  dismissGroupDrawerInPlace() {
+    if (!this.groupOpen) {
+      return;
+    }
+    this.groupOpen = false;
+    this.wasGroupDrawerOpen = false;
+    const drawerEl = this.shadowRoot?.getElementById("media-group-drawer");
+    if (drawerEl) {
+      drawerEl.removeAttribute("id");
+      drawerEl.classList.remove("drawer-pop-in");
+      drawerEl.classList.add("drawer-pop-out");
+      if (this.drawerExitTimer !== null) {
+        window.clearTimeout(this.drawerExitTimer);
+      }
+      this.drawerExitTimer = window.setTimeout(() => {
+        this.drawerExitTimer = null;
+        drawerEl.remove();
+      }, 195);
+    }
+    const groupBtnEl = this.shadowRoot?.getElementById("media-group-btn");
+    if (groupBtnEl && !groupBtnEl.querySelector(".btn-mini-badge")) {
+      groupBtnEl.classList.remove("media-btn-active");
+    }
+    this.lastRenderSignature = "";
+  },
+
   ensurePortal() {
     if (!this.portalEl) {
       this.portalEl = document.createElement("div");
@@ -1112,10 +1138,27 @@ const NavbarPortalManager = {
           }
         }
       };
+      const onGlobalPointerDown = (pointerEvent) => {
+        if (!this.groupOpen || this.isDraggingVolume) {
+          return;
+        }
+        const path =
+          typeof pointerEvent.composedPath === "function" ? pointerEvent.composedPath() : [];
+        const drawerEl = this.shadowRoot?.getElementById("media-group-drawer");
+        const mediaPillEl = this.shadowRoot?.getElementById("media-pill");
+        if ((drawerEl && path.includes(drawerEl)) || (mediaPillEl && path.includes(mediaPillEl))) {
+          return;
+        }
+        this.dismissGroupDrawerInPlace();
+      };
       window.addEventListener("location-changed", onLocationOrResize);
       window.addEventListener("popstate", onLocationOrResize);
       window.addEventListener("resize", onLocationOrResize);
       window.addEventListener("keydown", onKeyDown);
+      window.addEventListener("pointerdown", onGlobalPointerDown, {
+        capture: true,
+        passive: true,
+      });
       if (typeof window.matchMedia === "function") {
         this.colorSchemeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
         this.colorSchemeMediaQuery?.addEventListener?.("change", onThemeEnvironmentChange);
@@ -1555,11 +1598,6 @@ const NavbarPortalManager = {
         const groupDrawerHtml =
           this.groupOpen && primaryPlayer.canGroup
             ? `
-              <div
-                class="media-group-backdrop"
-                id="media-group-backdrop"
-                aria-hidden="true"
-              ></div>
               <div
                 class="media-group-drawer ${positionClass} ${drawerAnimClass}"
                 style="${groupDrawerStyle}"
@@ -2415,15 +2453,6 @@ const NavbarPortalManager = {
           0%, 100% { opacity: 1; transform: scale(1); }
           50% { opacity: 0.45; transform: scale(0.82); }
         }
-        .media-group-backdrop {
-          position: fixed;
-          inset: 0;
-          pointer-events: auto;
-          background: transparent;
-          z-index: 5;
-          -webkit-tap-highlight-color: transparent;
-          touch-action: manipulation;
-        }
         .media-group-drawer {
           position: fixed;
           pointer-events: auto;
@@ -2511,16 +2540,25 @@ const NavbarPortalManager = {
           cursor: default;
         }
         .group-check {
-          width: 22px;
-          height: 22px;
-          border-radius: 7px;
+          width: 24px;
+          height: 24px;
+          border-radius: 8px;
           background: rgba(127, 127, 127, 0.18);
           color: var(--secondary-text-color, #9e9e9e);
           display: inline-flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          --mdc-icon-size: 14px;
+          line-height: 0;
+          --mdc-icon-size: 16px;
+        }
+        .group-check ha-icon {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          width: var(--mdc-icon-size);
+          height: var(--mdc-icon-size);
+          line-height: 0;
         }
         .group-check.checked {
           background: #4caf50;
@@ -2548,7 +2586,6 @@ const NavbarPortalManager = {
           display: flex;
           align-items: center;
           gap: 8px;
-          padding-left: 30px;
         }
         .group-vol-pct {
           font-size: 11px;
@@ -2824,18 +2861,6 @@ const NavbarPortalManager = {
         };
 
         if (this.groupOpen && primaryPlayer.canGroup) {
-          this.shadowRoot
-            .getElementById("media-group-backdrop")
-            ?.addEventListener("click", (clickEvent) => {
-              clickEvent.stopPropagation();
-              if (this.isDraggingVolume) {
-                return;
-              }
-              triggerHaptic("selection");
-              this.groupOpen = false;
-              this.render(true);
-            });
-
           this.shadowRoot.getElementById("media-group-close-btn")?.addEventListener("click", (clickEvent) => {
             clickEvent.stopPropagation();
             triggerHaptic("selection");
@@ -3173,31 +3198,7 @@ const NavbarPortalManager = {
           let thresholdReached = false;
           let swipeRafId = null;
 
-          const dismissOpenGroupDrawerInPlace = () => {
-            if (!this.groupOpen) {
-              return;
-            }
-            this.groupOpen = false;
-            this.wasGroupDrawerOpen = false;
-            this.shadowRoot?.getElementById("media-group-backdrop")?.remove();
-            const drawerEl = this.shadowRoot?.getElementById("media-group-drawer");
-            if (drawerEl) {
-              drawerEl.removeAttribute("id");
-              drawerEl.classList.remove("drawer-pop-in");
-              drawerEl.classList.add("drawer-pop-out");
-              if (this.drawerExitTimer !== null) {
-                window.clearTimeout(this.drawerExitTimer);
-              }
-              this.drawerExitTimer = window.setTimeout(() => {
-                this.drawerExitTimer = null;
-                drawerEl.remove();
-              }, 195);
-            }
-            const groupBtnEl = this.shadowRoot?.getElementById("media-group-btn");
-            if (groupBtnEl && primaryPlayer.groupedMembersCount <= 1) {
-              groupBtnEl.classList.remove("media-btn-active");
-            }
-          };
+          const dismissOpenGroupDrawerInPlace = () => this.dismissGroupDrawerInPlace();
 
           const clearSwipeHint = () => {
             swipeHintEl?.classList.remove(
