@@ -691,8 +691,10 @@ function discoverPlayingMedia(hass, config) {
     const isIdleState = rawState === "idle";
     const isTvOn = isTv && rawState === "on";
     if (!isPlaying && !isBuffering && !isPausedState && !isIdleState && !isTvOn) {
-      RECENTLY_PAUSED_MAP.delete(entityId);
       RECENTLY_PLAYING_SNAPSHOTS.delete(entityId);
+      if (rawState === "off" || rawState === "standby") {
+        RECENTLY_PAUSED_MAP.delete(entityId);
+      }
       continue;
     }
 
@@ -710,27 +712,58 @@ function discoverPlayingMedia(hass, config) {
     let isPaused = isPausedState;
     let pausedExpiresAt = 0;
     if (isPausedState || isIdleState) {
-      if (isTv && isIdleState && !cachedSnapshot && !RECENTLY_PAUSED_MAP.has(entityId)) {
+      // Never surface idle players unless they were actively observed playing/buffering in this session.
+      if (isIdleState && !cachedSnapshot && !RECENTLY_PAUSED_MAP.has(entityId)) {
         continue;
       }
-      if (!mediaTitle && !attributes.source && !cachedSnapshot) {
+      if (!mediaTitle && !cachedSnapshot) {
         continue;
       }
-      if (cachedSnapshot && !RECENTLY_PAUSED_MAP.has(entityId)) {
-        RECENTLY_PAUSED_MAP.set(entityId, nowMs);
+      const parsedLastChanged = stateObject.last_changed ? Date.parse(stateObject.last_changed) : 0;
+      const validLastChangedMs =
+        Number.isFinite(parsedLastChanged) && parsedLastChanged > 0 ? parsedLastChanged : 0;
+      let pausedSinceMs = RECENTLY_PAUSED_MAP.get(entityId) || 0;
+      if (!pausedSinceMs) {
+        if (cachedSnapshot) {
+          pausedSinceMs =
+            validLastChangedMs >= cachedSnapshot.lastActiveAt - 10000
+              ? Math.min(nowMs, validLastChangedMs)
+              : nowMs;
+        } else {
+          const parsedDuration = Number(attributes.media_duration || 0);
+          const parsedPosition = Number(attributes.media_position || 0);
+          const parsedPosUpdated = attributes.media_position_updated_at
+            ? Date.parse(attributes.media_position_updated_at)
+            : 0;
+          if (
+            parsedDuration > 0 &&
+            Number.isFinite(parsedPosUpdated) &&
+            parsedPosUpdated > 0
+          ) {
+            const maxPossibleEndMs =
+              parsedPosUpdated + Math.max(0, parsedDuration - Math.max(0, parsedPosition)) * 1000 + 30000;
+            if (nowMs - maxPossibleEndMs > PAUSED_GRACE_MS) {
+              RECENTLY_PAUSED_MAP.set(entityId, maxPossibleEndMs);
+              RECENTLY_PLAYING_SNAPSHOTS.delete(entityId);
+              continue;
+            }
+          }
+          pausedSinceMs = validLastChangedMs > 0 ? Math.min(nowMs, validLastChangedMs) : 0;
+        }
+        if (pausedSinceMs > 0) {
+          RECENTLY_PAUSED_MAP.set(entityId, pausedSinceMs);
+        }
       }
-      const lastChangedMs = stateObject.last_changed ? Date.parse(stateObject.last_changed) : 0;
-      const localPausedMs = RECENTLY_PAUSED_MAP.get(entityId) || 0;
-      const pausedSinceMs =
-        localPausedMs || (Number.isFinite(lastChangedMs) ? lastChangedMs : 0);
       if (!pausedSinceMs || nowMs - pausedSinceMs > PAUSED_GRACE_MS) {
-        RECENTLY_PAUSED_MAP.delete(entityId);
         RECENTLY_PLAYING_SNAPSHOTS.delete(entityId);
+        if (pausedSinceMs > 0) {
+          RECENTLY_PAUSED_MAP.set(entityId, pausedSinceMs);
+        }
         continue;
       }
       isPaused = true;
       pausedExpiresAt = pausedSinceMs + PAUSED_GRACE_MS;
-    } else if (isPlaying || isBuffering) {
+    } else if (isPlaying || isBuffering || isTvOn) {
       RECENTLY_PAUSED_MAP.delete(entityId);
     }
 
@@ -874,7 +907,7 @@ function discoverPlayingMedia(hass, config) {
       }
     }
   }
-  const awakeTvStates = new Set(["on", "playing", "paused", "buffering", "idle"]);
+  const awakeTvStates = new Set(["on", "playing", "paused", "buffering"]);
   const pairedSoundbarByTvId = new Map();
   for (const player of rawPlaying) {
     if (hiddenFollowers.has(player.entityId) || player.isTv || !player.areaId) {
@@ -1011,6 +1044,7 @@ const NavbarPortalManager = {
   exitAnimTimer: null,
   drawerExitTimer: null,
   pausedExpiryTimer: null,
+  pausedExpiryTargetAt: 0,
   unmountHideTimer: null,
   volumeAutoCloseTimer: null,
   volumeCommitTimer: null,
@@ -1035,6 +1069,7 @@ const NavbarPortalManager = {
       window.clearTimeout(this.pausedExpiryTimer);
       this.pausedExpiryTimer = null;
     }
+    this.pausedExpiryTargetAt = 0;
     if (this.unmountHideTimer !== null) {
       window.clearTimeout(this.unmountHideTimer);
       this.unmountHideTimer = null;
@@ -1079,28 +1114,38 @@ const NavbarPortalManager = {
   },
 
   syncPausedExpiryTimer(players) {
+    let soonestExpiry = 0;
+    if (Array.isArray(players)) {
+      for (const player of players) {
+        if (player.isPaused && player.pausedExpiresAt > 0) {
+          if (soonestExpiry === 0 || player.pausedExpiresAt < soonestExpiry) {
+            soonestExpiry = player.pausedExpiresAt;
+          }
+        }
+      }
+    }
+    if (soonestExpiry === 0) {
+      if (this.pausedExpiryTimer !== null) {
+        window.clearTimeout(this.pausedExpiryTimer);
+        this.pausedExpiryTimer = null;
+      }
+      this.pausedExpiryTargetAt = 0;
+      return;
+    }
+    if (this.pausedExpiryTimer !== null && this.pausedExpiryTargetAt === soonestExpiry) {
+      return;
+    }
     if (this.pausedExpiryTimer !== null) {
       window.clearTimeout(this.pausedExpiryTimer);
       this.pausedExpiryTimer = null;
     }
-    if (!Array.isArray(players) || players.length === 0) {
-      return;
-    }
-    let soonestExpiry = 0;
-    for (const player of players) {
-      if (player.isPaused && player.pausedExpiresAt > 0) {
-        if (soonestExpiry === 0 || player.pausedExpiresAt < soonestExpiry) {
-          soonestExpiry = player.pausedExpiresAt;
-        }
-      }
-    }
-    if (soonestExpiry > 0) {
-      const delayMs = Math.max(250, soonestExpiry - Date.now() + 150);
-      this.pausedExpiryTimer = window.setTimeout(() => {
-        this.pausedExpiryTimer = null;
-        this.render(true);
-      }, delayMs);
-    }
+    this.pausedExpiryTargetAt = soonestExpiry;
+    const delayMs = Math.max(250, soonestExpiry - Date.now() + 150);
+    this.pausedExpiryTimer = window.setTimeout(() => {
+      this.pausedExpiryTimer = null;
+      this.pausedExpiryTargetAt = 0;
+      this.render(true);
+    }, delayMs);
   },
 
   syncProgressTicker(primaryPlayer) {
@@ -1214,10 +1259,17 @@ const NavbarPortalManager = {
         }
         this.dismissGroupDrawerInPlace();
       };
+      const onAppForeground = () => {
+        if (!document.hidden && this.currentHost) {
+          this.render(true);
+        }
+      };
       window.addEventListener("location-changed", onLocationOrResize);
       window.addEventListener("popstate", onLocationOrResize);
       window.addEventListener("resize", onLocationOrResize);
       window.addEventListener("keydown", onKeyDown);
+      window.addEventListener("focus", onAppForeground);
+      document.addEventListener("visibilitychange", onAppForeground);
       window.addEventListener("pointerdown", onGlobalPointerDown, {
         capture: true,
         passive: true,

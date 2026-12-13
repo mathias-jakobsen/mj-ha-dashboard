@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc02] - 2026-12-13
+
+### Fixed
+- **Mini player stale paused and idle speakers:** Stopped surfacing idle speakers that were not actively observed playing, prevented background wake-ups or `paused` to `idle` state timeouts from resetting the 3-minute pause countdown, cross-checked track position timestamps against reconnects, and immediately re-evaluated expired pause timers when returning to the app.
+
 ## [v1.0.0-rc01] - 2026-12-13
 
 ### Improved
