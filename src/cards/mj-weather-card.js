@@ -2853,9 +2853,12 @@ class MjWeatherCard extends HTMLElement {
       <style>
         :host {
           display: block;
+          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+        }
+        .weather-root {
+          width: 100%;
           container-type: inline-size;
           container-name: weather-root;
-          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
         }
         .weather-stack,
         .weather-full-root {
@@ -2875,7 +2878,7 @@ class MjWeatherCard extends HTMLElement {
           gap: 10px;
           align-items: start;
         }
-        @container weather-root (min-width: 800px) {
+        @container weather-root (min-width: 660px) {
           .weather-columns {
             grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
             gap: 12px;
@@ -3708,7 +3711,7 @@ class MjWeatherCard extends HTMLElement {
           --mdc-icon-size: 14px;
         }
       </style>
-      ${layoutHtml}
+      <div class="weather-root">${layoutHtml}</div>
     `;
 
     const switcherScroll = this.shadowRoot.getElementById("location-switcher-scroll");

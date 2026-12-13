@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc18] - 2026-12-13
+
+### Fixed
+- **Weather view two-column layout on wide screens:** Moved the CSS container query root from `:host` to an internal `.weather-root` wrapper (avoiding Shadow DOM `:host` container-name issues) and lowered the full-view two-column threshold to `660px` so unfolded foldables, tablets, and desktop screens consistently show the side-by-side two-column weather layout.
+
 ## [v1.0.0-rc17] - 2026-12-13
 
 ### Improved
