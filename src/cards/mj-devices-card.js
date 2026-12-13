@@ -11,6 +11,12 @@
  * - Full Home Assistant visual UI editor (getConfigForm) and multilingual en / da i18n.
  */
 
+import {
+  createVehicleUnavailableMatcher,
+  isVehicleDeviceChain,
+  isVehicleEntityForUnavailable,
+} from "../strategy/helpers/system_health.js";
+
 const TRANSLATIONS = {
   en: {
     "card.default_title": "Devices",
@@ -220,6 +226,11 @@ class MjDevicesCard extends HTMLElement {
       show_filters: true,
       show_manufacturer: true,
       show_unassigned: false,
+      ignore_vehicle_unavailable: true,
+      vehicle_label: "vehicle",
+      vehicle_device_ids: [],
+      vehicle_device_names: [],
+      vehicle_entities: [],
       excluded_devices: [],
       excluded_areas: [],
       excluded_labels: [],
@@ -304,6 +315,7 @@ class MjDevicesCard extends HTMLElement {
     const excludedLabels = new Set(this._config.excluded_labels || []);
     const targetAreaId = this._config.area_id || null;
     const lowThreshold = Number(this._config.low_battery_threshold ?? 20);
+    const vehicleMatcher = createVehicleUnavailableMatcher(this._config);
 
     const devices = hass.devices || {};
     const getDeviceChain = (startDeviceId) => {
@@ -414,14 +426,20 @@ class MjDevicesCard extends HTMLElement {
       let hasUnavailable = false;
       const domainSet = new Set();
 
-      for (const { entityId, stateObj } of deviceEntities) {
+      const isVehicleDevice = isVehicleDeviceChain(chain, vehicleMatcher);
+
+      for (const { entityId, entityEntry, stateObj } of deviceEntities) {
         const domain = entityId.split(".")[0];
         domainSet.add(domain);
         const stateValue = stateObj?.state;
         const deviceClass = stateObj?.attributes?.device_class;
         const lowerId = entityId.toLowerCase();
 
-        if (stateValue === "unavailable") {
+        if (
+          stateValue === "unavailable" &&
+          !isVehicleDevice &&
+          !isVehicleEntityForUnavailable(entityId, entityEntry, chain, vehicleMatcher)
+        ) {
           hasUnavailable = true;
         }
 

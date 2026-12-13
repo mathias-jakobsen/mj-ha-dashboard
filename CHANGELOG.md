@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc16] - 2026-12-13
+
+### Improved
+- **System health and unavailable alerts:** Ignored unavailable entities belonging to discovered vehicle devices by default (`system.ignore_vehicle_unavailable: true`) across Needs attention, Unavailable, Devices, Home quick launcher, More summary, and the More navigation badge, preventing sleeping or conditional EV sensors (such as time to arrival or time to full charge) from creating permanent unavailable noise while keeping vehicle software updates and battery alerts active.
+
 ## [v1.0.0-rc15] - 2026-12-13
 
 ### Improved

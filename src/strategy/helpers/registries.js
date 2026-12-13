@@ -3,6 +3,11 @@
  */
 
 import { discoverEnergyPriceSetup } from "./energy.js";
+import {
+  buildSystemHealthFilterConfig,
+  createVehicleUnavailableMatcher,
+  isVehicleEntityForUnavailable,
+} from "./system_health.js";
 import { resolveUserDefaultWeatherEntity } from "./weather.js";
 
 const ALERT_BINARY_DEVICE_CLASSES = new Set([
@@ -1048,8 +1053,11 @@ export function getHouseSafetyMotionEntities(hass, options, excludedVehicleEntit
  * @param {Object} options - Merged strategy options.
  * @returns {{ batteryEntities: Array<string>, lowBatteryEntities: Array<string>, pendingUpdateEntities: Array<string>, allUpdateEntities: Array<string>, unavailableEntities: Array<string> }}
  */
-export function getSystemMaintenanceCollections(hass, options) {
+export function getSystemMaintenanceCollections(hass, options, vehicleDiscovery = null) {
   const lowBatteryThreshold = Number(options?.system?.low_battery_threshold ?? 20);
+  const vehicleMatcher = createVehicleUnavailableMatcher(
+    buildSystemHealthFilterConfig(options, vehicleDiscovery)
+  );
   const allStateIds = Object.keys(hass?.states || {});
 
   const batteryEntities = [];
@@ -1069,7 +1077,11 @@ export function getSystemMaintenanceCollections(hass, options) {
     const deviceClass = stateObject?.attributes?.device_class;
 
     if (currentState === "unavailable") {
-      unavailableEntities.push(entityId);
+      const entityEntry = hass?.entities?.[entityId] || null;
+      const deviceChain = getDeviceHierarchyChain(hass, entityEntry?.device_id);
+      if (!isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)) {
+        unavailableEntities.push(entityId);
+      }
     }
 
     if (domain === "sensor" && deviceClass === "battery") {

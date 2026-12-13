@@ -5,6 +5,7 @@
  */
 
 import { t } from "../config/translations.js";
+import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 
 export function buildNavbarCard(options, language, featureFlags = {}) {
   const navigationOptions = options?.navigation || {};
@@ -52,6 +53,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
 
   // Fifth route: clean More hub view (highlighted for More + all its children)
   // with a subtle live orange indicator dot whenever system maintenance attention is needed.
+  const systemHealthConfig = buildSystemHealthFilterConfig(options);
   routes.push({
     icon: "mdi:dots-horizontal-circle-outline",
     icon_selected: "mdi:dots-horizontal-circle",
@@ -69,11 +71,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
     ],
     badge_kind: "system_attention",
     badge_color: "var(--warning-color, #ff9800)",
-    low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
-    show_updates: options?.system?.show_updates !== false,
-    show_unavailable: options?.system?.show_unavailable !== false,
-    excluded_entities: options?.exclusions?.entities || [],
-    excluded_labels: options?.exclusions?.labels || [],
+    ...systemHealthConfig,
   });
 
   const vehicleOptions = options?.vehicles || {};

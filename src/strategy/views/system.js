@@ -13,24 +13,13 @@ import {
   getSystemMaintenanceCollections,
   hasEnergyView,
 } from "../helpers/registries.js";
+import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 
 function getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet = null) {
   return {
     hasEnergy: hasEnergyView(hass, options, vehicleEntityIdSet),
     hasVehicles: vehicles.length > 0,
-  };
-}
-
-function buildLiveHealthFilterConfig(options) {
-  return {
-    low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
-    show_updates: options?.system?.show_updates !== false,
-    show_unavailable: options?.system?.show_unavailable !== false,
-    excluded_entities: options?.exclusions?.entities || [],
-    excluded_devices: options?.exclusions?.devices || [],
-    excluded_areas: options?.exclusions?.areas || [],
-    excluded_labels: options?.exclusions?.labels || [],
   };
 }
 
@@ -57,10 +46,11 @@ function buildNavTile(title, subtitle, icon, color, navigationPath, columns = 6,
  */
 export function generateSystemView(options, hass) {
   const language = resolveLanguage(options, hass);
-  const { vehicles } = discoverVehicles(hass, options);
+  const vehicleDiscovery = discoverVehicles(hass, options);
+  const { vehicles } = vehicleDiscovery;
   const activeDevices = getAllActiveDevices(hass, options);
-  const maintenance = getSystemMaintenanceCollections(hass, options);
-  const liveHealthConfig = buildLiveHealthFilterConfig(options);
+  const maintenance = getSystemMaintenanceCollections(hass, options, vehicleDiscovery);
+  const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
 
   const sections = [];
 
@@ -260,7 +250,9 @@ export function generateSystemView(options, hass) {
  */
 export function generateSystemDetailView(options, hass, detailMode) {
   const language = resolveLanguage(options, hass);
-  const { vehicles } = discoverVehicles(hass, options);
+  const vehicleDiscovery = discoverVehicles(hass, options);
+  const { vehicles } = vehicleDiscovery;
+  const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
   const navbarSection = buildNavbarSection(
     options,
     language,
@@ -280,6 +272,11 @@ export function generateSystemDetailView(options, hass, detailMode) {
           show_filters: true,
           show_manufacturer: true,
           show_unassigned: true,
+          ignore_vehicle_unavailable: liveHealthConfig.ignore_vehicle_unavailable,
+          vehicle_label: liveHealthConfig.vehicle_label,
+          vehicle_device_ids: liveHealthConfig.vehicle_device_ids,
+          vehicle_device_names: liveHealthConfig.vehicle_device_names,
+          vehicle_entities: liveHealthConfig.vehicle_entities,
           excluded_devices: options?.exclusions?.devices || [],
           excluded_areas: options?.exclusions?.areas || [],
           excluded_labels: options?.exclusions?.labels || [],
@@ -345,7 +342,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
           type: "custom:mj-system-health-card",
           mode: "updates",
           show_heading: true,
-          ...buildLiveHealthFilterConfig(options),
+          ...liveHealthConfig,
           grid_options: { columns: "full" },
         },
       ],
@@ -379,7 +376,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
         type: "custom:mj-system-health-card",
         mode: "unavailable",
         show_heading: true,
-        ...buildLiveHealthFilterConfig(options),
+        ...liveHealthConfig,
         grid_options: { columns: "full" },
       },
     ],

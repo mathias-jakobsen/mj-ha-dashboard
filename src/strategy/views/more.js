@@ -16,6 +16,7 @@ import {
   hasEnergyView,
   resolveWeatherEntity,
 } from "../helpers/registries.js";
+import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 
 function buildMoreTile(title, subtitle, icon, color, navigationPath, columns = 6, badgeOptions = {}) {
@@ -38,7 +39,8 @@ function buildMoreTile(title, subtitle, icon, color, navigationPath, columns = 6
 
 export function generateMoreView(options, hass) {
   const language = resolveLanguage(options, hass);
-  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
+  const vehicleDiscovery = discoverVehicles(hass, options);
+  const { vehicles, vehicleEntityIdSet } = vehicleDiscovery;
   const filterOptions = { excludedVehicleEntitySet: vehicleEntityIdSet };
 
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
@@ -63,7 +65,8 @@ export function generateMoreView(options, hass) {
   const automationsCount = getEntitiesByDomain(hass, "automation", options).length;
 
   const activeDevices = getAllActiveDevices(hass, options);
-  const maintenance = getSystemMaintenanceCollections(hass, options);
+  const maintenance = getSystemMaintenanceCollections(hass, options, vehicleDiscovery);
+  const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
   const systemIssueParts = [];
   if (maintenance.lowBatteryEntities.length > 0) {
     systemIssueParts.push(
@@ -195,15 +198,7 @@ export function generateMoreView(options, hass) {
             }
           : {}),
         liveMetric: "system_summary",
-        liveConfig: {
-          low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
-          show_updates: options?.system?.show_updates !== false,
-          show_unavailable: options?.system?.show_unavailable !== false,
-          excluded_entities: options?.exclusions?.entities || [],
-          excluded_devices: options?.exclusions?.devices || [],
-          excluded_areas: options?.exclusions?.areas || [],
-          excluded_labels: options?.exclusions?.labels || [],
-        },
+        liveConfig: liveHealthConfig,
       }
     ),
     buildMoreTile(

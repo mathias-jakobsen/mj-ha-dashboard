@@ -24,6 +24,10 @@ import {
   resolveSoonestPausedExpiry,
   setPausedMediaRecord,
 } from "../strategy/helpers/media_activity.js";
+import {
+  createVehicleUnavailableMatcher,
+  isVehicleEntityForUnavailable,
+} from "../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import {
   collectHomeRelevantWeatherAlerts,
@@ -1981,6 +1985,7 @@ class MjQuickLauncherCard extends HTMLElement {
       const lowThreshold = Number(rawItem.low_battery_threshold ?? 20);
       const checkUpdates = rawItem.show_updates !== false;
       const checkUnavailable = rawItem.show_unavailable !== false;
+      const vehicleMatcher = createVehicleUnavailableMatcher(rawItem);
       const excludedDevices = new Set(rawItem.excluded_devices || []);
       const excludedAreas = new Set(rawItem.excluded_areas || []);
       const excludedLabels = new Set(rawItem.excluded_labels || []);
@@ -2026,7 +2031,11 @@ class MjQuickLauncherCard extends HTMLElement {
         const currentState = stateObject?.state;
         const deviceClass = stateObject?.attributes?.device_class;
 
-        if (checkUnavailable && currentState === "unavailable") {
+        if (
+          checkUnavailable &&
+          currentState === "unavailable" &&
+          !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
+        ) {
           unavailableCount += 1;
         }
         if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {

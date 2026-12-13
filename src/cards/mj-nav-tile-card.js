@@ -6,6 +6,10 @@
  */
 
 import {
+  createVehicleUnavailableMatcher,
+  isVehicleEntityForUnavailable,
+} from "../strategy/helpers/system_health.js";
+import {
   collectHomeRelevantWeatherAlerts,
   discoverWeatherLocations,
   getAlertLevelStyle,
@@ -177,6 +181,7 @@ function computeLiveSystemMetrics(hass, config) {
   const lowThreshold = Number(config?.low_battery_threshold ?? 20);
   const checkUpdates = config?.show_updates !== false;
   const checkUnavailable = config?.show_unavailable !== false;
+  const vehicleMatcher = createVehicleUnavailableMatcher(config);
 
   const excludedEntities = new Set(config?.excluded_entities || []);
   const excludedDevices = new Set(config?.excluded_devices || []);
@@ -224,7 +229,11 @@ function computeLiveSystemMetrics(hass, config) {
     const currentState = stateObject?.state;
     const deviceClass = stateObject?.attributes?.device_class;
 
-    if (checkUnavailable && currentState === "unavailable") {
+    if (
+      checkUnavailable &&
+      currentState === "unavailable" &&
+      !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
+    ) {
       unavailableCount += 1;
     }
     if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
@@ -392,6 +401,11 @@ class MjNavTileCard extends HTMLElement {
       low_battery_threshold: 20,
       show_updates: true,
       show_unavailable: true,
+      ignore_vehicle_unavailable: true,
+      vehicle_label: "vehicle",
+      vehicle_device_ids: [],
+      vehicle_device_names: [],
+      vehicle_entities: [],
       excluded_entities: [],
       excluded_devices: [],
       excluded_areas: [],

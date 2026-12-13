@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.0.0-rc15";
+export const STRATEGY_VERSION = "1.0.0-rc16";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -71,6 +71,7 @@ export const DEFAULT_OPTIONS = {
     show_repairs: true,
     show_updates: true,
     show_unavailable: true,
+    ignore_vehicle_unavailable: true,
   },
   exclusions: {
     floors: [],

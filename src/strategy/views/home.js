@@ -38,6 +38,7 @@ import {
   resolveWeatherEntity,
 } from "../helpers/registries.js";
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
+import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { resolveHomeStaticWeatherEntity } from "../helpers/weather.js";
 
@@ -89,6 +90,7 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
     houseCalendarEntities,
     houseAlertEntities,
     vehicles,
+    vehicleDiscovery,
   } = context;
 
   const energySetup = discoverEnergyPriceSetup(hass, options);
@@ -137,12 +139,7 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
     }
     items.push({
       kind: "system_attention",
-      low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
-      show_updates: options?.system?.show_updates !== false,
-      show_unavailable: options?.system?.show_unavailable !== false,
-      excluded_devices: options?.exclusions?.devices || [],
-      excluded_areas: options?.exclusions?.areas || [],
-      excluded_labels: options?.exclusions?.labels || [],
+      ...buildSystemHealthFilterConfig(options, vehicleDiscovery),
     });
   }
 
@@ -359,7 +356,8 @@ function buildFloorAreaSections(hass, options, language) {
  */
 export function generateHomeView(options, hass) {
   const language = resolveLanguage(options, hass);
-  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
+  const vehicleDiscovery = discoverVehicles(hass, options);
+  const { vehicles, vehicleEntityIdSet } = vehicleDiscovery;
   const filterOptions = { excludedVehicleEntitySet: vehicleEntityIdSet };
 
   const houseLightEntities = getHouseLightEntities(hass, options, vehicleEntityIdSet);
@@ -390,6 +388,7 @@ export function generateHomeView(options, hass) {
     houseCalendarEntities,
     houseAlertEntities,
     vehicles,
+    vehicleDiscovery,
     vehicleEntityIdSet,
   });
 

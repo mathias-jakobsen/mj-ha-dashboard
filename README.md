@@ -82,6 +82,7 @@ strategy:
       show_repairs: true
       show_updates: true
       show_unavailable: true
+      ignore_vehicle_unavailable: true
     exclusions:
       floors: []
       areas: []

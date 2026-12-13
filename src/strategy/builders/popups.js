@@ -26,6 +26,7 @@ import {
   resolveFloorIcon,
   resolveWeatherEntity,
 } from "../helpers/registries.js";
+import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import {
   anyEntityActiveVisibility,
   orCondition,
@@ -723,15 +724,21 @@ export function buildRoomDevicesPopup(hass, areaEntry, areaDevices, options, lan
     return null;
   }
 
+  const healthFilterConfig = buildSystemHealthFilterConfig(options);
   const contentCards =
     areaDevices.length > 0
       ? [
           {
             type: "custom:mj-devices-card",
             area_id: areaEntry.area_id,
-            low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
+            low_battery_threshold: healthFilterConfig.low_battery_threshold,
             show_filters: true,
             show_manufacturer: true,
+            ignore_vehicle_unavailable: healthFilterConfig.ignore_vehicle_unavailable,
+            vehicle_label: healthFilterConfig.vehicle_label,
+            vehicle_device_ids: healthFilterConfig.vehicle_device_ids,
+            vehicle_device_names: healthFilterConfig.vehicle_device_names,
+            vehicle_entities: healthFilterConfig.vehicle_entities,
             excluded_devices: options?.exclusions?.devices || [],
             excluded_labels: options?.exclusions?.labels || [],
             grid_options: { columns: 12 },

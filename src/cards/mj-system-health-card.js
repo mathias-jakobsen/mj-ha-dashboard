@@ -7,6 +7,11 @@
  * - Zero hardcoded entity IDs, zero external dependencies, EN/DA i18n.
  */
 
+import {
+  createVehicleUnavailableMatcher,
+  isVehicleEntityForUnavailable,
+} from "../strategy/helpers/system_health.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ System health",
@@ -15,6 +20,7 @@ const TRANSLATIONS = {
     "editor.low_battery_threshold": "Low battery threshold (%)",
     "editor.max_items_per_group": "Max items per group (attention mode)",
     "editor.show_heading": "Show section heading",
+    "editor.ignore_vehicle_unavailable": "Ignore unavailable vehicle entities",
     "heading.attention": "Needs attention",
     "heading.updates": "Updates",
     "heading.unavailable": "Unavailable",
@@ -43,6 +49,7 @@ const TRANSLATIONS = {
     "editor.low_battery_threshold": "Grænse for lavt batteri (%)",
     "editor.max_items_per_group": "Maks elementer pr. gruppe",
     "editor.show_heading": "Vis sektionsoverskrift",
+    "editor.ignore_vehicle_unavailable": "Ignorer utilgængelige bil-entiteter",
     "heading.attention": "Kræver opmærksomhed",
     "heading.updates": "Opdateringer",
     "heading.unavailable": "Utilgængelige",
@@ -288,6 +295,7 @@ class MjSystemHealthCard extends HTMLElement {
           selector: { number: { min: 2, max: 20, step: 1, mode: "box" } },
         },
         { name: "show_heading", selector: { boolean: {} } },
+        { name: "ignore_vehicle_unavailable", selector: { boolean: {} } },
       ],
       computeLabel: (schema, localize) => {
         const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
@@ -305,6 +313,7 @@ class MjSystemHealthCard extends HTMLElement {
       low_battery_threshold: 20,
       max_items_per_group: 6,
       show_heading: true,
+      ignore_vehicle_unavailable: true,
     };
   }
 
@@ -316,6 +325,11 @@ class MjSystemHealthCard extends HTMLElement {
       show_heading: true,
       show_updates: true,
       show_unavailable: true,
+      ignore_vehicle_unavailable: true,
+      vehicle_label: "vehicle",
+      vehicle_device_ids: [],
+      vehicle_device_names: [],
+      vehicle_entities: [],
       excluded_entities: [],
       excluded_devices: [],
       excluded_areas: [],
@@ -377,6 +391,7 @@ class MjSystemHealthCard extends HTMLElement {
     const lowThreshold = Number(config.low_battery_threshold ?? 20);
     const checkUpdates = config.show_updates !== false;
     const checkUnavailable = config.show_unavailable !== false;
+    const vehicleMatcher = createVehicleUnavailableMatcher(config);
 
     const excludedEntities = new Set(config.excluded_entities || []);
     const excludedDevices = new Set(config.excluded_devices || []);
@@ -472,7 +487,11 @@ class MjSystemHealthCard extends HTMLElement {
         });
       }
 
-      if (checkUnavailable && currentState === "unavailable") {
+      if (
+        checkUnavailable &&
+        currentState === "unavailable" &&
+        !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
+      ) {
         unavailable.push({
           entityId,
           displayName,

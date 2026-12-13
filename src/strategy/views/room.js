@@ -35,6 +35,7 @@ import {
   isRoomStatusBinarySensor,
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
+import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { orCondition, stateCondition } from "../helpers/visibility.js";
 
@@ -418,6 +419,16 @@ export function generateRoomView(options, hass, areaId) {
             low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
             show_filters: true,
             show_manufacturer: true,
+            ...(() => {
+              const healthFilterConfig = buildSystemHealthFilterConfig(options);
+              return {
+                ignore_vehicle_unavailable: healthFilterConfig.ignore_vehicle_unavailable,
+                vehicle_label: healthFilterConfig.vehicle_label,
+                vehicle_device_ids: healthFilterConfig.vehicle_device_ids,
+                vehicle_device_names: healthFilterConfig.vehicle_device_names,
+                vehicle_entities: healthFilterConfig.vehicle_entities,
+              };
+            })(),
             excluded_devices: options?.exclusions?.devices || [],
             excluded_labels: options?.exclusions?.labels || [],
             grid_options: { columns: 12 },

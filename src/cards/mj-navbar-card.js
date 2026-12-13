@@ -27,6 +27,10 @@ import {
   resolveSoonestPausedExpiry,
   setPausedMediaRecord,
 } from "../strategy/helpers/media_activity.js";
+import {
+  createVehicleUnavailableMatcher,
+  isVehicleEntityForUnavailable,
+} from "../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 
 const TRANSLATIONS = {
@@ -214,7 +218,10 @@ function evaluateSystemAttentionBadge(hass, routeConfig) {
   const lowThreshold = Number(routeConfig.low_battery_threshold ?? 20);
   const checkUpdates = routeConfig.show_updates !== false;
   const checkUnavailable = routeConfig.show_unavailable !== false;
+  const vehicleMatcher = createVehicleUnavailableMatcher(routeConfig);
   const excludedEntities = new Set(routeConfig.excluded_entities || []);
+  const excludedDevices = new Set(routeConfig.excluded_devices || []);
+  const excludedAreas = new Set(routeConfig.excluded_areas || []);
   const excludedLabels = new Set(routeConfig.excluded_labels || []);
   const entities = hass.entities || {};
   const devices = hass.devices || {};
@@ -233,7 +240,12 @@ function evaluateSystemAttentionBadge(hass, routeConfig) {
       continue;
     }
     const deviceChain = getDeviceChainFromMap(devices, entityEntry?.device_id);
-    if (deviceChain.some((dev) => dev.disabled_by != null)) {
+    if (deviceChain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
+      continue;
+    }
+    const areaId =
+      entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
+    if (areaId && excludedAreas.has(areaId)) {
       continue;
     }
     if (excludedLabels.size > 0) {
@@ -265,7 +277,11 @@ function evaluateSystemAttentionBadge(hass, routeConfig) {
     ) {
       return true;
     }
-    if (checkUnavailable && currentState === "unavailable") {
+    if (
+      checkUnavailable &&
+      currentState === "unavailable" &&
+      !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
+    ) {
       return true;
     }
     if (
