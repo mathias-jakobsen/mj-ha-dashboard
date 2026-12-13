@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc01] - 2026-12-13
+
+### Improved
+- **Mini player pause grace window:** Keeps recently paused players (including Music Assistant and Sonos players that report `idle` on pause) visible in the mini player for 3 minutes with cached track details and a one-tap Play button, then automatically animates the bar away once the grace period expires.
+
+### Fixed
+- **HACS beta update detection:** Switched pre-release tags to 2-digit alphanumeric suffixes (`-rc01`, `-beta01`) so every new pre-release always sorts first in GitHub's Releases API and appears immediately in HACS.
+
 ## [v1.0.0-beta.10] - 2026-12-13
 
 ### Improved

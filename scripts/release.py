@@ -18,7 +18,7 @@ DEFAULTS_JS_PATH = ROOT / "src" / "strategy" / "config" / "defaults.js"
 DIST_BUNDLE_PATH = ROOT / "dist" / "mj-ha-dashboard.js"
 CHANGELOG_PATH = ROOT / "CHANGELOG.md"
 
-SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$")
+SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)(\.?)(\d+))?$")
 STRATEGY_VERSION_RE = re.compile(r'(export\s+const\s+STRATEGY_VERSION\s*=\s*")([^"]+)(";)')
 
 
@@ -55,7 +55,7 @@ def run_step(command: list[str], env: dict[str, str], capture: bool = False) -> 
 
 
 def compute_next_version(current_version: str, bump_target: str, is_beta_flag: bool) -> str:
-    """Compute the next semantic version string from the current version and target."""
+    """Compute the next semantic version string using 2-digit HACS-safe pre-release tags."""
     if SEMVER_RE.match(bump_target):
         return bump_target
 
@@ -64,15 +64,40 @@ def compute_next_version(current_version: str, bump_target: str, is_beta_flag: b
         raise SystemExit(f"Unsupported current version format in package.json: {current_version}")
 
     major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
-    beta_number = int(match.group(4)) if match.group(4) is not None else None
+    prerelease_kind = match.group(4)
+    has_legacy_dot = bool(match.group(5))
+    prerelease_number = int(match.group(6)) if match.group(6) is not None else None
 
     if bump_target == "beta":
-        if beta_number is not None:
-            return f"{major}.{minor}.{patch}-beta.{beta_number + 1}"
-        return f"{major}.{minor}.{patch + 1}-beta.1"
+        if prerelease_kind == "beta" and has_legacy_dot:
+            return f"{major}.{minor}.{patch}-rc01"
+        if prerelease_kind == "beta" and prerelease_number is not None:
+            if prerelease_number < 99:
+                return f"{major}.{minor}.{patch}-beta{prerelease_number + 1:02d}"
+            return f"{major}.{minor}.{patch}-rc01"
+        if prerelease_kind == "rc" and prerelease_number is not None:
+            if prerelease_number < 99:
+                return f"{major}.{minor}.{patch}-rc{prerelease_number + 1:02d}"
+            raise SystemExit(
+                f"Reached maximum pre-release number ({current_version}). "
+                "Release a stable version or bump patch/minor/major."
+            )
+        return f"{major}.{minor}.{patch + 1}-beta01"
+
+    if bump_target == "rc":
+        if prerelease_kind == "rc" and not has_legacy_dot and prerelease_number is not None:
+            if prerelease_number < 99:
+                return f"{major}.{minor}.{patch}-rc{prerelease_number + 1:02d}"
+            raise SystemExit(
+                f"Reached maximum pre-release number ({current_version}). "
+                "Release a stable version or bump patch/minor/major."
+            )
+        if prerelease_kind is not None:
+            return f"{major}.{minor}.{patch}-rc01"
+        return f"{major}.{minor}.{patch + 1}-rc01"
 
     if bump_target == "stable":
-        if beta_number is not None:
+        if prerelease_kind is not None:
             return f"{major}.{minor}.{patch}"
         return f"{major}.{minor}.{patch + 1}"
 
@@ -84,10 +109,11 @@ def compute_next_version(current_version: str, bump_target: str, is_beta_flag: b
         next_base = f"{major + 1}.0.0"
     else:
         raise SystemExit(
-            f"Invalid target '{bump_target}'. Use beta, stable, patch, minor, major, or X.Y.Z[-beta.N]."
+            f"Invalid target '{bump_target}'. "
+            "Use beta, rc, stable, patch, minor, major, or X.Y.Z[-betaNN|-rcNN]."
         )
 
-    return f"{next_base}-beta.1" if is_beta_flag else next_base
+    return f"{next_base}-beta01" if is_beta_flag else next_base
 
 
 def update_version_files(next_version: str) -> None:
@@ -113,12 +139,12 @@ def main() -> int:
     )
     parser.add_argument(
         "target",
-        help="Release target: beta, stable, patch, minor, major, or an explicit version (e.g. 1.0.0-beta.2).",
+        help="Release target: beta, rc, stable, patch, minor, major, or an explicit version (e.g. 1.0.0-rc01).",
     )
     parser.add_argument(
         "--beta",
         action="store_true",
-        help="Start a new -beta.1 pre-release when using patch, minor, or major.",
+        help="Start a new -beta01 pre-release when using patch, minor, or major.",
     )
     parser.add_argument(
         "-m",

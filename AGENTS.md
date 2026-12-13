@@ -51,7 +51,8 @@ All AI interactions, JavaScript modules, custom cards, workflows, and documentat
 - **Single-file HACS / Marketplace bundle**:
   - Source modules live cleanly in `src/cards/` and `src/strategy/` (no `?v=` query suffixes on ES imports).
   - Always keep `src/strategy/config/defaults.js` (`STRATEGY_VERSION`), `package.json` (`version`), and `dist/mj-ha-dashboard.js` aligned with the release tag.
-  - GitHub Actions builds and verifies `dist/mj-ha-dashboard.js` via `esbuild` and publishes the GitHub release asset automatically on every `v*` tag (pre-release for `*-beta.*`, stable release otherwise).
+  - GitHub Actions builds and verifies `dist/mj-ha-dashboard.js` via `esbuild` and publishes the GitHub release asset automatically on every `v*` tag (pre-release for any `*-*` tag such as `-beta01` or `-rc01`, stable release otherwise).
+  - **HACS-safe pre-release numbering**: Pre-releases use 2-digit alphanumeric suffixes (`-beta01`..`-beta99`, `-rc01`..`-rc99`) managed automatically by `scripts/release.py` so every pre-release sorts strictly newest in both SemVer (`AwesomeVersion`) and GitHub's REST `/releases` API.
 - **Changelog & HACS release notes standard (mandatory for every beta & stable release)**:
   - Maintain `CHANGELOG.md` in the repository root as the single source of truth; `.github/workflows/release.yml` automatically extracts the matching version section via `scripts/extract_release_notes.py` and publishes it as the GitHub / HACS release notes (including a compare link to the previous tag).
   - `scripts/release.py` enforces that `## [vX.Y.Z...] - YYYY-MM-DD` exists at the top of `CHANGELOG.md` before tagging or pushing.
