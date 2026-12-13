@@ -1,0 +1,773 @@
+/**
+ * MJ Nav Tile Card
+ * Native Home Assistant tile-matched navigation and summary card.
+ * Shares the exact height, border, radius, 36px circular icon badge, and typography of native tile cards
+ * so System shortcuts, health cards, and room Devices entries match the dashboard design language 1:1.
+ */
+
+const TRANSLATIONS = {
+  en: {
+    "card.name": "MJ Navigation tile",
+    "card.description": "Native tile-style navigation and summary card with semantic icon badge and chevron.",
+    "editor.title": "Title",
+    "editor.subtitle": "Subtitle",
+    "editor.icon": "Icon",
+    "editor.color": "Accent color",
+    "editor.navigation_path": "Navigation path",
+    "editor.show_chevron": "Show navigation chevron",
+    "live.all_healthy": "All systems healthy",
+    "live.all_good": "All clear",
+    "live.low_battery_one": "1 low battery",
+    "live.low_battery_many": "{count} low batteries",
+    "live.low_short": "{count} low",
+    "live.updates_one": "1 update",
+    "live.updates_many": "{count} updates",
+    "live.updates_available": "{count} available",
+    "live.unavailable_count": "{count} unavailable",
+    "live.backup_ok": "Healthy",
+    "live.backup_attention": "Attention needed",
+    "weather.clear-night": "Clear night",
+    "weather.cloudy": "Cloudy",
+    "weather.exceptional": "Exceptional",
+    "weather.fog": "Fog",
+    "weather.hail": "Hail",
+    "weather.lightning": "Lightning",
+    "weather.lightning-rainy": "Thunderstorm",
+    "weather.partlycloudy": "Partly cloudy",
+    "weather.pouring": "Heavy rain",
+    "weather.rainy": "Rainy",
+    "weather.snowy": "Snowy",
+    "weather.snowy-rainy": "Sleet",
+    "weather.sunny": "Sunny",
+    "weather.windy": "Windy",
+    "weather.windy-variant": "Windy & cloudy",
+  },
+  da: {
+    "card.name": "MJ Navigationsflise",
+    "card.description": "Navigations- og statuskort i native Tile-stil med semantisk ikon-badge og pil.",
+    "editor.title": "Titel",
+    "editor.subtitle": "Undertitel",
+    "editor.icon": "Ikon",
+    "editor.color": "Accentfarve",
+    "editor.navigation_path": "Navigationssti",
+    "editor.show_chevron": "Vis navigationspil",
+    "live.all_healthy": "Alt kører normalt",
+    "live.all_good": "Alt i orden",
+    "live.low_battery_one": "1 lavt batteri",
+    "live.low_battery_many": "{count} lave batterier",
+    "live.low_short": "{count} lave",
+    "live.updates_one": "1 opdatering",
+    "live.updates_many": "{count} opdateringer",
+    "live.updates_available": "{count} tilgængelige",
+    "live.unavailable_count": "{count} utilgængelige",
+    "live.backup_ok": "Sund",
+    "live.backup_attention": "Kræver opmærksomhed",
+    "weather.clear-night": "Klar nat",
+    "weather.cloudy": "Overskyet",
+    "weather.exceptional": "Usædvanligt",
+    "weather.fog": "Tåge",
+    "weather.hail": "Hagl",
+    "weather.lightning": "Lyn",
+    "weather.lightning-rainy": "Tordenvejr",
+    "weather.partlycloudy": "Delvist skyet",
+    "weather.pouring": "Skybrud",
+    "weather.rainy": "Regn",
+    "weather.snowy": "Sne",
+    "weather.snowy-rainy": "Slud",
+    "weather.sunny": "Solskin",
+    "weather.windy": "Blæsende",
+    "weather.windy-variant": "Blæsende & skyet",
+  },
+};
+
+const COLOR_TOKENS = {
+  neutral: {
+    bg: "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.09)",
+    fg: "var(--secondary-text-color)",
+  },
+  primary: {
+    bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.16)",
+    fg: "var(--primary-color, #03a9f4)",
+  },
+  green: {
+    bg: "rgba(var(--rgb-success-color, 76, 175, 80), 0.18)",
+    fg: "var(--success-color, #4caf50)",
+  },
+  amber: {
+    bg: "rgba(var(--rgb-state-light-color, 255, 193, 7), 0.2)",
+    fg: "var(--state-light-active-color, #ffc107)",
+  },
+  orange: {
+    bg: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.18)",
+    fg: "var(--warning-color, #ff9800)",
+  },
+  red: {
+    bg: "rgba(var(--rgb-error-color, 244, 67, 54), 0.18)",
+    fg: "var(--error-color, #f44336)",
+  },
+  blue: {
+    bg: "rgba(var(--rgb-info-color, 3, 169, 244), 0.18)",
+    fg: "var(--info-color, #03a9f4)",
+  },
+  purple: {
+    bg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.18)",
+    fg: "var(--purple-color, #ab47bc)",
+  },
+  teal: {
+    bg: "rgba(38, 166, 154, 0.18)",
+    fg: "#26a69a",
+  },
+};
+
+const WEATHER_ICON_MAP = {
+  "clear-night": "mdi:weather-night",
+  cloudy: "mdi:weather-cloudy",
+  exceptional: "mdi:alert-circle-outline",
+  fog: "mdi:weather-fog",
+  hail: "mdi:weather-hail",
+  lightning: "mdi:weather-lightning",
+  "lightning-rainy": "mdi:weather-lightning-rainy",
+  partlycloudy: "mdi:weather-partly-cloudy",
+  pouring: "mdi:weather-pouring",
+  rainy: "mdi:weather-rainy",
+  snowy: "mdi:weather-snowy",
+  "snowy-rainy": "mdi:weather-snowy-rainy",
+  sunny: "mdi:weather-sunny",
+  windy: "mdi:weather-windy",
+  "windy-variant": "mdi:weather-windy-variant",
+};
+
+function resolveLanguage(hass) {
+  const rawLanguage = String(hass?.language || document?.documentElement?.lang || "en").toLowerCase();
+  return rawLanguage.startsWith("da") ? "da" : "en";
+}
+
+function translate(translationKey, language = "en", replacements = {}) {
+  const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
+  let result = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
+  for (const [tokenKey, tokenValue] of Object.entries(replacements)) {
+    result = result.replaceAll(`{${tokenKey}}`, String(tokenValue));
+  }
+  return result;
+}
+
+function getDeviceChain(hass, deviceId) {
+  const chain = [];
+  const visited = new Set();
+  let currentId = deviceId;
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const deviceEntry = hass?.devices?.[currentId];
+    if (!deviceEntry) {
+      break;
+    }
+    chain.push(deviceEntry);
+    currentId = deviceEntry.parent_device_id || deviceEntry.via_device_id_parent || null;
+  }
+  return chain;
+}
+
+function computeLiveSystemMetrics(hass, config) {
+  const lowThreshold = Number(config?.low_battery_threshold ?? 20);
+  const checkUpdates = config?.show_updates !== false;
+  const checkUnavailable = config?.show_unavailable !== false;
+
+  const excludedEntities = new Set(config?.excluded_entities || []);
+  const excludedDevices = new Set(config?.excluded_devices || []);
+  const excludedAreas = new Set(config?.excluded_areas || []);
+  const excludedLabels = new Set(config?.excluded_labels || []);
+
+  let lowBatteryCount = 0;
+  let pendingUpdatesCount = 0;
+  let unavailableCount = 0;
+  let backupLastState = null;
+  let backupManagerState = null;
+
+  for (const [entityId, stateObject] of Object.entries(hass?.states || {})) {
+    if (excludedEntities.has(entityId)) {
+      continue;
+    }
+    const entityEntry = hass.entities?.[entityId];
+    if (
+      entityEntry &&
+      (entityEntry.hidden === true ||
+        entityEntry.hidden_by != null ||
+        entityEntry.disabled_by != null)
+    ) {
+      continue;
+    }
+    const deviceChain = getDeviceChain(hass, entityEntry?.device_id);
+    if (deviceChain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
+      continue;
+    }
+    const areaId =
+      entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
+    if (areaId && excludedAreas.has(areaId)) {
+      continue;
+    }
+    if (excludedLabels.size > 0) {
+      const allLabels = [
+        ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
+        ...deviceChain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : [])),
+      ];
+      if (allLabels.some((labelId) => excludedLabels.has(labelId))) {
+        continue;
+      }
+    }
+
+    const currentState = stateObject?.state;
+    const deviceClass = stateObject?.attributes?.device_class;
+
+    if (checkUnavailable && currentState === "unavailable") {
+      unavailableCount += 1;
+    }
+    if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
+      pendingUpdatesCount += 1;
+    }
+    if (entityId.startsWith("sensor.") && deviceClass === "battery") {
+      const numericLevel = Number(currentState);
+      if (!Number.isNaN(numericLevel) && numericLevel <= lowThreshold) {
+        lowBatteryCount += 1;
+      }
+    } else if (
+      entityId.startsWith("binary_sensor.") &&
+      deviceClass === "battery" &&
+      currentState === "on"
+    ) {
+      lowBatteryCount += 1;
+    }
+    if (entityId.startsWith("sensor.") && entityId.includes("backup")) {
+      if (entityId.includes("last_successful") && backupLastState === null) {
+        backupLastState = currentState;
+      } else if (entityId.includes("manager_state") && backupManagerState === null) {
+        backupManagerState = currentState;
+      }
+    }
+  }
+
+  const hasBackupError = backupManagerState === "error";
+  const isHealthyBackup = Boolean(
+    backupLastState &&
+      backupLastState !== "unknown" &&
+      backupLastState !== "unavailable" &&
+      !hasBackupError
+  );
+
+  return {
+    lowBatteryCount,
+    pendingUpdatesCount,
+    unavailableCount,
+    hasBackupError,
+    isHealthyBackup,
+    backupLastState,
+  };
+}
+
+function escapeHtml(rawText) {
+  return String(rawText ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function triggerHaptic(hapticType = "selection") {
+  try {
+    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
+  } catch {
+    // Ignore when haptic bridge is unavailable.
+  }
+}
+
+function navigateToTarget(navigationPath) {
+  if (!navigationPath) {
+    return;
+  }
+  triggerHaptic("selection");
+  if (typeof window.__mjHomeSaveScroll === "function") {
+    window.__mjHomeSaveScroll();
+  }
+
+  if (navigationPath.startsWith("#")) {
+    const cleanHash = navigationPath;
+    if (window.location.hash !== cleanHash) {
+      window.location.hash = cleanHash;
+    }
+    window.dispatchEvent(
+      new CustomEvent("mj-open-popup", {
+        detail: { hash: cleanHash },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+    return;
+  }
+
+  let targetUrl = navigationPath;
+  if (!navigationPath.startsWith("/")) {
+    const pathSegments = window.location.pathname.split("/").filter(Boolean);
+    const dashboardPrefix = pathSegments.length > 0 ? `/${pathSegments[0]}` : "";
+    targetUrl = `${dashboardPrefix}/${navigationPath}`;
+  }
+
+  window.history.pushState(null, "", targetUrl);
+  window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+}
+
+class MjNavTileCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._hass = null;
+    this._lastSignature = "";
+    this._throttleTimer = null;
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "title", required: true, selector: { text: {} } },
+        { name: "subtitle", selector: { text: {} } },
+        {
+          type: "grid",
+          name: "",
+          schema: [
+            { name: "icon", selector: { icon: {} } },
+            {
+              name: "color",
+              selector: {
+                select: {
+                  mode: "dropdown",
+                  options: ["neutral", "primary", "green", "amber", "orange", "red", "blue", "purple"],
+                },
+              },
+            },
+          ],
+        },
+        { name: "navigation_path", selector: { text: {} } },
+        { name: "show_chevron", selector: { boolean: {} } },
+      ],
+      computeLabel: (schema, localize) => {
+        const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return (
+          translate(`editor.${schema.name}`, language) ||
+          (typeof localize === "function" ? localize(schema.name) : schema.name)
+        );
+      },
+    };
+  }
+
+  static getStubConfig() {
+    return {
+      title: "Devices",
+      subtitle: "View all devices",
+      icon: "mdi:devices",
+      color: "primary",
+      navigation_path: "system_devices",
+      show_chevron: true,
+    };
+  }
+
+  setConfig(config) {
+    this._config = {
+      title: "",
+      subtitle: "",
+      icon: "mdi:chevron-right",
+      color: "neutral",
+      navigation_path: "",
+      show_chevron: true,
+      show_badge: false,
+      badge_color: "",
+      badge_count: 0,
+      live_metric: "",
+      low_battery_threshold: 20,
+      show_updates: true,
+      show_unavailable: true,
+      excluded_entities: [],
+      excluded_devices: [],
+      excluded_areas: [],
+      excluded_labels: [],
+      ...(config || {}),
+    };
+    this._lastSignature = "";
+    this._render(true);
+  }
+
+  connectedCallback() {
+    if (this._config?.live_metric && this._hass) {
+      this._render(true);
+    }
+  }
+
+  disconnectedCallback() {
+    if (this._throttleTimer !== null) {
+      window.clearTimeout(this._throttleTimer);
+      this._throttleTimer = null;
+    }
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._config?.live_metric || !this.isConnected) {
+      return;
+    }
+    if (!this._lastSignature) {
+      this._render(true);
+      return;
+    }
+    if (this._throttleTimer !== null) {
+      return;
+    }
+    this._throttleTimer = window.setTimeout(() => {
+      this._throttleTimer = null;
+      if (this.isConnected) {
+        this._render(false);
+      }
+    }, 250);
+  }
+
+  _resolvePresentation() {
+    let subtitle = this._config.subtitle || "";
+    let icon = this._config.icon || "mdi:chevron-right";
+    let color = this._config.color || "neutral";
+    let showBadge = Boolean(this._config.show_badge);
+    let badgeColor = this._config.badge_color || "";
+    let badgeCount = Math.max(0, Number(this._config.badge_count || 0));
+
+    const liveMetric = this._config.live_metric;
+    if (liveMetric && this._hass) {
+      const language = resolveLanguage(this._hass);
+      const metrics = computeLiveSystemMetrics(this._hass, this._config);
+
+      if (liveMetric === "system_summary") {
+        const parts = [];
+        if (metrics.lowBatteryCount > 0) {
+          parts.push(
+            metrics.lowBatteryCount === 1
+              ? translate("live.low_battery_one", language)
+              : translate("live.low_battery_many", language, { count: metrics.lowBatteryCount })
+          );
+        }
+        if (metrics.pendingUpdatesCount > 0) {
+          parts.push(
+            metrics.pendingUpdatesCount === 1
+              ? translate("live.updates_one", language)
+              : translate("live.updates_many", language, { count: metrics.pendingUpdatesCount })
+          );
+        }
+        if (metrics.unavailableCount > 0) {
+          parts.push(translate("live.unavailable_count", language, { count: metrics.unavailableCount }));
+        }
+        const totalIssues =
+          metrics.lowBatteryCount +
+          metrics.pendingUpdatesCount +
+          metrics.unavailableCount +
+          (metrics.hasBackupError ? 1 : 0);
+
+        if (totalIssues > 0) {
+          subtitle =
+            parts.length > 0
+              ? parts.slice(0, 2).join(" · ")
+              : translate("live.backup_attention", language);
+          color = metrics.lowBatteryCount > 0 || metrics.hasBackupError ? "red" : "orange";
+          showBadge = true;
+          badgeColor = color;
+          badgeCount = totalIssues;
+        } else {
+          subtitle = translate("live.all_healthy", language);
+          color = "green";
+          showBadge = false;
+          badgeColor = "";
+          badgeCount = 0;
+        }
+      } else if (liveMetric === "low_batteries") {
+        if (metrics.lowBatteryCount > 0) {
+          subtitle = translate("live.low_short", language, { count: metrics.lowBatteryCount });
+          icon = "mdi:battery-alert";
+          color = "red";
+          showBadge = true;
+          badgeColor = "red";
+          badgeCount = metrics.lowBatteryCount;
+        } else {
+          subtitle = translate("live.all_good", language);
+          icon = "mdi:battery-check-outline";
+          color = "green";
+          showBadge = false;
+          badgeColor = "";
+          badgeCount = 0;
+        }
+      } else if (liveMetric === "pending_updates") {
+        if (metrics.pendingUpdatesCount > 0) {
+          subtitle = translate("live.updates_available", language, {
+            count: metrics.pendingUpdatesCount,
+          });
+          icon = "mdi:update";
+          color = "blue";
+          showBadge = true;
+          badgeColor = "blue";
+          badgeCount = metrics.pendingUpdatesCount;
+        } else {
+          subtitle = translate("live.all_good", language);
+          icon = "mdi:update";
+          color = "green";
+          showBadge = false;
+          badgeColor = "";
+          badgeCount = 0;
+        }
+      } else if (liveMetric === "unavailable") {
+        if (metrics.unavailableCount > 0) {
+          subtitle = translate("live.unavailable_count", language, {
+            count: metrics.unavailableCount,
+          });
+          icon = "mdi:cloud-off-outline";
+          color = "orange";
+          showBadge = true;
+          badgeColor = "orange";
+          badgeCount = metrics.unavailableCount;
+        } else {
+          subtitle = translate("live.all_good", language);
+          icon = "mdi:check-circle-outline";
+          color = "green";
+          showBadge = false;
+          badgeColor = "";
+          badgeCount = 0;
+        }
+      } else if (liveMetric === "weather") {
+        const weatherEntityId =
+          (this._config.weather_entity && this._hass.states?.[this._config.weather_entity]
+            ? this._config.weather_entity
+            : Object.keys(this._hass.states || {}).find((id) => id.startsWith("weather."))) || null;
+        const weatherState = weatherEntityId ? this._hass.states[weatherEntityId] : null;
+        if (weatherState) {
+          const cond = String(weatherState.state || "");
+          const condLabel = translate(`weather.${cond}`, language);
+          const tempVal = weatherState.attributes?.temperature;
+          const tempUnit = weatherState.attributes?.temperature_unit || "°C";
+          const tempText =
+            tempVal != null && !Number.isNaN(Number(tempVal))
+              ? `${Number(tempVal).toFixed(1)} ${tempUnit}`
+              : "";
+          subtitle = [condLabel, tempText].filter(Boolean).join(" · ");
+          icon = WEATHER_ICON_MAP[cond] || "mdi:weather-partly-cloudy";
+          color = cond === "sunny" ? "amber" : cond === "clear-night" ? "purple" : "blue";
+        }
+      } else if (liveMetric === "backup") {
+        if (metrics.isHealthyBackup) {
+          subtitle = translate("live.backup_ok", language);
+          if (metrics.backupLastState) {
+            const parsedDate = new Date(metrics.backupLastState);
+            if (!Number.isNaN(parsedDate.getTime())) {
+              const hh = String(parsedDate.getHours()).padStart(2, "0");
+              const mm = String(parsedDate.getMinutes()).padStart(2, "0");
+              subtitle = `${subtitle} · ${hh}:${mm}`;
+            }
+          }
+          icon = "mdi:cloud-check-outline";
+          color = "green";
+          showBadge = false;
+          badgeColor = "";
+          badgeCount = 0;
+        } else {
+          subtitle = translate("live.backup_attention", language);
+          icon = "mdi:cloud-alert-outline";
+          color = "orange";
+          showBadge = true;
+          badgeColor = "red";
+          badgeCount = 0;
+        }
+      }
+    }
+
+    return { subtitle, icon, color, showBadge, badgeColor, badgeCount };
+  }
+
+  getCardSize() {
+    return 1;
+  }
+
+  getGridOptions() {
+    return {
+      columns: 6,
+      rows: 1,
+      min_columns: 6,
+      min_rows: 1,
+    };
+  }
+
+  _render(force = false) {
+    if (!this.shadowRoot) {
+      return;
+    }
+
+    const { subtitle, icon, color, showBadge, badgeColor, badgeCount } = this._resolvePresentation();
+    const signature = [
+      this._config.title,
+      subtitle,
+      icon,
+      color,
+      showBadge ? 1 : 0,
+      badgeColor,
+      badgeCount,
+      this._config.navigation_path,
+      this._config.show_chevron !== false ? 1 : 0,
+    ].join("|");
+    if (!force && signature === this._lastSignature) {
+      return;
+    }
+    this._lastSignature = signature;
+
+    const colorSpec = COLOR_TOKENS[color] || COLOR_TOKENS.neutral;
+    const isClickable = Boolean(this._config.navigation_path);
+    const hasBadge = showBadge || badgeCount > 0;
+    const badgeToken = COLOR_TOKENS[badgeColor] || COLOR_TOKENS[color] || COLOR_TOKENS.orange;
+    const badgeHtml = hasBadge
+      ? badgeCount > 0
+        ? `<span class="icon-badge count" style="background: ${badgeToken.fg};">${badgeCount > 99 ? "99+" : badgeCount}</span>`
+        : `<span class="icon-badge dot" style="background: ${badgeToken.fg};"></span>`
+      : "";
+    const subtitleHtml = subtitle
+      ? `<div class="tile-subtitle">${escapeHtml(subtitle)}</div>`
+      : "";
+    const chevronHtml =
+      isClickable && this._config.show_chevron !== false
+        ? `<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>`
+        : "";
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+          height: 100%;
+        }
+        ha-card {
+          height: 100%;
+          min-height: 56px;
+          box-sizing: border-box;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 10px 12px;
+          cursor: ${isClickable ? "pointer" : "default"};
+          transition: background-color 140ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        ha-card.clickable:hover,
+        ha-card.clickable:focus-visible {
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, var(--primary-text-color) 6%);
+          outline: none;
+        }
+        .icon-circle {
+          position: relative;
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          background: ${colorSpec.bg};
+          color: ${colorSpec.fg};
+          --mdc-icon-size: 20px;
+        }
+        .icon-badge {
+          position: absolute;
+          top: -3px;
+          right: -3px;
+          box-shadow: 0 0 0 2px var(--ha-card-background, var(--card-background-color));
+        }
+        .icon-badge.dot {
+          width: 10px;
+          height: 10px;
+          border-radius: 50%;
+        }
+        .icon-badge.count {
+          min-width: 17px;
+          height: 17px;
+          padding: 0 4px;
+          box-sizing: border-box;
+          border-radius: 999px;
+          color: #ffffff;
+          font-size: 10px;
+          font-weight: 700;
+          line-height: 17px;
+          text-align: center;
+        }
+        .tile-body {
+          flex: 1 1 auto;
+          min-width: 0;
+        }
+        .tile-title {
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 1.3;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .tile-subtitle {
+          font-size: 12px;
+          font-weight: 400;
+          line-height: 1.3;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          margin-top: 1px;
+        }
+        .chevron {
+          color: var(--secondary-text-color);
+          opacity: 0.55;
+          flex-shrink: 0;
+          --mdc-icon-size: 18px;
+        }
+      </style>
+      <ha-card
+        class="${isClickable ? "clickable" : ""}"
+        tabindex="${isClickable ? "0" : "-1"}"
+        role="${isClickable ? "button" : "region"}"
+        aria-label="${escapeHtml(this._config.title)}"
+      >
+        <div class="icon-circle">
+          <ha-icon icon="${escapeHtml(icon)}"></ha-icon>
+          ${badgeHtml}
+        </div>
+        <div class="tile-body">
+          <div class="tile-title">${escapeHtml(this._config.title)}</div>
+          ${subtitleHtml}
+        </div>
+        ${chevronHtml}
+      </ha-card>
+    `;
+
+    if (isClickable) {
+      const cardElement = this.shadowRoot.querySelector("ha-card");
+      cardElement?.addEventListener("click", () => {
+        navigateToTarget(this._config.navigation_path);
+      });
+      cardElement?.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          navigateToTarget(this._config.navigation_path);
+        }
+      });
+    }
+  }
+}
+
+if (!customElements.get("mj-nav-tile-card")) {
+  customElements.define("mj-nav-tile-card", MjNavTileCard);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === "mj-nav-tile-card")) {
+  window.customCards.push({
+    type: "mj-nav-tile-card",
+    name: "MJ Navigation tile",
+    description: "Native tile-style navigation and summary card with semantic icon badge and chevron.",
+    preview: true,
+  });
+}

@@ -1,0 +1,1608 @@
+/**
+ * MJ Sensors Card (v21)
+ * Native Home Assistant sensor directory embedding genuine Home Assistant `tile` cards
+ * with `trend-graph` footers via `window.loadCardHelpers()` and persistent DOM node caching.
+ *
+ * Features:
+ * - Dynamic device_class filter chips (persisted in localStorage) + Area vs. Highest-first sort.
+ * - Discreet collapsible search bar with live filtering and zero keyboard flicker.
+ * - Real embedded native `<hui-tile-card>` elements with `trend-graph` footers, semantic HA colors,
+ *   smart non-redundant device/area naming, and graceful fallback when card helpers are unavailable.
+ * - Responsive 2-column phone / 3-column Fold & tablet / 4-column desktop tile grid.
+ * - 250 ms hass throttle + in-place `tileEl.hass` propagation (zero graph refetch on state ticks).
+ */
+
+const TRANSLATIONS = {
+  en: {
+    "card.name": "MJ Sensors card",
+    "card.description": "Filterable sensor directory embedding native HA tile cards with trend graphs and device names.",
+    "filter.all": "All",
+    "filter.temperature": "Temperature",
+    "filter.illuminance": "Illuminance",
+    "filter.humidity": "Humidity",
+    "filter.air_quality": "Air quality",
+    "filter.power_energy": "Power & energy",
+    "filter.battery": "Battery",
+    "filter.other": "Other",
+    "sort.by_area": "By area",
+    "sort.by_value": "Highest first",
+    "group.other_areas": "Other sensors",
+    "empty.no_sensors": "No sensors match this filter",
+    "search.placeholder": "Search sensors...",
+    "search.toggle": "Search sensors",
+    "search.clear": "Clear search",
+    "editor.show_filters": "Show device class filters",
+    "editor.include_vehicles": "Include vehicle sensors",
+  },
+  da: {
+    "card.name": "MJ Sensorkort",
+    "card.description": "Filtrerbar sensoroversigt med ægte HA tile-kort, trend-grafer og enhedsnavne.",
+    "filter.all": "Alle",
+    "filter.temperature": "Temperatur",
+    "filter.illuminance": "Lysniveau",
+    "filter.humidity": "Fugtighed",
+    "filter.air_quality": "Luftkvalitet",
+    "filter.power_energy": "Strøm & energi",
+    "filter.battery": "Batteri",
+    "filter.other": "Øvrige",
+    "sort.by_area": "Efter rum",
+    "sort.by_value": "Højest først",
+    "group.other_areas": "Øvrige sensorer",
+    "empty.no_sensors": "Ingen sensorer matcher dette filter",
+    "search.placeholder": "Søg i sensorer...",
+    "search.toggle": "Søg i sensorer",
+    "search.clear": "Ryd søgning",
+    "editor.show_filters": "Vis device class-filtre",
+    "editor.include_vehicles": "Medtag bilsensorer",
+  },
+};
+
+const FILTER_ORDER = [
+  "all",
+  "temperature",
+  "illuminance",
+  "humidity",
+  "air_quality",
+  "power_energy",
+  "battery",
+  "other",
+];
+
+const AIR_QUALITY_CLASSES = new Set([
+  "aqi",
+  "pm25",
+  "pm10",
+  "carbon_dioxide",
+  "carbon_monoxide",
+  "volatile_organic_compounds",
+  "volatile_organic_compounds_parts",
+  "nitrogen_dioxide",
+  "ozone",
+]);
+
+const POWER_ENERGY_CLASSES = new Set([
+  "power",
+  "energy",
+  "current",
+  "voltage",
+  "apparent_power",
+  "reactive_power",
+  "monetary",
+]);
+
+const CATEGORY_META = {
+  temperature: {
+    haColor: "red",
+    icon: "mdi:thermometer",
+    color: "var(--error-color, #f44336)",
+    bg: "rgba(var(--rgb-error-color, 244, 67, 54), 0.14)",
+  },
+  illuminance: {
+    haColor: "purple",
+    icon: "mdi:brightness-6",
+    color: "var(--purple-color, #ab47bc)",
+    bg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.14)",
+  },
+  humidity: {
+    haColor: "light-blue",
+    icon: "mdi:water-percent",
+    color: "var(--info-color, #03a9f4)",
+    bg: "rgba(var(--rgb-info-color, 3, 169, 244), 0.14)",
+  },
+  air_quality: {
+    haColor: "teal",
+    icon: "mdi:air-filter",
+    color: "#26a69a",
+    bg: "rgba(38, 166, 154, 0.16)",
+  },
+  power_energy: {
+    haColor: "amber",
+    icon: "mdi:flash",
+    color: "var(--state-light-active-color, #ffc107)",
+    bg: "rgba(var(--rgb-state-light-color, 255, 193, 7), 0.16)",
+  },
+  battery: {
+    haColor: "green",
+    icon: "mdi:battery",
+    color: "var(--success-color, #4caf50)",
+    bg: "rgba(var(--rgb-success-color, 76, 175, 80), 0.14)",
+  },
+  other: {
+    haColor: "primary",
+    icon: "mdi:eye-outline",
+    color: "var(--primary-color, #03a9f4)",
+    bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.14)",
+  },
+};
+
+const FILTER_STORAGE_KEY = "mj_sensors_filter_v1";
+const SORT_STORAGE_KEY = "mj_sensors_sort_v1";
+
+let sharedCardHelpersPromise = null;
+
+function loadSharedCardHelpers() {
+  if (!sharedCardHelpersPromise) {
+    if (typeof window.loadCardHelpers === "function") {
+      sharedCardHelpersPromise = window.loadCardHelpers().catch(() => null);
+    } else {
+      return Promise.resolve(null);
+    }
+  }
+  return sharedCardHelpersPromise;
+}
+
+function resolveLanguage(config, hass) {
+  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
+  return String(rawLanguage).split("-")[0].toLowerCase();
+}
+
+function translate(translationKey, language = "en") {
+  const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
+  return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
+}
+
+function escapeHtml(rawText) {
+  return String(rawText ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function stripAreaPrefix(rawName, areaName) {
+  const text = String(rawName || "").trim();
+  if (!areaName || !text) {
+    return text;
+  }
+  if (text.toLowerCase().startsWith(areaName.toLowerCase())) {
+    const stripped = text.slice(areaName.length).replace(/^[\s\-–:]+/, "").trim();
+    if (stripped) {
+      return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+    }
+  }
+  return text;
+}
+
+function classifySensorCategory(deviceClass) {
+  const normalizedClass = String(deviceClass || "").toLowerCase();
+  if (normalizedClass === "temperature") return "temperature";
+  if (normalizedClass === "illuminance") return "illuminance";
+  if (normalizedClass === "humidity") return "humidity";
+  if (AIR_QUALITY_CLASSES.has(normalizedClass)) return "air_quality";
+  if (POWER_ENERGY_CLASSES.has(normalizedClass)) return "power_energy";
+  if (normalizedClass === "battery") return "battery";
+  return "other";
+}
+
+function getDeviceChain(hass, deviceId) {
+  const chain = [];
+  const visited = new Set();
+  let currentId = deviceId;
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const deviceEntry = hass?.devices?.[currentId];
+    if (!deviceEntry) {
+      break;
+    }
+    chain.push(deviceEntry);
+    currentId = deviceEntry.parent_device_id || deviceEntry.via_device_id_parent || null;
+  }
+  return chain;
+}
+
+function resolveBatteryStyle(numericValue) {
+  if (numericValue === null) {
+    return CATEGORY_META.battery;
+  }
+  if (numericValue <= 20) {
+    return {
+      haColor: "red",
+      icon: "mdi:battery-alert",
+      color: "var(--error-color, #f44336)",
+      bg: "rgba(var(--rgb-error-color, 244, 67, 54), 0.16)",
+    };
+  }
+  if (numericValue <= 45) {
+    return {
+      haColor: "amber",
+      icon: "mdi:battery-medium",
+      color: "var(--warning-color, #ff9800)",
+      bg: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.16)",
+    };
+  }
+  return {
+    haColor: "green",
+    icon: "mdi:battery-high",
+    color: "var(--success-color, #4caf50)",
+    bg: "rgba(var(--rgb-success-color, 76, 175, 80), 0.14)",
+  };
+}
+
+function formatTimestampDisplay(rawString, language = "en") {
+  const parsedDate = new Date(rawString);
+  if (Number.isNaN(parsedDate.getTime())) {
+    return rawString;
+  }
+  const hh = String(parsedDate.getHours()).padStart(2, "0");
+  const mm = String(parsedDate.getMinutes()).padStart(2, "0");
+  const timeText = `${hh}:${mm}`;
+
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfTarget = new Date(
+    parsedDate.getFullYear(),
+    parsedDate.getMonth(),
+    parsedDate.getDate()
+  ).getTime();
+  const dayDiff = Math.round((startOfTarget - startOfToday) / 86400000);
+
+  if (dayDiff === 0) {
+    return timeText;
+  }
+  if (dayDiff === -1) {
+    return language === "da" ? `I går ${timeText}` : `Yesterday ${timeText}`;
+  }
+  if (dayDiff === 1) {
+    return language === "da" ? `I morgen ${timeText}` : `Tomorrow ${timeText}`;
+  }
+  try {
+    const locale = language === "da" ? "da-DK" : "en-GB";
+    const datePart = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(
+      parsedDate
+    );
+    return `${datePart} ${timeText}`;
+  } catch {
+    return `${parsedDate.getDate()}/${parsedDate.getMonth() + 1} ${timeText}`;
+  }
+}
+
+function formatSensorDisplayValue(stateObject, language = "en") {
+  const raw = stateObject?.state;
+  const unit = stateObject?.attributes?.unit_of_measurement || "";
+  const deviceClass = String(stateObject?.attributes?.device_class || "").toLowerCase();
+  if (raw === undefined || raw === null || raw === "unknown" || raw === "unavailable") {
+    return { display: String(raw || "—"), numeric: null };
+  }
+  const rawText = String(raw).trim();
+  if (
+    deviceClass === "timestamp" ||
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(rawText)
+  ) {
+    return { display: formatTimestampDisplay(rawText, language), numeric: null };
+  }
+  const parsed = Number(rawText);
+  if (!Number.isNaN(parsed) && rawText !== "") {
+    let formatted;
+    if (unit === "%" || unit === "lx") {
+      formatted = String(Math.round(parsed));
+    } else if (Math.abs(parsed) >= 100) {
+      formatted = String(Math.round(parsed));
+    } else {
+      formatted = String(Number(parsed.toFixed(1)));
+    }
+    return {
+      display: unit === "%" ? `${formatted}%` : `${formatted} ${unit}`.trim(),
+      numeric: parsed,
+    };
+  }
+  const humanized = rawText.replace(/_/g, " ");
+  const display =
+    humanized.length > 0 && humanized === humanized.toLowerCase()
+      ? humanized.charAt(0).toUpperCase() + humanized.slice(1)
+      : humanized;
+  return { display, numeric: null };
+}
+
+class MjSensorsCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._hass = null;
+    this._cardHelpers = null;
+    this._tileCache = new Map();
+    this._activeFilter = this._readStorage(FILTER_STORAGE_KEY, "all");
+    this._sortMode = this._readStorage(SORT_STORAGE_KEY, "area");
+    this._searchOpen = false;
+    this._searchQuery = "";
+    this._lastLayoutSignature = "";
+    this._hassThrottleTimer = null;
+  }
+
+  connectedCallback() {
+    if (!this._cardHelpers) {
+      loadSharedCardHelpers().then((helpers) => {
+        if (helpers && !this._cardHelpers) {
+          this._cardHelpers = helpers;
+          if (this.isConnected && this._hass) {
+            this._lastLayoutSignature = "";
+            this._render();
+          }
+        }
+      });
+    }
+  }
+
+  disconnectedCallback() {
+    if (this._hassThrottleTimer !== null) {
+      window.clearTimeout(this._hassThrottleTimer);
+      this._hassThrottleTimer = null;
+    }
+  }
+
+  _readStorage(key, fallback) {
+    try {
+      return window.localStorage.getItem(key) || fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  _writeStorage(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "show_filters", selector: { boolean: {} } },
+        { name: "include_vehicles", selector: { boolean: {} } },
+      ],
+      computeLabel: (schema, localize) => {
+        const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return (
+          translate(`editor.${schema.name}`, language) ||
+          (typeof localize === "function" ? localize(schema.name) : schema.name)
+        );
+      },
+    };
+  }
+
+  static getStubConfig() {
+    return {
+      show_filters: true,
+      include_vehicles: false,
+    };
+  }
+
+  setConfig(config) {
+    this._config = {
+      show_filters: true,
+      include_vehicles: false,
+      excluded_entities: [],
+      excluded_areas: [],
+      excluded_labels: [],
+      ...(config || {}),
+    };
+    this._lastLayoutSignature = "";
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._config) {
+      return;
+    }
+
+    // Immediately propagate live hass state to mounted native tiles and in-place device metric chips (zero flicker).
+    if (this.shadowRoot) {
+      this.shadowRoot.querySelectorAll(".tile-slot").forEach((slotEl) => {
+        const nativeTile = slotEl.firstElementChild;
+        if (nativeTile && "hass" in nativeTile) {
+          nativeTile.hass = hass;
+        }
+      });
+      const language = resolveLanguage(this._config, hass);
+      this.shadowRoot.querySelectorAll(".metric-row-val[data-entity-id]").forEach((valEl) => {
+        const eid = valEl.getAttribute("data-entity-id");
+        const st = eid ? hass.states?.[eid] : null;
+        if (st) {
+          const { display } = formatSensorDisplayValue(st, language);
+          if (valEl.textContent !== display) {
+            valEl.textContent = display;
+          }
+        }
+      });
+    }
+
+    if (!this._lastLayoutSignature) {
+      this._lastLayoutSignature = this._computeLayoutSignature();
+      this._render();
+      return;
+    }
+
+    if (this._hassThrottleTimer !== null) {
+      return;
+    }
+    this._hassThrottleTimer = window.setTimeout(() => {
+      this._hassThrottleTimer = null;
+      if (!this.isConnected || !this._hass) {
+        return;
+      }
+      const nextSignature = this._computeLayoutSignature();
+      if (nextSignature !== this._lastLayoutSignature) {
+        this._lastLayoutSignature = nextSignature;
+        this._render();
+      }
+    }, 250);
+  }
+
+  getCardSize() {
+    return 6;
+  }
+
+  getGridOptions() {
+    return {
+      columns: "full",
+      min_columns: 6,
+    };
+  }
+
+  _collectSensors() {
+    const hass = this._hass;
+    if (!hass?.states || !hass?.entities) {
+      return [];
+    }
+
+    const excludedEntities = new Set(this._config.excluded_entities || []);
+    const excludedAreas = new Set(this._config.excluded_areas || []);
+    const excludedLabels = new Set(this._config.excluded_labels || []);
+
+    const areaOrderMap = new Map();
+    Object.values(hass.areas || {}).forEach((areaEntry, index) => {
+      if (areaEntry?.area_id) {
+        areaOrderMap.set(areaEntry.area_id, index);
+      }
+    });
+
+    const floorOrderMap = new Map();
+    Object.values(hass.floors || {}).forEach((floorEntry, index) => {
+      if (floorEntry?.floor_id) {
+        floorOrderMap.set(floorEntry.floor_id, index);
+      }
+    });
+
+    const records = [];
+
+    for (const [entityId, entityEntry] of Object.entries(hass.entities)) {
+      if (!entityId.startsWith("sensor.")) {
+        continue;
+      }
+      if (excludedEntities.has(entityId)) {
+        continue;
+      }
+      if (
+        entityEntry?.hidden === true ||
+        entityEntry?.hidden_by != null ||
+        entityEntry?.disabled_by != null
+      ) {
+        continue;
+      }
+      if (entityEntry?.entity_category === "diagnostic" || entityEntry?.entity_category === "config") {
+        continue;
+      }
+
+      const deviceChain = [];
+      let curDevId = entityEntry?.device_id || null;
+      const seenDev = new Set();
+      while (curDevId && !seenDev.has(curDevId) && deviceChain.length < 6) {
+        seenDev.add(curDevId);
+        const dev = hass.devices?.[curDevId];
+        if (!dev) break;
+        deviceChain.push(dev);
+        curDevId = dev.parent_device_id || null;
+      }
+      const deviceEntry = deviceChain[0] || null;
+      const rootDeviceEntry = deviceChain[deviceChain.length - 1] || deviceEntry;
+      if (deviceChain.some((dev) => dev.disabled_by != null)) {
+        continue;
+      }
+
+      const labels = [
+        ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
+        ...deviceChain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : [])),
+      ];
+      if (labels.some((labelId) => excludedLabels.has(labelId))) {
+        continue;
+      }
+      if (
+        this._config.include_vehicles !== true &&
+        labels.some((labelId) => String(labelId).toLowerCase().includes("vehicle"))
+      ) {
+        continue;
+      }
+
+      const inheritedDeviceArea = deviceChain.find((dev) => dev.area_id)?.area_id || null;
+      const areaId = entityEntry?.area_id || inheritedDeviceArea;
+      if (areaId && excludedAreas.has(areaId)) {
+        continue;
+      }
+
+      const stateObj = hass.states[entityId];
+      if (!stateObj || stateObj.state === "unknown" || stateObj.state === "unavailable") {
+        continue;
+      }
+
+      const deviceClass = stateObj.attributes?.device_class || "";
+      const category = classifySensorCategory(deviceClass);
+      const { display, numeric } = formatSensorDisplayValue(
+        stateObj,
+        resolveLanguage(this._config, hass)
+      );
+      const hasGraph =
+        numeric !== null &&
+        Boolean(stateObj.attributes?.unit_of_measurement || stateObj.attributes?.state_class);
+
+      const areaEntry = areaId ? hass.areas?.[areaId] : null;
+      const areaName = areaEntry?.name || "";
+      const floorRank =
+        areaEntry?.floor_id && floorOrderMap.has(areaEntry.floor_id)
+          ? floorOrderMap.get(areaEntry.floor_id)
+          : 999;
+      const areaRank = areaId && areaOrderMap.has(areaId) ? areaOrderMap.get(areaId) : 999;
+
+      const friendlyName = stateObj.attributes?.friendly_name || entityId;
+      const rawSensorName = entityEntry?.name || entityEntry?.original_name || friendlyName;
+      const shortName = stripAreaPrefix(rawSensorName, areaName);
+
+      const rawDeviceName =
+        rootDeviceEntry?.name_by_user ||
+        rootDeviceEntry?.name ||
+        deviceEntry?.name_by_user ||
+        deviceEntry?.name ||
+        "";
+      const shortDeviceName = stripAreaPrefix(rawDeviceName, areaName);
+
+      const visual =
+        category === "battery"
+          ? resolveBatteryStyle(numeric)
+          : CATEGORY_META[category] || CATEGORY_META.other;
+
+      records.push({
+        entityId,
+        deviceId: rootDeviceEntry?.id || entityEntry?.device_id || "",
+        name: shortName,
+        deviceName: shortDeviceName,
+        friendlyName,
+        areaId,
+        areaName,
+        floorRank,
+        areaRank,
+        category,
+        display,
+        numeric,
+        hasGraph,
+        icon: stateObj.attributes?.icon || visual.icon,
+        haColor: visual.haColor,
+        color: visual.color,
+        bg: visual.bg,
+      });
+    }
+
+    return records;
+  }
+
+  _resolveTileTitle(record, showArea) {
+    const primaryLabel =
+      record.deviceName && record.deviceName.length <= 28 ? record.deviceName : record.name;
+
+    // When filtered to a single measurement category (e.g. Temperature), every card shares the same metric
+    // so prioritizing the short device name avoids repeating "Temperature" on every tile.
+    if (this._activeFilter !== "all" && this._activeFilter !== "other") {
+      return showArea && record.areaName
+        ? `${record.areaName} · ${primaryLabel}`
+        : primaryLabel;
+    }
+
+    if (showArea && record.areaName) {
+      return `${record.areaName} · ${primaryLabel}`;
+    }
+
+    return primaryLabel;
+  }
+
+  _resolveDeviceHeaderAppearance(deviceId, deviceName, orderedSensors) {
+    const hass = this._hass;
+    const lowerName = String(deviceName || "").toLowerCase();
+    const firstEntityEntry = orderedSensors[0]?.entityId
+      ? hass?.entities?.[orderedSensors[0].entityId]
+      : null;
+    const platformLower = String(firstEntityEntry?.platform || "").toLowerCase();
+
+    // 1. Inspect primary sibling entities belonging to the same device (100% generic across HA integrations).
+    if (deviceId && hass?.entities) {
+      const siblingDomains = new Set();
+      const siblingBinaryClasses = new Set();
+      let fanEntityIcon = "";
+
+      for (const [sibEntityId, sibEntry] of Object.entries(hass.entities)) {
+        if (!sibEntry || sibEntry.disabled_by != null) {
+          continue;
+        }
+        const sibChain = getDeviceChain(hass, sibEntry.device_id);
+        if (!sibChain.some((dev) => dev.id === deviceId)) {
+          continue;
+        }
+        const sibDomain = sibEntityId.split(".")[0];
+        siblingDomains.add(sibDomain);
+        const sibState = hass.states?.[sibEntityId];
+        if (sibDomain === "fan" && (sibState?.attributes?.icon || sibEntry.icon)) {
+          fanEntityIcon = sibState?.attributes?.icon || sibEntry.icon;
+        }
+        if (sibDomain === "binary_sensor") {
+          const dc = sibState?.attributes?.device_class || "";
+          if (dc) {
+            siblingBinaryClasses.add(dc);
+          }
+        }
+      }
+
+      if (siblingDomains.has("fan")) {
+        const isPurifier = lowerName.includes("purifier") || lowerName.includes("luftrenser") || lowerName.includes("air");
+        return {
+          icon: fanEntityIcon || (isPurifier ? "mdi:air-purifier" : "mdi:fan"),
+          color: "#26a69a",
+          bg: "rgba(38, 166, 154, 0.16)",
+        };
+      }
+      if (siblingDomains.has("climate")) {
+        return { icon: "mdi:thermostat", color: "#ef5350", bg: "rgba(239, 83, 80, 0.16)" };
+      }
+      if (siblingDomains.has("camera")) {
+        return { icon: "mdi:cctv", color: "#42a5f5", bg: "rgba(66, 165, 245, 0.16)" };
+      }
+      if (siblingDomains.has("media_player")) {
+        return { icon: "mdi:speaker", color: "#4caf50", bg: "rgba(76, 175, 80, 0.16)" };
+      }
+      if (siblingDomains.has("light")) {
+        return { icon: "mdi:lightbulb", color: "#ffb300", bg: "rgba(255, 179, 0, 0.16)" };
+      }
+      if (siblingDomains.has("lock")) {
+        return { icon: "mdi:lock", color: "#42a5f5", bg: "rgba(66, 165, 245, 0.16)" };
+      }
+      if (siblingDomains.has("cover")) {
+        return { icon: "mdi:window-shutter", color: "#42a5f5", bg: "rgba(66, 165, 245, 0.16)" };
+      }
+      if (siblingDomains.has("vacuum")) {
+        return { icon: "mdi:robot-vacuum", color: "#26a69a", bg: "rgba(38, 166, 154, 0.16)" };
+      }
+      if (siblingDomains.has("lawn_mower")) {
+        return { icon: "mdi:robot-mower", color: "#4caf50", bg: "rgba(76, 175, 80, 0.16)" };
+      }
+      if (
+        siblingBinaryClasses.has("presence") ||
+        siblingBinaryClasses.has("occupancy") ||
+        siblingBinaryClasses.has("motion")
+      ) {
+        return { icon: "mdi:motion-sensor", color: "#ffa726", bg: "rgba(255, 167, 38, 0.16)" };
+      }
+      if (
+        siblingBinaryClasses.has("door") ||
+        siblingBinaryClasses.has("window") ||
+        siblingBinaryClasses.has("opening")
+      ) {
+        return { icon: "mdi:door", color: "#42a5f5", bg: "rgba(66, 165, 245, 0.16)" };
+      }
+      if (siblingDomains.has("device_tracker")) {
+        return { icon: "mdi:cellphone", color: "#42a5f5", bg: "rgba(66, 165, 245, 0.16)" };
+      }
+    }
+
+    // 2. Pure sensor integrations / services (backup, energy/tariff, air quality, presence/motion, weather).
+    if (platformLower === "backup" || lowerName.includes("backup")) {
+      return { icon: "mdi:cloud-check-outline", color: "#29b6f6", bg: "rgba(41, 182, 246, 0.16)" };
+    }
+    if (
+      lowerName.includes("energi") ||
+      lowerName.includes("energy") ||
+      lowerName.includes("power") ||
+      lowerName.includes("tariff") ||
+      orderedSensors.every((s) => s.category === "power_energy")
+    ) {
+      return { icon: "mdi:lightning-bolt", color: "#ffb300", bg: "rgba(255, 179, 0, 0.16)" };
+    }
+    if (lowerName.includes("presence") || lowerName.includes("motion")) {
+      return { icon: "mdi:motion-sensor", color: "#ffa726", bg: "rgba(255, 167, 38, 0.16)" };
+    }
+    if (lowerName.includes("purifier") || lowerName.includes("air quality")) {
+      return { icon: "mdi:air-purifier", color: "#26a69a", bg: "rgba(38, 166, 154, 0.16)" };
+    }
+    if (lowerName.includes("weather") || lowerName.includes("vejr")) {
+      return { icon: "mdi:weather-partly-cloudy", color: "#42a5f5", bg: "rgba(66, 165, 245, 0.16)" };
+    }
+
+    // 3. Fallback to lead sensor icon or neutral chip icon.
+    const leadSensor = orderedSensors[0];
+    return {
+      icon: leadSensor?.icon || "mdi:chip",
+      color: leadSensor?.color || "var(--secondary-text-color)",
+      bg: leadSensor?.bg || "rgba(127, 127, 127, 0.14)",
+    };
+  }
+
+  _buildDeviceSensorCard(deviceName, sensorRecords) {
+    const cardEl = document.createElement("div");
+    cardEl.className = "device-sensor-card";
+    const categoryOrder = {
+      temperature: 1,
+      humidity: 2,
+      air_quality: 3,
+      illuminance: 4,
+      power_energy: 5,
+      other: 6,
+      battery: 7,
+    };
+    const orderedSensors = [...sensorRecords].sort(
+      (a, b) => (categoryOrder[a.category] || 9) - (categoryOrder[b.category] || 9) || a.name.localeCompare(b.name)
+    );
+    const sharedDeviceId = orderedSensors.find((rec) => rec.deviceId)?.deviceId || null;
+    const headerVisual = this._resolveDeviceHeaderAppearance(
+      sharedDeviceId,
+      deviceName,
+      orderedSensors
+    );
+    const rowsHtml = orderedSensors
+      .map((rec) => {
+        const cleanedLabel = stripAreaPrefix(rec.name, deviceName) || rec.name;
+        return `
+          <button
+            type="button"
+            class="metric-row"
+            data-entity-id="${escapeHtml(rec.entityId)}"
+            title="${escapeHtml(rec.friendlyName)}"
+          >
+            <span class="metric-row-icon" style="color:${rec.color};">
+              <ha-icon icon="${escapeHtml(rec.icon)}"></ha-icon>
+            </span>
+            <span class="metric-row-label">${escapeHtml(cleanedLabel)}</span>
+            <span class="metric-row-val" data-entity-id="${escapeHtml(rec.entityId)}">${escapeHtml(rec.display)}</span>
+          </button>
+        `;
+      })
+      .join("");
+    cardEl.innerHTML = `
+      <div class="device-card-head">
+        <span class="device-card-badge" style="background:${headerVisual.bg}; color:${headerVisual.color};">
+          <ha-icon icon="${escapeHtml(headerVisual.icon)}"></ha-icon>
+        </span>
+        <span class="device-card-title">${escapeHtml(deviceName)}</span>
+        <span class="device-card-count">${orderedSensors.length}</span>
+      </div>
+      <div class="metric-list">${rowsHtml}</div>
+    `;
+    cardEl.querySelectorAll(".metric-row").forEach((rowEl) => {
+      rowEl.addEventListener("click", () => {
+        const entityId = rowEl.getAttribute("data-entity-id");
+        if (!entityId) {
+          return;
+        }
+        this.dispatchEvent(
+          new CustomEvent("hass-more-info", {
+            detail: { entityId },
+            bubbles: true,
+            composed: true,
+          })
+        );
+      });
+    });
+    return cardEl;
+  }
+
+  _computeLayoutSignature() {
+    const language = resolveLanguage(this._config, this._hass);
+    const records = this._collectSensors();
+    // Only rebuild DOM structure when entity membership, battery color bucket, or value-sort order changes.
+    const digest =
+      this._sortMode === "value"
+        ? [...records]
+            .sort((recordA, recordB) => (recordB.numeric ?? -Infinity) - (recordA.numeric ?? -Infinity))
+            .map((record) => `${record.entityId}:${record.haColor}`)
+            .join("|")
+        : records
+            .map((record) => `${record.entityId}:${record.haColor}`)
+            .sort()
+            .join("|");
+    return `${language}#${this._cardHelpers ? 1 : 0}#${this._activeFilter}#${this._sortMode}#${this._searchOpen ? 1 : 0}#${this._searchQuery}#${digest}`;
+  }
+
+  _getOrCreateNativeTile(record, showArea) {
+    if (!this._cardHelpers || typeof this._cardHelpers.createCardElement !== "function") {
+      return null;
+    }
+    const tileTitle = this._resolveTileTitle(record, showArea);
+    const cacheKey = `${record.entityId}|${tileTitle}|${record.haColor}|${record.hasGraph ? 1 : 0}`;
+    let tileElement = this._tileCache.get(cacheKey);
+    if (!tileElement) {
+      const tileConfig = {
+        type: "tile",
+        entity: record.entityId,
+        name: tileTitle,
+        color: record.haColor,
+      };
+      if (record.hasGraph) {
+        tileConfig.features_position = "bottom";
+        tileConfig.features = [{ type: "trend-graph" }];
+      }
+      try {
+        tileElement = this._cardHelpers.createCardElement(tileConfig);
+        this._tileCache.set(cacheKey, tileElement);
+      } catch {
+        return null;
+      }
+    }
+    if (this._hass) {
+      tileElement.hass = this._hass;
+    }
+    return tileElement;
+  }
+
+  _createFallbackTile(record, showArea) {
+    const buttonEl = document.createElement("button");
+    buttonEl.type = "button";
+    buttonEl.className = "fallback-tile";
+    const tileTitle = this._resolveTileTitle(record, showArea);
+    buttonEl.innerHTML = `
+      <span class="fallback-icon" style="background: ${record.bg}; color: ${record.color};">
+        <ha-icon icon="${escapeHtml(record.icon)}"></ha-icon>
+      </span>
+      <div class="fallback-info">
+        <span class="fallback-name">${escapeHtml(tileTitle)}</span>
+        <span class="fallback-value">${escapeHtml(record.display)}</span>
+      </div>
+    `;
+    buttonEl.addEventListener("click", () => {
+      this.dispatchEvent(
+        new CustomEvent("hass-more-info", {
+          detail: { entityId: record.entityId },
+          bubbles: true,
+          composed: true,
+        })
+      );
+    });
+    return buttonEl;
+  }
+
+  _buildTileSlot(record, showArea) {
+    const slotEl = document.createElement("div");
+    slotEl.className = "tile-slot";
+    const tileEl = this._getOrCreateNativeTile(record, showArea) || this._createFallbackTile(record, showArea);
+    slotEl.appendChild(tileEl);
+    return slotEl;
+  }
+
+  _renderResultsInto(container, allRecords, language) {
+    container.innerHTML = "";
+    const normalizedQuery = this._searchQuery.trim().toLowerCase();
+    const filtered = allRecords.filter((record) => {
+      if (this._activeFilter !== "all" && record.category !== this._activeFilter) {
+        return false;
+      }
+      if (!normalizedQuery) {
+        return true;
+      }
+      return (
+        record.name.toLowerCase().includes(normalizedQuery) ||
+        record.deviceName.toLowerCase().includes(normalizedQuery) ||
+        record.areaName.toLowerCase().includes(normalizedQuery) ||
+        record.friendlyName.toLowerCase().includes(normalizedQuery)
+      );
+    });
+
+    if (filtered.length === 0) {
+      const emptyEl = document.createElement("div");
+      emptyEl.className = "empty-state";
+      emptyEl.textContent = translate("empty.no_sensors", language);
+      container.appendChild(emptyEl);
+      return;
+    }
+
+    if (this._sortMode === "value") {
+      const sortedByValue = [...filtered].sort((recordA, recordB) => {
+        if (recordA.numeric !== null && recordB.numeric !== null) {
+          return recordB.numeric - recordA.numeric;
+        }
+        if (recordA.numeric !== null) return -1;
+        if (recordB.numeric !== null) return 1;
+        return recordA.friendlyName.localeCompare(recordB.friendlyName);
+      });
+      const gridEl = document.createElement("div");
+      gridEl.className = "sensor-grid";
+      for (const record of sortedByValue) {
+        gridEl.appendChild(this._buildTileSlot(record, true));
+      }
+      container.appendChild(gridEl);
+      return;
+    }
+
+    const groups = new Map();
+    const sortedForArea = [...filtered].sort(
+      (recordA, recordB) =>
+        recordA.floorRank - recordB.floorRank ||
+        recordA.areaRank - recordB.areaRank ||
+        recordA.name.localeCompare(recordB.name)
+    );
+    for (const record of sortedForArea) {
+      const groupKey = record.areaId || "__other__";
+      if (!groups.has(groupKey)) {
+        const areaIcon = record.areaId
+          ? this._hass?.areas?.[record.areaId]?.icon || "mdi:home-outline"
+          : "mdi:home-group";
+        groups.set(groupKey, {
+          title: record.areaName || translate("group.other_areas", language),
+          icon: areaIcon,
+          items: [],
+        });
+      }
+      groups.get(groupKey).items.push(record);
+    }
+
+    const useDeviceGrouping = this._activeFilter === "all" && this._sortMode === "area";
+
+    for (const group of groups.values()) {
+      const groupEl = document.createElement("div");
+      groupEl.className = "area-group";
+      const headingEl = document.createElement("div");
+      headingEl.className = "group-heading";
+      headingEl.innerHTML = `<ha-icon icon="${escapeHtml(group.icon)}"></ha-icon><span>${escapeHtml(group.title)}</span>`;
+      const gridEl = document.createElement("div");
+      gridEl.className = "sensor-grid";
+
+      if (useDeviceGrouping) {
+        const byDevice = new Map();
+        const standalone = [];
+        for (const record of group.items) {
+          if (record.deviceId && record.deviceName) {
+            if (!byDevice.has(record.deviceId)) {
+              byDevice.set(record.deviceId, { name: record.deviceName, items: [] });
+            }
+            byDevice.get(record.deviceId).items.push(record);
+          } else {
+            standalone.push(record);
+          }
+        }
+
+        const multiSensorDevices = [];
+        for (const devGroup of byDevice.values()) {
+          if (devGroup.items.length >= 2) {
+            multiSensorDevices.push(devGroup);
+          } else {
+            standalone.push(...devGroup.items);
+          }
+        }
+        multiSensorDevices.sort((a, b) => a.name.localeCompare(b.name));
+
+        for (const devGroup of multiSensorDevices) {
+          gridEl.appendChild(this._buildDeviceSensorCard(devGroup.name, devGroup.items));
+        }
+        for (const record of standalone) {
+          gridEl.appendChild(this._buildTileSlot(record, false));
+        }
+      } else {
+        for (const record of group.items) {
+          gridEl.appendChild(this._buildTileSlot(record, false));
+        }
+      }
+
+      groupEl.appendChild(headingEl);
+      groupEl.appendChild(gridEl);
+      container.appendChild(groupEl);
+    }
+  }
+
+  _renderResultsOnly() {
+    const container = this.shadowRoot?.querySelector(".results-container");
+    if (!container) {
+      return;
+    }
+    const language = resolveLanguage(this._config, this._hass);
+    const allRecords = this._collectSensors();
+    this._renderResultsInto(container, allRecords, language);
+  }
+
+  _render() {
+    if (!this.shadowRoot) {
+      return;
+    }
+
+    if (!this._cardHelpers) {
+      loadSharedCardHelpers().then((helpers) => {
+        if (helpers && !this._cardHelpers) {
+          this._cardHelpers = helpers;
+          if (this.isConnected && this._hass) {
+            this._lastLayoutSignature = "";
+            this._render();
+          }
+        }
+      });
+    }
+
+    const previousScrollLeft = this.shadowRoot.querySelector(".filter-strip")?.scrollLeft || 0;
+    const previousInput = this.shadowRoot.getElementById("search-input");
+    const wasSearchFocused = Boolean(previousInput && this.shadowRoot.activeElement === previousInput);
+    const selectionStart = previousInput?.selectionStart ?? null;
+    const selectionEnd = previousInput?.selectionEnd ?? null;
+
+    const language = resolveLanguage(this._config, this._hass);
+    const allRecords = this._collectSensors();
+
+    const categoryCounts = new Map();
+    for (const record of allRecords) {
+      categoryCounts.set(record.category, (categoryCounts.get(record.category) || 0) + 1);
+    }
+
+    const availableFilters = FILTER_ORDER.filter(
+      (key) => key === "all" || (categoryCounts.get(key) || 0) > 0
+    );
+    if (!availableFilters.includes(this._activeFilter)) {
+      this._activeFilter = "all";
+    }
+
+    const filterChipsHtml =
+      this._config.show_filters !== false
+        ? `
+          <div class="toolbar">
+            <div class="filter-strip">
+              ${availableFilters
+                .map((filterKey) => {
+                  const count = filterKey === "all" ? allRecords.length : categoryCounts.get(filterKey) || 0;
+                  const activeClass = this._activeFilter === filterKey ? "active" : "";
+                  return `
+                    <button type="button" class="filter-chip ${activeClass}" data-filter="${filterKey}">
+                      <span>${escapeHtml(translate(`filter.${filterKey}`, language))}</span>
+                      <span class="chip-count">${count}</span>
+                    </button>
+                  `;
+                })
+                .join("")}
+            </div>
+            <div class="toolbar-actions">
+              <button type="button" class="sort-btn" id="toggle-sort">
+                <ha-icon icon="${this._sortMode === "value" ? "mdi:sort-numeric-descending" : "mdi:floor-plan"}"></ha-icon>
+                <span>${escapeHtml(translate(this._sortMode === "value" ? "sort.by_value" : "sort.by_area", language))}</span>
+              </button>
+              <button
+                type="button"
+                class="search-toggle ${this._searchOpen || this._searchQuery ? "active" : ""}"
+                id="toggle-search"
+                aria-label="${escapeHtml(translate("search.toggle", language))}"
+              >
+                <ha-icon icon="mdi:magnify"></ha-icon>
+              </button>
+            </div>
+          </div>
+          ${
+            this._searchOpen
+              ? `
+                <div class="search-bar">
+                  <ha-icon icon="mdi:magnify"></ha-icon>
+                  <input
+                    type="search"
+                    class="search-input"
+                    id="search-input"
+                    value="${escapeHtml(this._searchQuery)}"
+                    placeholder="${escapeHtml(translate("search.placeholder", language))}"
+                  />
+                  <button type="button" class="search-clear" id="clear-search" aria-label="${escapeHtml(translate("search.clear", language))}">
+                    <ha-icon icon="mdi:close"></ha-icon>
+                  </button>
+                </div>
+              `
+              : ""
+          }
+        `
+        : "";
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+          container-type: inline-size;
+        }
+        .wrapper {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+        .toolbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+        .toolbar-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          flex-shrink: 0;
+        }
+        .filter-strip {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          flex: 1;
+          min-width: 0;
+          padding-bottom: 2px;
+        }
+        .filter-strip::-webkit-scrollbar {
+          display: none;
+        }
+        .filter-strip.has-more-right {
+          -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+          mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+        }
+        .filter-strip.has-more-left {
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+        }
+        .filter-strip.has-more-left.has-more-right {
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
+        }
+        .search-toggle {
+          appearance: none;
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--secondary-text-color);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .search-toggle.active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+          color: var(--primary-color, #03a9f4);
+        }
+        .search-toggle ha-icon {
+          --mdc-icon-size: 18px;
+        }
+        .search-bar {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          height: 38px;
+          padding: 0 12px;
+          border-radius: 999px;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.25)));
+          background: var(--ha-card-background, var(--card-background-color));
+        }
+        .search-bar ha-icon {
+          --mdc-icon-size: 18px;
+          color: var(--secondary-text-color);
+          flex-shrink: 0;
+        }
+        .search-input {
+          flex: 1;
+          min-width: 0;
+          border: none;
+          background: transparent;
+          color: var(--primary-text-color);
+          font-family: inherit;
+          font-size: 14px;
+          outline: none;
+        }
+        .search-clear {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          padding: 2px;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .filter-chip {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--primary-text-color);
+          border-radius: 999px;
+          height: 34px;
+          padding: 0 12px;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+          cursor: pointer;
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 500;
+          transition: background-color 140ms ease, border-color 140ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .filter-chip.active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+          color: var(--primary-color, #03a9f4);
+        }
+        .chip-count {
+          font-size: 11px;
+          opacity: 0.78;
+        }
+        .sort-btn {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--secondary-text-color);
+          border-radius: 999px;
+          height: 34px;
+          padding: 0 12px;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          cursor: pointer;
+          font-family: inherit;
+          font-size: 12px;
+          font-weight: 500;
+          flex-shrink: 0;
+        }
+        .sort-btn ha-icon {
+          --mdc-icon-size: 16px;
+        }
+        .results-container {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+        .area-group {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .group-heading {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 20px;
+          letter-spacing: 0.1px;
+          color: var(--secondary-text-color);
+          padding: 4px 2px 2px;
+          --mdc-icon-size: 18px;
+        }
+        .group-heading ha-icon {
+          flex-shrink: 0;
+          color: var(--secondary-text-color);
+        }
+        .sensor-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 10px;
+          align-items: start;
+        }
+        @container (min-width: 640px) {
+          .sensor-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+        }
+        @container (min-width: 1000px) {
+          .sensor-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+          }
+        }
+        .tile-slot {
+          min-width: 0;
+        }
+        .tile-slot > * {
+          display: block;
+        }
+        .fallback-tile {
+          appearance: none;
+          width: 100%;
+          min-height: 58px;
+          padding: 10px 12px;
+          box-sizing: border-box;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--primary-text-color);
+          text-align: left;
+          cursor: pointer;
+          font-family: inherit;
+        }
+        .fallback-icon {
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          --mdc-icon-size: 18px;
+        }
+        .fallback-info {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+          gap: 2px;
+        }
+        .fallback-name {
+          font-size: 13px;
+          font-weight: 500;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .fallback-value {
+          font-size: 12px;
+          color: var(--secondary-text-color);
+        }
+        .device-sensor-card {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          padding: 11px 12px 6px;
+          box-sizing: border-box;
+          border-radius: var(--ha-card-border-radius, 14px);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
+          min-width: 0;
+        }
+        .device-card-head {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding-bottom: 4px;
+        }
+        .device-card-badge {
+          width: 26px;
+          height: 26px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          --mdc-icon-size: 15px;
+        }
+        .device-card-title {
+          flex: 1;
+          min-width: 0;
+          font-size: 13.5px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .device-card-count {
+          font-size: 11px;
+          font-weight: 600;
+          color: var(--secondary-text-color);
+          opacity: 0.8;
+          font-variant-numeric: tabular-nums;
+          flex-shrink: 0;
+        }
+        .metric-list {
+          display: flex;
+          flex-direction: column;
+        }
+        .metric-row {
+          appearance: none;
+          border: none;
+          border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+          background: transparent;
+          color: var(--primary-text-color);
+          width: 100%;
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          padding: 7px 2px;
+          font-family: inherit;
+          text-align: left;
+          cursor: pointer;
+          min-width: 0;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 120ms ease;
+        }
+        .metric-row:hover,
+        .metric-row:focus-visible {
+          background: rgba(127, 127, 127, 0.08);
+          border-radius: 8px;
+          outline: none;
+        }
+        .metric-row-icon {
+          display: inline-flex;
+          align-items: center;
+          --mdc-icon-size: 15px;
+          flex-shrink: 0;
+        }
+        .metric-row-label {
+          flex: 1;
+          min-width: 0;
+          font-size: 12px;
+          font-weight: 400;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .metric-row-val {
+          flex-shrink: 0;
+          max-width: 56%;
+          font-size: 12px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          text-align: right;
+        }
+        .empty-state {
+          font-size: 14px;
+          color: var(--secondary-text-color);
+          padding: 20px 8px;
+          text-align: center;
+        }
+      </style>
+      <div class="wrapper">
+        ${filterChipsHtml}
+        <div class="results-container"></div>
+      </div>
+    `;
+
+    const resultsContainer = this.shadowRoot.querySelector(".results-container");
+    if (resultsContainer) {
+      this._renderResultsInto(resultsContainer, allRecords, language);
+    }
+
+    const filterStrip = this.shadowRoot.querySelector(".filter-strip");
+    if (filterStrip) {
+      if (previousScrollLeft > 0) {
+        filterStrip.scrollLeft = previousScrollLeft;
+      }
+      const syncOverflowFade = () => {
+        const hasMoreLeft = filterStrip.scrollLeft > 4;
+        const hasMoreRight =
+          filterStrip.scrollLeft + filterStrip.clientWidth < filterStrip.scrollWidth - 4;
+        filterStrip.classList.toggle("has-more-left", hasMoreLeft);
+        filterStrip.classList.toggle("has-more-right", hasMoreRight);
+      };
+      filterStrip.addEventListener("scroll", syncOverflowFade, { passive: true });
+      if (typeof ResizeObserver === "function") {
+        new ResizeObserver(syncOverflowFade).observe(filterStrip);
+      }
+      window.requestAnimationFrame(() => {
+        if (previousScrollLeft > 0) {
+          filterStrip.scrollLeft = previousScrollLeft;
+        }
+        syncOverflowFade();
+      });
+    }
+
+    this.shadowRoot.querySelectorAll(".filter-chip").forEach((chipEl) => {
+      chipEl.addEventListener("click", () => {
+        const nextFilter = chipEl.getAttribute("data-filter") || "all";
+        this._activeFilter = nextFilter;
+        this._writeStorage(FILTER_STORAGE_KEY, nextFilter);
+        this._lastLayoutSignature = "";
+        this._render();
+      });
+    });
+
+    const sortBtn = this.shadowRoot.getElementById("toggle-sort");
+    if (sortBtn) {
+      sortBtn.addEventListener("click", () => {
+        this._sortMode = this._sortMode === "area" ? "value" : "area";
+        this._writeStorage(SORT_STORAGE_KEY, this._sortMode);
+        this._lastLayoutSignature = "";
+        this._render();
+      });
+    }
+
+    const searchToggleBtn = this.shadowRoot.getElementById("toggle-search");
+    if (searchToggleBtn) {
+      searchToggleBtn.addEventListener("click", () => {
+        this._searchOpen = !this._searchOpen;
+        if (!this._searchOpen) {
+          this._searchQuery = "";
+        }
+        this._lastLayoutSignature = "";
+        this._render();
+        if (this._searchOpen) {
+          this.shadowRoot.getElementById("search-input")?.focus();
+        }
+      });
+    }
+
+    const searchInput = this.shadowRoot.getElementById("search-input");
+    if (searchInput) {
+      if (wasSearchFocused) {
+        searchInput.focus();
+        if (selectionStart !== null && selectionEnd !== null) {
+          try {
+            searchInput.setSelectionRange(selectionStart, selectionEnd);
+          } catch {
+            // Ignore selection errors on unsupported input types.
+          }
+        }
+      }
+      searchInput.addEventListener("input", () => {
+        this._searchQuery = searchInput.value || "";
+        this._lastLayoutSignature = this._computeLayoutSignature();
+        this._renderResultsOnly();
+      });
+      searchInput.addEventListener("keydown", (keyEvent) => {
+        if (keyEvent.key === "Escape") {
+          this._searchQuery = "";
+          this._searchOpen = false;
+          this._lastLayoutSignature = "";
+          this._render();
+        }
+      });
+    }
+
+    const clearSearchBtn = this.shadowRoot.getElementById("clear-search");
+    if (clearSearchBtn) {
+      clearSearchBtn.addEventListener("click", () => {
+        if (this._searchQuery) {
+          this._searchQuery = "";
+          const inputEl = this.shadowRoot.getElementById("search-input");
+          if (inputEl) {
+            inputEl.value = "";
+            inputEl.focus();
+          }
+          this._lastLayoutSignature = this._computeLayoutSignature();
+          this._renderResultsOnly();
+        } else {
+          this._searchOpen = false;
+          this._lastLayoutSignature = "";
+          this._render();
+        }
+      });
+    }
+  }
+}
+
+if (!customElements.get("mj-sensors-card")) {
+  customElements.define("mj-sensors-card", MjSensorsCard);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === "mj-sensors-card")) {
+  window.customCards.push({
+    type: "mj-sensors-card",
+    name: "MJ Sensors card",
+    description:
+      "Native filterable sensor directory embedding HA tile cards with trend graphs, device names, and 2-4 col grid.",
+    preview: true,
+  });
+}

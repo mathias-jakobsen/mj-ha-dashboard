@@ -1,0 +1,1060 @@
+/**
+ * Secondary domain views reachable from the More hub:
+ * Lights, Climate, Media, Security & cameras, Calendar & to-do lists, Sensors, and Automations.
+ * All domain views are grouped by Home Assistant's exact Floor -> Area order for effortless orientation.
+ */
+
+import { resolveLanguage, t } from "../config/translations.js";
+import {
+  buildCameraCard,
+  buildCoverCard,
+  buildEmptyStateCard,
+  buildEntityTileCard,
+} from "../builders/cards.js";
+import { buildAreaNavigationHeading, buildSectionHeading } from "../builders/headings.js";
+import { buildNavbarSection } from "../builders/navbar.js";
+import {
+  buildActiveLightsPopup,
+  buildSecurityActivityPopup,
+  buildSecurityPerimeterPopup,
+} from "../builders/popups.js";
+import {
+  getEntitiesByDomain,
+  getEntityRegistryEntry,
+  getHouseDoorWindowEntities,
+  getHouseLightEntities,
+  getHouseMediaEntities,
+  getHouseSafetyMotionEntities,
+  groupEntitiesByFloorAndArea,
+  hasEnergyView,
+  resolveEntityAreaId,
+  resolveFloorIcon,
+  resolveWeatherEntity,
+} from "../helpers/registries.js";
+import { discoverVehicles } from "../helpers/vehicles.js";
+import { orCondition, stateCondition } from "../helpers/visibility.js";
+
+function getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet = null) {
+  return {
+    hasEnergy: hasEnergyView(hass, options, vehicleEntityIdSet),
+    hasVehicles: vehicles.length > 0,
+  };
+}
+
+/**
+ * Shared Floor -> Area section builder for any domain view.
+ * Produces one clean section per Floor containing clickable Area headers and area-scoped cards.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {Array<string>} entityIds - Entities to group.
+ * @param {Object} options - Merged strategy options.
+ * @param {string} language - Resolved UI language.
+ * @param {Function} renderEntityCard - Callback (entityId, isInsideArea) -> card config.
+ * @param {Object} [fallbackConfig={}] - Fallback heading text & icon for unassigned entities.
+ * @returns {Array<Object>} Array of sections.
+ */
+function buildFloorAndAreaSections(
+  hass,
+  entityIds,
+  options,
+  language,
+  renderEntityCard,
+  fallbackConfig = {}
+) {
+  const { floorSections, unassignedAreaGroups, unassignedEntities } =
+    groupEntitiesByFloorAndArea(hass, entityIds, options);
+  const columnSpan = Number(fallbackConfig.columnSpan ?? 3);
+
+  const sections = [];
+
+  for (const floorSection of floorSections) {
+    const cards = [
+      buildSectionHeading(floorSection.floor.name, resolveFloorIcon(floorSection.floor)),
+    ];
+    for (const areaGroup of floorSection.areaGroups) {
+      cards.push(buildAreaNavigationHeading(areaGroup.area, { headingStyle: "subtitle" }));
+      for (const entityId of areaGroup.entities) {
+        cards.push(renderEntityCard(entityId, true));
+      }
+    }
+    sections.push({ type: "grid", column_span: columnSpan, cards });
+  }
+
+  if (unassignedAreaGroups.length > 0) {
+    const cards = [buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group")];
+    for (const areaGroup of unassignedAreaGroups) {
+      cards.push(buildAreaNavigationHeading(areaGroup.area, { headingStyle: "subtitle" }));
+      for (const entityId of areaGroup.entities) {
+        cards.push(renderEntityCard(entityId, true));
+      }
+    }
+    sections.push({ type: "grid", column_span: columnSpan, cards });
+  }
+
+  if (unassignedEntities.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: columnSpan,
+      cards: [
+        buildSectionHeading(
+          fallbackConfig.title || t("rooms.other_areas", language),
+          fallbackConfig.icon || "mdi:home-outline"
+        ),
+        ...unassignedEntities.map((entityId) => renderEntityCard(entityId, false)),
+      ],
+    });
+  }
+
+  return sections;
+}
+
+/**
+ * Generates the dedicated Lights & Scenes view:
+ * - Top full-width Scenes grid (auto-discovered visible scene.* entities with room subtitles).
+ * - All house lights grouped vertically by Floor -> Area (column_span: 3, 2-col bottom-slider tiles).
+ */
+export function generateLightsView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
+  const filterOptions = { excludedVehicleEntitySet: vehicleEntityIdSet };
+
+  const houseLightEntities = getHouseLightEntities(hass, options, vehicleEntityIdSet);
+  const houseSceneEntities = getEntitiesByDomain(hass, "scene", options, filterOptions);
+  const masterLightEntity = options?.home?.all_lights_entity;
+  const turnOffAllTarget =
+    masterLightEntity && hass?.states?.[masterLightEntity]
+      ? masterLightEntity
+      : houseLightEntities;
+
+  const sections = [];
+
+  // 1. Live Lights overview bar (visible when >= 1 light is on; tap opens area-grouped #active-lights popup).
+  if (houseLightEntities.length > 0) {
+    const activeLightConditions = houseLightEntities.map((lightId) => stateCondition(lightId, "on"));
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      visibility: [orCondition(activeLightConditions)],
+      cards: [
+        buildSectionHeading(t("sections.active_lights", language), "mdi:lightbulb-on-outline", {
+          badges: [
+            {
+              type: "button",
+              text: t("actions.turn_off_all", language),
+              icon: "mdi:lightbulb-off-outline",
+              tap_action: {
+                action: "perform-action",
+                perform_action: "light.turn_off",
+                target: { entity_id: turnOffAllTarget },
+              },
+            },
+          ],
+        }),
+        {
+          type: "custom:mj-quick-launcher-card",
+          layout: "grid",
+          wrap_desktop: true,
+          show_card_surface: false,
+          items: [
+            {
+              kind: "active_lights",
+              entities: houseLightEntities,
+              master_entity: masterLightEntity || "",
+              navigation_path: "#active-lights",
+            },
+          ],
+          grid_options: { columns: "full" },
+        },
+      ],
+    });
+  }
+
+  // 2. Scenes right below overview so they are always immediately visible without drowning under active lights.
+  if (houseSceneEntities.length > 0) {
+    const sceneCards = houseSceneEntities.map((sceneEntityId) => {
+      const areaId = resolveEntityAreaId(hass, sceneEntityId);
+      const areaName = areaId && hass?.areas?.[areaId]?.name ? hass.areas[areaId].name : "";
+      const cardConfig = {
+        type: "custom:mj-scene-card",
+        entity: sceneEntityId,
+        grid_options: { columns: 6 },
+      };
+      if (areaName) {
+        cardConfig.subtitle = areaName;
+      }
+      return cardConfig;
+    });
+
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        buildSectionHeading(t("lights.scenes", language), "mdi:palette-outline"),
+        ...sceneCards,
+      ],
+    });
+  }
+
+  const { floorSections, unassignedAreaGroups, unassignedEntities } =
+    groupEntitiesByFloorAndArea(hass, houseLightEntities, options);
+
+  const buildAreaLightsCards = (areaGroup) => {
+    const areaBadges =
+      areaGroup.entities.length > 1
+        ? [
+            {
+              type: "button",
+              text: t("rooms.turn_off_area_lights", language),
+              icon: "mdi:lightbulb-off-outline",
+              visibility: [
+                orCondition(areaGroup.entities.map((lightId) => stateCondition(lightId, "on"))),
+              ],
+              tap_action: {
+                action: "perform-action",
+                perform_action: "light.turn_off",
+                target: { entity_id: areaGroup.entities },
+              },
+            },
+          ]
+        : undefined;
+    return [
+      buildAreaNavigationHeading(areaGroup.area, {
+        headingStyle: "subtitle",
+        badges: areaBadges,
+      }),
+      ...areaGroup.entities.map((lightId) =>
+        buildEntityTileCard(hass, lightId, {
+          useEntityNameOnly: true,
+          featuresPosition: "bottom",
+          gridOptions: { columns: 6 },
+        })
+      ),
+    ];
+  };
+
+  for (const floorSection of floorSections) {
+    const cards = [
+      buildSectionHeading(floorSection.floor.name, resolveFloorIcon(floorSection.floor)),
+      ...floorSection.areaGroups.flatMap(buildAreaLightsCards),
+    ];
+    sections.push({ type: "grid", column_span: 3, cards });
+  }
+
+  if (unassignedAreaGroups.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group"),
+        ...unassignedAreaGroups.flatMap(buildAreaLightsCards),
+      ],
+    });
+  }
+
+  if (unassignedEntities.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        buildSectionHeading(t("lights.unassigned", language), "mdi:lightbulb-group-outline"),
+        ...unassignedEntities.map((lightId) =>
+          buildEntityTileCard(hass, lightId, {
+            featuresPosition: "bottom",
+            gridOptions: { columns: 6 },
+          })
+        ),
+      ],
+    });
+  }
+
+  if (sections.length === 0) {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [buildEmptyStateCard(t("lights.no_lights", language), "mdi:lightbulb-off-outline")],
+    });
+  }
+
+  const activeLightsPopup = buildActiveLightsPopup(
+    hass,
+    options,
+    language,
+    houseLightEntities,
+    { includeFullViewButton: false }
+  );
+  if (activeLightsPopup) {
+    sections.push(activeLightsPopup);
+  }
+
+  const navbarSection = buildNavbarSection(
+    options,
+    language,
+    getNavbarFlags(hass, options, vehicles),
+    3
+  );
+  if (navbarSection) {
+    sections.push(navbarSection);
+  }
+
+  return {
+    title: t("views.lights", language),
+    path: "lights",
+    back_path: `/${options.dashboard_path}/more`,
+    icon: "mdi:lightbulb-group-outline",
+    type: "sections",
+    max_columns: 3,
+    dense_section_placement: true,
+    sections,
+  };
+}
+
+/**
+ * Generates the Climate view grouped cleanly by Floor -> Area (thermostats, blinds, fans together per room).
+ */
+export function generateClimateView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
+  const filterOptions = { excludedVehicleEntitySet: vehicleEntityIdSet };
+
+  const climateEntities = [
+    ...getEntitiesByDomain(hass, "climate", options, filterOptions),
+    ...getEntitiesByDomain(hass, "cover", options, filterOptions),
+    ...getEntitiesByDomain(hass, "fan", options, filterOptions),
+    ...getEntitiesByDomain(hass, "humidifier", options, filterOptions),
+    ...getEntitiesByDomain(hass, "water_heater", options, filterOptions),
+  ];
+
+  const sections = buildFloorAndAreaSections(
+    hass,
+    climateEntities,
+    options,
+    language,
+    (entityId, isInsideArea) => {
+      if (entityId.startsWith("cover.")) {
+        return buildCoverCard(hass, entityId, {
+          useEntityNameOnly: isInsideArea,
+          gridOptions: { columns: 12 },
+        });
+      }
+      return buildEntityTileCard(hass, entityId, {
+        useEntityNameOnly: isInsideArea,
+        inlineControl: false,
+        featuresPosition: "bottom",
+        gridOptions: { columns: 6 },
+      });
+    },
+    { title: t("climate.thermostats", language), icon: "mdi:thermostat" }
+  );
+
+  if (sections.length === 0) {
+    sections.push({
+      type: "grid",
+      cards: [buildEmptyStateCard(t("climate.no_devices", language), "mdi:thermostat-off")],
+    });
+  }
+
+  const navbarSection = buildNavbarSection(
+    options,
+    language,
+    getNavbarFlags(hass, options, vehicles),
+    3
+  );
+  if (navbarSection) {
+    sections.push(navbarSection);
+  }
+
+  return {
+    title: t("views.climate", language),
+    path: "climate",
+    back_path: `/${options.dashboard_path}/more`,
+    icon: "mdi:thermostat",
+    type: "sections",
+    max_columns: 3,
+    dense_section_placement: true,
+    sections,
+  };
+}
+
+/**
+ * Generates the Media view:
+ * - When Music Assistant speakers are detected: renders the unified first-party `custom:mj-music-card`
+ *   (player, global provider search, library browser, speaker grouping, transfer queue, queue view)
+ *   plus a clean section below for non-Music Assistant players (TVs, Cast, etc.) with zero duplication.
+ * - Without Music Assistant: falls back to conditional Playing now + Floor -> Area media tiles.
+ */
+export function generateMediaView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
+  const mediaEntities = getHouseMediaEntities(hass, options, vehicleEntityIdSet);
+  const entitiesRegistry = hass?.entities || {};
+
+  const maMediaEntities = mediaEntities.filter(
+    (entityId) => entitiesRegistry[entityId]?.platform === "music_assistant"
+  );
+  const nonMaMediaEntities = mediaEntities.filter(
+    (entityId) => entitiesRegistry[entityId]?.platform !== "music_assistant"
+  );
+
+  const sections = [];
+
+  if (maMediaEntities.length > 0) {
+    const devicesRegistry = hass?.devices || {};
+    let maConfigEntryId = null;
+    for (const maEntityId of maMediaEntities) {
+      const entityEntry = entitiesRegistry[maEntityId];
+      const deviceEntry = entityEntry?.device_id ? devicesRegistry[entityEntry.device_id] : null;
+      const candidateId =
+        entityEntry?.config_entry_id ||
+        deviceEntry?.primary_config_entry ||
+        (Array.isArray(deviceEntry?.config_entries) ? deviceEntry.config_entries[0] : null) ||
+        null;
+      if (candidateId) {
+        maConfigEntryId = candidateId;
+        break;
+      }
+    }
+
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        {
+          type: "custom:mj-music-card",
+          language,
+          default_tab: "library",
+          entities: maMediaEntities,
+          ...(maConfigEntryId ? { config_entry_id: maConfigEntryId } : {}),
+          excluded_entities: options.excluded_entities,
+          excluded_labels: options.excluded_labels,
+          grid_options: { columns: "full", rows: "auto" },
+        },
+      ],
+    });
+
+    if (nonMaMediaEntities.length > 0) {
+      sections.push({
+        type: "grid",
+        column_span: 3,
+        cards: [
+          buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
+          ...nonMaMediaEntities.map((entityId) =>
+            buildEntityTileCard(hass, entityId, {
+              compact: false,
+              gridOptions: { columns: 6 },
+            })
+          ),
+        ],
+      });
+    }
+  } else {
+    // Fallback when Music Assistant is not installed: conditional Playing now + Floor -> Area grid.
+    if (mediaEntities.length > 0) {
+      const activeConditions = [];
+      const activeCards = [];
+      for (const mediaEntityId of mediaEntities) {
+        const isTv = hass?.states?.[mediaEntityId]?.attributes?.device_class === "tv";
+        const statesToMatch = isTv
+          ? ["on", "playing", "paused", "buffering"]
+          : ["playing", "paused", "buffering"];
+        const perEntityConditions = statesToMatch.map((st) => stateCondition(mediaEntityId, st));
+        activeConditions.push(...perEntityConditions);
+        activeCards.push(
+          buildEntityTileCard(hass, mediaEntityId, {
+            compact: false,
+            gridOptions: { columns: 12 },
+            visibility: [orCondition(perEntityConditions)],
+          })
+        );
+      }
+
+      sections.push({
+        type: "grid",
+        column_span: 3,
+        visibility: [orCondition(activeConditions)],
+        cards: [
+          buildSectionHeading(t("sections.playing_now", language), "mdi:speaker-play", {
+            badges: [
+              {
+                type: "button",
+                text: t("actions.pause_all", language),
+                icon: "mdi:pause",
+                tap_action: {
+                  action: "perform-action",
+                  perform_action: "media_player.media_pause",
+                  target: { entity_id: mediaEntities },
+                },
+              },
+            ],
+          }),
+          ...activeCards,
+        ],
+      });
+    }
+
+    sections.push(
+      ...buildFloorAndAreaSections(
+        hass,
+        mediaEntities,
+        options,
+        language,
+        (entityId, isInsideArea) =>
+          buildEntityTileCard(hass, entityId, { useEntityNameOnly: isInsideArea }),
+        { title: t("media.unassigned", language), icon: "mdi:speaker-multiple" }
+      )
+    );
+  }
+
+  if (sections.length === 0) {
+    sections.push({
+      type: "grid",
+      cards: [buildEmptyStateCard(t("media.no_players", language), "mdi:speaker-off")],
+    });
+  }
+
+  const navbarSection = buildNavbarSection(
+    options,
+    language,
+    getNavbarFlags(hass, options, vehicles),
+    3
+  );
+  if (navbarSection) {
+    sections.push(navbarSection);
+  }
+
+  return {
+    title: t("views.media", language),
+    path: "media",
+    icon: "mdi:speaker-multiple",
+    type: "sections",
+    max_columns: 3,
+    dense_section_placement: true,
+    sections,
+  };
+}
+
+const PERIMETER_SAFETY_CLASSES = new Set([
+  "door",
+  "window",
+  "garage_door",
+  "opening",
+  "moisture",
+  "smoke",
+  "gas",
+  "carbon_monoxide",
+  "tamper",
+  "vibration",
+  "problem",
+]);
+
+function buildAreaQualifiedTileName(hass, entityId) {
+  const stateObject = hass?.states?.[entityId];
+  const rawFriendly = String(stateObject?.attributes?.friendly_name || entityId).trim();
+  const areaId = resolveEntityAreaId(hass, entityId);
+  const areaName = areaId && hass?.areas?.[areaId]?.name ? String(hass.areas[areaId].name).trim() : "";
+
+  const entityEntry = getEntityRegistryEntry(hass, entityId);
+  let deviceName = "";
+  if (entityEntry?.device_id) {
+    let currentDeviceId = entityEntry.device_id;
+    const visited = new Set();
+    while (currentDeviceId && !visited.has(currentDeviceId)) {
+      visited.add(currentDeviceId);
+      const dev = hass?.devices?.[currentDeviceId];
+      if (!dev) break;
+      const candidate = String(dev.name_by_user || dev.name || "").trim();
+      if (candidate) {
+        deviceName = candidate;
+      }
+      currentDeviceId = dev.parent_device_id || dev.via_device_id_parent || null;
+    }
+  }
+
+  let label = rawFriendly;
+  if (
+    deviceName &&
+    !label.toLowerCase().includes(deviceName.toLowerCase()) &&
+    label.toLowerCase() !== areaName.toLowerCase()
+  ) {
+    label = `${deviceName} ${label}`;
+  }
+
+  if (!areaName) {
+    return label;
+  }
+
+  // Strip area prefix if already present so we can format cleanly as "Area · Label".
+  if (label.toLowerCase().startsWith(areaName.toLowerCase())) {
+    const rest = label.slice(areaName.length).replace(/^[\s\-–—·:]+/, "").trim();
+    if (rest.length >= 2) {
+      label = rest.charAt(0).toUpperCase() + rest.slice(1);
+    } else {
+      return areaName;
+    }
+  }
+
+  // Trim trailing generic "sensor" word when qualified with room name so half-width tiles stay crisp.
+  const compactLabel = label.replace(/\s+sensor$/i, "").trim();
+  const finalLabel = compactLabel.length >= 2 ? compactLabel : label;
+  return `${areaName} · ${finalLabel}`;
+}
+
+/**
+ * Generates the redesigned Security view (v15, balanced max_columns: 2):
+ * 1. Live Security overview status band (Doors & safety, Camera activity, Indoor activity).
+ * 2. Integrated Camera sections (50/50 side-by-side for 2 cameras) pairing each live feed
+ *    with its own AI detection badges (Person, Vehicle, Animal, Motion) and optional Pre-siren button.
+ * 3. Dedicated Doors, locks & safety section (separated cleanly from everyday motion sensors).
+ * 4. Vertical Floor -> Area Indoor activity & presence overview (excluding camera sensors already shown).
+ */
+export function generateSecurityView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
+  const filterOptions = { excludedVehicleEntitySet: vehicleEntityIdSet };
+
+  const cameraEntities = getEntitiesByDomain(hass, "camera", options, filterOptions);
+  const lockEntities = getEntitiesByDomain(hass, "lock", options, filterOptions);
+  const alarmEntities = getEntitiesByDomain(hass, "alarm_control_panel", options, filterOptions);
+  const doorWindowEntities = getHouseDoorWindowEntities(hass, options, vehicleEntityIdSet);
+  const safetyMotionEntities = getHouseSafetyMotionEntities(hass, options, vehicleEntityIdSet);
+  const allVisibleButtons = getEntitiesByDomain(hass, "button", options, filterOptions);
+
+  // Map camera AI detection binary_sensors and siren buttons directly onto their parent camera device.
+  const cameraDeviceToSensors = new Map();
+  const cameraDeviceToSirenButton = new Map();
+  const cameraAssignedSensorSet = new Set();
+
+  const cameraDeviceIds = new Set(
+    cameraEntities
+      .map((cameraId) => getEntityRegistryEntry(hass, cameraId)?.device_id)
+      .filter(Boolean)
+  );
+
+  for (const sensorId of safetyMotionEntities) {
+    const deviceId = getEntityRegistryEntry(hass, sensorId)?.device_id;
+    if (deviceId && cameraDeviceIds.has(deviceId)) {
+      cameraAssignedSensorSet.add(sensorId);
+      if (!cameraDeviceToSensors.has(deviceId)) {
+        cameraDeviceToSensors.set(deviceId, []);
+      }
+      cameraDeviceToSensors.get(deviceId).push(sensorId);
+    }
+  }
+
+  for (const buttonId of allVisibleButtons) {
+    const deviceId = getEntityRegistryEntry(hass, buttonId)?.device_id;
+    if (deviceId && cameraDeviceIds.has(deviceId) && buttonId.toLowerCase().includes("siren")) {
+      cameraDeviceToSirenButton.set(deviceId, buttonId);
+    }
+  }
+
+  // Separate perimeter/safety sensors (doors, windows, valves, smoke, leak, vibration, tamper) from indoor motion/presence.
+  const valveEntities = getEntitiesByDomain(hass, "valve", options, filterOptions);
+  const perimeterSafetyIds = Array.from(
+    new Set([
+      ...lockEntities,
+      ...valveEntities,
+      ...doorWindowEntities,
+      ...safetyMotionEntities.filter((sensorId) => {
+        if (cameraAssignedSensorSet.has(sensorId)) {
+          return false;
+        }
+        const dc = hass?.states?.[sensorId]?.attributes?.device_class || "";
+        return PERIMETER_SAFETY_CLASSES.has(dc);
+      }),
+    ])
+  );
+
+  const indoorPresenceIds = safetyMotionEntities.filter(
+    (sensorId) => !cameraAssignedSensorSet.has(sensorId) && !perimeterSafetyIds.includes(sensorId)
+  );
+
+  const allCameraDetectionIds = Array.from(cameraAssignedSensorSet);
+  const sections = [];
+
+  // 1. Live Security overview status strip (tapping opens native activity popups).
+  const overviewItems = [];
+  if (perimeterSafetyIds.length > 0) {
+    overviewItems.push({
+      kind: "security_perimeter",
+      entities: perimeterSafetyIds,
+      navigation_path: "#security-perimeter",
+    });
+  }
+  const allActivitySensorIds = Array.from(new Set([...indoorPresenceIds, ...allCameraDetectionIds]));
+  if (allActivitySensorIds.length > 0) {
+    overviewItems.push({
+      kind: "security_presence",
+      entities: allActivitySensorIds,
+      navigation_path: "#security-activity",
+    });
+  }
+
+  if (overviewItems.length > 0 || alarmEntities.length > 0) {
+    const overviewCards = [
+      buildSectionHeading(t("security.overview", language), "mdi:shield-home-outline"),
+      ...alarmEntities.map((alarmId) => ({
+        type: "alarm-panel",
+        entity: alarmId,
+        grid_options: { columns: 12 },
+      })),
+    ];
+    if (overviewItems.length > 0) {
+      overviewCards.push({
+        type: "custom:mj-quick-launcher-card",
+        layout: "grid",
+        card_surface: false,
+        excluded_entities: options?.exclusions?.entities || [],
+        items: overviewItems,
+        grid_options: { columns: "full" },
+      });
+    }
+    sections.push({
+      type: "grid",
+      column_span: 2,
+      cards: overviewCards,
+    });
+  }
+
+  // 2. Integrated Camera sections (each camera gets its own clean 1-col section -> 50/50 split for 2 cameras).
+  for (const cameraId of cameraEntities) {
+    const cameraEntry = getEntityRegistryEntry(hass, cameraId);
+    const deviceId = cameraEntry?.device_id;
+    const areaId = resolveEntityAreaId(hass, cameraId);
+    const areaEntry = areaId ? hass?.areas?.[areaId] : null;
+    const cameraTitle =
+      areaEntry?.name || hass?.states?.[cameraId]?.attributes?.friendly_name || cameraId;
+
+    const detectionIds = (deviceId ? cameraDeviceToSensors.get(deviceId) : null) || [];
+    const headingBadges = detectionIds.slice(0, 4).map((sensorId) => ({
+      type: "entity",
+      entity: sensorId,
+      show_state: false,
+      tap_action: { action: "more-info" },
+    }));
+
+    const sirenButtonId = deviceId ? cameraDeviceToSirenButton.get(deviceId) : null;
+    if (sirenButtonId) {
+      headingBadges.push({
+        type: "button",
+        icon: "mdi:bullhorn-outline",
+        text: hass?.states?.[sirenButtonId]?.attributes?.friendly_name || "Siren",
+        tap_action: {
+          action: "perform-action",
+          perform_action: "button.press",
+          target: { entity_id: sirenButtonId },
+        },
+      });
+    }
+
+    sections.push({
+      type: "grid",
+      column_span: cameraEntities.length === 1 ? 2 : 1,
+      cards: [
+        buildSectionHeading(cameraTitle, "mdi:cctv", {
+          navigationPath: areaEntry ? `room_${areaEntry.area_id}` : undefined,
+          badges: headingBadges,
+        }),
+        buildCameraCard(cameraId),
+      ],
+    });
+  }
+
+  // 3. Dedicated Doors, locks & safety section (qualified with Area · Device/Sensor so every tile is immediately clear).
+  if (perimeterSafetyIds.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: 2,
+      cards: [
+        buildSectionHeading(t("security.doors_and_safety", language), "mdi:shield-lock-outline"),
+        ...perimeterSafetyIds.map((entityId) => {
+          const isControl = entityId.startsWith("lock.") || entityId.startsWith("valve.");
+          return buildEntityTileCard(hass, entityId, {
+            name: buildAreaQualifiedTileName(hass, entityId),
+            compact: !isControl,
+            inlineControl: isControl,
+            gridOptions: isControl ? { columns: 12 } : { columns: 6 },
+          });
+        }),
+      ],
+    });
+  }
+
+  // 4. Indoor activity & presence grouped cleanly by vertical Floor -> Area bands.
+  if (indoorPresenceIds.length > 0) {
+    sections.push(
+      ...buildFloorAndAreaSections(
+        hass,
+        indoorPresenceIds,
+        options,
+        language,
+        (entityId, isInsideArea) =>
+          buildEntityTileCard(hass, entityId, {
+            useEntityNameOnly: isInsideArea,
+            compact: true,
+            gridOptions: { columns: 6 },
+          }),
+        {
+          title: t("security.indoor_activity", language),
+          icon: "mdi:motion-sensor",
+          columnSpan: 2,
+        }
+      )
+    );
+  }
+
+  if (sections.length === 0) {
+    sections.push({
+      type: "grid",
+      column_span: 2,
+      cards: [buildEmptyStateCard(t("security.no_devices", language), "mdi:shield-check-outline")],
+    });
+  }
+
+  const securityPopups = [
+    buildSecurityPerimeterPopup(hass, options, language, perimeterSafetyIds),
+    buildSecurityActivityPopup(hass, options, language, allActivitySensorIds),
+  ].filter(Boolean);
+  if (securityPopups.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: 2,
+      cards: securityPopups,
+    });
+  }
+
+  const navbarSection = buildNavbarSection(
+    options,
+    language,
+    getNavbarFlags(hass, options, vehicles),
+    2
+  );
+  if (navbarSection) {
+    sections.push(navbarSection);
+  }
+
+  return {
+    title: t("views.security", language),
+    path: "security",
+    back_path: `/${options.dashboard_path}/more`,
+    icon: "mdi:shield-home-outline",
+    type: "sections",
+    max_columns: 2,
+    dense_section_placement: true,
+    sections,
+  };
+}
+
+/**
+ * Generates the Calendar & to-do lists view from discovered calendar.* and todo.* entities.
+ */
+export function generateCalendarView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const { vehicles } = discoverVehicles(hass, options);
+  const calendarEntities = getEntitiesByDomain(hass, "calendar", options);
+  const todoEntities = getEntitiesByDomain(hass, "todo", options);
+
+  const sections = [];
+
+  if (calendarEntities.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: todoEntities.length > 0 ? 1 : 2,
+      cards: [
+        buildSectionHeading(t("calendar.schedule", language), "mdi:calendar-month-outline"),
+        {
+          type: "calendar",
+          initial_view: "listWeek",
+          entities: calendarEntities,
+          grid_options: { columns: "full" },
+        },
+      ],
+    });
+  }
+
+  if (todoEntities.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: calendarEntities.length > 0 ? 1 : 2,
+      cards: [
+        buildSectionHeading(t("calendar.todo_lists", language), "mdi:checkbox-marked-outline"),
+        ...todoEntities.map((todoEntityId) => ({
+          type: "todo-list",
+          entity: todoEntityId,
+          hide_completed: true,
+        })),
+      ],
+    });
+  }
+
+  if (sections.length === 0) {
+    sections.push({
+      type: "grid",
+      column_span: 2,
+      cards: [
+        buildEmptyStateCard(t("calendar.no_calendars", language), "mdi:calendar-blank-outline"),
+      ],
+    });
+  }
+
+  const navbarSection = buildNavbarSection(
+    options,
+    language,
+    getNavbarFlags(hass, options, vehicles),
+    2
+  );
+  if (navbarSection) {
+    sections.push(navbarSection);
+  }
+
+  return {
+    title: t("views.calendar", language),
+    path: "calendar",
+    back_path: `/${options.dashboard_path}/more`,
+    icon: "mdi:calendar-month-outline",
+    type: "sections",
+    max_columns: 2,
+    dense_section_placement: true,
+    sections,
+  };
+}
+
+/**
+ * Generates the filterable Sensors directory view powered by custom:mj-sensors-card.
+ */
+export function generateSensorsView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
+
+  const excludedEntities = Array.from(
+    new Set([...(options?.exclusions?.entities || []), ...Array.from(vehicleEntityIdSet)])
+  );
+
+  const sections = [
+    {
+      type: "grid",
+      column_span: 3,
+      cards: [
+        {
+          type: "custom:mj-sensors-card",
+          show_filters: true,
+          excluded_entities: excludedEntities,
+          excluded_areas: options?.exclusions?.areas || [],
+          excluded_labels: options?.exclusions?.labels || [],
+          grid_options: { columns: "full" },
+        },
+      ],
+    },
+  ];
+
+  const navbarSection = buildNavbarSection(
+    options,
+    language,
+    getNavbarFlags(hass, options, vehicles),
+    3
+  );
+  if (navbarSection) {
+    sections.push(navbarSection);
+  }
+
+  return {
+    title: t("views.sensors", language),
+    path: "sensors",
+    back_path: `/${options.dashboard_path}/more`,
+    icon: "mdi:chart-box-outline",
+    type: "sections",
+    max_columns: 3,
+    sections,
+  };
+}
+
+/**
+ * Generates the filterable Automations directory view powered by custom:mj-automations-card.
+ */
+export function generateAutomationsView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const { vehicles } = discoverVehicles(hass, options);
+
+  const sections = [
+    {
+      type: "grid",
+      column_span: 3,
+      cards: [
+        {
+          type: "custom:mj-automations-card",
+          show_filters: true,
+          excluded_entities: options?.exclusions?.entities || [],
+          grid_options: { columns: "full" },
+        },
+      ],
+    },
+  ];
+
+  const navbarSection = buildNavbarSection(
+    options,
+    language,
+    getNavbarFlags(hass, options, vehicles),
+    3
+  );
+  if (navbarSection) {
+    sections.push(navbarSection);
+  }
+
+  return {
+    title: t("views.automations", language),
+    path: "automations",
+    back_path: `/${options.dashboard_path}/more`,
+    icon: "mdi:robot-outline",
+    type: "sections",
+    max_columns: 3,
+    sections,
+  };
+}
+
+/**
+ * Generates the dedicated full Weather, Sun & Moon view powered by custom:mj-weather-card.
+ */
+export function generateWeatherView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
+  const weatherEntityId = resolveWeatherEntity(hass, options);
+
+  const sections = [
+    {
+      type: "grid",
+      column_span: 2,
+      cards: [
+        {
+          type: "custom:mj-weather-card",
+          entity: weatherEntityId || "",
+          mode: "full",
+          outdoor_entities: options?.weather?.outdoor_entities || [],
+          outdoor_area_ids: options?.weather?.outdoor_area_ids || [],
+          excluded_entities: options?.exclusions?.entities || [],
+          excluded_labels: options?.exclusions?.labels || [],
+          vehicle_label: options?.vehicles?.label || "vehicle",
+          grid_options: { columns: "full" },
+        },
+      ],
+    },
+  ];
+
+  const navbarSection = buildNavbarSection(
+    options,
+    language,
+    getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
+    2
+  );
+  if (navbarSection) {
+    sections.push(navbarSection);
+  }
+
+  return {
+    title: t("views.weather", language),
+    path: "weather",
+    back_path: `/${options.dashboard_path}/more`,
+    icon: "mdi:weather-partly-cloudy",
+    type: "sections",
+    max_columns: 2,
+    sections,
+  };
+}

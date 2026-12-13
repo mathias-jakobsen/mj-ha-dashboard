@@ -1,0 +1,20 @@
+{
+  "name": "mj-ha-dashboard",
+  "version": "1.0.0-beta.1",
+  "description": "Zero-dependency, registry-driven Home Assistant Lovelace dashboard strategy and custom cards suite.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mathias-jakobsen/mj-ha-dashboard.git"
+  },
+  "scripts": {
+    "validate": "python3 scripts/validate.py",
+    "build": "esbuild src/strategy/main.js --bundle --minify --format=esm --target=es2020 --outfile=dist/mj-ha-dashboard.js",
+    "check": "npm run validate && npm run build && node --check dist/mj-ha-dashboard.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

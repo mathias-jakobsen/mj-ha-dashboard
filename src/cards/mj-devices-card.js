@@ -1,0 +1,1167 @@
+/**
+ * MJ Devices Card
+ * Native-look, human-friendly Home Assistant device directory card.
+ *
+ * Features:
+ * - Room-scoped (area_id) or full-home mode following Home Assistant's Floor & Area order.
+ * - One clean row per physical device: smart icon, name, manufacturer/model, battery pill,
+ *   pending update indicator, and offline/unavailable alert (zero noise when healthy).
+ * - Direct navigation to Home Assistant's native device detail page (/config/devices/device/<id>).
+ * - Interactive filter pills (All / Battery / Attention) persisted per card in localStorage.
+ * - Full Home Assistant visual UI editor (getConfigForm) and multilingual en / da i18n.
+ */
+
+const TRANSLATIONS = {
+  en: {
+    "card.default_title": "Devices",
+    "card.description": "Human-friendly native-look device list with battery, update, and health indicators.",
+    "filter.all": "All",
+    "filter.battery": "Battery",
+    "filter.attention": "Attention",
+    "status.update_available": "Update",
+    "status.offline": "Offline",
+    "status.unavailable": "Unavailable",
+    "status.low_battery": "Low battery",
+    "empty.no_devices": "No devices found",
+    "empty.no_matches": "No devices match this filter",
+    "section.unassigned": "Other devices",
+    "search.placeholder": "Search devices...",
+    "search.toggle": "Search devices",
+    "search.clear": "Clear search",
+    "editor.title": "Title",
+    "editor.area_id": "Area (optional)",
+    "editor.low_battery_threshold": "Low battery threshold (%)",
+    "editor.show_filters": "Show filter pills",
+    "editor.show_manufacturer": "Show model subtitle",
+    "editor.show_unassigned": "Show unassigned devices",
+    "editor.compact": "Compact rows",
+  },
+  da: {
+    "card.default_title": "Enheder",
+    "card.description": "Overskuelig enhedsliste i native stil med batteri-, opdaterings- og statusindikatorer.",
+    "filter.all": "Alle",
+    "filter.battery": "Batteri",
+    "filter.attention": "Opmærksomhed",
+    "status.update_available": "Opdatering",
+    "status.offline": "Offline",
+    "status.unavailable": "Utilgængelig",
+    "status.low_battery": "Lavt batteri",
+    "empty.no_devices": "Ingen enheder fundet",
+    "empty.no_matches": "Ingen enheder matcher filteret",
+    "section.unassigned": "Øvrige enheder",
+    "search.placeholder": "Søg i enheder...",
+    "search.toggle": "Søg i enheder",
+    "search.clear": "Ryd søgning",
+    "editor.title": "Titel",
+    "editor.area_id": "Område (valgfrit)",
+    "editor.low_battery_threshold": "Grænse for lavt batteri (%)",
+    "editor.show_filters": "Vis filterknapper",
+    "editor.show_manufacturer": "Vis model som undertitel",
+    "editor.show_unassigned": "Vis enheder uden område",
+    "editor.compact": "Kompakte rækker",
+  },
+};
+
+const DOMAIN_ICON_PRIORITY = [
+  ["light", "mdi:lightbulb-outline"],
+  ["climate", "mdi:thermostat"],
+  ["cover", "mdi:blinds-horizontal"],
+  ["fan", "mdi:air-purifier"],
+  ["media_player", "mdi:speaker"],
+  ["camera", "mdi:cctv"],
+  ["lock", "mdi:lock-outline"],
+  ["siren", "mdi:bullhorn-outline"],
+  ["switch", "mdi:toggle-switch-outline"],
+  ["binary_sensor", "mdi:motion-sensor"],
+  ["sensor", "mdi:gauge"],
+  ["button", "mdi:gesture-tap-button"],
+  ["update", "mdi:package-up"],
+];
+
+function resolveLanguage(config, hass) {
+  const rawLanguage =
+    config?.language || hass?.locale?.language || hass?.language || "en";
+  return String(rawLanguage).split("-")[0].toLowerCase();
+}
+
+function translate(translationKey, language = "en") {
+  const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
+  return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
+}
+
+function escapeHtml(rawText) {
+  return String(rawText ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function getBatteryIcon(percentage, isLow) {
+  if (isLow) {
+    return "mdi:battery-alert";
+  }
+  if (percentage === null || Number.isNaN(percentage)) {
+    return "mdi:battery";
+  }
+  const roundedStep = Math.min(100, Math.max(10, Math.round(percentage / 10) * 10));
+  return roundedStep === 100 ? "mdi:battery" : `mdi:battery-${roundedStep}`;
+}
+
+function triggerHaptic(hapticType = "selection") {
+  try {
+    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
+  } catch {
+    // Ignore when haptic bridge is unavailable.
+  }
+}
+
+function navigateToPath(navigationPath) {
+  triggerHaptic("selection");
+  if (typeof window.__mjHomeSaveScroll === "function") {
+    window.__mjHomeSaveScroll();
+  }
+  window.history.pushState(null, "", navigationPath);
+  const locationEvent = new Event("location-changed", { bubbles: true, composed: true });
+  window.dispatchEvent(locationEvent);
+}
+
+class MjDevicesCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._hass = null;
+    this._activeFilter = "all";
+    this._searchOpen = false;
+    this._searchQuery = "";
+    this._lastRenderSignature = "";
+    this._hassThrottleTimer = null;
+  }
+
+  disconnectedCallback() {
+    if (this._hassThrottleTimer !== null) {
+      window.clearTimeout(this._hassThrottleTimer);
+      this._hassThrottleTimer = null;
+    }
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "title", selector: { text: {} } },
+        { name: "area_id", selector: { area: {} } },
+        {
+          type: "grid",
+          name: "",
+          schema: [
+            {
+              name: "low_battery_threshold",
+              selector: { number: { min: 5, max: 50, step: 5, unit_of_measurement: "%" } },
+            },
+            { name: "show_filters", selector: { boolean: {} } },
+            { name: "show_manufacturer", selector: { boolean: {} } },
+            { name: "show_unassigned", selector: { boolean: {} } },
+          ],
+        },
+      ],
+      computeLabel: (schema, localize) => {
+        const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return (
+          translate(`editor.${schema.name}`, language) ||
+          (typeof localize === "function" ? localize(schema.name) : schema.name)
+        );
+      },
+    };
+  }
+
+  static getStubConfig() {
+    return {
+      title: "",
+      low_battery_threshold: 20,
+      show_filters: true,
+      show_manufacturer: true,
+      show_unassigned: false,
+    };
+  }
+
+  setConfig(config) {
+    this._config = {
+      title: "",
+      area_id: null,
+      low_battery_threshold: 20,
+      show_filters: true,
+      show_manufacturer: true,
+      show_unassigned: false,
+      excluded_devices: [],
+      excluded_areas: [],
+      excluded_labels: [],
+      compact: false,
+      ...(config || {}),
+    };
+    this._activeFilter = this._loadSavedFilter();
+    this._lastRenderSignature = "";
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._config) {
+      return;
+    }
+    if (!this._lastRenderSignature) {
+      this._lastRenderSignature = this._computeRenderSignature();
+      this._render();
+      return;
+    }
+    if (this._hassThrottleTimer !== null) {
+      return;
+    }
+    this._hassThrottleTimer = window.setTimeout(() => {
+      this._hassThrottleTimer = null;
+      if (!this.isConnected || !this._hass) {
+        return;
+      }
+      const nextSignature = this._computeRenderSignature();
+      if (nextSignature !== this._lastRenderSignature) {
+        this._lastRenderSignature = nextSignature;
+        this._render();
+      }
+    }, 250);
+  }
+
+  getCardSize() {
+    return 4;
+  }
+
+  getGridOptions() {
+    return {
+      columns: 12,
+      min_columns: 6,
+    };
+  }
+
+  _storageKey() {
+    const scope = this._config?.area_id || "all_areas";
+    return `mj_devices_card:${scope}:filter`;
+  }
+
+  _loadSavedFilter() {
+    try {
+      const savedValue = window.localStorage?.getItem(this._storageKey());
+      if (savedValue === "all" || savedValue === "battery" || savedValue === "attention") {
+        return savedValue;
+      }
+    } catch {
+      // Ignore storage access errors in restricted/private contexts.
+    }
+    return "all";
+  }
+
+  _saveFilter(filterValue) {
+    try {
+      window.localStorage?.setItem(this._storageKey(), filterValue);
+    } catch {
+      // Ignore storage access errors in restricted/private contexts.
+    }
+  }
+
+  _collectDeviceRecords() {
+    const hass = this._hass;
+    if (!hass?.devices) {
+      return [];
+    }
+
+    const excludedDevices = new Set(this._config.excluded_devices || []);
+    const excludedAreas = new Set(this._config.excluded_areas || []);
+    const excludedLabels = new Set(this._config.excluded_labels || []);
+    const targetAreaId = this._config.area_id || null;
+    const lowThreshold = Number(this._config.low_battery_threshold ?? 20);
+
+    const devices = hass.devices || {};
+    const getDeviceChain = (startDeviceId) => {
+      const chain = [];
+      const seen = new Set();
+      let currentId = startDeviceId || null;
+      let depth = 0;
+      while (currentId && !seen.has(currentId) && depth < 6) {
+        seen.add(currentId);
+        const dev = devices[currentId];
+        if (!dev) {
+          break;
+        }
+        chain.push(dev);
+        currentId = dev.parent_device_id || null;
+        depth += 1;
+      }
+      return chain;
+    };
+    const resolveDeviceArea = (deviceId) => {
+      for (const dev of getDeviceChain(deviceId)) {
+        if (dev.area_id) {
+          return dev.area_id;
+        }
+      }
+      return null;
+    };
+    const resolveEffectiveDeviceId = (deviceId) => {
+      const dev = devices[deviceId];
+      if (!dev?.parent_device_id) {
+        return deviceId;
+      }
+      const parentArea = resolveDeviceArea(dev.parent_device_id);
+      if (!dev.area_id || dev.area_id === parentArea) {
+        return resolveEffectiveDeviceId(dev.parent_device_id);
+      }
+      return deviceId;
+    };
+
+    // Index active non-hidden entities by effective parent device_id once for O(N) performance.
+    const entitiesByDevice = new Map();
+    for (const [entityId, entityEntry] of Object.entries(hass.entities || {})) {
+      const rawDeviceId = entityEntry?.device_id;
+      if (!rawDeviceId) {
+        continue;
+      }
+      if (entityEntry.hidden === true || entityEntry.hidden_by != null || entityEntry.disabled_by != null) {
+        continue;
+      }
+      if (!hass.states?.[entityId]) {
+        continue;
+      }
+      const effectiveDeviceId = resolveEffectiveDeviceId(rawDeviceId);
+      if (!entitiesByDevice.has(effectiveDeviceId)) {
+        entitiesByDevice.set(effectiveDeviceId, []);
+      }
+      entitiesByDevice.get(effectiveDeviceId).push({ entityId, entityEntry, stateObj: hass.states[entityId] });
+    }
+
+    const records = [];
+    for (const deviceEntry of Object.values(devices)) {
+      if (!deviceEntry) {
+        continue;
+      }
+      // Collapse child/sub-devices into their parent unless explicitly placed in a different area.
+      if (deviceEntry.parent_device_id) {
+        const parentArea = resolveDeviceArea(deviceEntry.parent_device_id);
+        if (!deviceEntry.area_id || deviceEntry.area_id === parentArea) {
+          continue;
+        }
+      }
+      const chain = getDeviceChain(deviceEntry.id);
+      if (chain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
+        continue;
+      }
+      if (excludedLabels.size > 0) {
+        const inheritedLabels = chain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : []));
+        if (inheritedLabels.some((labelId) => excludedLabels.has(labelId))) {
+          continue;
+        }
+      }
+
+      const deviceAreaId = resolveDeviceArea(deviceEntry.id);
+      if (targetAreaId) {
+        if (deviceAreaId !== targetAreaId) {
+          continue;
+        }
+      } else {
+        if (deviceAreaId && excludedAreas.has(deviceAreaId)) {
+          continue;
+        }
+        if (!deviceAreaId && !this._config.show_unassigned) {
+          continue;
+        }
+      }
+
+      const deviceEntities = entitiesByDevice.get(deviceEntry.id) || [];
+      if (deviceEntities.length === 0) {
+        continue;
+      }
+
+      let batteryPercentage = null;
+      let batteryText = null;
+      let isLowBattery = false;
+      let hasBattery = false;
+      let hasPendingUpdate = false;
+      let isOffline = false;
+      let hasUnavailable = false;
+      const domainSet = new Set();
+
+      for (const { entityId, stateObj } of deviceEntities) {
+        const domain = entityId.split(".")[0];
+        domainSet.add(domain);
+        const stateValue = stateObj?.state;
+        const deviceClass = stateObj?.attributes?.device_class;
+        const lowerId = entityId.toLowerCase();
+
+        if (stateValue === "unavailable") {
+          hasUnavailable = true;
+        }
+
+        if (domain === "sensor" && deviceClass === "battery") {
+          hasBattery = true;
+          const parsedNumber = Number(stateValue);
+          if (!Number.isNaN(parsedNumber)) {
+            batteryPercentage = Math.round(parsedNumber);
+            batteryText = `${batteryPercentage}%`;
+            if (parsedNumber <= lowThreshold) {
+              isLowBattery = true;
+            }
+          }
+        } else if (domain === "binary_sensor" && deviceClass === "battery") {
+          hasBattery = true;
+          if (stateValue === "on") {
+            isLowBattery = true;
+          }
+        }
+
+        if (domain === "update" && stateValue === "on") {
+          hasPendingUpdate = true;
+        }
+
+        if (
+          (domain === "binary_sensor" &&
+            (deviceClass === "connectivity" || lowerId.endsWith("_online")) &&
+            stateValue === "off") ||
+          (domain === "sensor" &&
+            lowerId.endsWith("_node_status") &&
+            (stateValue === "dead" || stateValue === "unavailable"))
+        ) {
+          isOffline = true;
+        }
+      }
+
+      let icon = "mdi:devices";
+      for (const [domain, domainIcon] of DOMAIN_ICON_PRIORITY) {
+        if (domainSet.has(domain)) {
+          icon = domainIcon;
+          break;
+        }
+      }
+
+      const displayName = deviceEntry.name_by_user || deviceEntry.name || deviceEntry.id;
+      const subtitleParts = [];
+      if (this._config.show_manufacturer) {
+        const modelText = deviceEntry.model || deviceEntry.manufacturer || "";
+        if (modelText && modelText.toLowerCase() !== displayName.toLowerCase()) {
+          subtitleParts.push(modelText);
+        }
+      }
+
+      const needsAttention = isLowBattery || hasPendingUpdate || isOffline || hasUnavailable;
+
+      records.push({
+        id: deviceEntry.id,
+        name: displayName,
+        subtitle: subtitleParts.join(" · "),
+        areaId: deviceAreaId,
+        areaName: deviceAreaId ? hass.areas?.[deviceAreaId]?.name || "" : "",
+        icon,
+        hasBattery,
+        batteryPercentage,
+        batteryText,
+        isLowBattery,
+        hasPendingUpdate,
+        isOffline,
+        hasUnavailable,
+        needsAttention,
+      });
+    }
+
+    return records.sort((deviceA, deviceB) => {
+      if (deviceA.needsAttention !== deviceB.needsAttention) {
+        return deviceA.needsAttention ? -1 : 1;
+      }
+      return deviceA.name.localeCompare(deviceB.name);
+    });
+  }
+
+  _computeRenderSignature() {
+    const language = resolveLanguage(this._config, this._hass);
+    const records = this._collectDeviceRecords();
+    const compactDigest = records
+      .map(
+        (record) =>
+          `${record.id}:${record.batteryText || ""}:${record.isLowBattery ? 1 : 0}:${record.hasPendingUpdate ? 1 : 0}:${record.isOffline ? 1 : 0}:${record.hasUnavailable ? 1 : 0}`
+      )
+      .join("|");
+    return `${language}#${this._activeFilter}#${this._searchOpen ? 1 : 0}#${this._searchQuery}#${compactDigest}`;
+  }
+
+  _groupRecordsByArea(records, language) {
+    if (this._config.area_id) {
+      return [{ groupTitle: null, areaId: this._config.area_id, items: records }];
+    }
+
+    // Preserve Home Assistant's native Floor -> Area registry order.
+    const areas = Object.values(this._hass?.areas || {});
+    const floors = Object.values(this._hass?.floors || {});
+    const orderedAreaIds = [];
+    const seenAreaIds = new Set();
+
+    for (const floorEntry of floors) {
+      for (const areaEntry of areas) {
+        if (areaEntry.floor_id === floorEntry.floor_id && !seenAreaIds.has(areaEntry.area_id)) {
+          orderedAreaIds.push(areaEntry.area_id);
+          seenAreaIds.add(areaEntry.area_id);
+        }
+      }
+    }
+    for (const areaEntry of areas) {
+      if (!seenAreaIds.has(areaEntry.area_id)) {
+        orderedAreaIds.push(areaEntry.area_id);
+        seenAreaIds.add(areaEntry.area_id);
+      }
+    }
+
+    const byArea = new Map();
+    const unassigned = [];
+    for (const record of records) {
+      if (record.areaId && this._hass?.areas?.[record.areaId]) {
+        if (!byArea.has(record.areaId)) {
+          byArea.set(record.areaId, []);
+        }
+        byArea.get(record.areaId).push(record);
+      } else {
+        unassigned.push(record);
+      }
+    }
+
+    const groups = [];
+    for (const areaId of orderedAreaIds) {
+      const items = byArea.get(areaId);
+      if (items && items.length > 0) {
+        const areaObj = this._hass.areas[areaId];
+        groups.push({
+          groupTitle: areaObj.name,
+          groupIcon: areaObj.icon || "mdi:home-outline",
+          areaId,
+          items,
+        });
+      }
+    }
+    if (unassigned.length > 0) {
+      groups.push({
+        groupTitle: translate("section.unassigned", language),
+        groupIcon: "mdi:home-group",
+        areaId: null,
+        items: unassigned,
+      });
+    }
+
+    return groups;
+  }
+
+  _renderDeviceRow(record, language) {
+    const badgesHtml = [];
+
+    if (record.isOffline || record.hasUnavailable) {
+      const label = record.isOffline
+        ? translate("status.offline", language)
+        : translate("status.unavailable", language);
+      badgesHtml.push(
+        `<span class="pill pill-warning"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${escapeHtml(label)}</span>`
+      );
+    }
+
+    if (record.hasPendingUpdate) {
+      badgesHtml.push(
+        `<span class="pill pill-info"><ha-icon icon="mdi:update"></ha-icon>${escapeHtml(translate("status.update_available", language))}</span>`
+      );
+    }
+
+    if (record.hasBattery) {
+      const batteryIcon = getBatteryIcon(record.batteryPercentage, record.isLowBattery);
+      const batteryLabel = record.batteryText || translate("status.low_battery", language);
+      const pillClass = record.isLowBattery ? "pill pill-danger" : "pill pill-neutral";
+      badgesHtml.push(
+        `<span class="${pillClass}"><ha-icon icon="${batteryIcon}"></ha-icon>${escapeHtml(batteryLabel)}</span>`
+      );
+    }
+
+    const rowClass = record.needsAttention ? "device-row attention" : "device-row";
+    const iconClass = record.needsAttention ? "device-icon attention" : "device-icon";
+    const subtitleHtml = record.subtitle
+      ? `<div class="device-subtitle">${escapeHtml(record.subtitle)}</div>`
+      : "";
+
+    return `
+      <button
+        type="button"
+        class="${rowClass}"
+        data-device-id="${escapeHtml(record.id)}"
+        aria-label="${escapeHtml(record.name)}"
+      >
+        <div class="${iconClass}">
+          <ha-icon icon="${escapeHtml(record.icon)}"></ha-icon>
+        </div>
+        <div class="device-meta">
+          <div class="device-name">${escapeHtml(record.name)}</div>
+          ${subtitleHtml}
+        </div>
+        <div class="device-badges">
+          ${badgesHtml.join("")}
+          <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
+        </div>
+      </button>
+    `;
+  }
+
+  _buildResultsHtml(allRecords, language) {
+    const normalizedQuery = this._searchQuery.trim().toLowerCase();
+    const filteredRecords = allRecords.filter((record) => {
+      if (this._activeFilter === "battery" && !record.hasBattery) {
+        return false;
+      }
+      if (this._activeFilter === "attention" && !record.needsAttention) {
+        return false;
+      }
+      if (!normalizedQuery) {
+        return true;
+      }
+      return (
+        record.name.toLowerCase().includes(normalizedQuery) ||
+        (record.subtitle || "").toLowerCase().includes(normalizedQuery) ||
+        (record.areaName || "").toLowerCase().includes(normalizedQuery)
+      );
+    });
+
+    if (allRecords.length === 0) {
+      return `<div class="empty-state">${escapeHtml(translate("empty.no_devices", language))}</div>`;
+    }
+    if (filteredRecords.length === 0) {
+      return `<div class="empty-state">${escapeHtml(translate("empty.no_matches", language))}</div>`;
+    }
+    const groups = this._groupRecordsByArea(filteredRecords, language);
+    return groups
+      .map((group) => {
+        const groupHeader = group.groupTitle
+          ? `<div class="group-header"><ha-icon icon="${escapeHtml(group.groupIcon || "mdi:home-outline")}"></ha-icon><span>${escapeHtml(group.groupTitle)}</span></div>`
+          : "";
+        const rowsHtml = group.items
+          .map((record) => this._renderDeviceRow(record, language))
+          .join("");
+        return `<div class="device-group">${groupHeader}<div class="device-list">${rowsHtml}</div></div>`;
+      })
+      .join("");
+  }
+
+  _bindResultEvents() {
+    if (!this.shadowRoot) {
+      return;
+    }
+    this.shadowRoot.querySelectorAll(".device-row").forEach((rowElement) => {
+      rowElement.addEventListener("click", () => {
+        const deviceId = rowElement.getAttribute("data-device-id");
+        if (deviceId) {
+          navigateToPath(`/config/devices/device/${deviceId}`);
+        }
+      });
+    });
+  }
+
+  _renderResultsOnly() {
+    const container = this.shadowRoot?.querySelector(".results-container");
+    if (!container) {
+      return;
+    }
+    const language = resolveLanguage(this._config, this._hass);
+    const allRecords = this._collectDeviceRecords();
+    container.innerHTML = this._buildResultsHtml(allRecords, language);
+    this._bindResultEvents();
+  }
+
+  _render() {
+    if (!this.shadowRoot) {
+      return;
+    }
+
+    const prevFilterScrollLeft = this.shadowRoot.querySelector(".filter-bar")?.scrollLeft || 0;
+    const previousInput = this.shadowRoot.getElementById("search-input");
+    const wasSearchFocused = Boolean(previousInput && this.shadowRoot.activeElement === previousInput);
+    const selectionStart = previousInput?.selectionStart ?? null;
+    const selectionEnd = previousInput?.selectionEnd ?? null;
+
+    const language = resolveLanguage(this._config, this._hass);
+    const allRecords = this._collectDeviceRecords();
+    const batteryCount = allRecords.filter((record) => record.hasBattery).length;
+    const attentionCount = allRecords.filter((record) => record.needsAttention).length;
+
+    const showFilters = this._config.show_filters !== false && allRecords.length > 3;
+    const titleText = this._config.title || "";
+    const bodyHtml = this._buildResultsHtml(allRecords, language);
+
+    const filterBarHtml = showFilters
+      ? `
+        <div class="toolbar-row">
+          <div class="filter-bar" role="tablist">
+            <button type="button" class="filter-chip ${this._activeFilter === "all" ? "active" : ""}" data-filter="all">
+              ${escapeHtml(translate("filter.all", language))} <span class="chip-count">${allRecords.length}</span>
+            </button>
+            ${
+              batteryCount > 0
+                ? `<button type="button" class="filter-chip ${this._activeFilter === "battery" ? "active" : ""}" data-filter="battery">
+                    ${escapeHtml(translate("filter.battery", language))} <span class="chip-count">${batteryCount}</span>
+                  </button>`
+                : ""
+            }
+            ${
+              attentionCount > 0
+                ? `<button type="button" class="filter-chip ${this._activeFilter === "attention" ? "active" : ""}" data-filter="attention">
+                    ${escapeHtml(translate("filter.attention", language))} <span class="chip-count chip-alert">${attentionCount}</span>
+                  </button>`
+                : ""
+            }
+          </div>
+          <button
+            type="button"
+            class="search-toggle ${this._searchOpen || this._searchQuery ? "active" : ""}"
+            id="toggle-search"
+            aria-label="${escapeHtml(translate("search.toggle", language))}"
+          >
+            <ha-icon icon="mdi:magnify"></ha-icon>
+          </button>
+        </div>
+        ${
+          this._searchOpen
+            ? `
+              <div class="search-bar">
+                <ha-icon icon="mdi:magnify"></ha-icon>
+                <input
+                  type="search"
+                  class="search-input"
+                  id="search-input"
+                  value="${escapeHtml(this._searchQuery)}"
+                  placeholder="${escapeHtml(translate("search.placeholder", language))}"
+                />
+                <button type="button" class="search-clear" id="clear-search" aria-label="${escapeHtml(translate("search.clear", language))}">
+                  <ha-icon icon="mdi:close"></ha-icon>
+                </button>
+              </div>
+            `
+            : ""
+        }
+      `
+      : "";
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+          container-type: inline-size;
+          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+        }
+        .wrapper {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+        .card-title {
+          font-size: 16px;
+          font-weight: 500;
+          color: var(--primary-text-color);
+          padding: 0 2px;
+        }
+        .toolbar-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .filter-bar {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          flex: 1;
+          min-width: 0;
+          padding-bottom: 2px;
+        }
+        .filter-bar::-webkit-scrollbar {
+          display: none;
+        }
+        .filter-bar.has-more-right {
+          -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+          mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+        }
+        .filter-bar.has-more-left {
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+        }
+        .filter-bar.has-more-left.has-more-right {
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
+        }
+        .search-toggle {
+          appearance: none;
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--secondary-text-color);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .search-toggle.active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+          color: var(--primary-color, #03a9f4);
+        }
+        .search-toggle ha-icon {
+          --mdc-icon-size: 18px;
+        }
+        .search-bar {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 4px 10px 4px 12px;
+          border-radius: 14px;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+        }
+        .search-bar ha-icon {
+          --mdc-icon-size: 18px;
+          color: var(--secondary-text-color);
+          flex-shrink: 0;
+        }
+        .search-input {
+          flex: 1;
+          min-width: 0;
+          border: none;
+          background: transparent;
+          color: var(--primary-text-color);
+          font-family: inherit;
+          font-size: 14px;
+          padding: 7px 0;
+          outline: none;
+        }
+        .search-clear {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          padding: 4px;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .filter-chip {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--secondary-text-color);
+          border-radius: 999px;
+          padding: 6px 12px;
+          font-family: inherit;
+          font-size: 12.5px;
+          font-weight: 500;
+          white-space: nowrap;
+          flex-shrink: 0;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+        }
+        .filter-chip.active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+          color: var(--primary-color, #03a9f4);
+          font-weight: 600;
+        }
+        .chip-count {
+          font-size: 11px;
+          font-weight: 700;
+          opacity: 0.85;
+          font-variant-numeric: tabular-nums;
+        }
+        .chip-alert {
+          color: var(--warning-color, #ff9800);
+          font-weight: 700;
+          opacity: 1;
+        }
+        .results-container {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+        .device-group {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .group-header {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 20px;
+          letter-spacing: 0.1px;
+          color: var(--secondary-text-color);
+          padding: 4px 2px 2px;
+          --mdc-icon-size: 18px;
+        }
+        .group-header ha-icon {
+          flex-shrink: 0;
+          color: var(--secondary-text-color);
+        }
+        .device-list {
+          display: grid;
+          grid-template-columns: 1fr;
+          gap: 10px;
+        }
+        @container (min-width: 600px) {
+          .device-list {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        @container (min-width: 980px) {
+          .device-list {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+        }
+        .device-row {
+          appearance: none;
+          box-sizing: border-box;
+          width: 100%;
+          text-align: left;
+          font-family: inherit;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: ${this._config.compact ? "8px 10px" : "10px 12px"};
+          border-radius: var(--ha-card-border-radius, 14px);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
+          cursor: pointer;
+          color: var(--primary-text-color);
+          -webkit-tap-highlight-color: transparent;
+          transition: transform 100ms ease, border-color 140ms ease, background-color 140ms ease;
+        }
+        .device-row.attention {
+          border-color: rgba(255, 152, 0, 0.36);
+          background:
+            linear-gradient(135deg, rgba(255, 152, 0, 0.08), transparent 58%),
+            var(--ha-card-background, var(--card-background-color));
+        }
+        .device-row:active {
+          transform: scale(0.985);
+        }
+        .device-row:hover,
+        .device-row:focus-visible {
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.4);
+          outline: none;
+        }
+        .device-icon {
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 20px;
+        }
+        .device-icon.attention {
+          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.16);
+          color: var(--warning-color, #ff9800);
+        }
+        .device-meta {
+          flex: 1 1 auto;
+          min-width: 0;
+        }
+        .device-name {
+          font-size: 14px;
+          font-weight: 500;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .device-subtitle {
+          font-size: 12px;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          margin-top: 1px;
+        }
+        .device-badges {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+        .pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          padding: 3px 8px;
+          border-radius: 999px;
+          font-size: 12px;
+          font-weight: 500;
+          --mdc-icon-size: 14px;
+        }
+        .pill-neutral {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.09);
+          color: var(--secondary-text-color);
+        }
+        .pill-danger {
+          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.16);
+          color: var(--error-color, #f44336);
+        }
+        .pill-warning {
+          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.16);
+          color: var(--warning-color, #ff9800);
+        }
+        .pill-info {
+          background: rgba(var(--rgb-info-color, 3, 169, 244), 0.16);
+          color: var(--info-color, #03a9f4);
+        }
+        .chevron {
+          color: var(--secondary-text-color);
+          opacity: 0.55;
+          --mdc-icon-size: 18px;
+        }
+        .empty-state {
+          text-align: center;
+          padding: 28px 16px;
+          border-radius: var(--ha-card-border-radius, 14px);
+          border: 1px dashed var(--divider-color, rgba(127, 127, 127, 0.28));
+          font-size: 14px;
+          color: var(--secondary-text-color);
+        }
+      </style>
+      <div class="wrapper">
+        ${titleText ? `<div class="card-title">${escapeHtml(titleText)}</div>` : ""}
+        ${filterBarHtml}
+        <div class="results-container">${bodyHtml}</div>
+      </div>
+    `;
+
+    const filterBarEl = this.shadowRoot.querySelector(".filter-bar");
+    if (filterBarEl) {
+      if (prevFilterScrollLeft > 0) {
+        filterBarEl.scrollLeft = prevFilterScrollLeft;
+      }
+      const syncOverflowFade = () => {
+        const hasMoreLeft = filterBarEl.scrollLeft > 4;
+        const hasMoreRight =
+          filterBarEl.scrollLeft + filterBarEl.clientWidth < filterBarEl.scrollWidth - 4;
+        filterBarEl.classList.toggle("has-more-left", hasMoreLeft);
+        filterBarEl.classList.toggle("has-more-right", hasMoreRight);
+      };
+      filterBarEl.addEventListener("scroll", syncOverflowFade, { passive: true });
+      if (typeof ResizeObserver === "function") {
+        new ResizeObserver(syncOverflowFade).observe(filterBarEl);
+      }
+      window.requestAnimationFrame(() => {
+        if (prevFilterScrollLeft > 0) {
+          filterBarEl.scrollLeft = prevFilterScrollLeft;
+        }
+        syncOverflowFade();
+      });
+    }
+
+    this.shadowRoot.querySelectorAll(".filter-chip").forEach((chipElement) => {
+      chipElement.addEventListener("click", () => {
+        const nextFilter = chipElement.getAttribute("data-filter") || "all";
+        this._activeFilter = nextFilter;
+        this._saveFilter(nextFilter);
+        this._lastRenderSignature = this._computeRenderSignature();
+        this._render();
+      });
+    });
+
+    const searchToggleBtn = this.shadowRoot.getElementById("toggle-search");
+    if (searchToggleBtn) {
+      searchToggleBtn.addEventListener("click", () => {
+        this._searchOpen = !this._searchOpen;
+        if (!this._searchOpen) {
+          this._searchQuery = "";
+        }
+        this._lastRenderSignature = "";
+        this._render();
+        if (this._searchOpen) {
+          this.shadowRoot.getElementById("search-input")?.focus();
+        }
+      });
+    }
+
+    const searchInput = this.shadowRoot.getElementById("search-input");
+    if (searchInput) {
+      if (wasSearchFocused) {
+        searchInput.focus();
+        if (selectionStart !== null && selectionEnd !== null) {
+          try {
+            searchInput.setSelectionRange(selectionStart, selectionEnd);
+          } catch {
+            // Ignore selection errors on unsupported input types.
+          }
+        }
+      }
+      searchInput.addEventListener("input", () => {
+        this._searchQuery = searchInput.value || "";
+        this._lastRenderSignature = this._computeRenderSignature();
+        this._renderResultsOnly();
+      });
+      searchInput.addEventListener("keydown", (keyEvent) => {
+        if (keyEvent.key === "Escape") {
+          this._searchQuery = "";
+          this._searchOpen = false;
+          this._lastRenderSignature = "";
+          this._render();
+        }
+      });
+    }
+
+    const clearSearchBtn = this.shadowRoot.getElementById("clear-search");
+    if (clearSearchBtn) {
+      clearSearchBtn.addEventListener("click", () => {
+        if (this._searchQuery) {
+          this._searchQuery = "";
+          const inputEl = this.shadowRoot.getElementById("search-input");
+          if (inputEl) {
+            inputEl.value = "";
+            inputEl.focus();
+          }
+          this._lastRenderSignature = this._computeRenderSignature();
+          this._renderResultsOnly();
+        } else {
+          this._searchOpen = false;
+          this._lastRenderSignature = "";
+          this._render();
+        }
+      });
+    }
+
+    this._bindResultEvents();
+  }
+}
+
+if (!customElements.get("mj-devices-card")) {
+  customElements.define("mj-devices-card", MjDevicesCard);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === "mj-devices-card")) {
+  window.customCards.push({
+    type: "mj-devices-card",
+    name: "MJ Devices card",
+    description:
+      "Human-friendly native-look device list with battery, update, and health indicators, GUI editor, and localStorage filter persistence.",
+    preview: true,
+  });
+}

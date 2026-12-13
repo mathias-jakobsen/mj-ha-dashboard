@@ -1,0 +1,2264 @@
+/**
+ * MJ Quick Launcher Card (v11)
+ * Native Home Assistant frameless quick-action pills and dynamic live launcher grid
+ * inspired by Bubble Quick Launcher, rendered 100% with Home Assistant's native visual tokens.
+ *
+ * Features:
+ * - Two native layouts:
+ *   - "pills": Frameless floating pill chips directly on the dashboard canvas (ideal for rooms & vehicle commands).
+ *   - "grid": Compact responsive launcher tiles with icon badge, title, live subtitle, and active tint (ideal for Home Zone 1).
+ * - Short-tap and 520 ms long-press (hold) actions with scroll cancellation and native haptic feedback.
+ * - Live dynamic tile kinds (active_lights, active_media, energy_price, covers, heating, cameras,
+ *   vehicles_attention, vehicle_preheat, calendar, alerts) that appear and disappear reactively in real time.
+ * - Strictly respects Home Assistant hidden/disabled entity & device registry states.
+ * - Native getConfigForm(), getStubConfig(), getGridOptions(), and en / da i18n.
+ */
+
+const TRANSLATIONS = {
+  en: {
+    "card.name": "MJ Quick launcher",
+    "card.description": "Native-look frameless quick launcher pills and dynamic live status grid.",
+    "empty.no_items": "No quick actions configured",
+    "editor.title": "Title (optional)",
+    "editor.layout": "Layout",
+    "editor.card_surface": "Wrap in card background",
+    "editor.wrap_on_desktop": "Wrap pills on wider screens",
+    "live.active_lights": "Lights",
+    "live.lights_on_count": "{count} on",
+    "live.all_lights_off": "All off",
+    "live.playing_now": "Media",
+    "live.media_active_count": "{count} active",
+    "live.media_playing": "Playing",
+    "live.media_paused": "Paused",
+    "live.media_on": "On",
+    "live.energy_price": "Electricity",
+    "live.cheap_now": "Cheap now",
+    "live.lowest_at": "Lowest {time}",
+    "live.blinds": "Blinds",
+    "live.blinds_count": "{count} blinds",
+    "live.blinds_open_count": "{count} open",
+    "live.blinds_all_closed": "All closed",
+    "live.heating": "Heating",
+    "live.heating_rooms_count": "{count} active",
+    "live.cameras": "Cameras",
+    "live.cameras_count": "{count} live",
+    "live.camera_activity": "Activity detected",
+    "live.vehicle_charging": "Charging",
+    "live.vehicle_climate_on": "Climate on",
+    "live.vehicle_unlocked": "Unlocked",
+    "live.vehicle_open": "Open",
+    "live.vehicle_eta": "ETA {time}",
+    "live.vehicle_eta_distance": "ETA {time} · {distance}",
+    "live.vehicle_plug_in": "{level}% · Plug in",
+    "live.vehicle_plug_in_cheap": "{level}% · Cheap power",
+    "live.vehicles_attention_count": "{count} vehicles",
+    "live.preheat_vehicle": "Preheat vehicle",
+    "live.preheat_outside": "{temp} outside",
+    "live.preheat_before_event": "{temp} · Before {time}",
+    "live.calendar": "Calendar",
+    "live.calendar_now": "Now",
+    "live.calendar_tomorrow": "Tomorrow {time}",
+    "live.alert": "Alert",
+    "live.alerts_count": "{count} active",
+    "live.perimeter": "Doors & safety",
+    "live.perimeter_clear": "All closed",
+    "live.perimeter_open": "{count} open",
+    "live.presence": "Indoor activity",
+    "live.presence_quiet": "Quiet",
+    "live.presence_active": "{count} active",
+    "live.indoor_air": "Indoor air",
+    "live.high_humidity": "{value}% humidity",
+    "live.high_pm25": "PM2.5 {value}",
+    "live.high_co2": "CO2 {value} ppm",
+    "live.high_aqi": "AQI {value}",
+    "live.appliances": "Appliances",
+    "live.appliances_active_count": "{count} active",
+    "live.appliance_running": "Running",
+    "live.appliance_cleaning": "Cleaning",
+    "live.appliance_mowing": "Mowing",
+    "live.appliance_returning": "Returning",
+    "live.system": "System",
+    "live.low_battery": "Low battery",
+    "live.low_battery_single": "{level}% left",
+    "live.low_battery_multi": "{count} low · {level}%",
+    "live.updates": "Updates",
+    "live.updates_ready": "{count} ready",
+    "live.unavailable": "Unavailable",
+    "live.unavailable_count": "{count} offline",
+    "live.backup_issue": "Backup",
+    "live.backup_error": "Check backup",
+    "live.system_attention_count": "{count} need attention",
+    "toast.action_sent": "Sent: {name}",
+    "toast.preheat_sent": "Preheat sent to {name}",
+    "toast.turned_on": "Started: {name}",
+    "toast.turned_off": "Stopped: {name}",
+  },
+  da: {
+    "card.name": "MJ Hurtigstarter",
+    "card.description": "Rammeløse hurtigknapper og dynamisk live-statusgrid i native stil.",
+    "empty.no_items": "Ingen hurtighandlinger konfigureret",
+    "editor.title": "Titel (valgfrit)",
+    "editor.layout": "Layout",
+    "editor.card_surface": "Vis kortbaggrund omkring række",
+    "editor.wrap_on_desktop": "Ombryd knapper på bredere skærme",
+    "live.active_lights": "Lys",
+    "live.lights_on_count": "{count} tændt",
+    "live.all_lights_off": "Alt slukket",
+    "live.playing_now": "Medier",
+    "live.media_active_count": "{count} aktive",
+    "live.media_playing": "Afspiller",
+    "live.media_paused": "Sat på pause",
+    "live.media_on": "Tændt",
+    "live.energy_price": "Elpris",
+    "live.cheap_now": "Billig nu",
+    "live.lowest_at": "Billigst {time}",
+    "live.blinds": "Gardiner",
+    "live.blinds_count": "{count} gardiner",
+    "live.blinds_open_count": "{count} åbne",
+    "live.blinds_all_closed": "Alle lukket",
+    "live.heating": "Varme",
+    "live.heating_rooms_count": "{count} aktive",
+    "live.cameras": "Kameraer",
+    "live.cameras_count": "{count} live",
+    "live.camera_activity": "Aktivitet registreret",
+    "live.vehicle_charging": "Lader",
+    "live.vehicle_climate_on": "Klima tændt",
+    "live.vehicle_unlocked": "Ulåst",
+    "live.vehicle_open": "Åben",
+    "live.vehicle_eta": "Ankomst {time}",
+    "live.vehicle_eta_distance": "Ankomst {time} · {distance}",
+    "live.vehicle_plug_in": "{level}% · Tilslut oplader",
+    "live.vehicle_plug_in_cheap": "{level}% · Billig strøm",
+    "live.vehicles_attention_count": "{count} biler",
+    "live.preheat_vehicle": "Forvarm bil",
+    "live.preheat_outside": "{temp} ude",
+    "live.preheat_before_event": "{temp} · Før {time}",
+    "live.calendar": "Kalender",
+    "live.calendar_now": "Nu",
+    "live.calendar_tomorrow": "I morgen {time}",
+    "live.alert": "Advarsel",
+    "live.alerts_count": "{count} aktive",
+    "live.perimeter": "Døre & sikkerhed",
+    "live.perimeter_clear": "Alt lukket",
+    "live.perimeter_open": "{count} åbne",
+    "live.presence": "Indendørs aktivitet",
+    "live.presence_quiet": "Stille",
+    "live.presence_active": "{count} aktive",
+    "live.indoor_air": "Indeklima",
+    "live.high_humidity": "{value}% fugt",
+    "live.high_pm25": "PM2.5 {value}",
+    "live.high_co2": "CO2 {value} ppm",
+    "live.high_aqi": "AQI {value}",
+    "live.appliances": "Apparater",
+    "live.appliances_active_count": "{count} aktive",
+    "live.appliance_running": "Aktiv",
+    "live.appliance_cleaning": "Rengør",
+    "live.appliance_mowing": "Klipper",
+    "live.appliance_returning": "Kører hjem",
+    "live.system": "System",
+    "live.low_battery": "Lavt batteri",
+    "live.low_battery_single": "{level}% tilbage",
+    "live.low_battery_multi": "{count} lave · {level}%",
+    "live.updates": "Opdateringer",
+    "live.updates_ready": "{count} klar",
+    "live.unavailable": "Utilgængelige",
+    "live.unavailable_count": "{count} offline",
+    "live.backup_issue": "Backup",
+    "live.backup_error": "Tjek backup",
+    "live.system_attention_count": "{count} kræver fokus",
+    "toast.action_sent": "Sendt: {name}",
+    "toast.preheat_sent": "Forvarmning sendt til {name}",
+    "toast.turned_on": "Startet: {name}",
+    "toast.turned_off": "Stoppet: {name}",
+  },
+};
+
+const ACCENT_STYLES = {
+  neutral: {
+    iconBg: "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1)",
+    activeBg: "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.14)",
+    activeBorder: "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.3)",
+    fg: "var(--secondary-text-color)",
+  },
+  primary: {
+    iconBg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.14)",
+    activeBg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.16)",
+    activeBorder: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.42)",
+    fg: "var(--primary-color, #03a9f4)",
+  },
+  amber: {
+    iconBg: "rgba(var(--rgb-state-light-color, 255, 193, 7), 0.18)",
+    activeBg: "rgba(var(--rgb-state-light-color, 255, 193, 7), 0.16)",
+    activeBorder: "rgba(var(--rgb-state-light-color, 255, 193, 7), 0.42)",
+    fg: "var(--state-light-active-color, #ffc107)",
+  },
+  green: {
+    iconBg: "rgba(var(--rgb-success-color, 76, 175, 80), 0.16)",
+    activeBg: "rgba(var(--rgb-success-color, 76, 175, 80), 0.16)",
+    activeBorder: "rgba(var(--rgb-success-color, 76, 175, 80), 0.42)",
+    fg: "var(--success-color, #4caf50)",
+  },
+  red: {
+    iconBg: "rgba(var(--rgb-error-color, 244, 67, 54), 0.16)",
+    activeBg: "rgba(var(--rgb-error-color, 244, 67, 54), 0.16)",
+    activeBorder: "rgba(var(--rgb-error-color, 244, 67, 54), 0.42)",
+    fg: "var(--error-color, #f44336)",
+  },
+  orange: {
+    iconBg: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.16)",
+    activeBg: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.16)",
+    activeBorder: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.42)",
+    fg: "var(--warning-color, #ff9800)",
+  },
+  blue: {
+    iconBg: "rgba(var(--rgb-info-color, 3, 169, 244), 0.16)",
+    activeBg: "rgba(var(--rgb-info-color, 3, 169, 244), 0.16)",
+    activeBorder: "rgba(var(--rgb-info-color, 3, 169, 244), 0.42)",
+    fg: "var(--info-color, #03a9f4)",
+  },
+  purple: {
+    iconBg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.16)",
+    activeBg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.16)",
+    activeBorder: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.42)",
+    fg: "var(--purple-color, #ab47bc)",
+  },
+  indigo: {
+    iconBg: "rgba(63, 81, 181, 0.18)",
+    activeBg: "rgba(63, 81, 181, 0.16)",
+    activeBorder: "rgba(92, 107, 192, 0.42)",
+    fg: "#7986cb",
+  },
+  teal: {
+    iconBg: "rgba(38, 166, 154, 0.18)",
+    activeBg: "rgba(38, 166, 154, 0.16)",
+    activeBorder: "rgba(38, 166, 154, 0.45)",
+    fg: "#26a69a",
+  },
+};
+
+function resolveLanguage(config, hass) {
+  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
+  return String(rawLanguage).split("-")[0].toLowerCase();
+}
+
+function translate(translationKey, language = "en", parameters = {}) {
+  const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
+  let resolved = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
+  for (const [paramKey, paramValue] of Object.entries(parameters)) {
+    resolved = resolved.replace(new RegExp(`\\{${paramKey}\\}`, "g"), String(paramValue));
+  }
+  return resolved;
+}
+
+function escapeHtml(rawText) {
+  return String(rawText ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function triggerHaptic(hapticType = "light") {
+  try {
+    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
+  } catch {
+    // Ignore when haptic bridge is unavailable.
+  }
+}
+
+function defaultIconForDomain(domain) {
+  const domainIcons = {
+    scene: "mdi:palette-outline",
+    script: "mdi:play-circle-outline",
+    light: "mdi:lightbulb-outline",
+    switch: "mdi:toggle-switch-outline",
+    input_boolean: "mdi:toggle-switch-outline",
+    input_select: "mdi:form-select",
+    button: "mdi:gesture-tap-button",
+    climate: "mdi:thermostat",
+    cover: "mdi:blinds",
+    media_player: "mdi:speaker",
+    vacuum: "mdi:robot-vacuum",
+    camera: "mdi:cctv",
+    calendar: "mdi:calendar",
+  };
+  return domainIcons[domain] || "mdi:lightning-bolt-outline";
+}
+
+function getDeviceChainForId(hass, startDeviceId) {
+  const chain = [];
+  const seen = new Set();
+  let currentId = startDeviceId || null;
+  let depth = 0;
+  while (currentId && !seen.has(currentId) && depth < 6) {
+    seen.add(currentId);
+    const dev = hass?.devices?.[currentId];
+    if (!dev) break;
+    chain.push(dev);
+    currentId = dev.parent_device_id || null;
+    depth += 1;
+  }
+  return chain;
+}
+
+function resolveEntityAreaWithParents(hass, entityEntry) {
+  if (entityEntry?.area_id) {
+    return entityEntry.area_id;
+  }
+  const chain = getDeviceChainForId(hass, entityEntry?.device_id);
+  return chain.find((dev) => dev.area_id)?.area_id || null;
+}
+
+function isEntityVisible(hass, entityId, excludedSet) {
+  if (!entityId || excludedSet.has(entityId)) {
+    return false;
+  }
+  if (!hass?.states?.[entityId]) {
+    return false;
+  }
+  const entityEntry = hass?.entities?.[entityId];
+  if (entityEntry) {
+    if (
+      entityEntry.hidden === true ||
+      entityEntry.hidden_by != null ||
+      entityEntry.disabled_by != null
+    ) {
+      return false;
+    }
+    if (entityEntry.device_id) {
+      const chain = getDeviceChainForId(hass, entityEntry.device_id);
+      if (chain.some((dev) => dev.disabled_by != null)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function navigateToTarget(navigationPath) {
+  if (!navigationPath) {
+    return;
+  }
+  if (typeof window.__mjHomeSaveScroll === "function") {
+    window.__mjHomeSaveScroll();
+  }
+  if (navigationPath.startsWith("#")) {
+    if (window.location.hash !== navigationPath) {
+      window.location.hash = navigationPath;
+    }
+    window.dispatchEvent(
+      new CustomEvent("mj-open-popup", {
+        detail: { hash: navigationPath },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+    return;
+  }
+  let targetUrl = navigationPath;
+  if (!navigationPath.startsWith("/")) {
+    const pathSegments = window.location.pathname.split("/").filter(Boolean);
+    const dashboardPrefix = pathSegments.length > 0 ? `/${pathSegments[0]}` : "";
+    targetUrl = `${dashboardPrefix}/${navigationPath}`;
+  }
+  window.history.pushState(null, "", targetUrl);
+  window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+}
+
+function showHassToast(hostElement, message, duration = 3500) {
+  if (!message) {
+    return;
+  }
+  hostElement.dispatchEvent(
+    new CustomEvent("hass-notification", {
+      detail: { message, duration },
+      bubbles: true,
+      composed: true,
+    })
+  );
+}
+
+function isTimestampWithinMinutes(rawState, windowMinutes) {
+  if (!rawState || rawState === "unknown" || rawState === "unavailable") {
+    return false;
+  }
+  const parsedMs = new Date(rawState).getTime();
+  if (Number.isNaN(parsedMs)) {
+    return false;
+  }
+  const ageMs = Date.now() - parsedMs;
+  return ageMs >= 0 && ageMs < windowMinutes * 60 * 1000;
+}
+
+function openMoreInfo(hostElement, entityId) {
+  if (!entityId) {
+    return;
+  }
+  hostElement.dispatchEvent(
+    new CustomEvent("hass-more-info", {
+      detail: { entityId },
+      bubbles: true,
+      composed: true,
+    })
+  );
+}
+
+function formatPriceValue(rawState, unit) {
+  const numericValue = Number(rawState);
+  if (Number.isNaN(numericValue)) {
+    return String(rawState ?? "");
+  }
+  const formatted = numericValue.toFixed(2);
+  return unit ? `${formatted} ${unit}` : formatted;
+}
+
+function formatShortTime(isoDateString) {
+  if (!isoDateString) {
+    return "";
+  }
+  const parsed = new Date(isoDateString);
+  if (Number.isNaN(parsed.getTime())) {
+    return "";
+  }
+  const hours = String(parsed.getHours()).padStart(2, "0");
+  const minutes = String(parsed.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+class MjQuickLauncherCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._hass = null;
+    this._lastRenderSignature = "";
+    this._holdTimerId = null;
+    this._heightAnimTimerId = null;
+    this._prevItemKeys = new Set();
+  }
+
+  disconnectedCallback() {
+    if (this._holdTimerId !== null) {
+      window.clearTimeout(this._holdTimerId);
+      this._holdTimerId = null;
+    }
+    if (this._heightAnimTimerId !== null) {
+      window.clearTimeout(this._heightAnimTimerId);
+      this._heightAnimTimerId = null;
+    }
+    this.style.height = "";
+    this.style.transition = "";
+    this.style.overflow = "";
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "title", selector: { text: {} } },
+        {
+          name: "layout",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "pills", label: "Pills" },
+                { value: "grid", label: "Launcher grid" },
+              ],
+            },
+          },
+        },
+        { name: "card_surface", selector: { boolean: {} } },
+        { name: "wrap_on_desktop", selector: { boolean: {} } },
+      ],
+      computeLabel: (schema, localize) => {
+        const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return (
+          translate(`editor.${schema.name}`, language) ||
+          (typeof localize === "function" ? localize(schema.name) : schema.name)
+        );
+      },
+    };
+  }
+
+  static getStubConfig(hass, entities = []) {
+    const sampleEntity =
+      entities.find((entityId) => entityId.startsWith("scene.") || entityId.startsWith("script.")) ||
+      entities[0] ||
+      "";
+    return {
+      title: "",
+      layout: "pills",
+      card_surface: false,
+      wrap_on_desktop: true,
+      items: sampleEntity ? [{ entity: sampleEntity, color: "primary" }] : [],
+    };
+  }
+
+  setConfig(config) {
+    this._config = {
+      title: "",
+      layout: "pills",
+      card_surface: false,
+      wrap_on_desktop: true,
+      excluded_entities: [],
+      items: [],
+      ...(config || {}),
+    };
+    this._lastRenderSignature = "";
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._config) {
+      return;
+    }
+    const nextSignature = this._computeSignature();
+    if (nextSignature !== this._lastRenderSignature) {
+      this._lastRenderSignature = nextSignature;
+      this._render();
+    }
+  }
+
+  getCardSize() {
+    return this._config.layout === "grid" ? 2 : 1;
+  }
+
+  getGridOptions() {
+    if (this._config.layout === "grid") {
+      return {
+        columns: "full",
+        min_columns: 6,
+      };
+    }
+    return {
+      columns: 12,
+      min_columns: 6,
+    };
+  }
+
+  _resolveDynamicItem(rawItem, language, excludedSet) {
+    const hass = this._hass;
+    if (!hass?.states) {
+      return null;
+    }
+
+    const kind = rawItem.kind;
+
+    if (kind === "active_lights") {
+      const candidateIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      const activeIds = candidateIds.filter((entityId) => hass.states[entityId]?.state === "on");
+      if (activeIds.length === 0) {
+        if (!rawItem.always_show) {
+          return null;
+        }
+        return {
+          name: rawItem.name || translate("live.active_lights", language),
+          subtitle: translate("live.all_lights_off", language),
+          icon: "mdi:lightbulb-outline",
+          color: "neutral",
+          isActive: false,
+          tapAction: {
+            type: "navigate",
+            navigationPath: rawItem.inactive_navigation_path || "lights",
+          },
+          holdAction: null,
+        };
+      }
+      const turnOffTarget =
+        rawItem.master_entity && hass.states[rawItem.master_entity]
+          ? rawItem.master_entity
+          : activeIds;
+      return {
+        name: rawItem.name || translate("live.active_lights", language),
+        subtitle: translate("live.lights_on_count", language, { count: activeIds.length }),
+        icon: rawItem.icon || "mdi:lightbulb-on",
+        color: "amber",
+        isActive: true,
+        tapAction: {
+          type: "navigate",
+          navigationPath: rawItem.navigation_path || "#active-lights",
+        },
+        holdAction: {
+          type: "service",
+          performAction: "light.turn_off",
+          target: { entity_id: turnOffTarget },
+        },
+      };
+    }
+
+    if (kind === "active_media") {
+      const candidateIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      const tvPassthroughRe =
+        /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
+      const tvStatesByArea = new Map();
+      const resolveArea = (eid) => resolveEntityAreaWithParents(hass, hass.entities?.[eid]) || "";
+      for (const eid of candidateIds) {
+        const st = hass.states?.[eid];
+        const areaId = resolveArea(eid);
+        if (st?.attributes?.device_class === "tv" && areaId) {
+          if (!tvStatesByArea.has(areaId)) {
+            tvStatesByArea.set(areaId, []);
+          }
+          tvStatesByArea.get(areaId).push(String(st.state || ""));
+        }
+      }
+      const activeIds = candidateIds.filter((entityId) => {
+        const stateObject = hass.states[entityId];
+        if (!stateObject) {
+          return false;
+        }
+        const stateValue = stateObject.state;
+        const attrs = stateObject.attributes || {};
+        const isTv = attrs.device_class === "tv";
+        if (isTv) {
+          return ["on", "playing", "paused", "buffering"].includes(stateValue);
+        }
+        if (!["playing", "paused", "buffering"].includes(stateValue)) {
+          return false;
+        }
+        // Hide soundbar TV-audio passthrough whenever a TV exists in the same area (both when TV is on and off).
+        const areaId = resolveArea(entityId);
+        const areaTvStates = areaId ? tvStatesByArea.get(areaId) : null;
+        if (Array.isArray(areaTvStates) && areaTvStates.length > 0) {
+          const title = String(attrs.media_title || attrs.app_name || "").trim();
+          const src = String(attrs.source || "").trim();
+          if ((title && tvPassthroughRe.test(title)) || (src && tvPassthroughRe.test(src))) {
+            return false;
+          }
+        }
+        return true;
+      });
+      if (activeIds.length === 0) {
+        return null;
+      }
+
+      let title = rawItem.name || translate("live.playing_now", language);
+      let subtitle = translate("live.media_active_count", language, { count: activeIds.length });
+      if (activeIds.length === 1) {
+        const singleState = hass.states[activeIds[0]];
+        title = singleState?.attributes?.friendly_name || title;
+        const mediaTitle = singleState?.attributes?.media_title;
+        if (mediaTitle) {
+          subtitle = String(mediaTitle);
+        } else if (singleState.state === "paused") {
+          subtitle = translate("live.media_paused", language);
+        } else if (singleState.state === "on") {
+          subtitle = translate("live.media_on", language);
+        } else {
+          subtitle = translate("live.media_playing", language);
+        }
+      }
+
+      return {
+        name: title,
+        subtitle,
+        icon: rawItem.icon || "mdi:speaker-play",
+        color: "green",
+        isActive: true,
+        tapAction: {
+          type: "navigate",
+          navigationPath: rawItem.navigation_path || "#active-media",
+        },
+        holdAction: {
+          type: "pause_all_media",
+          entityIds: activeIds,
+        },
+      };
+    }
+
+    if (kind === "energy_price") {
+      const priceEntityId = rawItem.entity;
+      if (!priceEntityId || !hass.states[priceEntityId]) {
+        return null;
+      }
+      const priceState = hass.states[priceEntityId];
+      const unit = priceState.attributes?.unit_of_measurement || "";
+      const formattedPrice = formatPriceValue(priceState.state, unit);
+      const levelEntityId = rawItem.price_level_entity;
+      const levelValue = levelEntityId
+        ? String(hass.states[levelEntityId]?.state || "").toLowerCase()
+        : "";
+
+      const levelVisuals = {
+        low: { color: "green", icon: "mdi:leaf", isActive: true },
+        medium: { color: "amber", icon: "mdi:flash", isActive: false },
+        high: { color: "red", icon: "mdi:flash-alert", isActive: true },
+        extreme: { color: "purple", icon: "mdi:alert-octagon", isActive: true },
+      };
+      const visual = levelVisuals[levelValue] || {
+        color: "primary",
+        icon: "mdi:flash",
+        isActive: false,
+      };
+
+      let subtitle = translate("live.energy_price", language);
+      if (levelValue === "low") {
+        subtitle = translate("live.cheap_now", language);
+      } else if (rawItem.remaining_lowest_entity && hass.states[rawItem.remaining_lowest_entity]) {
+        const lowestWindowRaw = String(
+          hass.states[rawItem.remaining_lowest_entity]?.attributes?.time_window || ""
+        ).trim();
+        const timeMatch = lowestWindowRaw.match(/(\d{1,2}:\d{2})/);
+        if (timeMatch) {
+          subtitle = translate("live.lowest_at", language, {
+            time: timeMatch[1],
+          });
+        }
+      }
+
+      return {
+        name: rawItem.name || formattedPrice,
+        subtitle,
+        icon: visual.icon,
+        color: visual.color,
+        isActive: visual.isActive,
+        tapAction: {
+          type: "navigate",
+          navigationPath: rawItem.navigation_path || "#energy",
+        },
+        holdAction: {
+          type: "navigate",
+          navigationPath: rawItem.hold_navigation_path || "energy",
+        },
+      };
+    }
+
+    if (kind === "covers") {
+      const candidateIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      if (candidateIds.length === 0) {
+        return null;
+      }
+      const allAssumedState = candidateIds.every(
+        (entityId) => hass.states[entityId]?.attributes?.assumed_state === true
+      );
+      if (allAssumedState) {
+        return {
+          name: rawItem.name || translate("live.blinds", language),
+          subtitle: translate("live.blinds_count", language, { count: candidateIds.length }),
+          icon: "mdi:blinds",
+          color: "blue",
+          isActive: false,
+          tapAction: {
+            type: "navigate",
+            navigationPath: rawItem.navigation_path || "#covers",
+          },
+          holdAction: {
+            type: "service",
+            performAction: "cover.close_cover",
+            target: { entity_id: candidateIds },
+          },
+        };
+      }
+      const openIds = candidateIds.filter((entityId) => {
+        const stateValue = hass.states[entityId]?.state;
+        return stateValue === "open" || stateValue === "opening";
+      });
+      const hasOpen = openIds.length > 0;
+      return {
+        name: rawItem.name || translate("live.blinds", language),
+        subtitle: hasOpen
+          ? translate("live.blinds_open_count", language, { count: openIds.length })
+          : translate("live.blinds_all_closed", language),
+        icon: hasOpen ? "mdi:blinds-open" : "mdi:blinds",
+        color: hasOpen ? "blue" : "neutral",
+        isActive: hasOpen,
+        tapAction: {
+          type: "navigate",
+          navigationPath: rawItem.navigation_path || "#covers",
+        },
+        holdAction: {
+          type: "service",
+          performAction: hasOpen ? "cover.close_cover" : "cover.open_cover",
+          target: { entity_id: hasOpen ? openIds : candidateIds },
+        },
+      };
+    }
+
+    if (kind === "heating") {
+      const candidateIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      const heatingIds = candidateIds.filter(
+        (entityId) => hass.states[entityId]?.attributes?.hvac_action === "heating"
+      );
+      if (heatingIds.length === 0) {
+        return null;
+      }
+      return {
+        name: rawItem.name || translate("live.heating", language),
+        subtitle: translate("live.heating_rooms_count", language, { count: heatingIds.length }),
+        icon: "mdi:fire",
+        color: "orange",
+        isActive: true,
+        tapAction: {
+          type: "navigate",
+          navigationPath: rawItem.navigation_path || "climate",
+        },
+      };
+    }
+
+    if (kind === "cameras") {
+      const cameraIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      if (cameraIds.length === 0) {
+        return null;
+      }
+      const detectionIds = (rawItem.detection_entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      const hasDetection = detectionIds.some(
+        (entityId) => hass.states[entityId]?.state === "on"
+      );
+      const resolvedNavPath =
+        rawItem.navigation_path !== undefined ? rawItem.navigation_path : "#cameras";
+      const resolvedHoldPath =
+        rawItem.hold_navigation_path !== undefined ? rawItem.hold_navigation_path : "security";
+      return {
+        name: rawItem.name || translate("live.cameras", language),
+        subtitle: hasDetection
+          ? translate("live.camera_activity", language)
+          : translate("live.cameras_count", language, { count: cameraIds.length }),
+        icon: "mdi:cctv",
+        color: hasDetection ? "red" : "indigo",
+        isActive: hasDetection,
+        tapAction: resolvedNavPath
+          ? {
+              type: "navigate",
+              navigationPath: resolvedNavPath,
+            }
+          : undefined,
+        holdAction: resolvedHoldPath
+          ? {
+              type: "navigate",
+              navigationPath: resolvedHoldPath,
+            }
+          : undefined,
+      };
+    }
+
+    if (kind === "vehicles_attention") {
+      const vehicleSpecs = Array.isArray(rawItem.vehicles) ? rawItem.vehicles : [];
+      const defaultLowBattery = Number(rawItem.low_battery_threshold ?? 35);
+      const priceLevelValue = rawItem.price_level_entity
+        ? String(hass.states[rawItem.price_level_entity]?.state || "").toLowerCase()
+        : "";
+      const isCheapPowerNow = priceLevelValue === "low";
+      const nowMs = Date.now();
+      const maxEtaHorizonMs = 6 * 60 * 60 * 1000;
+      const attentionMatches = [];
+
+      for (const vehicleSpec of vehicleSpecs) {
+        const chargingId = vehicleSpec.charging;
+        const climateId = vehicleSpec.climate;
+        const lockId = vehicleSpec.lock;
+        const openSensors = vehicleSpec.doors_windows || [];
+        const locationId = vehicleSpec.location;
+        const plugId = vehicleSpec.plug;
+        const batteryId = vehicleSpec.battery;
+        const minChargeLimitId = vehicleSpec.charge_limit_min;
+        const etaId = vehicleSpec.time_to_arrival;
+        const distanceId = vehicleSpec.distance_to_arrival;
+
+        const isCharging =
+          chargingId &&
+          isEntityVisible(hass, chargingId, excludedSet) &&
+          (hass.states[chargingId]?.state === "on" ||
+            String(hass.states[chargingId]?.state || "").toLowerCase() === "charging");
+        const isPluggedIn =
+          isCharging ||
+          (plugId &&
+            isEntityVisible(hass, plugId, excludedSet) &&
+            hass.states[plugId]?.state === "on");
+        const isClimateOn =
+          climateId &&
+          isEntityVisible(hass, climateId, excludedSet) &&
+          !["off", "unavailable", "unknown"].includes(hass.states[climateId]?.state);
+        const isUnlocked =
+          lockId &&
+          isEntityVisible(hass, lockId, excludedSet) &&
+          hass.states[lockId]?.state === "unlocked";
+        const hasOpenDoorOrWindow = openSensors.some(
+          (sensorId) =>
+            isEntityVisible(hass, sensorId, excludedSet) && hass.states[sensorId]?.state === "on"
+        );
+
+        const locationState =
+          locationId && hass.states[locationId] ? String(hass.states[locationId].state) : null;
+        const isHome = locationState === null || locationState === "home";
+
+        let etaLabel = null;
+        if (!isHome && etaId && isEntityVisible(hass, etaId, excludedSet)) {
+          const etaRaw = hass.states[etaId]?.state;
+          if (etaRaw && !["unknown", "unavailable", "none", ""].includes(String(etaRaw).toLowerCase())) {
+            const etaMs = new Date(etaRaw).getTime();
+            if (!Number.isNaN(etaMs) && etaMs > nowMs && etaMs - nowMs <= maxEtaHorizonMs) {
+              const etaTimeText = formatShortTime(etaRaw);
+              let distText = "";
+              if (distanceId && isEntityVisible(hass, distanceId, excludedSet)) {
+                const distVal = Number(hass.states[distanceId]?.state);
+                const distUnit = hass.states[distanceId]?.attributes?.unit_of_measurement || "km";
+                if (!Number.isNaN(distVal) && distVal > 0) {
+                  distText = `${Math.round(distVal)} ${distUnit}`;
+                }
+              }
+              etaLabel = distText
+                ? translate("live.vehicle_eta_distance", language, {
+                    time: etaTimeText,
+                    distance: distText,
+                  })
+                : translate("live.vehicle_eta", language, { time: etaTimeText });
+            }
+          }
+        }
+
+        let lowBatteryLevel = null;
+        if (isHome && !isPluggedIn && batteryId && isEntityVisible(hass, batteryId, excludedSet)) {
+          const parsedBattery = Number(hass.states[batteryId]?.state);
+          const minTargetVal =
+            minChargeLimitId && hass.states[minChargeLimitId]
+              ? Number(hass.states[minChargeLimitId].state)
+              : NaN;
+          const effectiveThreshold = !Number.isNaN(minTargetVal)
+            ? Math.max(defaultLowBattery, minTargetVal)
+            : defaultLowBattery;
+          if (!Number.isNaN(parsedBattery) && parsedBattery > 0 && parsedBattery < effectiveThreshold) {
+            lowBatteryLevel = Math.round(parsedBattery);
+          }
+        }
+
+        if (hasOpenDoorOrWindow) {
+          attentionMatches.push({
+            vehicleSpec,
+            reason: translate("live.vehicle_open", language),
+            color: "red",
+            lockId: null,
+          });
+        } else if (isUnlocked) {
+          attentionMatches.push({
+            vehicleSpec,
+            reason: translate("live.vehicle_unlocked", language),
+            color: "orange",
+            lockId,
+          });
+        } else if (isCharging) {
+          attentionMatches.push({
+            vehicleSpec,
+            reason: translate("live.vehicle_charging", language),
+            color: "green",
+            lockId: null,
+          });
+        } else if (isClimateOn) {
+          attentionMatches.push({
+            vehicleSpec,
+            reason: translate("live.vehicle_climate_on", language),
+            color: "blue",
+            lockId: null,
+          });
+        } else if (etaLabel) {
+          attentionMatches.push({
+            vehicleSpec,
+            reason: etaLabel,
+            color: "indigo",
+            lockId: null,
+          });
+        } else if (lowBatteryLevel !== null) {
+          attentionMatches.push({
+            vehicleSpec,
+            reason: translate(
+              isCheapPowerNow ? "live.vehicle_plug_in_cheap" : "live.vehicle_plug_in",
+              language,
+              { level: lowBatteryLevel }
+            ),
+            color: isCheapPowerNow ? "green" : "amber",
+            lockId: null,
+          });
+        }
+      }
+
+      if (attentionMatches.length === 0) {
+        return null;
+      }
+
+      const firstMatch = attentionMatches[0];
+      const isSingle = attentionMatches.length === 1;
+      return {
+        name: isSingle
+          ? firstMatch.vehicleSpec.name
+          : translate("live.vehicles_attention_count", language, {
+              count: attentionMatches.length,
+            }),
+        subtitle: isSingle
+          ? firstMatch.reason
+          : attentionMatches.map((entry) => entry.reason).join(" · "),
+        icon: firstMatch.vehicleSpec.icon || "mdi:car-electric",
+        color: firstMatch.color,
+        isActive: true,
+        tapAction: {
+          type: "navigate",
+          navigationPath: isSingle ? `vehicle_${firstMatch.vehicleSpec.slug}` : "vehicles",
+        },
+        holdAction:
+          isSingle && firstMatch.lockId
+            ? {
+                type: "service",
+                performAction: "lock.lock",
+                target: { entity_id: firstMatch.lockId },
+              }
+            : undefined,
+      };
+    }
+
+    if (kind === "vehicle_preheat") {
+      const weatherId = rawItem.weather_entity;
+      const threshold = Number(rawItem.temp_threshold ?? 5);
+      const weatherState = weatherId ? hass.states[weatherId] : null;
+      const outdoorTemp = Number(weatherState?.attributes?.temperature);
+      if (!weatherState || Number.isNaN(outdoorTemp) || outdoorTemp >= threshold) {
+        return null;
+      }
+
+      // Contextual relevance: only show on Home during morning departure window OR within N minutes before a timed calendar event.
+      const parseMinutes = (hhmm, fallbackMinutes) => {
+        const match = String(hhmm || "").match(/^(\d{1,2}):(\d{2})$/);
+        if (!match) {
+          return fallbackMinutes;
+        }
+        return Number(match[1]) * 60 + Number(match[2]);
+      };
+      const nowDate = new Date();
+      const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+      const morningStartMin = parseMinutes(rawItem.morning_start, 5 * 60 + 30);
+      const morningEndMin = parseMinutes(rawItem.morning_end, 9 * 60 + 30);
+      const isMorningWindow = nowMinutes >= morningStartMin && nowMinutes <= morningEndMin;
+
+      const calendarWindowMs = Number(rawItem.calendar_window_minutes ?? 90) * 60 * 1000;
+      const calendarIds = (rawItem.calendar_entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      const nowMs = nowDate.getTime();
+      let upcomingEventTimeLabel = null;
+      let soonestUpcomingMs = Infinity;
+
+      for (const calendarId of calendarIds) {
+        const calState = hass.states[calendarId];
+        if (!calState || calState.attributes?.all_day === true) {
+          continue;
+        }
+        const startTimeRaw = String(calState.attributes?.start_time || "");
+        if (!startTimeRaw || startTimeRaw.length <= 10) {
+          continue;
+        }
+        const parsedStartMs = new Date(startTimeRaw).getTime();
+        if (
+          !Number.isNaN(parsedStartMs) &&
+          parsedStartMs >= nowMs &&
+          parsedStartMs - nowMs <= calendarWindowMs &&
+          parsedStartMs < soonestUpcomingMs
+        ) {
+          soonestUpcomingMs = parsedStartMs;
+          const startDate = new Date(parsedStartMs);
+          upcomingEventTimeLabel = `${String(startDate.getHours()).padStart(2, "0")}:${String(
+            startDate.getMinutes()
+          ).padStart(2, "0")}`;
+        }
+      }
+
+      if (!isMorningWindow && !upcomingEventTimeLabel) {
+        return null;
+      }
+
+      const cooldownMinutes = Number(rawItem.preheat_cooldown_minutes ?? 15);
+      const vehicleSpecs = Array.isArray(rawItem.vehicles) ? rawItem.vehicles : [];
+      const eligibleVehicles = vehicleSpecs.filter((vehicleSpec) => {
+        const hasClimateAction = Boolean(
+          (vehicleSpec.climate && isEntityVisible(hass, vehicleSpec.climate, excludedSet)) ||
+            (vehicleSpec.preheat_button &&
+              isEntityVisible(hass, vehicleSpec.preheat_button, excludedSet))
+        );
+        if (!hasClimateAction) {
+          return false;
+        }
+        // Skip vehicles that are already preheating (active climate, active HVAC, or button pressed recently).
+        const climateState = vehicleSpec.climate ? hass.states[vehicleSpec.climate]?.state : null;
+        if (climateState && !["off", "unavailable", "unknown"].includes(climateState)) {
+          return false;
+        }
+        if (vehicleSpec.hvac_binary && hass.states[vehicleSpec.hvac_binary]?.state === "on") {
+          return false;
+        }
+        if (
+          vehicleSpec.preheat_button &&
+          isTimestampWithinMinutes(hass.states[vehicleSpec.preheat_button]?.state, cooldownMinutes)
+        ) {
+          return false;
+        }
+        if (vehicleSpec.location && hass.states[vehicleSpec.location]) {
+          return hass.states[vehicleSpec.location].state === "home";
+        }
+        return true;
+      });
+
+      if (eligibleVehicles.length === 0) {
+        return null;
+      }
+
+      const tempUnit = weatherState.attributes?.temperature_unit || "°C";
+      const tempText = `${Number(outdoorTemp.toFixed(1))} ${tempUnit}`;
+
+      let tapAction;
+      if (eligibleVehicles.length === 1) {
+        const onlyVehicle = eligibleVehicles[0];
+        if (onlyVehicle.preheat_button && hass.states[onlyVehicle.preheat_button]) {
+          tapAction = {
+            type: "service",
+            performAction: "button.press",
+            target: { entity_id: onlyVehicle.preheat_button },
+            toastMessage: translate("toast.preheat_sent", language, { name: onlyVehicle.name }),
+          };
+        } else {
+          tapAction = {
+            type: "service",
+            performAction: "climate.turn_on",
+            target: { entity_id: onlyVehicle.climate },
+            toastMessage: translate("toast.preheat_sent", language, { name: onlyVehicle.name }),
+          };
+        }
+      } else {
+        tapAction = {
+          type: "navigate",
+          navigationPath: rawItem.navigation_path || "#vehicle-preheat",
+        };
+      }
+
+      return {
+        name:
+          eligibleVehicles.length === 1
+            ? `${translate("live.preheat_vehicle", language)} · ${eligibleVehicles[0].name}`
+            : translate("live.preheat_vehicle", language),
+        subtitle: upcomingEventTimeLabel
+          ? translate("live.preheat_before_event", language, {
+              temp: tempText,
+              time: upcomingEventTimeLabel,
+            })
+          : translate("live.preheat_outside", language, { temp: tempText }),
+        icon: "mdi:car-defrost-front",
+        color: "blue",
+        isActive: true,
+        tapAction,
+        holdAction: {
+          type: "navigate",
+          navigationPath: "vehicles",
+        },
+      };
+    }
+
+    if (kind === "calendar") {
+      const calendarIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      if (calendarIds.length === 0) {
+        return null;
+      }
+
+      const nowMs = Date.now();
+      const horizonMs = 18 * 60 * 60 * 1000;
+      let soonestEvent = null;
+
+      for (const calendarId of calendarIds) {
+        const stateObject = hass.states[calendarId];
+        if (!stateObject) {
+          continue;
+        }
+        const message = stateObject.attributes?.message;
+        const startTimeRaw = stateObject.attributes?.start_time;
+        if (stateObject.state === "on" && message) {
+          soonestEvent = {
+            message,
+            subtitle: translate("live.calendar_now", language),
+            startMs: nowMs,
+            isActive: true,
+          };
+          break;
+        }
+        if (message && startTimeRaw) {
+          const parsedStartDate = new Date(startTimeRaw);
+          const parsedStartMs = parsedStartDate.getTime();
+          if (
+            !Number.isNaN(parsedStartMs) &&
+            parsedStartMs >= nowMs &&
+            parsedStartMs - nowMs <= horizonMs
+          ) {
+            if (!soonestEvent || parsedStartMs < soonestEvent.startMs) {
+              const nowDate = new Date(nowMs);
+              const startOfToday = new Date(
+                nowDate.getFullYear(),
+                nowDate.getMonth(),
+                nowDate.getDate()
+              ).getTime();
+              const startOfEventDay = new Date(
+                parsedStartDate.getFullYear(),
+                parsedStartDate.getMonth(),
+                parsedStartDate.getDate()
+              ).getTime();
+              const dayDiff = Math.round((startOfEventDay - startOfToday) / 86400000);
+              const shortTime = formatShortTime(startTimeRaw);
+              const subtitle =
+                dayDiff >= 1
+                  ? translate("live.calendar_tomorrow", language, { time: shortTime })
+                  : shortTime;
+              soonestEvent = {
+                message,
+                subtitle,
+                startMs: parsedStartMs,
+                isActive: false,
+              };
+            }
+          }
+        }
+      }
+
+      if (!soonestEvent) {
+        return null;
+      }
+
+      return {
+        name: soonestEvent.message,
+        subtitle: soonestEvent.subtitle || translate("live.calendar", language),
+        icon: "mdi:calendar-clock",
+        color: "indigo",
+        isActive: soonestEvent.isActive,
+        tapAction: {
+          type: "navigate",
+          navigationPath: rawItem.navigation_path || "calendar",
+        },
+      };
+    }
+
+    if (kind === "security_perimeter") {
+      const candidateIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      if (candidateIds.length === 0) {
+        return null;
+      }
+      const openIds = candidateIds.filter((entityId) => {
+        const stateValue = hass.states[entityId]?.state;
+        return stateValue === "on" || stateValue === "unlocked" || stateValue === "open";
+      });
+      const hasOpen = openIds.length > 0;
+      return {
+        name: rawItem.name || translate("live.perimeter", language),
+        subtitle: hasOpen
+          ? translate("live.perimeter_open", language, { count: openIds.length })
+          : translate("live.perimeter_clear", language),
+        icon: hasOpen ? "mdi:shield-alert" : "mdi:shield-check",
+        color: hasOpen ? "red" : "green",
+        isActive: hasOpen,
+        tapAction: rawItem.navigation_path
+          ? { type: "navigate", navigationPath: rawItem.navigation_path }
+          : openIds.length === 1
+            ? { type: "more-info", entityId: openIds[0] }
+            : undefined,
+      };
+    }
+
+    if (kind === "security_presence") {
+      const candidateIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      if (candidateIds.length === 0) {
+        return null;
+      }
+      const activeIds = candidateIds.filter((entityId) => hass.states[entityId]?.state === "on");
+      const hasActive = activeIds.length > 0;
+      return {
+        name: rawItem.name || translate("live.presence", language),
+        subtitle: hasActive
+          ? translate("live.presence_active", language, { count: activeIds.length })
+          : translate("live.presence_quiet", language),
+        icon: hasActive ? "mdi:motion-sensor" : "mdi:motion-sensor-off",
+        color: hasActive ? "amber" : "neutral",
+        isActive: hasActive,
+        tapAction: rawItem.navigation_path
+          ? { type: "navigate", navigationPath: rawItem.navigation_path }
+          : activeIds.length === 1
+            ? { type: "more-info", entityId: activeIds[0] }
+            : undefined,
+      };
+    }
+
+    if (kind === "indoor_air") {
+      const sensorIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      if (sensorIds.length === 0) {
+        return null;
+      }
+
+      const pm25Threshold = Number(rawItem.pm25_threshold ?? 25);
+      const co2Threshold = Number(rawItem.co2_threshold ?? 1000);
+      const humidityThreshold = Number(rawItem.humidity_threshold ?? 72);
+      const fanIds = (rawItem.fan_entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+
+      let worstIssue = null;
+      for (const sensorId of sensorIds) {
+        const stateObject = hass.states[sensorId];
+        const numericValue = Number(stateObject?.state);
+        if (Number.isNaN(numericValue)) {
+          continue;
+        }
+        const deviceClass = String(stateObject.attributes?.device_class || "").toLowerCase();
+        let severity = 0;
+        let subtitle = "";
+        let icon = "mdi:air-filter";
+        let color = "orange";
+
+        if (deviceClass === "pm25" && numericValue >= pm25Threshold) {
+          severity = 3 + numericValue / pm25Threshold;
+          subtitle = translate("live.high_pm25", language, { value: Math.round(numericValue) });
+          icon = "mdi:air-filter";
+          color = numericValue >= pm25Threshold * 2 ? "red" : "orange";
+        } else if (deviceClass === "carbon_dioxide" && numericValue >= co2Threshold) {
+          severity = 3 + numericValue / co2Threshold;
+          subtitle = translate("live.high_co2", language, { value: Math.round(numericValue) });
+          icon = "mdi:molecule-co2";
+          color = numericValue >= co2Threshold * 1.5 ? "red" : "orange";
+        } else if (deviceClass === "aqi" && numericValue >= 100) {
+          severity = 3 + numericValue / 100;
+          subtitle = translate("live.high_aqi", language, { value: Math.round(numericValue) });
+          icon = "mdi:air-filter";
+          color = numericValue >= 150 ? "red" : "orange";
+        } else if (deviceClass === "humidity" && numericValue >= humidityThreshold) {
+          severity = 1 + numericValue / humidityThreshold;
+          subtitle = translate("live.high_humidity", language, { value: Math.round(numericValue) });
+          icon = "mdi:water-percent-alert";
+          color = numericValue >= humidityThreshold + 10 ? "orange" : "blue";
+        }
+
+        if (severity > 0 && (!worstIssue || severity > worstIssue.severity)) {
+          const entityEntry = hass.entities?.[sensorId];
+          const areaId = resolveEntityAreaWithParents(hass, entityEntry);
+          const areaName = areaId ? hass.areas?.[areaId]?.name || "" : "";
+          worstIssue = {
+            sensorId,
+            areaId,
+            name: areaName || stateObject.attributes?.friendly_name || translate("live.indoor_air", language),
+            subtitle,
+            icon,
+            color,
+            severity,
+          };
+        }
+      }
+
+      if (!worstIssue) {
+        return null;
+      }
+
+      // If the affected room has an inactive air purifier/fan, long-press starts it directly.
+      let matchingOffFanId = null;
+      if (worstIssue.areaId) {
+        matchingOffFanId =
+          fanIds.find((fanId) => {
+            const fanArea = resolveEntityAreaWithParents(hass, hass.entities?.[fanId]);
+            return fanArea === worstIssue.areaId && hass.states[fanId]?.state === "off";
+          }) || null;
+      }
+
+      return {
+        name: worstIssue.name,
+        subtitle: worstIssue.subtitle,
+        icon: worstIssue.icon,
+        color: worstIssue.color,
+        isActive: true,
+        tapAction: worstIssue.areaId
+          ? { type: "navigate", navigationPath: `room_${worstIssue.areaId}` }
+          : { type: "more-info", entityId: worstIssue.sensorId },
+        holdAction: matchingOffFanId
+          ? {
+              type: "service",
+              performAction: "fan.turn_on",
+              target: { entity_id: matchingOffFanId },
+              toastMessage: translate("toast.turned_on", language, {
+                name: hass.states[matchingOffFanId]?.attributes?.friendly_name || matchingOffFanId,
+              }),
+            }
+          : { type: "more-info", entityId: worstIssue.sensorId },
+      };
+    }
+
+    if (kind === "active_appliances") {
+      const candidateIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      if (candidateIds.length === 0) {
+        return null;
+      }
+
+      const activeEntries = [];
+      for (const entityId of candidateIds) {
+        const domain = entityId.split(".")[0];
+        const stateObject = hass.states[entityId];
+        const stateValue = String(stateObject?.state || "").toLowerCase();
+        const isActive =
+          (domain === "fan" && stateValue === "on") ||
+          (domain === "vacuum" && ["cleaning", "returning"].includes(stateValue)) ||
+          (domain === "lawn_mower" && ["mowing", "returning"].includes(stateValue));
+        if (!isActive) {
+          continue;
+        }
+        const entityEntry = hass.entities?.[entityId];
+        const areaId = resolveEntityAreaWithParents(hass, entityEntry);
+        let statusKey = "live.appliance_running";
+        if (stateValue === "cleaning") statusKey = "live.appliance_cleaning";
+        else if (stateValue === "mowing") statusKey = "live.appliance_mowing";
+        else if (stateValue === "returning") statusKey = "live.appliance_returning";
+
+        let defaultIcon = "mdi:air-purifier";
+        if (domain === "vacuum") defaultIcon = "mdi:robot-vacuum";
+        else if (domain === "lawn_mower") defaultIcon = "mdi:robot-mower";
+
+        activeEntries.push({
+          entityId,
+          domain,
+          areaId,
+          name: stateObject.attributes?.friendly_name || entityId,
+          icon: stateObject.attributes?.icon || defaultIcon,
+          subtitle: translate(statusKey, language),
+        });
+      }
+
+      if (activeEntries.length === 0) {
+        return null;
+      }
+
+      const primary = activeEntries[0];
+      const isSingle = activeEntries.length === 1;
+      let holdAction;
+      if (isSingle) {
+        const stopAction =
+          primary.domain === "fan"
+            ? "fan.turn_off"
+            : primary.domain === "vacuum"
+              ? "vacuum.return_to_base"
+              : "lawn_mower.dock";
+        holdAction = {
+          type: "service",
+          performAction: stopAction,
+          target: { entity_id: primary.entityId },
+          toastMessage: translate("toast.turned_off", language, { name: primary.name }),
+        };
+      }
+
+      return {
+        name: isSingle ? primary.name : translate("live.appliances", language),
+        subtitle: isSingle
+          ? primary.subtitle
+          : translate("live.appliances_active_count", language, { count: activeEntries.length }),
+        icon: primary.icon,
+        color: "teal",
+        isActive: true,
+        tapAction:
+          isSingle && primary.areaId
+            ? { type: "navigate", navigationPath: `room_${primary.areaId}` }
+            : isSingle
+              ? { type: "more-info", entityId: primary.entityId }
+              : { type: "navigate", navigationPath: "climate" },
+        holdAction,
+      };
+    }
+
+    if (kind === "system_attention") {
+      const lowThreshold = Number(rawItem.low_battery_threshold ?? 20);
+      const checkUpdates = rawItem.show_updates !== false;
+      const checkUnavailable = rawItem.show_unavailable !== false;
+      const excludedDevices = new Set(rawItem.excluded_devices || []);
+      const excludedAreas = new Set(rawItem.excluded_areas || []);
+      const excludedLabels = new Set(rawItem.excluded_labels || []);
+
+      let lowBatteryCount = 0;
+      let lowestBatteryPercent = 100;
+      let updatesCount = 0;
+      let unavailableCount = 0;
+      let hasBackupError = false;
+
+      for (const [entityId, stateObject] of Object.entries(hass.states || {})) {
+        if (excludedSet.has(entityId)) {
+          continue;
+        }
+        const entityEntry = hass.entities?.[entityId];
+        if (
+          entityEntry &&
+          (entityEntry.hidden === true ||
+            entityEntry.hidden_by != null ||
+            entityEntry.disabled_by != null)
+        ) {
+          continue;
+        }
+        const deviceChain = getDeviceChainForId(hass, entityEntry?.device_id);
+        if (deviceChain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
+          continue;
+        }
+        const areaId =
+          entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
+        if (areaId && excludedAreas.has(areaId)) {
+          continue;
+        }
+        if (excludedLabels.size > 0) {
+          const labels = [
+            ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
+            ...deviceChain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : [])),
+          ];
+          if (labels.some((labelId) => excludedLabels.has(labelId))) {
+            continue;
+          }
+        }
+
+        const currentState = stateObject?.state;
+        const deviceClass = stateObject?.attributes?.device_class;
+
+        if (checkUnavailable && currentState === "unavailable") {
+          unavailableCount += 1;
+        }
+        if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
+          updatesCount += 1;
+        }
+        if (entityId.startsWith("sensor.") && deviceClass === "battery") {
+          const parsedLevel = Number(currentState);
+          if (!Number.isNaN(parsedLevel) && parsedLevel <= lowThreshold) {
+            lowBatteryCount += 1;
+            if (parsedLevel < lowestBatteryPercent) {
+              lowestBatteryPercent = Math.round(parsedLevel);
+            }
+          }
+        } else if (
+          entityId.startsWith("binary_sensor.") &&
+          deviceClass === "battery" &&
+          currentState === "on"
+        ) {
+          lowBatteryCount += 1;
+          lowestBatteryPercent = Math.min(lowestBatteryPercent, lowThreshold);
+        }
+        if (
+          entityId.startsWith("sensor.") &&
+          entityId.includes("backup") &&
+          entityId.includes("manager_state") &&
+          currentState === "error"
+        ) {
+          hasBackupError = true;
+        }
+      }
+
+      const activeCategories =
+        (lowBatteryCount > 0 ? 1 : 0) +
+        (updatesCount > 0 ? 1 : 0) +
+        (unavailableCount > 0 ? 1 : 0) +
+        (hasBackupError ? 1 : 0);
+
+      if (activeCategories === 0) {
+        return null;
+      }
+
+      if (activeCategories === 1) {
+        if (lowBatteryCount > 0) {
+          return {
+            name: translate("live.low_battery", language),
+            subtitle:
+              lowBatteryCount === 1
+                ? translate("live.low_battery_single", language, { level: lowestBatteryPercent })
+                : translate("live.low_battery_multi", language, {
+                    count: lowBatteryCount,
+                    level: lowestBatteryPercent,
+                  }),
+            icon: "mdi:battery-alert",
+            color: "red",
+            isActive: true,
+            tapAction: { type: "navigate", navigationPath: "system_batteries" },
+            holdAction: { type: "navigate", navigationPath: "system" },
+          };
+        }
+        if (updatesCount > 0) {
+          return {
+            name: translate("live.updates", language),
+            subtitle: translate("live.updates_ready", language, { count: updatesCount }),
+            icon: "mdi:update",
+            color: "blue",
+            isActive: true,
+            tapAction: { type: "navigate", navigationPath: "system_updates" },
+            holdAction: { type: "navigate", navigationPath: "system" },
+          };
+        }
+        if (unavailableCount > 0) {
+          return {
+            name: translate("live.unavailable", language),
+            subtitle: translate("live.unavailable_count", language, { count: unavailableCount }),
+            icon: "mdi:cloud-off-outline",
+            color: "orange",
+            isActive: true,
+            tapAction: { type: "navigate", navigationPath: "system_unavailable" },
+            holdAction: { type: "navigate", navigationPath: "system" },
+          };
+        }
+        return {
+          name: translate("live.backup_issue", language),
+          subtitle: translate("live.backup_error", language),
+          icon: "mdi:cloud-alert-outline",
+          color: "red",
+          isActive: true,
+          tapAction: { type: "navigate", navigationPath: "/config/backup" },
+        };
+      }
+
+      const totalIssues =
+        lowBatteryCount + updatesCount + unavailableCount + (hasBackupError ? 1 : 0);
+
+      return {
+        name: translate("live.system", language),
+        subtitle: translate("live.system_attention_count", language, { count: totalIssues }),
+        icon: "mdi:alert-circle-outline",
+        color: lowBatteryCount > 0 || hasBackupError ? "red" : "orange",
+        isActive: true,
+        tapAction: { type: "navigate", navigationPath: "system" },
+      };
+    }
+
+    if (kind === "alerts") {
+      const alertIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      const activeAlerts = alertIds.filter((entityId) => hass.states[entityId]?.state === "on");
+      if (activeAlerts.length === 0) {
+        return null;
+      }
+      const singleAlert = activeAlerts.length === 1 ? activeAlerts[0] : null;
+      let alertName = translate("live.alert", language);
+      let alertSubtitle = translate("live.alerts_count", language, { count: activeAlerts.length });
+      if (singleAlert) {
+        const entityEntry = hass.entities?.[singleAlert];
+        const deviceChain = getDeviceChainForId(hass, entityEntry?.device_id);
+        const areaId =
+          entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
+        const areaName = areaId && hass.areas?.[areaId]?.name ? hass.areas[areaId].name : "";
+        const rawName =
+          hass.states[singleAlert]?.attributes?.friendly_name || translate("live.alert", language);
+        alertName = rawName;
+        if (areaName && !rawName.toLowerCase().includes(areaName.toLowerCase())) {
+          alertSubtitle = areaName;
+        }
+      }
+      return {
+        name: alertName,
+        subtitle: alertSubtitle,
+        icon: "mdi:alert-circle",
+        color: "red",
+        isActive: true,
+        tapAction: singleAlert
+          ? { type: "more-info", entityId: singleAlert }
+          : { type: "navigate", navigationPath: rawItem.navigation_path || "security" },
+      };
+    }
+
+    return null;
+  }
+
+  _resolveItems() {
+    const rawItems = Array.isArray(this._config.items) ? this._config.items : [];
+    const hass = this._hass;
+    const language = resolveLanguage(this._config, hass);
+    const excludedSet = new Set(this._config.excluded_entities || []);
+    const resolvedItems = [];
+
+    for (let itemIndex = 0; itemIndex < rawItems.length; itemIndex += 1) {
+      const rawItem = rawItems[itemIndex];
+      if (!rawItem) {
+        continue;
+      }
+
+      if (typeof rawItem === "object" && rawItem.kind) {
+        const dynamicItem = this._resolveDynamicItem(rawItem, language, excludedSet);
+        if (dynamicItem) {
+          resolvedItems.push({
+            index: resolvedItems.length,
+            itemKey: `${rawItem.kind}:${rawItem.entity || itemIndex}`,
+            ...dynamicItem,
+          });
+        }
+        continue;
+      }
+
+      const normalizedItem =
+        typeof rawItem === "string" ? { entity: rawItem } : { ...(rawItem || {}) };
+      const entityId = normalizedItem.entity || null;
+
+      // Enforce hidden/disabled entity protection for entity-backed static items.
+      if (entityId && hass?.states && !isEntityVisible(hass, entityId, excludedSet)) {
+        continue;
+      }
+
+      const stateObject = entityId ? hass?.states?.[entityId] : null;
+      const domain = entityId ? entityId.split(".")[0] : "";
+
+      const name =
+        normalizedItem.name ||
+        stateObject?.attributes?.friendly_name ||
+        entityId ||
+        `Action ${itemIndex + 1}`;
+      const icon =
+        normalizedItem.icon || stateObject?.attributes?.icon || defaultIconForDomain(domain);
+      const isActive = Boolean(
+        stateObject &&
+          (stateObject.state === "on" ||
+            stateObject.state === "playing" ||
+            stateObject.state === "open" ||
+            (normalizedItem.active_state && stateObject.state === normalizedItem.active_state))
+      );
+      const defaultColor = domain === "scene" ? "purple" : domain === "light" ? "amber" : "primary";
+      const color = normalizedItem.color || defaultColor;
+
+      let tapAction;
+      if (normalizedItem.navigation_path) {
+        tapAction = { type: "navigate", navigationPath: normalizedItem.navigation_path };
+      } else if (normalizedItem.perform_action) {
+        tapAction = {
+          type: "service",
+          performAction: normalizedItem.perform_action,
+          target: normalizedItem.target || null,
+          data: normalizedItem.data || null,
+        };
+      } else if (normalizedItem.select_option && entityId) {
+        tapAction = {
+          type: "service",
+          performAction: `${domain}.select_option`,
+          target: { entity_id: entityId },
+          data: { option: normalizedItem.select_option },
+        };
+      } else if (entityId) {
+        tapAction = { type: "entity_default", entityId, domain, label: name };
+      }
+
+      let holdAction;
+      if (normalizedItem.hold_navigation_path) {
+        holdAction = { type: "navigate", navigationPath: normalizedItem.hold_navigation_path };
+      } else if (normalizedItem.hold_perform_action) {
+        holdAction = {
+          type: "service",
+          performAction: normalizedItem.hold_perform_action,
+          target: normalizedItem.hold_target || null,
+          data: normalizedItem.hold_data || null,
+        };
+      } else if (entityId) {
+        holdAction = { type: "more-info", entityId };
+      }
+
+      resolvedItems.push({
+        index: resolvedItems.length,
+        itemKey: entityId || normalizedItem.navigation_path || `static:${itemIndex}`,
+        entityId,
+        domain,
+        name,
+        subtitle: normalizedItem.subtitle || "",
+        icon,
+        color,
+        isActive,
+        tapAction,
+        holdAction,
+      });
+    }
+
+    return resolvedItems;
+  }
+
+  _computeSignature() {
+    const language = resolveLanguage(this._config, this._hass);
+    const items = this._resolveItems();
+    const stateDigest = items
+      .map(
+        (item) =>
+          `${item.index}:${item.name}:${item.subtitle || ""}:${item.color}:${item.icon}:${item.isActive ? 1 : 0}`
+      )
+      .join("|");
+    return `${language}#${this._config.layout}#${this._config.card_surface ? 1 : 0}#${stateDigest}`;
+  }
+
+  _runAction(actionSpec, hapticType = "light") {
+    if (!actionSpec) {
+      return;
+    }
+
+    triggerHaptic(hapticType);
+
+    if (actionSpec.type === "navigate") {
+      navigateToTarget(actionSpec.navigationPath);
+      return;
+    }
+
+    if (actionSpec.type === "more-info") {
+      openMoreInfo(this, actionSpec.entityId);
+      return;
+    }
+
+    if (!this._hass) {
+      return;
+    }
+
+    if (actionSpec.type === "pause_all_media") {
+      const entityIds = actionSpec.entityIds || [];
+      const tvIds = [];
+      const speakerIds = [];
+      for (const mediaId of entityIds) {
+        const stateObject = this._hass.states?.[mediaId];
+        if (stateObject?.attributes?.device_class === "tv" && stateObject.state === "on") {
+          tvIds.push(mediaId);
+        } else {
+          speakerIds.push(mediaId);
+        }
+      }
+      if (speakerIds.length > 0) {
+        this._hass.callService("media_player", "media_pause", { entity_id: speakerIds });
+      }
+      if (tvIds.length > 0) {
+        this._hass.callService("media_player", "turn_off", { entity_id: tvIds });
+      }
+      return;
+    }
+
+    if (actionSpec.type === "service" && actionSpec.performAction) {
+      const [serviceDomain, serviceName] = String(actionSpec.performAction).split(".");
+      if (serviceDomain && serviceName) {
+        this._hass.callService(serviceDomain, serviceName, {
+          ...(actionSpec.target ? actionSpec.target : {}),
+          ...(actionSpec.data ? actionSpec.data : {}),
+        });
+        if (actionSpec.toastMessage) {
+          showHassToast(this, actionSpec.toastMessage, 4000);
+        }
+      }
+      return;
+    }
+
+    if (actionSpec.type === "entity_default" && actionSpec.entityId) {
+      const domain = actionSpec.domain;
+      const language = resolveLanguage(this._config, this._hass);
+      const displayLabel =
+        actionSpec.label ||
+        this._hass.states?.[actionSpec.entityId]?.attributes?.friendly_name ||
+        actionSpec.entityId;
+      if (domain === "scene") {
+        this._hass.callService("scene", "turn_on", { entity_id: actionSpec.entityId });
+        showHassToast(this, translate("toast.action_sent", language, { name: displayLabel }), 3000);
+      } else if (domain === "script") {
+        this._hass.callService("script", "turn_on", { entity_id: actionSpec.entityId });
+        showHassToast(this, translate("toast.action_sent", language, { name: displayLabel }), 3000);
+      } else if (domain === "button") {
+        this._hass.callService("button", "press", { entity_id: actionSpec.entityId });
+        showHassToast(this, translate("toast.action_sent", language, { name: displayLabel }), 3000);
+      } else {
+        this._hass.callService("homeassistant", "toggle", { entity_id: actionSpec.entityId });
+      }
+    }
+  }
+
+  _bindInteractionHandlers(items) {
+    this.shadowRoot.querySelectorAll("[data-item-index]").forEach((buttonElement) => {
+      const itemIndex = Number(buttonElement.getAttribute("data-item-index"));
+      const targetItem = items[itemIndex];
+      if (!targetItem) {
+        return;
+      }
+
+      let holdTimerId = null;
+      let holdTriggered = false;
+      let startX = 0;
+      let startY = 0;
+
+      const cancelHold = () => {
+        if (this._holdTimerId !== null) {
+          window.clearTimeout(this._holdTimerId);
+          this._holdTimerId = null;
+        }
+      };
+
+      buttonElement.addEventListener("pointerdown", (pointerEvent) => {
+        if (pointerEvent.button !== 0 || !targetItem.holdAction) {
+          return;
+        }
+        holdTriggered = false;
+        startX = pointerEvent.clientX;
+        startY = pointerEvent.clientY;
+        cancelHold();
+        this._holdTimerId = window.setTimeout(() => {
+          this._holdTimerId = null;
+          holdTriggered = true;
+          this._runAction(targetItem.holdAction, "medium");
+        }, 520);
+      });
+
+      buttonElement.addEventListener("pointermove", (pointerEvent) => {
+        if (this._holdTimerId === null) {
+          return;
+        }
+        if (
+          Math.abs(pointerEvent.clientX - startX) > 10 ||
+          Math.abs(pointerEvent.clientY - startY) > 10
+        ) {
+          cancelHold();
+        }
+      });
+
+      buttonElement.addEventListener("pointerup", cancelHold);
+      buttonElement.addEventListener("pointercancel", cancelHold);
+      buttonElement.addEventListener("pointerleave", cancelHold);
+      buttonElement.addEventListener("contextmenu", (contextEvent) => {
+        if (targetItem.holdAction) {
+          contextEvent.preventDefault();
+        }
+      });
+
+      buttonElement.addEventListener("click", (clickEvent) => {
+        if (holdTriggered) {
+          clickEvent.preventDefault();
+          clickEvent.stopPropagation();
+          holdTriggered = false;
+          return;
+        }
+        this._runAction(targetItem.tapAction, "light");
+      });
+    });
+  }
+
+  _render() {
+    if (!this.shadowRoot) {
+      return;
+    }
+
+    const prevHeight = this.isConnected ? this.getBoundingClientRect().height : 0;
+    const prevKeys = this._prevItemKeys;
+    const items = this._resolveItems();
+    const isGridLayout = this._config.layout === "grid";
+    const useCardSurface = this._config.card_surface === true;
+
+    if (this._heightAnimTimerId !== null) {
+      window.clearTimeout(this._heightAnimTimerId);
+      this._heightAnimTimerId = null;
+    }
+    this.style.transition = "";
+    this.style.height = "";
+    this.style.overflow = "";
+
+    if (items.length === 0) {
+      this._prevItemKeys = new Set();
+      this.style.display = "none";
+      this.shadowRoot.innerHTML = "";
+      return;
+    }
+    this.style.display = "block";
+
+    const itemsHtml = items
+      .map((item) => {
+        const accent = ACCENT_STYLES[item.color] || ACCENT_STYLES.primary;
+        const activeStyle = item.isActive
+          ? `background: ${accent.activeBg}; border-color: ${accent.activeBorder};`
+          : "";
+        const iconStyle = `color: ${accent.fg};`;
+        const isEntering = prevKeys.size > 0 && item.itemKey && !prevKeys.has(item.itemKey);
+        const enterClass = isEntering ? "tile-enter" : "";
+
+        if (isGridLayout) {
+          const iconBadgeStyle = `background: ${accent.iconBg}; color: ${accent.fg};`;
+          const subtitleHtml = item.subtitle
+            ? `<span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>`
+            : "";
+          return `
+            <button
+              type="button"
+              class="launcher-tile ${item.isActive ? "active" : ""} ${enterClass}"
+              data-item-index="${item.index}"
+              style="${activeStyle}"
+              aria-pressed="${item.isActive ? "true" : "false"}"
+            >
+              <span class="tile-icon-badge" style="${iconBadgeStyle}">
+                <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+              </span>
+              <span class="tile-text">
+                <span class="grid-title">${escapeHtml(item.name)}</span>
+                ${subtitleHtml}
+              </span>
+            </button>
+          `;
+        }
+
+        return `
+          <button
+            type="button"
+            class="launcher-pill ${item.isActive ? "active" : ""} ${enterClass}"
+            data-item-index="${item.index}"
+            style="${activeStyle}"
+            aria-pressed="${item.isActive ? "true" : "false"}"
+          >
+            <ha-icon icon="${escapeHtml(item.icon)}" style="${iconStyle}"></ha-icon>
+            <span class="pill-label">${escapeHtml(item.name)}</span>
+          </button>
+        `;
+      })
+      .join("");
+    this._prevItemKeys = new Set(items.map((item) => item.itemKey).filter(Boolean));
+
+    const titleHtml = this._config.title
+      ? `<div class="launcher-title">${escapeHtml(this._config.title)}</div>`
+      : "";
+
+    const containerClass = isGridLayout
+      ? "launcher-grid"
+      : `pill-strip ${this._config.wrap_on_desktop !== false ? "wrap-desktop" : ""}`;
+
+    const bodyHtml = `
+      ${titleHtml}
+      <div class="${containerClass}">
+        ${itemsHtml}
+      </div>
+    `;
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+          container-type: inline-size;
+        }
+        ha-card {
+          padding: 10px 12px;
+          box-sizing: border-box;
+        }
+        .frameless-wrapper {
+          padding: 2px 0;
+          box-sizing: border-box;
+        }
+        .launcher-title {
+          font-size: 12px;
+          font-weight: 500;
+          color: var(--secondary-text-color);
+          margin-bottom: 8px;
+          padding-left: 2px;
+        }
+
+        /* Frameless floating pills */
+        .pill-strip {
+          display: flex;
+          flex-wrap: nowrap;
+          gap: 8px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          -webkit-overflow-scrolling: touch;
+          padding: 1px 0;
+        }
+        .pill-strip::-webkit-scrollbar {
+          display: none;
+        }
+        .pill-strip.has-more-right {
+          -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+          mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+        }
+        .pill-strip.has-more-left {
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+        }
+        .pill-strip.has-more-left.has-more-right {
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
+        }
+        @container (min-width: 520px) {
+          .pill-strip.wrap-desktop {
+            flex-wrap: wrap;
+            overflow-x: visible;
+          }
+        }
+        .launcher-pill {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--primary-text-color);
+          border-radius: 999px;
+          height: 36px;
+          padding: 0 14px 0 11px;
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          flex-shrink: 0;
+          cursor: pointer;
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 500;
+          white-space: nowrap;
+          user-select: none;
+          -webkit-user-select: none;
+          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .launcher-pill:hover,
+        .launcher-pill:focus-visible {
+          filter: brightness(1.08);
+          outline: none;
+        }
+        .launcher-pill:active {
+          transform: scale(0.96);
+        }
+        .launcher-pill ha-icon {
+          --mdc-icon-size: 18px;
+          flex-shrink: 0;
+        }
+
+        /* Responsive native launcher grid (Bubble Quick Launcher inspired) */
+        .launcher-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+        }
+        @container (min-width: 520px) {
+          .launcher-grid {
+            grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+          }
+        }
+        .launcher-tile {
+          appearance: none;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          min-height: 60px;
+          padding: 10px 12px;
+          box-sizing: border-box;
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--primary-text-color);
+          text-align: left;
+          cursor: pointer;
+          font-family: inherit;
+          user-select: none;
+          -webkit-user-select: none;
+          transition: background-color 160ms ease, border-color 160ms ease, transform 90ms ease;
+          -webkit-tap-highlight-color: transparent;
+          min-width: 0;
+        }
+        .launcher-tile:hover,
+        .launcher-tile:focus-visible {
+          filter: brightness(1.07);
+          outline: none;
+        }
+        .launcher-tile:active {
+          transform: scale(0.97);
+        }
+        .tile-enter {
+          animation: mjLauncherTileEnter 220ms cubic-bezier(0.2, 0, 0, 1) both;
+        }
+        @keyframes mjLauncherTileEnter {
+          from {
+            opacity: 0;
+            transform: scale(0.95);
+          }
+          to {
+            opacity: 1;
+            transform: scale(1);
+          }
+        }
+        .tile-icon-badge {
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+        .tile-icon-badge ha-icon {
+          --mdc-icon-size: 20px;
+        }
+        .tile-text {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+          gap: 2px;
+        }
+        .grid-title {
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 1.2;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .grid-subtitle {
+          font-size: 12px;
+          font-weight: 400;
+          line-height: 1.25;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+      </style>
+      ${useCardSurface ? `<ha-card>${bodyHtml}</ha-card>` : `<div class="frameless-wrapper">${bodyHtml}</div>`}
+    `;
+
+    const pillStrip = this.shadowRoot.querySelector(".pill-strip");
+    if (pillStrip) {
+      const syncOverflowFade = () => {
+        const hasMoreLeft = pillStrip.scrollLeft > 4;
+        const hasMoreRight =
+          pillStrip.scrollLeft + pillStrip.clientWidth < pillStrip.scrollWidth - 4;
+        pillStrip.classList.toggle("has-more-left", hasMoreLeft);
+        pillStrip.classList.toggle("has-more-right", hasMoreRight);
+      };
+      pillStrip.addEventListener("scroll", syncOverflowFade, { passive: true });
+      if (typeof ResizeObserver === "function") {
+        new ResizeObserver(syncOverflowFade).observe(pillStrip);
+      }
+      window.requestAnimationFrame(syncOverflowFade);
+    }
+
+    this._bindInteractionHandlers(items);
+
+    if (prevHeight > 0 && this.isConnected) {
+      const nextHeight = this.getBoundingClientRect().height;
+      if (nextHeight > 0 && Math.abs(nextHeight - prevHeight) > 4) {
+        this.style.height = `${prevHeight}px`;
+        this.style.overflow = "hidden";
+        void this.offsetHeight;
+        this.style.transition = "height 260ms cubic-bezier(0.2, 0, 0, 1)";
+        this.style.height = `${nextHeight}px`;
+        this._heightAnimTimerId = window.setTimeout(() => {
+          this._heightAnimTimerId = null;
+          this.style.transition = "";
+          this.style.height = "";
+          this.style.overflow = "";
+        }, 280);
+      }
+    }
+  }
+}
+
+if (!customElements.get("mj-quick-launcher-card")) {
+  customElements.define("mj-quick-launcher-card", MjQuickLauncherCard);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === "mj-quick-launcher-card")) {
+  window.customCards.push({
+    type: "mj-quick-launcher-card",
+    name: "MJ Quick launcher",
+    description:
+      "Native-look frameless quick launcher pills and dynamic live status grid.",
+    preview: true,
+  });
+}

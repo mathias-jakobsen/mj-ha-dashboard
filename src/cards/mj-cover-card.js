@@ -1,0 +1,392 @@
+/**
+ * MJ Cover Card (v12)
+ * Native Home Assistant tile-matched cover/blind card with first-class support for stateless covers
+ * (assumed_state: true, such as Somfy RTS) and optional favorite-position buttons (My position).
+ *
+ * - For assumed_state covers: suppresses misleading "Open/Closed" state labels and offers a crisp
+ *   native button bar [Open] [My] [Stop] [Close] in a single unified card.
+ * - For stateful covers: displays true state / current_position % alongside native controls.
+ */
+
+const TRANSLATIONS = {
+  en: {
+    "card.name": "MJ Cover card",
+    "card.description": "Native tile-style cover card with stateless (RTS) and My position support.",
+    "action.open": "Open",
+    "action.my": "My",
+    "action.stop": "Stop",
+    "action.close": "Close",
+    "state.open": "Open",
+    "state.closed": "Closed",
+    "state.opening": "Opening",
+    "state.closing": "Closing",
+    "editor.entity": "Cover entity",
+    "editor.name": "Name (optional)",
+    "editor.my_position_entity": "Favorite position button (optional)",
+  },
+  da: {
+    "card.name": "MJ Gardinkort",
+    "card.description": "Gardinkort i native tile-stil med understøttelse for RTS og favoritposition.",
+    "action.open": "Op",
+    "action.my": "My",
+    "action.stop": "Stop",
+    "action.close": "Ned",
+    "state.open": "Åben",
+    "state.closed": "Lukket",
+    "state.opening": "Åbner",
+    "state.closing": "Lukker",
+    "editor.entity": "Gardin-entitet",
+    "editor.name": "Navn (valgfrit)",
+    "editor.my_position_entity": "Favoritposition-knap (valgfrit)",
+  },
+};
+
+function resolveLanguage(config, hass) {
+  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
+  return String(rawLanguage).split("-")[0].toLowerCase();
+}
+
+function translate(translationKey, language = "en") {
+  const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
+  return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
+}
+
+function escapeHtml(rawText) {
+  return String(rawText ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function triggerHaptic(hapticType = "light") {
+  try {
+    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
+  } catch {
+    // Ignore when haptic bridge is unavailable.
+  }
+}
+
+class MjCoverCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._hass = null;
+    this._lastRenderSignature = "";
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "entity", required: true, selector: { entity: { domain: "cover" } } },
+        { name: "name", selector: { text: {} } },
+        { name: "my_position_entity", selector: { entity: { domain: "button" } } },
+      ],
+      computeLabel: (schema, localize) => {
+        const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return (
+          translate(`editor.${schema.name}`, language) ||
+          (typeof localize === "function" ? localize(schema.name) : schema.name)
+        );
+      },
+    };
+  }
+
+  static getStubConfig(hass, entities = []) {
+    const sampleCover = entities.find((entityId) => entityId.startsWith("cover.")) || "";
+    return {
+      entity: sampleCover,
+      name: "",
+      my_position_entity: "",
+    };
+  }
+
+  setConfig(config) {
+    if (!config || !config.entity) {
+      throw new Error("entity is required for mj-cover-card");
+    }
+    this._config = {
+      name: "",
+      my_position_entity: "",
+      ...config,
+    };
+    this._lastRenderSignature = "";
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._config?.entity) {
+      return;
+    }
+    const nextSignature = this._computeSignature();
+    if (nextSignature !== this._lastRenderSignature) {
+      this._lastRenderSignature = nextSignature;
+      this._render();
+    }
+  }
+
+  getCardSize() {
+    return 2;
+  }
+
+  getGridOptions() {
+    return {
+      columns: 12,
+      min_columns: 6,
+    };
+  }
+
+  _collectSnapshot() {
+    const hass = this._hass;
+    const cfg = this._config;
+    const language = resolveLanguage(cfg, hass);
+    const stateObj = hass?.states?.[cfg.entity] || null;
+    const attrs = stateObj?.attributes || {};
+    const isAssumedState = attrs.assumed_state === true;
+    const supportedFeatures = Number(attrs.supported_features || 0);
+    const supportsStop = Boolean(supportedFeatures & 8);
+    const hasMyButton = Boolean(
+      cfg.my_position_entity &&
+        hass?.states?.[cfg.my_position_entity] &&
+        hass?.entities?.[cfg.my_position_entity]?.hidden_by == null &&
+        hass?.entities?.[cfg.my_position_entity]?.disabled_by == null
+    );
+
+    const displayName = cfg.name || attrs.friendly_name || cfg.entity;
+    const icon =
+      attrs.icon ||
+      (!isAssumedState && stateObj?.state === "open" ? "mdi:blinds-open" : "mdi:blinds");
+
+    let subtitle = "";
+    if (!isAssumedState && stateObj) {
+      const stateKey = `state.${stateObj.state}`;
+      const stateLabel = translate(stateKey, language);
+      const position = attrs.current_position;
+      if (position !== undefined && position !== null && !Number.isNaN(Number(position))) {
+        subtitle = `${stateLabel} · ${Math.round(Number(position))}%`;
+      } else {
+        subtitle = stateLabel;
+      }
+    }
+
+    const isVisuallyOpen = !isAssumedState && stateObj?.state === "open";
+
+    return {
+      language,
+      displayName,
+      icon,
+      subtitle,
+      isAssumedState,
+      isVisuallyOpen,
+      supportsStop,
+      hasMyButton,
+    };
+  }
+
+  _computeSignature() {
+    const snap = this._collectSnapshot();
+    return `${snap.language}|${snap.displayName}|${snap.subtitle}|${snap.isAssumedState}|${snap.isVisuallyOpen}|${snap.supportsStop}|${snap.hasMyButton}`;
+  }
+
+  _render() {
+    if (!this.shadowRoot) {
+      return;
+    }
+
+    const snap = this._collectSnapshot();
+    const controls = [
+      {
+        action: "open",
+        icon: "mdi:arrow-up",
+        label: translate("action.open", snap.language),
+      },
+    ];
+    if (snap.hasMyButton) {
+      controls.push({
+        action: "my",
+        icon: "mdi:star-outline",
+        label: translate("action.my", snap.language),
+      });
+    }
+    if (snap.supportsStop) {
+      controls.push({
+        action: "stop",
+        icon: "mdi:stop",
+        label: translate("action.stop", snap.language),
+      });
+    }
+    controls.push({
+      action: "close",
+      icon: "mdi:arrow-down",
+      label: translate("action.close", snap.language),
+    });
+
+    const iconBg = snap.isVisuallyOpen
+      ? "rgba(var(--rgb-info-color, 3, 169, 244), 0.18)"
+      : "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1)";
+    const iconColor = snap.isVisuallyOpen
+      ? "var(--info-color, #03a9f4)"
+      : "var(--primary-text-color)";
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+        }
+        ha-card {
+          padding: 10px 12px 12px;
+          box-sizing: border-box;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+        .top-row {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          cursor: pointer;
+          min-width: 0;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .icon-badge {
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+        .icon-badge ha-icon {
+          --mdc-icon-size: 20px;
+        }
+        .text-col {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+          gap: 2px;
+        }
+        .cover-name {
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 1.25;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .cover-state {
+          font-size: 12px;
+          color: var(--secondary-text-color);
+        }
+        .controls-bar {
+          display: grid;
+          gap: 8px;
+        }
+        .ctrl-btn {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
+          color: var(--primary-text-color);
+          border-radius: 10px;
+          height: 38px;
+          padding: 0 8px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 5px;
+          cursor: pointer;
+          font-family: inherit;
+          font-size: 12px;
+          font-weight: 500;
+          transition: background-color 140ms ease, transform 90ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .ctrl-btn ha-icon {
+          --mdc-icon-size: 18px;
+        }
+        .ctrl-btn:hover {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
+        }
+        .ctrl-btn:active {
+          transform: scale(0.95);
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
+        }
+      </style>
+      <ha-card>
+        <div class="top-row" id="cover-header">
+          <span class="icon-badge" style="background: ${iconBg}; color: ${iconColor};">
+            <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>
+          </span>
+          <div class="text-col">
+            <span class="cover-name">${escapeHtml(snap.displayName)}</span>
+            ${snap.subtitle ? `<span class="cover-state">${escapeHtml(snap.subtitle)}</span>` : ""}
+          </div>
+        </div>
+        <div class="controls-bar" style="grid-template-columns: repeat(${controls.length}, minmax(0, 1fr));">
+          ${controls
+            .map(
+              (control) => `
+                <button type="button" class="ctrl-btn" data-cover-action="${control.action}" aria-label="${escapeHtml(control.label)}">
+                  <ha-icon icon="${control.icon}"></ha-icon>
+                  <span>${escapeHtml(control.label)}</span>
+                </button>
+              `
+            )
+            .join("")}
+        </div>
+      </ha-card>
+    `;
+
+    const headerEl = this.shadowRoot.getElementById("cover-header");
+    if (headerEl) {
+      headerEl.addEventListener("click", () => {
+        this.dispatchEvent(
+          new CustomEvent("hass-more-info", {
+            detail: { entityId: this._config.entity },
+            bubbles: true,
+            composed: true,
+          })
+        );
+      });
+    }
+
+    this.shadowRoot.querySelectorAll(".ctrl-btn").forEach((btnElement) => {
+      btnElement.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
+        if (!this._hass) {
+          return;
+        }
+        const actionType = btnElement.getAttribute("data-cover-action");
+        triggerHaptic("light");
+        if (actionType === "open") {
+          this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
+        } else if (actionType === "close") {
+          this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
+        } else if (actionType === "stop") {
+          this._hass.callService("cover", "stop_cover", { entity_id: this._config.entity });
+        } else if (actionType === "my" && this._config.my_position_entity) {
+          this._hass.callService("button", "press", { entity_id: this._config.my_position_entity });
+        }
+      });
+    });
+  }
+}
+
+if (!customElements.get("mj-cover-card")) {
+  customElements.define("mj-cover-card", MjCoverCard);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === "mj-cover-card")) {
+  window.customCards.push({
+    type: "mj-cover-card",
+    name: "MJ Cover card",
+    description:
+      "Native tile-style cover card with stateless (RTS) and optional My position button support.",
+    preview: true,
+  });
+}

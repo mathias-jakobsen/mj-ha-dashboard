@@ -1,0 +1,865 @@
+/**
+ * MJ Popup Card (v27)
+ * First-party hash-triggered Home Assistant popup built directly on Home Assistant's
+ * native `<ha-adaptive-dialog>` (native `<ha-dialog>` on desktop, native draggable
+ * `<ha-bottom-sheet>` on mobile) following HA Core's `DialogMixin` lifecycle pattern.
+ *
+ * Key stability & native visual guarantees:
+ * - Mounts a fresh `<ha-adaptive-dialog>` instance on every open while reusing the cached
+ *   child cards container (immune to Lit's stale `.open = true` property cache on reopen).
+ * - Uses HA's native `header-title` attribute (exact HA typography & close button) and
+ *   borderless native `<ha-icon-button>` / flat header actions in `slot="headerActionItems"`.
+ * - Listens to `hashchange`, `popstate`, `location-changed`, AND direct `mj-open-popup` events.
+ * - Lazy child card creation via `window.loadCardHelpers()` with live HA visibility evaluation.
+ */
+
+const TRANSLATIONS = {
+  en: {
+    "card.name": "MJ Popup card",
+    "card.description": "Hash-triggered popup using Home Assistant's native adaptive dialog and bottom sheet.",
+    "action.close": "Close",
+    "empty.all_clear": "Nothing active right now",
+    "toast.action_sent": "Done: {name}",
+    "editor.hash": "URL hash (e.g. #active-lights)",
+    "editor.name": "Title",
+    "editor.icon": "Icon",
+    "editor.width_desktop": "Desktop width (small, medium, large, full or px)",
+  },
+  da: {
+    "card.name": "MJ Popup-kort",
+    "card.description": "Hash-styret popup bygget direkte på Home Assistants native adaptive dialog og bottom-sheet.",
+    "action.close": "Luk",
+    "empty.all_clear": "Intet aktivt lige nu",
+    "toast.action_sent": "Udført: {name}",
+    "editor.hash": "URL-hash (fx #active-lights)",
+    "editor.name": "Titel",
+    "editor.icon": "Ikon",
+    "editor.width_desktop": "Desktop-bredde (small, medium, large, full eller px)",
+  },
+};
+
+let sharedHelpersPromise = null;
+
+function loadCardHelpersSafe() {
+  if (!sharedHelpersPromise) {
+    if (typeof window.loadCardHelpers === "function") {
+      sharedHelpersPromise = window.loadCardHelpers().catch(() => null);
+    } else {
+      return Promise.resolve(null);
+    }
+  }
+  return sharedHelpersPromise;
+}
+
+function resolveLanguage(config, hass) {
+  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
+  return String(rawLanguage).split("-")[0].toLowerCase();
+}
+
+function translate(translationKey, language = "en", parameters = {}) {
+  const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
+  let resolved = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
+  for (const [paramKey, paramValue] of Object.entries(parameters)) {
+    resolved = resolved.replace(new RegExp(`\\{${paramKey}\\}`, "g"), String(paramValue));
+  }
+  return resolved;
+}
+
+function escapeHtml(rawText) {
+  return String(rawText ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function triggerHaptic(hapticType = "light") {
+  try {
+    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
+  } catch {
+    // Ignore when haptic bridge is unavailable.
+  }
+}
+
+function resolveNativeDialogWidth(rawWidth) {
+  const normalized = String(rawWidth || "").trim().toLowerCase();
+  if (["small", "medium", "large", "full"].includes(normalized)) {
+    return normalized;
+  }
+  const parsedPx = Number.parseInt(normalized, 10);
+  if (!Number.isNaN(parsedPx)) {
+    if (parsedPx <= 520) return "small";
+    if (parsedPx >= 640) return "large";
+  }
+  return "medium";
+}
+
+function detectNativeDialogTag() {
+  if (customElements.get("ha-adaptive-dialog")) {
+    return "ha-adaptive-dialog";
+  }
+  if (customElements.get("ha-dialog")) {
+    return "ha-dialog";
+  }
+  return null;
+}
+
+function evaluateVisibilityCondition(hass, condition) {
+  if (!condition || typeof condition !== "object") {
+    return true;
+  }
+  const condType = condition.condition || "state";
+
+  if (condType === "or") {
+    const nested = Array.isArray(condition.conditions) ? condition.conditions : [];
+    return nested.some((item) => evaluateVisibilityCondition(hass, item));
+  }
+  if (condType === "and") {
+    const nested = Array.isArray(condition.conditions) ? condition.conditions : [];
+    return nested.every((item) => evaluateVisibilityCondition(hass, item));
+  }
+  if (condType === "state") {
+    const entityId = condition.entity;
+    const stateValue = entityId ? hass?.states?.[entityId]?.state : undefined;
+    if (condition.state !== undefined) {
+      return Array.isArray(condition.state)
+        ? condition.state.includes(stateValue)
+        : stateValue === condition.state;
+    }
+    if (condition.state_not !== undefined) {
+      return Array.isArray(condition.state_not)
+        ? !condition.state_not.includes(stateValue)
+        : stateValue !== condition.state_not;
+    }
+    return true;
+  }
+  if (condType === "numeric_state") {
+    const entityId = condition.entity;
+    const rawValue = entityId ? hass?.states?.[entityId]?.state : undefined;
+    const numeric = Number(rawValue);
+    if (Number.isNaN(numeric)) {
+      return false;
+    }
+    if (condition.above !== undefined && !(numeric > Number(condition.above))) {
+      return false;
+    }
+    if (condition.below !== undefined && !(numeric < Number(condition.below))) {
+      return false;
+    }
+    return true;
+  }
+  if (condType === "not_tv_passthrough") {
+    const entityId = condition.entity;
+    const stateObj = entityId ? hass?.states?.[entityId] : null;
+    if (!stateObj) {
+      return false;
+    }
+    const attrs = stateObj.attributes || {};
+    if (attrs.device_class === "tv") {
+      return true;
+    }
+    const tvPassthroughRe =
+      /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
+    const title = String(attrs.media_title || attrs.app_name || "").trim();
+    const src = String(attrs.source || "").trim();
+    const isPassthrough =
+      (title && tvPassthroughRe.test(title)) || (src && tvPassthroughRe.test(src));
+    if (!isPassthrough) {
+      return true;
+    }
+    const peerTvIds = Array.isArray(condition.same_area_tvs) ? condition.same_area_tvs : [];
+    return peerTvIds.length === 0;
+  }
+  return true;
+}
+
+function isCardVisible(hass, visibilityRules) {
+  if (!Array.isArray(visibilityRules) || visibilityRules.length === 0) {
+    return true;
+  }
+  return visibilityRules.every((rule) => evaluateVisibilityCondition(hass, rule));
+}
+
+function resolveNavigationTarget(rawPath) {
+  const target = String(rawPath || "").trim();
+  if (!target) {
+    return "";
+  }
+  if (target.startsWith("/") || target.startsWith("#")) {
+    return target;
+  }
+  const currentSegments = (window.location.pathname || "/").split("/").filter(Boolean);
+  const dashboardBase = currentSegments[0] ? `/${currentSegments[0]}` : "";
+  return `${dashboardBase}/${target}`;
+}
+
+function resolveGridSpan(cardConfig) {
+  const columns = cardConfig?.grid_options?.columns;
+  if (columns === "full" || columns === 12 || columns === undefined) {
+    return 12;
+  }
+  const parsed = Number(columns);
+  if (!Number.isNaN(parsed) && parsed >= 1 && parsed <= 12) {
+    return parsed;
+  }
+  return 12;
+}
+
+class MjPopupCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._hass = null;
+    this._isOpen = false;
+    this._openToken = 0;
+    this._activeDialogEl = null;
+    this._fallbackPortal = null;
+    this._fallbackRoot = null;
+    this._cardHelpers = null;
+    this._contentWrapper = null;
+    this._cardsGridEl = null;
+    this._emptyStateEl = null;
+    this._builtEntries = [];
+    this._cardsBuilt = false;
+    this._previousBodyOverflow = "";
+
+    this._boundHashCheck = () => this._syncWithLocationHash();
+    this._boundDirectOpen = (openEvent) => {
+      const requestedHash = openEvent?.detail?.hash;
+      if (requestedHash && requestedHash === this._config?.hash) {
+        this.open(true);
+      }
+    };
+    this._boundKeyDown = (keyEvent) => {
+      if (this._isOpen && !this._activeDialogEl && keyEvent.key === "Escape") {
+        keyEvent.preventDefault();
+        this.close();
+      }
+    };
+
+    this._renderHostBase();
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "hash", required: true, selector: { text: {} } },
+        { name: "name", selector: { text: {} } },
+        { name: "icon", selector: { icon: {} } },
+        { name: "width_desktop", selector: { text: {} } },
+      ],
+      computeLabel: (schema, localize) => {
+        const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return (
+          translate(`editor.${schema.name}`, language) ||
+          (typeof localize === "function" ? localize(schema.name) : schema.name)
+        );
+      },
+    };
+  }
+
+  static getStubConfig() {
+    return {
+      hash: "#popup",
+      name: "Popup",
+      icon: "mdi:window-maximize",
+      width_desktop: "580px",
+      cards: [],
+    };
+  }
+
+  setConfig(config) {
+    const rawHash = String(config?.hash || "").trim();
+    const normalizedHash = rawHash ? (rawHash.startsWith("#") ? rawHash : `#${rawHash}`) : "";
+    this._config = {
+      hash: normalizedHash,
+      name: "",
+      icon: "",
+      width_desktop: "580px",
+      sub_buttons: [],
+      cards: [],
+      ...(config || {}),
+    };
+    this._config.hash = normalizedHash;
+    this._teardownAll();
+    if (this.isConnected) {
+      this._syncWithLocationHash();
+    }
+  }
+
+  connectedCallback() {
+    window.addEventListener("hashchange", this._boundHashCheck);
+    window.addEventListener("popstate", this._boundHashCheck);
+    window.addEventListener("location-changed", this._boundHashCheck);
+    window.addEventListener("mj-open-popup", this._boundDirectOpen);
+    window.addEventListener("keydown", this._boundKeyDown);
+    this._syncWithLocationHash();
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("hashchange", this._boundHashCheck);
+    window.removeEventListener("popstate", this._boundHashCheck);
+    window.removeEventListener("location-changed", this._boundHashCheck);
+    window.removeEventListener("mj-open-popup", this._boundDirectOpen);
+    window.removeEventListener("keydown", this._boundKeyDown);
+    this._teardownAll();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._activeDialogEl && "hass" in this._activeDialogEl) {
+      this._activeDialogEl.hass = hass;
+    }
+    if (this._isOpen) {
+      this._propagateHassAndVisibility();
+    }
+  }
+
+  getCardSize() {
+    return 0;
+  }
+
+  getGridOptions() {
+    return {
+      columns: 12,
+      rows: 0,
+    };
+  }
+
+  _renderHostBase() {
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+          height: 0;
+          margin: 0;
+          padding: 0;
+          overflow: visible;
+        }
+        ha-adaptive-dialog,
+        ha-dialog {
+          --ha-dialog-max-width: ${escapeHtml(this._config?.width_desktop || "580px")};
+          --dialog-content-padding: 8px 16px max(28px, calc(18px + env(safe-area-inset-bottom, 0px)));
+        }
+        .dialog-header-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding-right: 12px;
+        }
+        .dialog-header-actions > .header-icon-btn:last-child {
+          margin-right: -6px;
+        }
+        .header-text-btn {
+          appearance: none;
+          border: none;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-color, #03a9f4);
+          height: 32px;
+          padding: 0 12px;
+          border-radius: 999px;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          cursor: pointer;
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 500;
+          --mdc-icon-size: 17px;
+          -webkit-tap-highlight-color: transparent;
+          transition: filter 120ms ease, transform 90ms ease;
+        }
+        .header-text-btn:hover {
+          filter: brightness(1.1);
+        }
+        .header-text-btn:active {
+          transform: scale(0.95);
+        }
+        .header-icon-btn {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          --mdc-icon-size: 22px;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 120ms ease, color 120ms ease;
+        }
+        .header-icon-btn:hover {
+          background: rgba(127, 127, 127, 0.14);
+          color: var(--primary-text-color);
+        }
+        .popup-content-root {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+        }
+        .cards-grid {
+          display: grid;
+          grid-template-columns: repeat(12, minmax(0, 1fr));
+          gap: 10px 8px;
+          align-items: start;
+        }
+        .card-slot {
+          min-width: 0;
+        }
+        .card-slot[hidden] {
+          display: none !important;
+        }
+        .nested-grid {
+          display: grid;
+          gap: 8px;
+          align-items: start;
+        }
+        .nested-slot {
+          min-width: 0;
+        }
+        .nested-slot[hidden] {
+          display: none !important;
+        }
+        .empty-state {
+          text-align: center;
+          padding: 28px 12px;
+          font-size: 14px;
+          color: var(--secondary-text-color);
+        }
+      </style>
+      <div id="dialog-mount"></div>
+    `;
+  }
+
+  _ensureContentContainer() {
+    if (!this._contentWrapper) {
+      const language = resolveLanguage(this._config, this._hass);
+      this._contentWrapper = document.createElement("div");
+      this._contentWrapper.className = "popup-content-root";
+
+      this._cardsGridEl = document.createElement("div");
+      this._cardsGridEl.className = "cards-grid";
+
+      this._emptyStateEl = document.createElement("div");
+      this._emptyStateEl.className = "empty-state";
+      this._emptyStateEl.hidden = true;
+      this._emptyStateEl.textContent = translate("empty.all_clear", language);
+
+      this._contentWrapper.appendChild(this._cardsGridEl);
+      this._contentWrapper.appendChild(this._emptyStateEl);
+    }
+  }
+
+  _syncWithLocationHash() {
+    if (!this._config?.hash) {
+      return;
+    }
+    const shouldBeOpen = window.location.hash === this._config.hash;
+    if (shouldBeOpen) {
+      if (!this._isOpen) {
+        this.open(false);
+      }
+    } else if (this._isOpen) {
+      this._closeInternal();
+    }
+  }
+
+  async open(forceReopen = false) {
+    if (this._isOpen && !forceReopen) {
+      return;
+    }
+
+    // If a previous dialog is still mounted or closing, cleanly detach our cached content and discard it.
+    this._destroyActiveDialogOnly();
+    this._isOpen = true;
+    const currentToken = ++this._openToken;
+
+    this._ensureContentContainer();
+    if (!this._cardsBuilt) {
+      await this._buildChildCards();
+      if (currentToken !== this._openToken || !this._isOpen) {
+        return;
+      }
+    }
+    this._propagateHassAndVisibility();
+
+    const nativeTag = detectNativeDialogTag();
+    if (nativeTag) {
+      this._mountFreshNativeDialog(nativeTag, currentToken);
+      return;
+    }
+
+    this._openFallbackDialog();
+  }
+
+  _mountFreshNativeDialog(tagName, token) {
+    this._renderHostBase();
+    const mountEl = this.shadowRoot.getElementById("dialog-mount");
+    if (!mountEl) {
+      return;
+    }
+
+    const language = resolveLanguage(this._config, this._hass);
+    const widthPreset = resolveNativeDialogWidth(this._config.width_desktop);
+    const dialogEl = document.createElement(tagName);
+    dialogEl.setAttribute("width", widthPreset);
+    dialogEl.setAttribute("header-title", this._config.name || "");
+    dialogEl.headerTitle = this._config.name || "";
+    dialogEl.width = widthPreset;
+    if (this._hass) {
+      dialogEl.hass = this._hass;
+    }
+
+    // Add clean borderless native header action items matching HA's More Info dialog.
+    const subButtons = Array.isArray(this._config.sub_buttons) ? this._config.sub_buttons : [];
+    if (subButtons.length > 0) {
+      const actionsSlot = document.createElement("div");
+      actionsSlot.setAttribute("slot", "headerActionItems");
+      actionsSlot.className = "dialog-header-actions";
+
+      for (const subButton of subButtons) {
+        const showName = subButton.show_name !== false && Boolean(subButton.name);
+        const showIcon = subButton.show_icon !== false && Boolean(subButton.icon);
+        const btnEl = document.createElement("button");
+        btnEl.type = "button";
+        btnEl.className = showName ? "header-text-btn" : "header-icon-btn";
+        btnEl.setAttribute("aria-label", subButton.name || "");
+        btnEl.title = subButton.name || "";
+        btnEl.innerHTML = `${showIcon ? `<ha-icon icon="${escapeHtml(subButton.icon)}"></ha-icon>` : ""}${
+          showName ? `<span>${escapeHtml(subButton.name)}</span>` : ""
+        }`;
+        btnEl.addEventListener("click", () => {
+          if (subButton.tap_action) {
+            this._runSubButtonAction(subButton.tap_action, subButton.name || "", language);
+          }
+        });
+        actionsSlot.appendChild(btnEl);
+      }
+      dialogEl.appendChild(actionsSlot);
+    }
+
+    // Attach our persistent cached cards container into the fresh dialog's default slot.
+    dialogEl.appendChild(this._contentWrapper);
+
+    const onNativeClosed = () => {
+      // Ignore stale close events from a superseded dialog instance.
+      if (token !== this._openToken) {
+        return;
+      }
+      this._isOpen = false;
+      this._destroyActiveDialogOnly();
+      this._clearMatchingHash();
+    };
+    dialogEl.addEventListener("closed", onNativeClosed);
+    dialogEl.addEventListener("after-hide", onNativeClosed);
+
+    mountEl.appendChild(dialogEl);
+    this._activeDialogEl = dialogEl;
+
+    // Trigger Lit open transition on the next frame so animations always play cleanly.
+    window.requestAnimationFrame(() => {
+      if (token === this._openToken && this._activeDialogEl === dialogEl && this._isOpen) {
+        dialogEl.open = true;
+      }
+    });
+  }
+
+  _openFallbackDialog() {
+    this._previousBodyOverflow = document.body.style.overflow || "";
+    document.body.style.overflow = "hidden";
+    const language = resolveLanguage(this._config, this._hass);
+    const widthDesktop = this._config.width_desktop || "580px";
+
+    this._fallbackPortal = document.createElement("div");
+    this._fallbackPortal.style.cssText = "position:fixed;inset:0;z-index:7;";
+    this._fallbackRoot = this._fallbackPortal.attachShadow({ mode: "open" });
+
+    for (const eventName of ["hass-more-info", "hass-notification", "hass-action", "show-dialog"]) {
+      this._fallbackPortal.addEventListener(eventName, (originEvent) => {
+        originEvent.stopPropagation();
+        const target = this.isConnected ? this : document.querySelector("home-assistant");
+        target?.dispatchEvent(
+          new CustomEvent(eventName, { detail: originEvent.detail, bubbles: true, composed: true })
+        );
+      });
+    }
+
+    this._fallbackRoot.innerHTML = `
+      <style>
+        :host { all: initial; font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, sans-serif); }
+        .backdrop { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.5); }
+        .sheet { width: 100%; max-height: 92dvh; display: flex; flex-direction: column; background: var(--primary-background-color, #141414); color: var(--primary-text-color, #ffffff); border-radius: 22px 22px 0 0; overflow: hidden; padding-bottom: max(20px, env(safe-area-inset-bottom, 0px)); }
+        .header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
+        .header-title { font-size: 18px; font-weight: 500; }
+        .close-btn { appearance: none; border: none; width: 36px; height: 36px; border-radius: 50%; background: transparent; color: var(--primary-text-color, #ffffff); cursor: pointer; }
+        .body { overflow-y: auto; padding: 12px 16px; }
+        @media (min-width: 640px) {
+          .backdrop { align-items: center; padding: 24px; }
+          .sheet { width: min(${escapeHtml(widthDesktop)}, calc(100vw - 48px)); max-height: 85vh; border-radius: 20px; }
+        }
+      </style>
+      <div class="backdrop">
+        <div class="sheet">
+          <div class="header">
+            <span class="header-title">${escapeHtml(this._config.name || "")}</span>
+            <button type="button" class="close-btn" id="close-btn" aria-label="${escapeHtml(translate("action.close", language))}">
+              <ha-icon icon="mdi:close"></ha-icon>
+            </button>
+          </div>
+          <div class="body" id="fallback-body"></div>
+        </div>
+      </div>
+    `;
+
+    this._fallbackRoot.getElementById("fallback-body")?.appendChild(this._contentWrapper);
+    const backdropEl = this._fallbackRoot.querySelector(".backdrop");
+    backdropEl?.addEventListener("click", (clickEvent) => {
+      if (clickEvent.target === backdropEl) {
+        this.close();
+      }
+    });
+    this._fallbackRoot.getElementById("close-btn")?.addEventListener("click", () => this.close());
+    document.body.appendChild(this._fallbackPortal);
+  }
+
+  close() {
+    this._clearMatchingHash();
+    this._closeInternal();
+  }
+
+  _clearMatchingHash() {
+    if (this._config?.hash && window.location.hash === this._config.hash) {
+      const cleanUrl = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, "", cleanUrl);
+    }
+  }
+
+  _closeInternal() {
+    if (!this._isOpen && !this._activeDialogEl && !this._fallbackPortal) {
+      return;
+    }
+    this._isOpen = false;
+    this._openToken += 1;
+    if (this._activeDialogEl) {
+      this._activeDialogEl.open = false;
+    }
+    this._destroyActiveDialogOnly();
+  }
+
+  _destroyActiveDialogOnly() {
+    // Rescue cached cards container before discarding the dialog element.
+    if (this._contentWrapper && this._contentWrapper.parentNode) {
+      this._contentWrapper.parentNode.removeChild(this._contentWrapper);
+    }
+    if (this._activeDialogEl) {
+      this._activeDialogEl.open = false;
+      if (this._activeDialogEl.parentNode) {
+        this._activeDialogEl.parentNode.removeChild(this._activeDialogEl);
+      }
+      this._activeDialogEl = null;
+    }
+    if (this._fallbackPortal) {
+      document.body.style.overflow = this._previousBodyOverflow;
+      if (this._fallbackPortal.parentNode) {
+        this._fallbackPortal.parentNode.removeChild(this._fallbackPortal);
+      }
+      this._fallbackPortal = null;
+      this._fallbackRoot = null;
+    }
+  }
+
+  _teardownAll() {
+    this._isOpen = false;
+    this._openToken += 1;
+    this._destroyActiveDialogOnly();
+    this._contentWrapper = null;
+    this._cardsGridEl = null;
+    this._emptyStateEl = null;
+    this._cardsBuilt = false;
+    this._builtEntries = [];
+  }
+
+  _runSubButtonAction(tapAction, label, language) {
+    const actionType = tapAction.action;
+    if (actionType === "navigate" && tapAction.navigation_path) {
+      triggerHaptic("selection");
+      const targetUrl = resolveNavigationTarget(tapAction.navigation_path);
+      this._closeInternal();
+      if (targetUrl) {
+        window.history.pushState(null, "", targetUrl);
+        window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+      }
+      return;
+    }
+
+    if (actionType === "perform-action" && tapAction.perform_action && this._hass) {
+      const [domain, service] = String(tapAction.perform_action).split(".");
+      if (domain && service) {
+        triggerHaptic("medium");
+        this._hass.callService(
+          domain,
+          service,
+          tapAction.data || {},
+          tapAction.target || undefined
+        );
+        if (label) {
+          this.dispatchEvent(
+            new CustomEvent("hass-notification", {
+              detail: {
+                message: translate("toast.action_sent", language, { name: label }),
+                duration: 2800,
+              },
+              bubbles: true,
+              composed: true,
+            })
+          );
+        }
+      }
+    }
+  }
+
+  async _buildChildCards() {
+    if (!this._cardsGridEl) {
+      return;
+    }
+    if (!this._cardHelpers) {
+      this._cardHelpers = await loadCardHelpersSafe();
+    }
+    if (!this._cardHelpers || typeof this._cardHelpers.createCardElement !== "function") {
+      return;
+    }
+
+    this._cardsGridEl.innerHTML = "";
+    this._builtEntries = [];
+    const cardConfigs = Array.isArray(this._config.cards) ? this._config.cards : [];
+
+    for (const cardConfig of cardConfigs) {
+      if (!cardConfig || typeof cardConfig !== "object") {
+        continue;
+      }
+
+      const slotEl = document.createElement("div");
+      slotEl.className = "card-slot";
+      slotEl.style.gridColumn = `span ${resolveGridSpan(cardConfig)}`;
+
+      if (cardConfig.type === "grid" && Array.isArray(cardConfig.cards)) {
+        const columns = Math.max(1, Number(cardConfig.columns ?? 2));
+        const nestedGridEl = document.createElement("div");
+        nestedGridEl.className = "nested-grid";
+        nestedGridEl.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+
+        const nestedEntries = [];
+        for (const childConfig of cardConfig.cards) {
+          try {
+            const childEl = this._cardHelpers.createCardElement(childConfig);
+            if (this._hass) {
+              childEl.hass = this._hass;
+            }
+            const nestedSlotEl = document.createElement("div");
+            nestedSlotEl.className = "nested-slot";
+            nestedSlotEl.appendChild(childEl);
+            nestedGridEl.appendChild(nestedSlotEl);
+            nestedEntries.push({
+              element: childEl,
+              slot: nestedSlotEl,
+              visibility: childConfig.visibility || null,
+            });
+          } catch {
+            // Skip malformed child card gracefully.
+          }
+        }
+
+        slotEl.appendChild(nestedGridEl);
+        this._cardsGridEl.appendChild(slotEl);
+        this._builtEntries.push({
+          isGrid: true,
+          slot: slotEl,
+          visibility: cardConfig.visibility || null,
+          children: nestedEntries,
+        });
+        continue;
+      }
+
+      try {
+        const cardEl = this._cardHelpers.createCardElement(cardConfig);
+        if (this._hass) {
+          cardEl.hass = this._hass;
+        }
+        slotEl.appendChild(cardEl);
+        this._cardsGridEl.appendChild(slotEl);
+        this._builtEntries.push({
+          isGrid: false,
+          element: cardEl,
+          slot: slotEl,
+          visibility: cardConfig.visibility || null,
+        });
+      } catch {
+        // Skip unsupported card config gracefully.
+      }
+    }
+
+    this._cardsBuilt = true;
+  }
+
+  _propagateHassAndVisibility() {
+    if (!this._hass) {
+      return;
+    }
+
+    let visibleCount = 0;
+
+    for (const entry of this._builtEntries) {
+      const topVisible = isCardVisible(this._hass, entry.visibility);
+      if (entry.isGrid) {
+        let visibleChildren = 0;
+        for (const child of entry.children) {
+          const childVisible = topVisible && isCardVisible(this._hass, child.visibility);
+          child.slot.hidden = !childVisible;
+          if (childVisible) {
+            visibleChildren += 1;
+            if ("hass" in child.element) {
+              child.element.hass = this._hass;
+            }
+          }
+        }
+        const gridHasVisible = topVisible && visibleChildren > 0;
+        entry.slot.hidden = !gridHasVisible;
+        if (gridHasVisible) {
+          visibleCount += 1;
+        }
+      } else {
+        entry.slot.hidden = !topVisible;
+        if (topVisible) {
+          visibleCount += 1;
+          if ("hass" in entry.element) {
+            entry.element.hass = this._hass;
+          }
+        }
+      }
+    }
+
+    if (this._emptyStateEl) {
+      this._emptyStateEl.hidden = visibleCount > 0;
+    }
+  }
+}
+
+if (!customElements.get("mj-popup-card")) {
+  customElements.define("mj-popup-card", MjPopupCard);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === "mj-popup-card")) {
+  window.customCards.push({
+    type: "mj-popup-card",
+    name: "MJ Popup card",
+    description: "Hash-triggered popup using Home Assistant's native adaptive dialog and bottom sheet.",
+    preview: false,
+  });
+}

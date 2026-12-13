@@ -1,0 +1,143 @@
+/**
+ * Default configuration and recursive deep-merge utilities for the MJ Home dashboard strategy.
+ * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
+ */
+
+export const STRATEGY_VERSION = "1.0.0-beta.1";
+
+export const DEFAULT_OPTIONS = {
+  dashboard_path: null,
+  title: null,
+  language: null,
+  navigation: {
+    use_navbar_card: true,
+    use_bubble_popups: true,
+    show_media_player: true,
+    desktop_position: "left",
+    desktop_min_width: 1024,
+    mobile_mode: "docked",
+    mobile_show_labels: true,
+  },
+  home: {
+    weather_entity: null,
+    house_mode_entity: null,
+    all_lights_entity: null,
+    quick_scenes: [],
+    quick_launcher: [],
+    preheat_temp_threshold: 5,
+    preheat_morning_start: "05:30",
+    preheat_morning_end: "09:30",
+    preheat_calendar_window_minutes: 90,
+    ev_low_battery_threshold: 35,
+    air_quality_pm25_threshold: 25,
+    air_quality_co2_threshold: 1000,
+    high_humidity_threshold: 72,
+    show_attention_section: true,
+  },
+  lighting: {
+    priority_labels: [],
+  },
+  weather: {
+    outdoor_entities: [],
+    outdoor_area_ids: [],
+  },
+  energy: {
+    price_entity: null,
+    price_level_entity: null,
+    remaining_lowest_entity: null,
+    today_lowest_entity: null,
+    today_highest_entity: null,
+    tomorrow_lowest_entity: null,
+    tomorrow_highest_entity: null,
+    threshold_entities: [],
+    related_entities: [],
+    chart_card: null,
+  },
+  vehicles: {
+    label: "vehicle",
+    items: [],
+  },
+  rooms: {
+    floor_order: [],
+    show_device_shortcut: true,
+  },
+  system: {
+    low_battery_threshold: 20,
+    show_repairs: true,
+    show_updates: true,
+    show_unavailable: true,
+  },
+  exclusions: {
+    floors: [],
+    areas: [],
+    devices: [],
+    entities: [],
+    labels: [],
+  },
+};
+
+/**
+ * Recursively merges plain objects so partial nested overrides preserve sibling defaults.
+ *
+ * @param {Object} baseObject - Default configuration object.
+ * @param {Object} overrideObject - User-provided override object.
+ * @returns {Object} Deeply merged configuration object.
+ */
+export function deepMerge(baseObject, overrideObject) {
+  const mergedResult = { ...baseObject };
+
+  if (!overrideObject || typeof overrideObject !== "object" || Array.isArray(overrideObject)) {
+    return mergedResult;
+  }
+
+  for (const [optionKey, overrideValue] of Object.entries(overrideObject)) {
+    if (overrideValue === undefined) {
+      continue;
+    }
+
+    const baseValue = mergedResult[optionKey];
+    const areBothPlainObjects =
+      baseValue !== null &&
+      typeof baseValue === "object" &&
+      !Array.isArray(baseValue) &&
+      overrideValue !== null &&
+      typeof overrideValue === "object" &&
+      !Array.isArray(overrideValue);
+
+    mergedResult[optionKey] = areBothPlainObjects
+      ? deepMerge(baseValue, overrideValue)
+      : overrideValue;
+  }
+
+  return mergedResult;
+}
+
+/**
+ * Extracts and merges strategy configuration from either config.options or top-level config.
+ *
+ * @param {Object} strategyConfig - Raw strategy config passed by Home Assistant.
+ * @returns {Object} Merged and normalized strategy options.
+ */
+export function resolveStrategyOptions(strategyConfig) {
+  const rawOptions =
+    strategyConfig && typeof strategyConfig.options === "object" && strategyConfig.options !== null
+      ? strategyConfig.options
+      : strategyConfig || {};
+
+  const mergedOptions = deepMerge(DEFAULT_OPTIONS, rawOptions);
+
+  // Normalize dashboard_path without leading/trailing slashes; auto-detect from URL when omitted.
+  let detectedDashboardPath = "";
+  if (!mergedOptions.dashboard_path && typeof window !== "undefined" && window.location?.pathname) {
+    const firstSegment = window.location.pathname.split("/").filter(Boolean)[0] || "";
+    if (firstSegment && !["config", "profile", "developer-tools", "auth"].includes(firstSegment)) {
+      detectedDashboardPath = firstSegment;
+    }
+  }
+  const rawDashboardPath = String(
+    mergedOptions.dashboard_path || detectedDashboardPath || "lovelace"
+  ).replace(/^\/+|\/+$/g, "");
+  mergedOptions.dashboard_path = rawDashboardPath || "lovelace";
+
+  return mergedOptions;
+}

@@ -1,0 +1,2740 @@
+/**
+ * MJ Weather Card
+ * Native Home Assistant-styled weather, forecast, sun arc, and astronomical moon card.
+ * - Supports mode: "compact" (for #weather popup) and mode: "full" (2-column responsive Weather view).
+ * - Live hourly & daily forecasts via weather.get_forecasts WebSocket service (cached cleanly).
+ * - Interactive Sun path SVG arc driven by sun.sun (daylight length, countdown, dawn/rise/noon/set/dusk, elevation).
+ * - Accurate Moon phase SVG + Jean Meeus (Ch. 49) exact local date & time for next Full Moon & New Moon,
+ *   paired with Home Assistant's official Moon integration entity when installed.
+ * - 100% generic: zero hardcoded entity IDs, floor names, or external dependencies; full EN/DA i18n.
+ */
+
+const TRANSLATIONS = {
+  en: {
+    "card.name": "MJ Weather",
+    "card.description": "Native weather overview with hourly curve, 7-day range bars, sun arc, and exact moon phases.",
+    "editor.entity": "Weather entity (optional, auto-discovered)",
+    "editor.mode": "Display mode",
+    "weather.empty": "No weather entity found.",
+    "weather.feels_like": "Feels like {temp}",
+    "weather.high_low": "H: {high} · L: {low}",
+    "weather.now": "Now",
+    "weather.today": "Today",
+    "weather.hourly": "Hourly forecast",
+    "weather.daily": "7-day forecast",
+    "weather.loading_forecast": "Loading forecast...",
+    "weather.no_forecast": "Forecast unavailable",
+    "weather.details": "Conditions",
+    "weather.wind": "Wind",
+    "weather.gust": "Gusts {value}",
+    "weather.humidity": "Humidity",
+    "weather.dew_point": "Dew point {value}",
+    "weather.pressure": "Pressure",
+    "weather.clouds": "Cloud cover",
+    "weather.uv": "UV index",
+    "weather.visibility": "Visibility",
+    "weather.precipitation": "Precipitation",
+    "weather.feels_like_label": "Feels like",
+    "weather.measured_outside": "Measured outside",
+    "weather.alert_title": "Weather alert",
+    "scale.uv_low": "Low",
+    "scale.uv_moderate": "Moderate",
+    "scale.uv_high": "High",
+    "scale.uv_very_high": "Very high",
+    "scale.uv_extreme": "Extreme",
+    "scale.pressure_low": "Low",
+    "scale.pressure_normal": "Normal",
+    "scale.pressure_high": "High",
+    "scale.clouds_clear": "Clear",
+    "scale.clouds_few": "Mostly clear",
+    "scale.clouds_partly": "Partly cloudy",
+    "scale.clouds_overcast": "Overcast",
+    "scale.wind_calm": "Calm",
+    "scale.wind_light": "Light breeze",
+    "scale.wind_gentle": "Gentle breeze",
+    "scale.wind_moderate": "Moderate wind",
+    "scale.wind_fresh": "Fresh wind",
+    "scale.wind_strong": "Strong wind",
+    "scale.wind_gale": "Gale",
+    "scale.rain_chance": "{percent}% chance",
+    "sun.title": "Sun",
+    "sun.daylight": "Daylight",
+    "sun.elevation": "Elevation",
+    "sun.azimuth": "Azimuth",
+    "sun.dawn": "Dawn",
+    "sun.sunrise": "Sunrise",
+    "sun.noon": "Solar noon",
+    "sun.sunset": "Sunset",
+    "sun.dusk": "Dusk",
+    "sun.until_sunset": "Sunset in {duration}",
+    "sun.until_sunrise": "Sunrise in {duration}",
+    "sun.above_horizon": "Above horizon",
+    "sun.below_horizon": "Below horizon",
+    "moon.title": "Moon",
+    "moon.illumination": "{percent}% lit",
+    "moon.age": "Day {days} of 29.5",
+    "moon.next_full": "Next full moon",
+    "moon.next_new": "Next new moon",
+    "moon.in_days": "in {days} d",
+    "moon.tomorrow": "tomorrow",
+    "moon.today": "today",
+    "moon.phase.new_moon": "New moon",
+    "moon.phase.waxing_crescent": "Waxing crescent",
+    "moon.phase.first_quarter": "First quarter",
+    "moon.phase.waxing_gibbous": "Waxing gibbous",
+    "moon.phase.full_moon": "Full moon",
+    "moon.phase.waning_gibbous": "Waning gibbous",
+    "moon.phase.last_quarter": "Last quarter",
+    "moon.phase.waning_crescent": "Waning crescent",
+    "cond.clear-night": "Clear night",
+    "cond.cloudy": "Cloudy",
+    "cond.exceptional": "Exceptional",
+    "cond.fog": "Fog",
+    "cond.hail": "Hail",
+    "cond.lightning": "Lightning",
+    "cond.lightning-rainy": "Thunderstorm",
+    "cond.partlycloudy": "Partly cloudy",
+    "cond.pouring": "Heavy rain",
+    "cond.rainy": "Rainy",
+    "cond.snowy": "Snowy",
+    "cond.snowy-rainy": "Sleet",
+    "cond.sunny": "Sunny",
+    "cond.windy": "Windy",
+    "cond.windy-variant": "Windy & cloudy",
+  },
+  da: {
+    "card.name": "MJ Vejr",
+    "card.description": "Vejroversigt i native stil med timekurve, 7-dages temperatur-bars, solbue og præcise månefaser.",
+    "editor.entity": "Vejrentitet (valgfri, findes automatisk)",
+    "editor.mode": "Visningstilstand",
+    "weather.empty": "Ingen vejrentitet fundet.",
+    "weather.feels_like": "Føles som {temp}",
+    "weather.high_low": "H: {high} · L: {low}",
+    "weather.now": "Nu",
+    "weather.today": "I dag",
+    "weather.hourly": "Time for time",
+    "weather.daily": "7-dages prognose",
+    "weather.loading_forecast": "Henter prognose...",
+    "weather.no_forecast": "Prognose ikke tilgængelig",
+    "weather.details": "Vejrforhold",
+    "weather.wind": "Vind",
+    "weather.gust": "Vindstød {value}",
+    "weather.humidity": "Luftfugtighed",
+    "weather.dew_point": "Dugpunkt {value}",
+    "weather.pressure": "Lufttryk",
+    "weather.clouds": "Skydække",
+    "weather.uv": "UV-indeks",
+    "weather.visibility": "Sigtbarhed",
+    "weather.precipitation": "Nedbør",
+    "weather.feels_like_label": "Føles som",
+    "weather.measured_outside": "Målt udendørs",
+    "weather.alert_title": "Vejrvarsel",
+    "scale.uv_low": "Lav",
+    "scale.uv_moderate": "Moderat",
+    "scale.uv_high": "Høj",
+    "scale.uv_very_high": "Meget høj",
+    "scale.uv_extreme": "Ekstrem",
+    "scale.pressure_low": "Lavt",
+    "scale.pressure_normal": "Normalt",
+    "scale.pressure_high": "Højt",
+    "scale.clouds_clear": "Klart",
+    "scale.clouds_few": "Let skyet",
+    "scale.clouds_partly": "Delvist skyet",
+    "scale.clouds_overcast": "Overskyet",
+    "scale.wind_calm": "Stille",
+    "scale.wind_light": "Svag vind",
+    "scale.wind_gentle": "Let vind",
+    "scale.wind_moderate": "Jævn vind",
+    "scale.wind_fresh": "Frisk vind",
+    "scale.wind_strong": "Hård vind",
+    "scale.wind_gale": "Kuling",
+    "scale.rain_chance": "{percent}% risiko",
+    "sun.title": "Sol",
+    "sun.daylight": "Dagslys",
+    "sun.elevation": "Solhøjde",
+    "sun.azimuth": "Retning",
+    "sun.dawn": "Daggry",
+    "sun.sunrise": "Solopgang",
+    "sun.noon": "Middag",
+    "sun.sunset": "Solnedgang",
+    "sun.dusk": "Skumring",
+    "sun.until_sunset": "Solnedgang om {duration}",
+    "sun.until_sunrise": "Solopgang om {duration}",
+    "sun.above_horizon": "Over horisonten",
+    "sun.below_horizon": "Under horisonten",
+    "moon.title": "Måne",
+    "moon.illumination": "{percent}% belyst",
+    "moon.age": "Dag {days} af 29,5",
+    "moon.next_full": "Næste fuldmåne",
+    "moon.next_new": "Næste nymåne",
+    "moon.in_days": "om {days} d",
+    "moon.tomorrow": "i morgen",
+    "moon.today": "i dag",
+    "moon.phase.new_moon": "Nymåne",
+    "moon.phase.waxing_crescent": "Tiltagende måne",
+    "moon.phase.first_quarter": "Første kvarter",
+    "moon.phase.waxing_gibbous": "Tiltagende gibbøs",
+    "moon.phase.full_moon": "Fuldmåne",
+    "moon.phase.waning_gibbous": "Aftagende gibbøs",
+    "moon.phase.last_quarter": "Sidste kvarter",
+    "moon.phase.waning_crescent": "Aftagende måne",
+    "cond.clear-night": "Klar nat",
+    "cond.cloudy": "Overskyet",
+    "cond.exceptional": "Usædvanligt",
+    "cond.fog": "Tåge",
+    "cond.hail": "Hagl",
+    "cond.lightning": "Lyn",
+    "cond.lightning-rainy": "Tordenvejr",
+    "cond.partlycloudy": "Delvist skyet",
+    "cond.pouring": "Skybrud",
+    "cond.rainy": "Regn",
+    "cond.snowy": "Sne",
+    "cond.snowy-rainy": "Slud",
+    "cond.sunny": "Solskin",
+    "cond.windy": "Blæsende",
+    "cond.windy-variant": "Blæsende & skyet",
+  },
+};
+
+const CONDITION_ICONS = {
+  "clear-night": "mdi:weather-night",
+  cloudy: "mdi:weather-cloudy",
+  exceptional: "mdi:alert-circle-outline",
+  fog: "mdi:weather-fog",
+  hail: "mdi:weather-hail",
+  lightning: "mdi:weather-lightning",
+  "lightning-rainy": "mdi:weather-lightning-rainy",
+  partlycloudy: "mdi:weather-partly-cloudy",
+  pouring: "mdi:weather-pouring",
+  rainy: "mdi:weather-rainy",
+  snowy: "mdi:weather-snowy",
+  "snowy-rainy": "mdi:weather-snowy-rainy",
+  sunny: "mdi:weather-sunny",
+  windy: "mdi:weather-windy",
+  "windy-variant": "mdi:weather-windy-variant",
+};
+
+const CONDITION_ACCENTS = {
+  sunny: { fg: "#ffb300", tint: "rgba(255, 179, 0, 0.16)", border: "rgba(255, 179, 0, 0.28)" },
+  partlycloudy: { fg: "#42a5f5", tint: "rgba(66, 165, 245, 0.14)", border: "rgba(66, 165, 245, 0.26)" },
+  cloudy: { fg: "#90a4ae", tint: "rgba(144, 164, 174, 0.14)", border: "rgba(144, 164, 174, 0.24)" },
+  fog: { fg: "#90a4ae", tint: "rgba(144, 164, 174, 0.14)", border: "rgba(144, 164, 174, 0.24)" },
+  rainy: { fg: "#29b6f6", tint: "rgba(41, 182, 246, 0.16)", border: "rgba(41, 182, 246, 0.28)" },
+  pouring: { fg: "#1e88e5", tint: "rgba(30, 136, 229, 0.18)", border: "rgba(30, 136, 229, 0.3)" },
+  "lightning-rainy": { fg: "#7e57c2", tint: "rgba(126, 87, 194, 0.18)", border: "rgba(126, 87, 194, 0.3)" },
+  lightning: { fg: "#ab47bc", tint: "rgba(171, 71, 188, 0.16)", border: "rgba(171, 71, 188, 0.28)" },
+  snowy: { fg: "#4fc3f7", tint: "rgba(79, 195, 247, 0.16)", border: "rgba(79, 195, 247, 0.28)" },
+  "snowy-rainy": { fg: "#4fc3f7", tint: "rgba(79, 195, 247, 0.16)", border: "rgba(79, 195, 247, 0.28)" },
+  hail: { fg: "#4fc3f7", tint: "rgba(79, 195, 247, 0.16)", border: "rgba(79, 195, 247, 0.28)" },
+  "clear-night": { fg: "#5c6bc0", tint: "rgba(92, 107, 192, 0.18)", border: "rgba(92, 107, 192, 0.3)" },
+  windy: { fg: "#26a69a", tint: "rgba(38, 166, 154, 0.15)", border: "rgba(38, 166, 154, 0.26)" },
+  "windy-variant": { fg: "#26a69a", tint: "rgba(38, 166, 154, 0.15)", border: "rgba(38, 166, 154, 0.26)" },
+};
+
+const COMPASS_EN = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const COMPASS_DA = ["N", "NØ", "Ø", "SØ", "S", "SV", "V", "NV"];
+
+const OUTDOOR_KEYWORDS = [
+  "outside",
+  "outdoor",
+  "garden",
+  "yard",
+  "backyard",
+  "patio",
+  "balcony",
+  "terrace",
+  "driveway",
+  "exterior",
+  "ude",
+  "udendørs",
+  "have",
+  "terrasse",
+  "altan",
+  "indkørsel",
+];
+
+const WEATHER_ONLY_DEVICE_CLASSES = new Set([
+  "wind_speed",
+  "wind_direction",
+  "precipitation",
+  "precipitation_intensity",
+  "atmospheric_pressure",
+  "irradiance",
+]);
+
+const SYNODIC_MONTH_DAYS = 29.530588861;
+const FORECAST_CACHE = new Map();
+const FORECAST_TTL_MS = 10 * 60 * 1000;
+
+function resolveLanguage(hass) {
+  const rawLanguage = String(hass?.language || document?.documentElement?.lang || "en").toLowerCase();
+  return rawLanguage.startsWith("da") ? "da" : "en";
+}
+
+function translate(translationKey, language = "en", replacements = {}) {
+  const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
+  let result = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
+  for (const [tokenKey, tokenValue] of Object.entries(replacements)) {
+    result = result.replaceAll(`{${tokenKey}}`, String(tokenValue));
+  }
+  return result;
+}
+
+function escapeHtml(rawText) {
+  return String(rawText ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function triggerHaptic(hapticType = "selection") {
+  try {
+    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
+  } catch {
+    // Ignore when haptic bridge is unavailable.
+  }
+}
+
+function formatTemp(value, unit = "°C", decimals = 0) {
+  const numeric = Number(value);
+  if (Number.isNaN(numeric)) {
+    return "";
+  }
+  const rounded = decimals > 0 ? numeric.toFixed(decimals) : String(Math.round(numeric));
+  return `${rounded}${unit === "°C" || unit === "°F" ? "°" : ` ${unit}`}`;
+}
+
+function formatTimeHHMM(dateValue) {
+  if (!dateValue || Number.isNaN(dateValue.getTime())) {
+    return "--:--";
+  }
+  const hh = String(dateValue.getHours()).padStart(2, "0");
+  const mm = String(dateValue.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function formatDurationMinutes(totalMinutes, language) {
+  const safeMinutes = Math.max(0, Math.round(totalMinutes));
+  const hours = Math.floor(safeMinutes / 60);
+  const mins = safeMinutes % 60;
+  const hUnit = language === "da" ? "t" : "h";
+  if (hours <= 0) {
+    return `${mins}m`;
+  }
+  return `${hours}${hUnit} ${String(mins).padStart(2, "0")}m`;
+}
+
+function formatCompassDirection(bearingDegrees, language) {
+  const numeric = Number(bearingDegrees);
+  if (Number.isNaN(numeric)) {
+    return "";
+  }
+  const normalized = ((numeric % 360) + 360) % 360;
+  const index = Math.round(normalized / 45) % 8;
+  return (language === "da" ? COMPASS_DA : COMPASS_EN)[index];
+}
+
+function windSpeedToKmh(windSpeedValue, windUnit) {
+  const numeric = Number(windSpeedValue);
+  if (Number.isNaN(numeric)) {
+    return 0;
+  }
+  const unitLower = String(windUnit || "km/h").toLowerCase();
+  if (unitLower === "m/s") return numeric * 3.6;
+  if (unitLower === "mph") return numeric * 1.60934;
+  if (unitLower === "kn" || unitLower === "kt") return numeric * 1.852;
+  return numeric;
+}
+
+function describeWindBeaufort(windSpeedValue, windUnit, language) {
+  const kmh = windSpeedToKmh(windSpeedValue, windUnit);
+  if (kmh < 2) return translate("scale.wind_calm", language);
+  if (kmh < 12) return translate("scale.wind_light", language);
+  if (kmh < 20) return translate("scale.wind_gentle", language);
+  if (kmh < 29) return translate("scale.wind_moderate", language);
+  if (kmh < 39) return translate("scale.wind_fresh", language);
+  if (kmh < 50) return translate("scale.wind_strong", language);
+  return translate("scale.wind_gale", language);
+}
+
+function describeUvIndex(uvValue, language) {
+  const uv = Number(uvValue);
+  if (Number.isNaN(uv) || uv < 3) {
+    return { label: translate("scale.uv_low", language), color: "#66bb6a" };
+  }
+  if (uv < 6) {
+    return { label: translate("scale.uv_moderate", language), color: "#ffb300" };
+  }
+  if (uv < 8) {
+    return { label: translate("scale.uv_high", language), color: "#ff9800" };
+  }
+  if (uv < 11) {
+    return { label: translate("scale.uv_very_high", language), color: "#f44336" };
+  }
+  return { label: translate("scale.uv_extreme", language), color: "#ab47bc" };
+}
+
+function describePressure(pressureValue, pressureUnit, language) {
+  const numeric = Number(pressureValue);
+  if (Number.isNaN(numeric)) {
+    return "";
+  }
+  const hpa = String(pressureUnit || "hPa").toLowerCase().includes("inhg")
+    ? numeric * 33.8639
+    : numeric;
+  if (hpa < 1005) return translate("scale.pressure_low", language);
+  if (hpa > 1022) return translate("scale.pressure_high", language);
+  return translate("scale.pressure_normal", language);
+}
+
+function describeClouds(cloudPercent, language) {
+  const pct = Number(cloudPercent);
+  if (Number.isNaN(pct)) return "";
+  if (pct < 15) return translate("scale.clouds_clear", language);
+  if (pct < 45) return translate("scale.clouds_few", language);
+  if (pct < 80) return translate("scale.clouds_partly", language);
+  return translate("scale.clouds_overcast", language);
+}
+
+function tempToRangeColor(tempValue, tempUnit = "°C") {
+  let tempC = Number(tempValue);
+  if (Number.isNaN(tempC)) {
+    return "#42a5f5";
+  }
+  if (String(tempUnit).includes("F")) {
+    tempC = (tempC - 32) / 1.8;
+  }
+  if (tempC <= -2) return "#4fc3f7";
+  if (tempC <= 3) return "#29b6f6";
+  if (tempC <= 8) return "#26c6da";
+  if (tempC <= 13) return "#4db6ac";
+  if (tempC <= 18) return "#66bb6a";
+  if (tempC <= 23) return "#ffb300";
+  if (tempC <= 28) return "#ff7043";
+  return "#ef5350";
+}
+
+function computeFeelsLikeCelsius(tempC, windSpeedValue, windUnit, humidity) {
+  if (Number.isNaN(tempC)) {
+    return null;
+  }
+  // Convert wind speed to km/h for standard Wind Chill calculation.
+  let windKmh = 0;
+  if (!Number.isNaN(windSpeedValue)) {
+    const unitLower = String(windUnit || "km/h").toLowerCase();
+    if (unitLower === "m/s") {
+      windKmh = windSpeedValue * 3.6;
+    } else if (unitLower === "mph") {
+      windKmh = windSpeedValue * 1.60934;
+    } else if (unitLower === "kn" || unitLower === "kt") {
+      windKmh = windSpeedValue * 1.852;
+    } else {
+      windKmh = windSpeedValue;
+    }
+  }
+  if (tempC <= 10 && windKmh > 4.8) {
+    const vPow = Math.pow(windKmh, 0.16);
+    return 13.12 + 0.6215 * tempC - 11.37 * vPow + 0.3965 * tempC * vPow;
+  }
+  if (tempC >= 27 && !Number.isNaN(humidity) && humidity >= 40) {
+    const tempF = tempC * 1.8 + 32;
+    const rh = humidity;
+    const hiF =
+      -42.379 +
+      2.04901523 * tempF +
+      10.14333127 * rh -
+      0.22475541 * tempF * rh -
+      0.00683783 * tempF * tempF -
+      0.05481717 * rh * rh +
+      0.00122874 * tempF * tempF * rh +
+      0.00085282 * tempF * rh * rh -
+      0.00000199 * tempF * tempF * rh * rh;
+    return (hiF - 32) / 1.8;
+  }
+  return tempC;
+}
+
+/**
+ * Jean Meeus (Astronomical Algorithms, Chapter 49) exact lunar phase calculation.
+ * Returns a Date (UTC, rendered in local timezone) accurate to ~1-2 minutes.
+ * phaseOffset: 0 = New Moon, 0.25 = First Quarter, 0.5 = Full Moon, 0.75 = Last Quarter.
+ */
+function computeMeeusPhaseDate(lunationIndex, phaseOffset) {
+  const k = lunationIndex + phaseOffset;
+  const T = k / 1236.85;
+  const T2 = T * T;
+  const T3 = T2 * T;
+  const T4 = T3 * T;
+
+  let jde =
+    2451550.09766 +
+    SYNODIC_MONTH_DAYS * k +
+    0.00015437 * T2 -
+    0.00000015 * T3 +
+    0.00000000073 * T4;
+
+  const deg2rad = Math.PI / 180;
+  const E = 1 - 0.002516 * T - 0.0000074 * T2;
+  const sunAnomaly = (2.5534 + 29.1053567 * k - 0.0000014 * T2 - 0.00000011 * T3) * deg2rad;
+  const moonAnomaly =
+    (201.5643 + 385.81693528 * k + 0.0107582 * T2 + 0.00001238 * T3 - 0.000000058 * T4) * deg2rad;
+  const argLatitude =
+    (160.7108 + 390.67050284 * k - 0.0016118 * T2 - 0.00000227 * T3 + 0.000000011 * T4) * deg2rad;
+  const omega = (124.7746 - 1.56375588 * k + 0.0020672 * T2 + 0.00000215 * T3) * deg2rad;
+
+  let correction = 0;
+  if (phaseOffset === 0) {
+    correction =
+      -0.4072 * Math.sin(moonAnomaly) +
+      0.17241 * E * Math.sin(sunAnomaly) +
+      0.01608 * Math.sin(2 * moonAnomaly) +
+      0.01039 * Math.sin(2 * argLatitude) +
+      0.00739 * E * Math.sin(moonAnomaly - sunAnomaly) -
+      0.00514 * E * Math.sin(moonAnomaly + sunAnomaly) +
+      0.00208 * E * E * Math.sin(2 * sunAnomaly) -
+      0.00111 * Math.sin(moonAnomaly - 2 * argLatitude) -
+      0.00057 * Math.sin(moonAnomaly + 2 * argLatitude) +
+      0.00056 * E * Math.sin(2 * moonAnomaly + sunAnomaly) -
+      0.00042 * Math.sin(3 * moonAnomaly) +
+      0.00042 * E * Math.sin(sunAnomaly + 2 * argLatitude) +
+      0.00038 * E * Math.sin(sunAnomaly - 2 * argLatitude) -
+      0.00024 * E * Math.sin(2 * moonAnomaly - sunAnomaly) -
+      0.00017 * Math.sin(omega);
+  } else if (phaseOffset === 0.5) {
+    correction =
+      -0.40614 * Math.sin(moonAnomaly) +
+      0.17302 * E * Math.sin(sunAnomaly) +
+      0.01614 * Math.sin(2 * moonAnomaly) +
+      0.01043 * Math.sin(2 * argLatitude) +
+      0.00734 * E * Math.sin(moonAnomaly - sunAnomaly) -
+      0.00515 * E * Math.sin(moonAnomaly + sunAnomaly) +
+      0.00209 * E * E * Math.sin(2 * sunAnomaly) -
+      0.00111 * Math.sin(moonAnomaly - 2 * argLatitude) -
+      0.00057 * Math.sin(moonAnomaly + 2 * argLatitude) +
+      0.00056 * E * Math.sin(2 * moonAnomaly + sunAnomaly) -
+      0.00042 * Math.sin(3 * moonAnomaly) +
+      0.00042 * E * Math.sin(sunAnomaly + 2 * argLatitude) +
+      0.00038 * E * Math.sin(sunAnomaly - 2 * argLatitude) -
+      0.00024 * E * Math.sin(2 * moonAnomaly - sunAnomaly) -
+      0.00017 * Math.sin(omega);
+  } else {
+    correction =
+      -0.62801 * Math.sin(moonAnomaly) +
+      0.17172 * E * Math.sin(sunAnomaly) -
+      0.01183 * E * Math.sin(moonAnomaly + sunAnomaly) +
+      0.00862 * Math.sin(2 * moonAnomaly) +
+      0.00804 * Math.sin(2 * argLatitude) +
+      0.00454 * E * Math.sin(moonAnomaly - sunAnomaly) +
+      0.00204 * E * E * Math.sin(2 * sunAnomaly) -
+      0.0018 * Math.sin(moonAnomaly - 2 * argLatitude) -
+      0.0007 * Math.sin(moonAnomaly + 2 * argLatitude) -
+      0.0004 * Math.sin(3 * moonAnomaly);
+    const wCorrection =
+      0.00306 -
+      0.00038 * E * Math.cos(sunAnomaly) +
+      0.00026 * Math.cos(moonAnomaly) -
+      0.00002 * Math.cos(moonAnomaly - sunAnomaly) +
+      0.00002 * Math.cos(moonAnomaly + sunAnomaly) +
+      0.00002 * Math.cos(2 * argLatitude);
+    correction += phaseOffset === 0.25 ? wCorrection : -wCorrection;
+  }
+
+  jde += correction;
+  // Convert JDE to Unix ms (Unix epoch JD = 2440587.5; deltaT ~69s in 2020s).
+  const unixMs = (jde - 2440587.5) * 86400000 - 69000;
+  return new Date(unixMs);
+}
+
+function computeMoonAstronomy(nowDate = new Date()) {
+  const nowMs = nowDate.getTime();
+  const decimalYear = nowDate.getUTCFullYear() + (nowDate.getUTCMonth() + nowDate.getUTCDate() / 31) / 12;
+  const approxLunation = Math.floor((decimalYear - 2000) * 12.3685);
+
+  const findNextPhase = (phaseOffset) => {
+    for (let k = approxLunation - 2; k <= approxLunation + 3; k += 1) {
+      const candidate = computeMeeusPhaseDate(k, phaseOffset);
+      if (candidate.getTime() > nowMs) {
+        return candidate;
+      }
+    }
+    return computeMeeusPhaseDate(approxLunation + 1, phaseOffset);
+  };
+
+  let prevNewMoon = computeMeeusPhaseDate(approxLunation - 2, 0);
+  let nextNewMoon = computeMeeusPhaseDate(approxLunation + 2, 0);
+  for (let k = approxLunation - 2; k <= approxLunation + 3; k += 1) {
+    const candidate = computeMeeusPhaseDate(k, 0);
+    if (candidate.getTime() <= nowMs) {
+      prevNewMoon = candidate;
+    } else {
+      nextNewMoon = candidate;
+      break;
+    }
+  }
+
+  const nextFullMoon = findNextPhase(0.5);
+  const cycleLengthMs = Math.max(1, nextNewMoon.getTime() - prevNewMoon.getTime());
+  const phaseFraction = Math.max(0, Math.min(1, (nowMs - prevNewMoon.getTime()) / cycleLengthMs));
+  const ageDays = (nowMs - prevNewMoon.getTime()) / 86400000;
+  const illuminationPercent = Math.round(((1 - Math.cos(phaseFraction * 2 * Math.PI)) / 2) * 100);
+
+  let computedPhaseKey = "new_moon";
+  if (phaseFraction < 0.03 || phaseFraction >= 0.97) computedPhaseKey = "new_moon";
+  else if (phaseFraction < 0.22) computedPhaseKey = "waxing_crescent";
+  else if (phaseFraction < 0.28) computedPhaseKey = "first_quarter";
+  else if (phaseFraction < 0.47) computedPhaseKey = "waxing_gibbous";
+  else if (phaseFraction < 0.53) computedPhaseKey = "full_moon";
+  else if (phaseFraction < 0.72) computedPhaseKey = "waning_gibbous";
+  else if (phaseFraction < 0.78) computedPhaseKey = "last_quarter";
+  else computedPhaseKey = "waning_crescent";
+
+  return {
+    phaseFraction,
+    ageDays,
+    illuminationPercent,
+    computedPhaseKey,
+    nextFullMoon,
+    nextNewMoon,
+  };
+}
+
+/**
+ * Renders a crisp, astronomically accurate SVG moon disc (Northern Hemisphere orientation).
+ */
+function buildMoonDiscSvg(phaseFraction, size = 48) {
+  const r = 20;
+  const cx = 24;
+  const cy = 24;
+  const angle = phaseFraction * 2 * Math.PI;
+  const cosPhase = Math.cos(angle); // +1 new, 0 quarter, -1 full
+  const rx = Math.abs(cosPhase) * r;
+  const isWaxing = phaseFraction <= 0.5;
+
+  let litPath = "";
+  if (phaseFraction <= 0.01 || phaseFraction >= 0.99) {
+    litPath = "";
+  } else if (phaseFraction >= 0.49 && phaseFraction <= 0.51) {
+    litPath = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#mjMoonLit)" />`;
+  } else if (isWaxing) {
+    // Waxing: right semicircle is lit; terminator curves left (gibbous) or right (crescent).
+    const innerSweep = cosPhase > 0 ? 0 : 1;
+    litPath = `<path d="M ${cx} ${cy - r} A ${r} ${r} 0 0 1 ${cx} ${cy + r} A ${rx.toFixed(2)} ${r} 0 0 ${innerSweep} ${cx} ${cy - r} Z" fill="url(#mjMoonLit)" />`;
+  } else {
+    // Waning: left semicircle is lit; terminator curves right (gibbous) or left (crescent).
+    const innerSweep = cosPhase > 0 ? 1 : 0;
+    litPath = `<path d="M ${cx} ${cy - r} A ${r} ${r} 0 0 0 ${cx} ${cy + r} A ${rx.toFixed(2)} ${r} 0 0 ${innerSweep} ${cx} ${cy - r} Z" fill="url(#mjMoonLit)" />`;
+  }
+
+  return `
+    <svg viewBox="0 0 48 48" width="${size}" height="${size}" class="moon-svg" aria-hidden="true">
+      <defs>
+        <radialGradient id="mjMoonLit" cx="38%" cy="34%" r="72%">
+          <stop offset="0%" stop-color="#fff8dc" />
+          <stop offset="68%" stop-color="#f3d98b" />
+          <stop offset="100%" stop-color="#d4b15d" />
+        </radialGradient>
+      </defs>
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="rgba(127, 138, 165, 0.22)" stroke="rgba(243, 217, 139, 0.35)" stroke-width="1" />
+      ${litPath}
+      <circle cx="19" cy="18" r="2.2" fill="rgba(120, 100, 50, 0.14)" />
+      <circle cx="29" cy="28" r="3" fill="rgba(120, 100, 50, 0.12)" />
+      <circle cx="26" cy="16" r="1.4" fill="rgba(120, 100, 50, 0.12)" />
+    </svg>
+  `;
+}
+
+function formatPhaseDateShort(targetDate, nowDate, language) {
+  if (!targetDate || Number.isNaN(targetDate.getTime())) {
+    return "--";
+  }
+  const locale = language === "da" ? "da-DK" : "en-GB";
+  const datePart = targetDate.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  const timePart = formatTimeHHMM(targetDate);
+  const diffDays = Math.round((targetDate.getTime() - nowDate.getTime()) / 86400000);
+  let rel = "";
+  if (diffDays <= 0) rel = translate("moon.today", language);
+  else if (diffDays === 1) rel = translate("moon.tomorrow", language);
+  else rel = translate("moon.in_days", language, { days: diffDays });
+  return {
+    dateTime: `${datePart} · ${timePart}`,
+    relative: rel,
+  };
+}
+
+function computeSunInfo(hass, nowDate = new Date()) {
+  const sunState = hass?.states?.["sun.sun"];
+  if (!sunState) {
+    return null;
+  }
+  const attrs = sunState.attributes || {};
+  const isAboveHorizon = sunState.state === "above_horizon";
+  const elevation = Number(attrs.elevation);
+  const azimuth = Number(attrs.azimuth);
+
+  const parseAttrDate = (rawValue) => {
+    if (!rawValue) return null;
+    const parsed = new Date(rawValue);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  };
+
+  const nextRising = parseAttrDate(attrs.next_rising);
+  const nextSetting = parseAttrDate(attrs.next_setting);
+  const nextDawn = parseAttrDate(attrs.next_dawn);
+  const nextDusk = parseAttrDate(attrs.next_dusk);
+  const nextNoon = parseAttrDate(attrs.next_noon);
+
+  const nowMs = nowDate.getTime();
+  // Derive today's sunrise & sunset pair cleanly regardless of current time of day.
+  let todayRise = nextRising;
+  let todaySet = nextSetting;
+  const dayMs = 86400000;
+
+  if (nextRising && nextSetting) {
+    if (isAboveHorizon) {
+      // Currently daytime: nextSetting is today, nextRising is tomorrow -> subtract 24h for today's sunrise.
+      todaySet = nextSetting;
+      todayRise = new Date(nextRising.getTime() - dayMs);
+    } else if (nextRising.getTime() < nextSetting.getTime()) {
+      // Before today's sunrise (early morning) or late evening after sunset: both belong to the next daylight cycle.
+      todayRise = nextRising;
+      todaySet = nextSetting;
+    } else {
+      todayRise = new Date(nextRising.getTime() - dayMs);
+      todaySet = nextSetting;
+    }
+  }
+
+  let daylightMinutes = null;
+  let dayProgress = isAboveHorizon ? 0.5 : 0;
+  if (todayRise && todaySet && todaySet.getTime() > todayRise.getTime()) {
+    const spanMs = todaySet.getTime() - todayRise.getTime();
+    daylightMinutes = Math.round(spanMs / 60000);
+    if (isAboveHorizon) {
+      dayProgress = Math.max(0, Math.min(1, (nowMs - todayRise.getTime()) / spanMs));
+    } else {
+      dayProgress = nowMs < todayRise.getTime() ? 0 : 1;
+    }
+  }
+
+  const nextTransitionMs = isAboveHorizon
+    ? nextSetting
+      ? nextSetting.getTime() - nowMs
+      : null
+    : nextRising
+      ? nextRising.getTime() - nowMs
+      : null;
+
+  return {
+    entityId: "sun.sun",
+    isAboveHorizon,
+    elevation: Number.isNaN(elevation) ? null : elevation,
+    azimuth: Number.isNaN(azimuth) ? null : azimuth,
+    todayRise,
+    todaySet,
+    nextRising,
+    nextSetting,
+    nextDawn,
+    nextDusk,
+    nextNoon,
+    daylightMinutes,
+    dayProgress,
+    minutesToTransition: nextTransitionMs !== null ? Math.max(0, Math.round(nextTransitionMs / 60000)) : null,
+  };
+}
+
+function buildSunArcSvg(sunInfo, compact = false) {
+  const width = 260;
+  const height = compact ? 76 : 94;
+  const horizonY = compact ? 54 : 66;
+  const startX = 22;
+  const endX = width - 22;
+  const spanX = endX - startX;
+  const peakHeight = compact ? 40 : 50;
+
+  // Build smooth cosine daylight curve above horizon (t in [0..1]).
+  const pointAt = (t) => {
+    const x = startX + t * spanX;
+    const y = horizonY - Math.sin(t * Math.PI) * peakHeight;
+    return { x, y };
+  };
+
+  const samples = 36;
+  const arcPoints = [];
+  for (let i = 0; i <= samples; i += 1) {
+    arcPoints.push(pointAt(i / samples));
+  }
+  const fullArcD = arcPoints
+    .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    .join(" ");
+  const fillAreaD = `${fullArcD} L ${endX} ${horizonY} L ${startX} ${horizonY} Z`;
+
+  let progressArcD = "";
+  let sunDotX = startX;
+  let sunDotY = horizonY + 8;
+
+  if (sunInfo.isAboveHorizon) {
+    const t = Math.max(0.02, Math.min(0.98, sunInfo.dayProgress));
+    const currentPt = pointAt(t);
+    sunDotX = currentPt.x;
+    sunDotY = currentPt.y;
+    const activeSteps = Math.max(2, Math.round(t * samples));
+    const activePts = [];
+    for (let i = 0; i <= activeSteps; i += 1) {
+      activePts.push(pointAt((i / activeSteps) * t));
+    }
+    progressArcD = activePts
+      .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+      .join(" ");
+  } else {
+    // Below horizon: place subtle dimmed marker on left (before sunrise) or right (after sunset).
+    const isPreDawn = sunInfo.nextRising && sunInfo.nextRising.getHours() >= 3 && new Date().getHours() < 12;
+    sunDotX = isPreDawn ? startX - 6 : endX + 6;
+    sunDotY = horizonY + 10;
+  }
+
+  const riseLabel = formatTimeHHMM(sunInfo.todayRise || sunInfo.nextRising);
+  const setLabel = formatTimeHHMM(sunInfo.todaySet || sunInfo.nextSetting);
+
+  return `
+    <svg viewBox="0 0 ${width} ${height}" class="sun-arc-svg" aria-hidden="true">
+      <defs>
+        <linearGradient id="mjSunArea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="rgba(255, 179, 0, 0.28)" />
+          <stop offset="100%" stop-color="rgba(255, 179, 0, 0.02)" />
+        </linearGradient>
+      </defs>
+      <path d="${fillAreaD}" fill="url(#mjSunArea)" />
+      <line x1="8" y1="${horizonY}" x2="${width - 8}" y2="${horizonY}" stroke="rgba(127, 127, 127, 0.3)" stroke-width="1" stroke-dasharray="3 3" />
+      <path d="${fullArcD}" fill="none" stroke="rgba(255, 179, 0, 0.32)" stroke-width="2" stroke-linecap="round" />
+      ${
+        progressArcD
+          ? `<path d="${progressArcD}" fill="none" stroke="#ffb300" stroke-width="2.6" stroke-linecap="round" />`
+          : ""
+      }
+      <circle cx="${startX}" cy="${horizonY}" r="2.6" fill="rgba(255, 179, 0, 0.7)" />
+      <circle cx="${endX}" cy="${horizonY}" r="2.6" fill="rgba(255, 138, 101, 0.7)" />
+      ${
+        sunInfo.isAboveHorizon
+          ? `
+            <circle cx="${sunDotX.toFixed(1)}" cy="${sunDotY.toFixed(1)}" r="8.5" fill="rgba(255, 179, 0, 0.26)" />
+            <circle cx="${sunDotX.toFixed(1)}" cy="${sunDotY.toFixed(1)}" r="4.5" fill="#ffb300" stroke="#ffffff" stroke-width="1.4" />
+          `
+          : `
+            <circle cx="${sunDotX.toFixed(1)}" cy="${sunDotY.toFixed(1)}" r="4" fill="#7986cb" stroke="rgba(255,255,255,0.6)" stroke-width="1.2" />
+          `
+      }
+      <text x="${startX}" y="${height - 2}" text-anchor="start" class="sun-svg-label">${escapeHtml(riseLabel)}</text>
+      <text x="${endX}" y="${height - 2}" text-anchor="end" class="sun-svg-label">${escapeHtml(setLabel)}</text>
+    </svg>
+  `;
+}
+
+function getDeviceChain(hass, deviceId) {
+  const chain = [];
+  const visited = new Set();
+  let currentId = deviceId;
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const deviceEntry = hass?.devices?.[currentId];
+    if (!deviceEntry) {
+      break;
+    }
+    chain.push(deviceEntry);
+    currentId = deviceEntry.parent_device_id || deviceEntry.via_device_id_parent || null;
+  }
+  return chain;
+}
+
+function isOutdoorAreaOrFloor(hass, areaId) {
+  if (!areaId) {
+    return false;
+  }
+  const areaEntry = hass?.areas?.[areaId];
+  const floorEntry = areaEntry?.floor_id ? hass?.floors?.[areaEntry.floor_id] : null;
+  const haystacks = [areaEntry?.name || "", floorEntry?.name || ""]
+    .map((s) => s.toLowerCase())
+    .filter(Boolean);
+  return haystacks.some((text) => OUTDOOR_KEYWORDS.some((kw) => text.includes(kw)));
+}
+
+function discoverMoonEntity(hass) {
+  for (const [entityId, entityEntry] of Object.entries(hass?.entities || {})) {
+    if (
+      entityEntry?.platform === "moon" &&
+      !entityEntry.disabled_by &&
+      !entityEntry.hidden_by &&
+      hass?.states?.[entityId]
+    ) {
+      return entityId;
+    }
+  }
+  for (const entityId of Object.keys(hass?.states || {})) {
+    if (entityId.startsWith("sensor.") && entityId.includes("moon_phase")) {
+      return entityId;
+    }
+  }
+  return null;
+}
+
+function discoverExtraOutdoorData(hass, config) {
+  const excludedEntities = new Set(config?.excluded_entities || []);
+  const excludedLabels = new Set(config?.excluded_labels || []);
+  const explicitOutdoorEntities = new Set(config?.outdoor_entities || []);
+  const explicitOutdoorAreas = new Set(config?.outdoor_area_ids || []);
+  const vehicleLabel = String(config?.vehicle_label || "vehicle").toLowerCase();
+
+  const outdoorSensors = [];
+  const activeAlerts = [];
+
+  for (const [entityId, stateObject] of Object.entries(hass?.states || {})) {
+    if (excludedEntities.has(entityId)) {
+      continue;
+    }
+    const currentState = stateObject?.state;
+    if (!currentState || currentState === "unavailable" || currentState === "unknown") {
+      continue;
+    }
+    const entityEntry = hass.entities?.[entityId];
+    if (
+      entityEntry &&
+      (entityEntry.hidden === true ||
+        entityEntry.hidden_by != null ||
+        entityEntry.disabled_by != null)
+    ) {
+      continue;
+    }
+    const deviceChain = getDeviceChain(hass, entityEntry?.device_id);
+    if (deviceChain.some((dev) => dev.disabled_by != null)) {
+      continue;
+    }
+    const allLabels = [
+      ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
+      ...deviceChain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : [])),
+    ];
+    if (
+      allLabels.some(
+        (labelId) => excludedLabels.has(labelId) || String(labelId).toLowerCase() === vehicleLabel
+      )
+    ) {
+      continue;
+    }
+    // Exclude vehicle/car outside temperature sensors generically.
+    const platformLower = String(entityEntry?.platform || "").toLowerCase();
+    const idLower = entityId.toLowerCase();
+    if (
+      ["tesla", "tesla_fleet", "renault", "volvo", "bmw", "vw", "audi", "ford", "kia", "hyundai"].some(
+        (brand) => platformLower.includes(brand) || idLower.includes(brand)
+      )
+    ) {
+      continue;
+    }
+
+    const deviceClass = stateObject?.attributes?.device_class || "";
+    const areaId =
+      entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
+
+    // Layer 3: Active weather alerts from weather-related integrations/entities.
+    if (
+      (idLower.includes("weather") ||
+        platformLower.includes("meteoalarm") ||
+        platformLower.includes("dmi") ||
+        platformLower.includes("weather")) &&
+      (idLower.includes("alert") || idLower.includes("warning"))
+    ) {
+      const isAlertActive =
+        (entityId.startsWith("binary_sensor.") && currentState === "on") ||
+        (entityId.startsWith("sensor.") &&
+          !["0", "none", "off", "no", "clear", "ok"].includes(currentState.toLowerCase()));
+      if (isAlertActive) {
+        activeAlerts.push({
+          entityId,
+          title: stateObject?.attributes?.headline || stateObject?.attributes?.friendly_name || entityId,
+          detail: stateObject?.attributes?.description || currentState,
+        });
+      }
+      continue;
+    }
+
+    if (!entityId.startsWith("sensor.")) {
+      continue;
+    }
+    // Skip built-in sun/moon/energy sensors.
+    if (platformLower === "sun" || platformLower === "moon") {
+      continue;
+    }
+
+    const isExplicit =
+      explicitOutdoorEntities.has(entityId) || (areaId && explicitOutdoorAreas.has(areaId));
+    const isWeatherOnlyClass = WEATHER_ONLY_DEVICE_CLASSES.has(deviceClass);
+    const isOutdoorTempOrHum =
+      (deviceClass === "temperature" || deviceClass === "humidity") &&
+      (isOutdoorAreaOrFloor(hass, areaId) ||
+        idLower.includes("outdoor") ||
+        idLower.includes("outside"));
+
+    if (isExplicit || isWeatherOnlyClass || isOutdoorTempOrHum) {
+      const unit = stateObject?.attributes?.unit_of_measurement || "";
+      const areaName = areaId && hass?.areas?.[areaId]?.name ? hass.areas[areaId].name : "";
+      const friendlyName = stateObject?.attributes?.friendly_name || entityId;
+      outdoorSensors.push({
+        entityId,
+        name: areaName && !friendlyName.toLowerCase().includes(areaName.toLowerCase())
+          ? `${areaName} · ${friendlyName}`
+          : friendlyName,
+        value: unit ? `${currentState} ${unit}` : currentState,
+        deviceClass,
+      });
+    }
+  }
+
+  return {
+    outdoorSensors: outdoorSensors.slice(0, 6),
+    activeAlerts,
+  };
+}
+
+class MjWeatherCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._hass = null;
+    this._hourlyForecast = [];
+    this._dailyForecast = [];
+    this._forecastLoading = false;
+    this._selectedHourIndex = 0;
+    this._expandedDayIndex = null;
+    this._lastSignature = "";
+    this._throttleTimer = null;
+    this._overflowObservers = [];
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "entity", selector: { entity: { domain: "weather" } } },
+        {
+          name: "mode",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: ["full", "compact"],
+            },
+          },
+        },
+      ],
+      computeLabel: (schema, localize) => {
+        const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return (
+          translate(`editor.${schema.name}`, language) ||
+          (typeof localize === "function" ? localize(schema.name) : schema.name)
+        );
+      },
+    };
+  }
+
+  static getStubConfig() {
+    return {
+      mode: "full",
+    };
+  }
+
+  setConfig(config) {
+    this._config = {
+      entity: "",
+      mode: "full",
+      outdoor_entities: [],
+      outdoor_area_ids: [],
+      excluded_entities: [],
+      excluded_labels: [],
+      vehicle_label: "vehicle",
+      ...(config || {}),
+    };
+    this._lastSignature = "";
+    if (this._hass && this.isConnected) {
+      this._ensureForecasts();
+      this._render(true);
+    }
+  }
+
+  connectedCallback() {
+    if (this._hass) {
+      this._ensureForecasts();
+      this._render(true);
+    }
+  }
+
+  disconnectedCallback() {
+    if (this._throttleTimer !== null) {
+      window.clearTimeout(this._throttleTimer);
+      this._throttleTimer = null;
+    }
+    this._cleanupOverflowObservers();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this.isConnected) {
+      return;
+    }
+    this._ensureForecasts();
+    if (!this._lastSignature) {
+      this._render(true);
+      return;
+    }
+    if (this._throttleTimer !== null) {
+      return;
+    }
+    this._throttleTimer = window.setTimeout(() => {
+      this._throttleTimer = null;
+      if (this.isConnected) {
+        this._render(false);
+      }
+    }, 350);
+  }
+
+  getCardSize() {
+    return this._config.mode === "compact" ? 6 : 10;
+  }
+
+  getGridOptions() {
+    return {
+      columns: "full",
+    };
+  }
+
+  _cleanupOverflowObservers() {
+    for (const observer of this._overflowObservers) {
+      observer.disconnect();
+    }
+    this._overflowObservers = [];
+  }
+
+  _bindHorizontalOverflowFade(scrollEl) {
+    if (!scrollEl) {
+      return;
+    }
+    const updateFade = () => {
+      const maxScroll = Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth);
+      const hasOverflow = maxScroll > 4;
+      scrollEl.classList.toggle("has-more-left", hasOverflow && scrollEl.scrollLeft > 4);
+      scrollEl.classList.toggle("has-more-right", hasOverflow && scrollEl.scrollLeft < maxScroll - 4);
+    };
+    scrollEl.addEventListener("scroll", updateFade, { passive: true });
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(updateFade);
+      ro.observe(scrollEl);
+      this._overflowObservers.push(ro);
+    }
+    window.requestAnimationFrame(updateFade);
+  }
+
+  _resolveWeatherEntityId() {
+    if (!this._hass) {
+      return null;
+    }
+    if (this._config.entity && this._hass.states?.[this._config.entity]) {
+      return this._config.entity;
+    }
+    for (const entityId of Object.keys(this._hass.states || {})) {
+      if (entityId.startsWith("weather.")) {
+        return entityId;
+      }
+    }
+    return null;
+  }
+
+  async _ensureForecasts() {
+    const entityId = this._resolveWeatherEntityId();
+    if (!entityId || !this._hass) {
+      return;
+    }
+
+    const nowMs = Date.now();
+    const cached = FORECAST_CACHE.get(entityId);
+    if (cached && nowMs - cached.fetchedAt < FORECAST_TTL_MS) {
+      if (
+        cached.hourly !== this._hourlyForecast ||
+        cached.daily !== this._dailyForecast
+      ) {
+        this._hourlyForecast = cached.hourly;
+        this._dailyForecast = cached.daily;
+        this._forecastLoading = false;
+        this._render(true);
+      }
+      return;
+    }
+    if (this._forecastLoading) {
+      return;
+    }
+
+    this._forecastLoading = true;
+    const fetchType = async (forecastType) => {
+      try {
+        const wsResult = await this._hass.callWS({
+          type: "call_service",
+          domain: "weather",
+          service: "get_forecasts",
+          service_data: { type: forecastType },
+          target: { entity_id: entityId },
+          return_response: true,
+        });
+        const responseObj = wsResult?.response ?? wsResult;
+        const list = responseObj?.[entityId]?.forecast;
+        return Array.isArray(list) ? list : [];
+      } catch {
+        return [];
+      }
+    };
+
+    const [hourly, daily] = await Promise.all([fetchType("hourly"), fetchType("daily")]);
+
+    // Legacy fallback if integration still stores forecast in attributes.
+    const legacyForecast = Array.isArray(this._hass?.states?.[entityId]?.attributes?.forecast)
+      ? this._hass.states[entityId].attributes.forecast
+      : [];
+
+    const resolvedHourly = hourly.length > 0 ? hourly : [];
+    const resolvedDaily = daily.length > 0 ? daily : legacyForecast;
+
+    FORECAST_CACHE.set(entityId, {
+      hourly: resolvedHourly,
+      daily: resolvedDaily,
+      fetchedAt: Date.now(),
+    });
+
+    this._hourlyForecast = resolvedHourly;
+    this._dailyForecast = resolvedDaily;
+    this._forecastLoading = false;
+    if (this.isConnected) {
+      this._render(true);
+    }
+  }
+
+  _openMoreInfo(entityId) {
+    if (!entityId) {
+      return;
+    }
+    triggerHaptic("selection");
+    this.dispatchEvent(
+      new CustomEvent("hass-more-info", {
+        detail: { entityId },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
+  _buildHourlySection(hours, tempUnit, precipUnit, windUnit, language, isCompact) {
+    if (hours.length === 0) {
+      return `
+        <ha-card class="section-card">
+          <div class="card-header">
+            <ha-icon icon="mdi:clock-outline"></ha-icon>
+            <span>${escapeHtml(translate("weather.hourly", language))}</span>
+          </div>
+          <div class="empty-msg">
+            ${escapeHtml(
+              this._forecastLoading
+                ? translate("weather.loading_forecast", language)
+                : translate("weather.no_forecast", language)
+            )}
+          </div>
+        </ha-card>
+      `;
+    }
+
+    const sliced = hours.slice(0, 24);
+    const temps = sliced.map((h) => Number(h.temperature)).filter((v) => !Number.isNaN(v));
+    const minT = temps.length ? Math.min(...temps) : 0;
+    const maxT = temps.length ? Math.max(...temps) : 10;
+    const spanT = Math.max(2, maxT - minT);
+
+    const precips = sliced.map((h) => Math.max(0, Number(h.precipitation || 0)));
+    const maxPrecip = Math.max(1, ...precips);
+    const hasAnyPrecip = precips.some((p) => p > 0);
+
+    // Build SVG temperature curve + subtle precipitation bars aligned to each hour slot.
+    const slotW = 58;
+    const svgW = sliced.length * slotW;
+    const svgH = 56;
+    const padTop = 10;
+    const padBottom = 10;
+    const usableH = svgH - padTop - padBottom;
+
+    const points = sliced.map((h, idx) => {
+      const tVal = Number(h.temperature);
+      const norm = Number.isNaN(tVal) ? 0.5 : (tVal - minT) / spanT;
+      return {
+        x: idx * slotW + slotW / 2,
+        y: padTop + (1 - norm) * usableH,
+      };
+    });
+
+    let lineD = "";
+    for (let i = 0; i < points.length; i += 1) {
+      const pt = points[i];
+      if (i === 0) {
+        lineD = `M ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`;
+      } else {
+        const prev = points[i - 1];
+        const midX = (prev.x + pt.x) / 2;
+        lineD += ` C ${midX.toFixed(1)} ${prev.y.toFixed(1)}, ${midX.toFixed(1)} ${pt.y.toFixed(1)}, ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`;
+      }
+    }
+    const areaD = `${lineD} L ${points[points.length - 1].x.toFixed(1)} ${svgH} L ${points[0].x.toFixed(1)} ${svgH} Z`;
+
+    const precipBarsSvg = hasAnyPrecip
+      ? sliced
+          .map((h, idx) => {
+            const val = Math.max(0, Number(h.precipitation || 0));
+            if (val <= 0) return "";
+            const barH = Math.max(4, (val / maxPrecip) * 20);
+            const x = idx * slotW + slotW / 2 - 8;
+            return `<rect x="${x.toFixed(1)}" y="${(svgH - barH).toFixed(1)}" width="16" height="${barH.toFixed(1)}" rx="3" fill="rgba(41, 182, 246, 0.35)" />`;
+          })
+          .join("")
+      : "";
+
+    const formatHourMeta = (hour) => {
+      const condText = translate(`cond.${hour?.condition || ""}`, language);
+      const windText =
+        hour?.wind_speed != null
+          ? `${Number(hour.wind_speed).toFixed(1)} ${windUnit}${
+              hour.wind_bearing != null
+                ? ` ${formatCompassDirection(hour.wind_bearing, language)}`
+                : ""
+            }`
+          : "";
+      const precipText =
+        Number(hour?.precipitation || 0) >= 0.1
+          ? `${Number(hour.precipitation).toFixed(1)} ${precipUnit}`
+          : hour?.precipitation_probability >= 40
+            ? `${Math.round(hour.precipitation_probability)}%`
+            : "";
+      return [condText, precipText, windText].filter(Boolean).join(" · ");
+    };
+
+    const activeIdx = Math.max(0, Math.min(sliced.length - 1, this._selectedHourIndex));
+    const activeMetaText = formatHourMeta(sliced[activeIdx]);
+
+    return `
+      <ha-card class="section-card">
+        <div class="card-header-row">
+          <div class="card-header">
+            <ha-icon icon="mdi:clock-outline"></ha-icon>
+            <span>${escapeHtml(translate("weather.hourly", language))}</span>
+          </div>
+          <span class="header-meta" id="hourly-meta">${escapeHtml(activeMetaText)}</span>
+        </div>
+        <div class="hourly-scroll" id="hourly-scroll">
+          <div class="hourly-inner" style="width:${svgW}px;">
+            <svg viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" class="hourly-curve-svg" aria-hidden="true">
+              <defs>
+                <linearGradient id="mjTempGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="rgba(66, 165, 245, 0.28)" />
+                  <stop offset="100%" stop-color="rgba(66, 165, 245, 0.01)" />
+                </linearGradient>
+              </defs>
+              ${precipBarsSvg}
+              <path d="${areaD}" fill="url(#mjTempGrad)" />
+              <path d="${lineD}" fill="none" stroke="#42a5f5" stroke-width="2.2" stroke-linecap="round" />
+              ${points
+                .map(
+                  (pt, idx) => `
+                    <circle
+                      data-hour-dot-idx="${idx}"
+                      cx="${pt.x.toFixed(1)}"
+                      cy="${pt.y.toFixed(1)}"
+                      r="${idx === activeIdx ? "4.4" : "2.4"}"
+                      fill="${idx === activeIdx ? "#42a5f5" : "var(--ha-card-background, var(--card-background-color))"}"
+                      stroke="#42a5f5"
+                      stroke-width="2"
+                    />
+                  `
+                )
+                .join("")}
+            </svg>
+            <div class="hourly-strip">
+              ${sliced
+                .map((hour, idx) => {
+                  const dt = new Date(hour.datetime);
+                  const label = idx === 0 ? translate("weather.now", language) : formatTimeHHMM(dt);
+                  const icon = CONDITION_ICONS[hour.condition] || "mdi:weather-cloudy";
+                  const precipVal = Number(hour.precipitation || 0);
+                  const precipProb = Number(hour.precipitation_probability || 0);
+                  const precipText =
+                    precipVal >= 0.1
+                      ? `${precipVal.toFixed(1)} ${precipUnit}`
+                      : precipProb >= 40
+                        ? `${Math.round(precipProb)}%`
+                        : "";
+                  return `
+                    <button
+                      type="button"
+                      class="hour-pill ${idx === activeIdx ? "selected" : ""}"
+                      data-hour-idx="${idx}"
+                      data-hour-meta="${escapeHtml(formatHourMeta(hour))}"
+                    >
+                      <span class="hour-time">${escapeHtml(label)}</span>
+                      <ha-icon class="hour-icon" icon="${icon}"></ha-icon>
+                      <span class="hour-temp">${escapeHtml(formatTemp(hour.temperature, tempUnit))}</span>
+                      <span class="hour-precip">${escapeHtml(precipText)}</span>
+                    </button>
+                  `;
+                })
+                .join("")}
+            </div>
+          </div>
+        </div>
+      </ha-card>
+    `;
+  }
+
+  _buildDailySection(days, currentTemp, tempUnit, precipUnit, windUnit, language) {
+    if (days.length === 0) {
+      return "";
+    }
+    const sliced = days.slice(0, 7);
+    const allLows = sliced
+      .map((d) => Number(d.templow ?? d.temperature))
+      .filter((v) => !Number.isNaN(v));
+    const allHighs = sliced
+      .map((d) => Number(d.temperature))
+      .filter((v) => !Number.isNaN(v));
+    const weekMin = allLows.length ? Math.min(...allLows) : 0;
+    const weekMax = allHighs.length ? Math.max(...allHighs) : 15;
+    const weekSpan = Math.max(1, weekMax - weekMin);
+    const locale = language === "da" ? "da-DK" : "en-GB";
+
+    const rowsHtml = sliced
+      .map((day, idx) => {
+        const dt = new Date(day.datetime);
+        let dayLabel =
+          idx === 0
+            ? translate("weather.today", language)
+            : dt.toLocaleDateString(locale, { weekday: "short" });
+        dayLabel = dayLabel.charAt(0).toUpperCase() + dayLabel.slice(1).replace(/\.$/, "");
+
+        const icon = CONDITION_ICONS[day.condition] || "mdi:weather-cloudy";
+        const condText = translate(`cond.${day.condition || ""}`, language);
+        const highVal = Number(day.temperature);
+        const lowVal = Number(day.templow ?? day.temperature);
+        const startPct = Math.max(0, Math.min(100, ((lowVal - weekMin) / weekSpan) * 100));
+        const endPct = Math.max(startPct + 6, Math.min(100, ((highVal - weekMin) / weekSpan) * 100));
+        const widthPct = Math.max(6, endPct - startPct);
+
+        const lowColor = tempToRangeColor(lowVal, tempUnit);
+        const highColor = tempToRangeColor(highVal, tempUnit);
+
+        const precipVal = Number(day.precipitation || 0);
+        const precipProb = Number(day.precipitation_probability || 0);
+        const precipText =
+          precipVal >= 0.1
+            ? `${precipVal.toFixed(1)} ${precipUnit}`
+            : precipProb >= 40
+              ? `${Math.round(precipProb)}%`
+              : "";
+
+        let nowDotHtml = "";
+        if (idx === 0 && !Number.isNaN(currentTemp)) {
+          const nowPct = Math.max(startPct, Math.min(endPct, ((currentTemp - weekMin) / weekSpan) * 100));
+          nowDotHtml = `<span class="range-now-dot" style="left:${nowPct.toFixed(1)}%;"></span>`;
+        }
+
+        const detailPills = [
+          `<span class="daily-detail-chip"><ha-icon icon="${icon}"></ha-icon><span>${escapeHtml(condText)}</span></span>`,
+        ];
+        if (precipVal >= 0.1 || precipProb >= 15) {
+          const rainParts = [];
+          if (precipVal >= 0.1) rainParts.push(`${precipVal.toFixed(1)} ${precipUnit}`);
+          if (precipProb >= 15) {
+            rainParts.push(translate("scale.rain_chance", language, { percent: Math.round(precipProb) }));
+          }
+          detailPills.push(
+            `<span class="daily-detail-chip"><ha-icon icon="mdi:weather-rainy"></ha-icon><span>${escapeHtml(rainParts.join(" · "))}</span></span>`
+          );
+        }
+        if (day.wind_speed != null) {
+          const windDir =
+            day.wind_bearing != null ? ` ${formatCompassDirection(day.wind_bearing, language)}` : "";
+          detailPills.push(
+            `<span class="daily-detail-chip"><ha-icon icon="mdi:weather-windy"></ha-icon><span>${escapeHtml(`${Number(day.wind_speed).toFixed(1)} ${windUnit}${windDir}`)}</span></span>`
+          );
+        }
+        if (day.humidity != null) {
+          detailPills.push(
+            `<span class="daily-detail-chip"><ha-icon icon="mdi:water-percent"></ha-icon><span>${Math.round(Number(day.humidity))}%</span></span>`
+          );
+        }
+
+        const isExpanded = this._expandedDayIndex === idx;
+
+        return `
+          <div class="daily-item ${isExpanded ? "expanded" : ""}" data-day-item="${idx}">
+            <button type="button" class="daily-row" data-day-idx="${idx}" aria-expanded="${isExpanded ? "true" : "false"}">
+              <span class="daily-day">${escapeHtml(dayLabel)}</span>
+              <div class="daily-icon-col">
+                <ha-icon icon="${icon}"></ha-icon>
+                <span class="daily-precip">${escapeHtml(precipText)}</span>
+              </div>
+              <span class="daily-low">${escapeHtml(formatTemp(lowVal, tempUnit))}</span>
+              <div class="daily-range-track">
+                <div
+                  class="daily-range-fill"
+                  style="left:${startPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%;background:linear-gradient(90deg, ${lowColor} 0%, ${highColor} 100%);"
+                ></div>
+                ${nowDotHtml}
+              </div>
+              <span class="daily-high">${escapeHtml(formatTemp(highVal, tempUnit))}</span>
+              <ha-icon class="daily-chevron" icon="mdi:chevron-down"></ha-icon>
+            </button>
+            <div class="daily-details">${detailPills.join("")}</div>
+          </div>
+        `;
+      })
+      .join("");
+
+    return `
+      <ha-card class="section-card">
+        <div class="card-header">
+          <ha-icon icon="mdi:calendar-week"></ha-icon>
+          <span>${escapeHtml(translate("weather.daily", language))}</span>
+        </div>
+        <div class="daily-list">${rowsHtml}</div>
+      </ha-card>
+    `;
+  }
+
+  _buildSunCard(sunInfo, language, isCompact) {
+    if (!sunInfo) {
+      return "";
+    }
+    const statusText =
+      sunInfo.minutesToTransition !== null
+        ? sunInfo.isAboveHorizon
+          ? translate("sun.until_sunset", language, {
+              duration: formatDurationMinutes(sunInfo.minutesToTransition, language),
+            })
+          : translate("sun.until_sunrise", language, {
+              duration: formatDurationMinutes(sunInfo.minutesToTransition, language),
+            })
+        : sunInfo.isAboveHorizon
+          ? translate("sun.above_horizon", language)
+          : translate("sun.below_horizon", language);
+
+    const daylightText =
+      sunInfo.daylightMinutes !== null
+        ? formatDurationMinutes(sunInfo.daylightMinutes, language)
+        : "--";
+
+    const scheduleHtml = isCompact
+      ? `
+        <div class="astro-foot-row">
+          <span>${escapeHtml(translate("sun.daylight", language))}: <strong>${escapeHtml(daylightText)}</strong></span>
+          ${
+            sunInfo.elevation !== null
+              ? `<span>${sunInfo.elevation.toFixed(1)}°</span>`
+              : ""
+          }
+        </div>
+      `
+      : `
+        <div class="sun-schedule">
+          <div class="sun-step">
+            <span class="sun-step-label">${escapeHtml(translate("sun.dawn", language))}</span>
+            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.nextDawn))}</span>
+          </div>
+          <div class="sun-step">
+            <span class="sun-step-label">${escapeHtml(translate("sun.sunrise", language))}</span>
+            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.todayRise || sunInfo.nextRising))}</span>
+          </div>
+          <div class="sun-step">
+            <span class="sun-step-label">${escapeHtml(translate("sun.noon", language))}</span>
+            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.nextNoon))}</span>
+          </div>
+          <div class="sun-step">
+            <span class="sun-step-label">${escapeHtml(translate("sun.sunset", language))}</span>
+            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.todaySet || sunInfo.nextSetting))}</span>
+          </div>
+          <div class="sun-step">
+            <span class="sun-step-label">${escapeHtml(translate("sun.dusk", language))}</span>
+            <span class="sun-step-time">${escapeHtml(formatTimeHHMM(sunInfo.nextDusk))}</span>
+          </div>
+        </div>
+        <div class="astro-foot-row">
+          <span>${escapeHtml(translate("sun.daylight", language))}: <strong>${escapeHtml(daylightText)}</strong></span>
+          ${
+            sunInfo.elevation !== null
+              ? `<span>${escapeHtml(translate("sun.elevation", language))}: <strong>${sunInfo.elevation.toFixed(1)}°</strong></span>`
+              : ""
+          }
+          ${
+            sunInfo.azimuth !== null
+              ? `<span>${escapeHtml(translate("sun.azimuth", language))}: <strong>${Math.round(sunInfo.azimuth)}° ${escapeHtml(formatCompassDirection(sunInfo.azimuth, language))}</strong></span>`
+              : ""
+          }
+        </div>
+      `;
+
+    return `
+      <ha-card class="section-card astro-card clickable" data-more-info="sun.sun" tabindex="0" role="button">
+        <div class="card-header-row">
+          <div class="card-header">
+            <ha-icon icon="mdi:weather-sunny" style="color:#ffb300;"></ha-icon>
+            <span>${escapeHtml(translate("sun.title", language))}</span>
+          </div>
+          <span class="header-meta">${escapeHtml(statusText)}</span>
+        </div>
+        ${buildSunArcSvg(sunInfo, isCompact)}
+        ${scheduleHtml}
+      </ha-card>
+    `;
+  }
+
+  _buildMoonCard(hass, language, isCompact) {
+    const nowDate = new Date();
+    const moonEntityId = discoverMoonEntity(hass);
+    const moonAstro = computeMoonAstronomy(nowDate);
+    const officialState = moonEntityId ? hass?.states?.[moonEntityId]?.state : null;
+    const phaseKey =
+      officialState && TRANSLATIONS.en[`moon.phase.${officialState}`]
+        ? officialState
+        : moonAstro.computedPhaseKey;
+    const phaseLabel = translate(`moon.phase.${phaseKey}`, language);
+
+    const nextFullFmt = formatPhaseDateShort(moonAstro.nextFullMoon, nowDate, language);
+    const nextNewFmt = formatPhaseDateShort(moonAstro.nextNewMoon, nowDate, language);
+    const ageFormatted =
+      language === "da"
+        ? moonAstro.ageDays.toFixed(1).replace(".", ",")
+        : moonAstro.ageDays.toFixed(1);
+
+    return `
+      <ha-card
+        class="section-card astro-card ${moonEntityId ? "clickable" : ""}"
+        ${moonEntityId ? `data-more-info="${escapeHtml(moonEntityId)}" tabindex="0" role="button"` : ""}
+      >
+        <div class="card-header-row">
+          <div class="card-header">
+            <ha-icon icon="mdi:moon-waning-crescent" style="color:#f3d98b;"></ha-icon>
+            <span>${escapeHtml(translate("moon.title", language))}</span>
+          </div>
+          <span class="header-meta">${escapeHtml(translate("moon.illumination", language, { percent: moonAstro.illuminationPercent }))}</span>
+        </div>
+        <div class="moon-main">
+          ${buildMoonDiscSvg(moonAstro.phaseFraction, isCompact ? 46 : 56)}
+          <div class="moon-info">
+            <div class="moon-phase-name">${escapeHtml(phaseLabel)}</div>
+            <div class="moon-age">${escapeHtml(translate("moon.age", language, { days: ageFormatted }))}</div>
+          </div>
+        </div>
+        <div class="moon-events ${isCompact ? "compact" : ""}">
+          <div class="moon-event-row">
+            <span class="moon-event-label">
+              <ha-icon icon="mdi:moon-full" style="color:#f3d98b;"></ha-icon>
+              <span>${escapeHtml(translate("moon.next_full", language))}</span>
+            </span>
+            <span class="moon-event-val">
+              <strong>${escapeHtml(nextFullFmt.dateTime)}</strong>
+              <span class="moon-rel">${escapeHtml(nextFullFmt.relative)}</span>
+            </span>
+          </div>
+          <div class="moon-event-row">
+            <span class="moon-event-label">
+              <ha-icon icon="mdi:moon-new" style="color:var(--secondary-text-color);"></ha-icon>
+              <span>${escapeHtml(translate("moon.next_new", language))}</span>
+            </span>
+            <span class="moon-event-val">
+              <strong>${escapeHtml(nextNewFmt.dateTime)}</strong>
+              <span class="moon-rel">${escapeHtml(nextNewFmt.relative)}</span>
+            </span>
+          </div>
+        </div>
+      </ha-card>
+    `;
+  }
+
+  _render(force = false) {
+    if (!this.shadowRoot || !this._hass) {
+      return;
+    }
+
+    const language = resolveLanguage(this._hass);
+    const weatherEntityId = this._resolveWeatherEntityId();
+    const stateObj = weatherEntityId ? this._hass.states?.[weatherEntityId] : null;
+
+    if (!stateObj) {
+      this.shadowRoot.innerHTML = `
+        <ha-card style="padding:20px;text-align:center;color:var(--secondary-text-color);">
+          ${escapeHtml(translate("weather.empty", language))}
+        </ha-card>
+      `;
+      return;
+    }
+
+    const isCompact = this._config.mode === "compact";
+    const attrs = stateObj.attributes || {};
+    const condition = String(stateObj.state || "cloudy");
+    const currentTemp = Number(attrs.temperature);
+    const tempUnit = attrs.temperature_unit || "°C";
+    const windUnit = attrs.wind_speed_unit || "km/h";
+    const precipUnit = attrs.precipitation_unit || "mm";
+    const pressureUnit = attrs.pressure_unit || "hPa";
+    const visibilityUnit = attrs.visibility_unit || "km";
+    const sunState = this._hass.states?.["sun.sun"];
+    const moonEntityId = discoverMoonEntity(this._hass);
+    const moonStateVal = moonEntityId ? this._hass.states?.[moonEntityId]?.state : "";
+    const { outdoorSensors, activeAlerts } = discoverExtraOutdoorData(this._hass, this._config);
+
+    const signature = [
+      language,
+      this._config.mode,
+      weatherEntityId,
+      condition,
+      attrs.temperature,
+      attrs.humidity,
+      attrs.wind_speed,
+      attrs.wind_bearing,
+      attrs.pressure,
+      attrs.cloud_coverage,
+      sunState?.state,
+      Math.round(Number(sunState?.attributes?.elevation || 0) * 2),
+      moonStateVal,
+      this._hourlyForecast.length,
+      this._dailyForecast.length,
+      this._forecastLoading ? 1 : 0,
+      outdoorSensors.map((s) => `${s.entityId}:${s.value}`).join(","),
+      activeAlerts.map((a) => `${a.entityId}:${a.title}`).join(","),
+    ].join("|");
+
+    if (!force && signature === this._lastSignature) {
+      return;
+    }
+    this._lastSignature = signature;
+
+    const prevHourlyScroll = this.shadowRoot.getElementById("hourly-scroll")?.scrollLeft || 0;
+    this._cleanupOverflowObservers();
+
+    const accent = CONDITION_ACCENTS[condition] || CONDITION_ACCENTS.partlycloudy;
+    const condIcon = CONDITION_ICONS[condition] || "mdi:weather-partly-cloudy";
+    const condLabel = translate(`cond.${condition}`, language);
+
+    const apparentRaw =
+      attrs.apparent_temperature != null
+        ? Number(attrs.apparent_temperature)
+        : tempUnit === "°C"
+          ? computeFeelsLikeCelsius(currentTemp, Number(attrs.wind_speed), windUnit, Number(attrs.humidity))
+          : null;
+    const showFeelsLike =
+      apparentRaw !== null &&
+      !Number.isNaN(apparentRaw) &&
+      Math.abs(apparentRaw - currentTemp) >= 0.8;
+
+    const todayForecast = this._dailyForecast[0] || null;
+    const todayHigh = todayForecast?.temperature != null ? formatTemp(todayForecast.temperature, tempUnit) : "";
+    const todayLow = todayForecast?.templow != null ? formatTemp(todayForecast.templow, tempUnit) : "";
+    const todayPrecip =
+      todayForecast?.precipitation != null && Number(todayForecast.precipitation) > 0
+        ? `${Number(todayForecast.precipitation).toFixed(1)} ${precipUnit}`
+        : "";
+
+    const windBearing = attrs.wind_bearing != null ? Number(attrs.wind_bearing) : null;
+    const windDirText = windBearing !== null ? formatCompassDirection(windBearing, language) : "";
+    const windDisplay =
+      attrs.wind_speed != null
+        ? `${Number(attrs.wind_speed).toFixed(1)} ${windUnit}${windDirText ? ` · ${windDirText}` : ""}`
+        : "";
+
+    const heroPillsHtml = isCompact
+      ? `
+        <div class="hero-pills">
+          ${
+            windDisplay
+              ? `
+                <span class="hero-pill">
+                  <ha-icon icon="mdi:weather-windy"></ha-icon>
+                  <span>${escapeHtml(windDisplay)}</span>
+                </span>
+              `
+              : ""
+          }
+          ${
+            attrs.humidity != null
+              ? `
+                <span class="hero-pill">
+                  <ha-icon icon="mdi:water-percent"></ha-icon>
+                  <span>${Math.round(Number(attrs.humidity))}%</span>
+                </span>
+              `
+              : ""
+          }
+          ${
+            todayPrecip
+              ? `
+                <span class="hero-pill">
+                  <ha-icon icon="mdi:weather-rainy"></ha-icon>
+                  <span>${escapeHtml(todayPrecip)}</span>
+                </span>
+              `
+              : attrs.pressure != null
+                ? `
+                  <span class="hero-pill">
+                    <ha-icon icon="mdi:gauge"></ha-icon>
+                    <span>${Math.round(Number(attrs.pressure))} ${escapeHtml(pressureUnit)}</span>
+                  </span>
+                `
+                : ""
+          }
+        </div>
+      `
+      : "";
+
+    const heroCardHtml = `
+      <ha-card
+        class="hero-card clickable"
+        data-more-info="${escapeHtml(weatherEntityId)}"
+        tabindex="0"
+        role="button"
+        style="--hero-fg:${accent.fg};--hero-tint:${accent.tint};--hero-border:${accent.border};"
+      >
+        <div class="hero-top">
+          <div class="hero-icon-box">
+            <ha-icon icon="${condIcon}"></ha-icon>
+          </div>
+          <div class="hero-temp-block">
+            <div class="hero-temp">${escapeHtml(formatTemp(currentTemp, tempUnit, 1))}</div>
+            <div class="hero-cond">${escapeHtml(condLabel)}</div>
+          </div>
+          <div class="hero-right">
+            ${
+              todayHigh && todayLow
+                ? `<div class="hero-hl">${escapeHtml(translate("weather.high_low", language, { high: todayHigh, low: todayLow }))}</div>`
+                : ""
+            }
+            ${
+              showFeelsLike
+                ? `<div class="hero-feels">${escapeHtml(translate("weather.feels_like", language, { temp: formatTemp(apparentRaw, tempUnit) }))}</div>`
+                : ""
+            }
+          </div>
+        </div>
+        ${heroPillsHtml}
+      </ha-card>
+    `;
+
+    // Build detailed clickable metric tiles for full mode with human-readable descriptors.
+    let metricsCardHtml = "";
+    if (!isCompact) {
+      const findOutdoorSensorForClass = (targetClass) =>
+        outdoorSensors.find((s) => s.deviceClass === targetClass)?.entityId || weatherEntityId;
+
+      const metricTiles = [];
+      if (attrs.wind_speed != null) {
+        const arrowRotation = windBearing !== null ? (windBearing + 180) % 360 : 0;
+        const beaufortText = describeWindBeaufort(attrs.wind_speed, windUnit, language);
+        const windSubParts = [
+          windDirText ? `${windDirText} · ${beaufortText}` : beaufortText,
+          attrs.wind_gust_speed != null
+            ? translate("weather.gust", language, {
+                value: `${Number(attrs.wind_gust_speed).toFixed(1)} ${windUnit}`,
+              })
+            : "",
+        ].filter(Boolean);
+        metricTiles.push({
+          label: translate("weather.wind", language),
+          value: `${Number(attrs.wind_speed).toFixed(1)} ${windUnit}`,
+          sub: windSubParts[0] || "",
+          icon: windBearing !== null ? "mdi:navigation" : "mdi:weather-windy",
+          iconRotate: windBearing !== null ? arrowRotation : null,
+          color: "#26a69a",
+          targetEntityId: findOutdoorSensorForClass("wind_speed"),
+        });
+      }
+      if (attrs.humidity != null) {
+        metricTiles.push({
+          label: translate("weather.humidity", language),
+          value: `${Math.round(Number(attrs.humidity))}%`,
+          sub:
+            attrs.dew_point != null
+              ? translate("weather.dew_point", language, {
+                  value: formatTemp(attrs.dew_point, tempUnit, 1),
+                })
+              : "",
+          icon: "mdi:water-percent",
+          color: "#29b6f6",
+          targetEntityId: findOutdoorSensorForClass("humidity"),
+        });
+      }
+      if (attrs.pressure != null) {
+        metricTiles.push({
+          label: translate("weather.pressure", language),
+          value: `${Math.round(Number(attrs.pressure))} ${pressureUnit}`,
+          sub: describePressure(attrs.pressure, pressureUnit, language),
+          icon: "mdi:gauge",
+          color: "#7e57c2",
+          targetEntityId: findOutdoorSensorForClass("atmospheric_pressure"),
+        });
+      }
+      if (attrs.cloud_coverage != null) {
+        metricTiles.push({
+          label: translate("weather.clouds", language),
+          value: `${Math.round(Number(attrs.cloud_coverage))}%`,
+          sub: describeClouds(attrs.cloud_coverage, language),
+          icon: "mdi:cloud-outline",
+          color: "#90a4ae",
+          targetEntityId: weatherEntityId,
+        });
+      }
+      if (attrs.uv_index != null) {
+        const uvMeta = describeUvIndex(attrs.uv_index, language);
+        metricTiles.push({
+          label: translate("weather.uv", language),
+          value: Number(attrs.uv_index).toFixed(1),
+          sub: uvMeta.label,
+          icon: "mdi:sun-wireless-outline",
+          color: uvMeta.color,
+          targetEntityId: findOutdoorSensorForClass("uv_index"),
+        });
+      }
+      if (attrs.visibility != null) {
+        metricTiles.push({
+          label: translate("weather.visibility", language),
+          value: `${Number(attrs.visibility).toFixed(1)} ${visibilityUnit}`,
+          sub: "",
+          icon: "mdi:eye-outline",
+          color: "#42a5f5",
+          targetEntityId: weatherEntityId,
+        });
+      }
+      if (showFeelsLike) {
+        metricTiles.push({
+          label: translate("weather.feels_like_label", language),
+          value: formatTemp(apparentRaw, tempUnit, 1),
+          sub: "",
+          icon: "mdi:thermometer",
+          color: tempToRangeColor(apparentRaw, tempUnit),
+          targetEntityId: weatherEntityId,
+        });
+      }
+      if (todayPrecip) {
+        metricTiles.push({
+          label: translate("weather.precipitation", language),
+          value: todayPrecip,
+          sub: translate("weather.today", language),
+          icon: "mdi:weather-rainy",
+          color: "#29b6f6",
+          targetEntityId: findOutdoorSensorForClass("precipitation"),
+        });
+      }
+
+      if (metricTiles.length > 0) {
+        metricsCardHtml = `
+          <div class="metrics-grid">
+            ${metricTiles
+              .map(
+                (m) => `
+                  <ha-card
+                    class="metric-tile clickable"
+                    data-more-info="${escapeHtml(m.targetEntityId || weatherEntityId)}"
+                    tabindex="0"
+                    role="button"
+                  >
+                    <div class="metric-icon" style="color:${m.color};background:color-mix(in srgb, ${m.color} 16%, transparent);">
+                      <ha-icon icon="${m.icon}" ${m.iconRotate !== null && m.iconRotate !== undefined ? `style="transform:rotate(${m.iconRotate}deg);"` : ""}></ha-icon>
+                    </div>
+                    <div class="metric-body">
+                      <div class="metric-label">${escapeHtml(m.label)}</div>
+                      <div class="metric-value">${escapeHtml(m.value)}</div>
+                      ${m.sub ? `<div class="metric-sub">${escapeHtml(m.sub)}</div>` : ""}
+                    </div>
+                  </ha-card>
+                `
+              )
+              .join("")}
+          </div>
+        `;
+      }
+    }
+
+    const alertsHtml =
+      activeAlerts.length > 0
+        ? activeAlerts
+            .map(
+              (alertItem) => `
+                <ha-card class="alert-banner clickable" data-more-info="${escapeHtml(alertItem.entityId)}" tabindex="0" role="button">
+                  <div class="alert-icon"><ha-icon icon="mdi:weather-lightning-rainy"></ha-icon></div>
+                  <div class="alert-body">
+                    <div class="alert-title">${escapeHtml(alertItem.title)}</div>
+                    <div class="alert-detail">${escapeHtml(alertItem.detail)}</div>
+                  </div>
+                </ha-card>
+              `
+            )
+            .join("")
+        : "";
+
+    const outdoorCardHtml =
+      !isCompact && outdoorSensors.length > 0
+        ? `
+          <ha-card class="section-card">
+            <div class="card-header">
+              <ha-icon icon="mdi:thermometer-lines"></ha-icon>
+              <span>${escapeHtml(translate("weather.measured_outside", language))}</span>
+            </div>
+            <div class="outdoor-list">
+              ${outdoorSensors
+                .map(
+                  (sensor) => `
+                    <button type="button" class="outdoor-row" data-more-info="${escapeHtml(sensor.entityId)}">
+                      <span class="outdoor-name">${escapeHtml(sensor.name)}</span>
+                      <span class="outdoor-val">${escapeHtml(sensor.value)}</span>
+                    </button>
+                  `
+                )
+                .join("")}
+            </div>
+          </ha-card>
+        `
+        : "";
+
+    const hourlyHtml = this._buildHourlySection(
+      this._hourlyForecast,
+      tempUnit,
+      precipUnit,
+      windUnit,
+      language,
+      isCompact
+    );
+    const dailyHtml = isCompact
+      ? ""
+      : this._buildDailySection(
+          this._dailyForecast,
+          currentTemp,
+          tempUnit,
+          precipUnit,
+          windUnit,
+          language
+        );
+    const sunInfo = computeSunInfo(this._hass);
+    const sunCardHtml = this._buildSunCard(sunInfo, language, isCompact);
+    const moonCardHtml = this._buildMoonCard(this._hass, language, isCompact);
+
+    const layoutHtml = isCompact
+      ? `
+        <div class="weather-stack compact">
+          ${alertsHtml}
+          ${heroCardHtml}
+          ${hourlyHtml}
+          <div class="astro-pair">
+            ${sunCardHtml}
+            ${moonCardHtml}
+          </div>
+        </div>
+      `
+      : `
+        <div class="weather-full-root">
+          ${alertsHtml}
+          <div class="weather-columns">
+            <div class="weather-col">
+              ${heroCardHtml}
+              ${metricsCardHtml}
+              ${outdoorCardHtml}
+              ${sunCardHtml}
+              ${moonCardHtml}
+            </div>
+            <div class="weather-col">
+              ${hourlyHtml}
+              ${dailyHtml}
+            </div>
+          </div>
+        </div>
+      `;
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+        }
+        .weather-stack,
+        .weather-full-root {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+        .weather-columns {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 10px;
+          align-items: start;
+        }
+        @media (min-width: 840px) {
+          .weather-columns {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+            gap: 12px;
+          }
+        }
+        .weather-col {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          min-width: 0;
+        }
+        ha-card.clickable {
+          cursor: pointer;
+          transition: background-color 140ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        ha-card.clickable:hover {
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 95%, var(--primary-text-color) 5%);
+        }
+        ha-card.hero-card {
+          padding: 16px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          background:
+            linear-gradient(135deg, var(--hero-tint) 0%, transparent 68%),
+            var(--ha-card-background, var(--card-background-color));
+          border-color: var(--hero-border);
+        }
+        .hero-top {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+        }
+        .hero-icon-box {
+          width: 56px;
+          height: 56px;
+          border-radius: 18px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          background: var(--hero-tint);
+          color: var(--hero-fg);
+          --mdc-icon-size: 34px;
+          flex-shrink: 0;
+        }
+        .hero-temp-block {
+          flex: 1;
+          min-width: 0;
+        }
+        .hero-temp {
+          font-size: 32px;
+          font-weight: 600;
+          line-height: 1.08;
+          letter-spacing: -0.02em;
+          color: var(--primary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        .hero-cond {
+          font-size: 14px;
+          font-weight: 500;
+          color: var(--secondary-text-color);
+          margin-top: 2px;
+        }
+        .hero-right {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 3px;
+          flex-shrink: 0;
+          text-align: right;
+        }
+        .hero-hl {
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        .hero-feels {
+          font-size: 12px;
+          color: var(--secondary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        .hero-pills {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        .hero-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 5px 10px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+          color: var(--primary-text-color);
+          font-size: 12px;
+          font-weight: 500;
+          font-variant-numeric: tabular-nums;
+          --mdc-icon-size: 15px;
+        }
+        .hero-pill ha-icon {
+          color: var(--secondary-text-color);
+        }
+        ha-card.section-card {
+          padding: 14px;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          min-width: 0;
+        }
+        .card-header-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          min-width: 0;
+        }
+        .card-header {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          font-size: 14px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          --mdc-icon-size: 18px;
+          flex-shrink: 0;
+        }
+        .card-header ha-icon {
+          color: var(--secondary-text-color);
+        }
+        .header-meta {
+          font-size: 12px;
+          font-weight: 500;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          text-align: right;
+        }
+        .empty-msg {
+          padding: 16px 8px;
+          text-align: center;
+          font-size: 13px;
+          color: var(--secondary-text-color);
+        }
+        .metrics-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+        }
+        @media (min-width: 520px) {
+          .metrics-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+        }
+        ha-card.metric-tile {
+          padding: 11px 12px;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          min-width: 0;
+        }
+        .metric-icon {
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          --mdc-icon-size: 18px;
+        }
+        .metric-body {
+          min-width: 0;
+          flex: 1;
+        }
+        .metric-label {
+          font-size: 11.5px;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .metric-value {
+          font-size: 14px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .metric-sub {
+          font-size: 11px;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .hourly-scroll {
+          overflow-x: auto;
+          overflow-y: hidden;
+          scrollbar-width: none;
+          -webkit-overflow-scrolling: touch;
+          margin: 0 -4px;
+          padding: 0 4px;
+        }
+        .hourly-scroll::-webkit-scrollbar {
+          display: none;
+        }
+        .hourly-scroll.has-more-right {
+          -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 26px), transparent 100%);
+          mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 26px), transparent 100%);
+        }
+        .hourly-scroll.has-more-left {
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 26px, #000 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 26px, #000 100%);
+        }
+        .hourly-scroll.has-more-left.has-more-right {
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 26px, #000 calc(100% - 26px), transparent 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 26px, #000 calc(100% - 26px), transparent 100%);
+        }
+        .hourly-inner {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          min-width: 100%;
+        }
+        .hourly-curve-svg {
+          display: block;
+        }
+        .hourly-strip {
+          display: flex;
+        }
+        .hour-pill {
+          appearance: none;
+          border: 1px solid transparent;
+          background: transparent;
+          width: 58px;
+          padding: 6px 2px;
+          border-radius: 12px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 4px;
+          cursor: pointer;
+          font-family: inherit;
+          color: var(--primary-text-color);
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 120ms ease, border-color 120ms ease;
+        }
+        .hour-pill.selected {
+          background: rgba(66, 165, 245, 0.14);
+          border-color: rgba(66, 165, 245, 0.32);
+        }
+        .hour-time {
+          font-size: 11px;
+          color: var(--secondary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        .hour-icon {
+          --mdc-icon-size: 20px;
+          color: var(--primary-text-color);
+        }
+        .hour-temp {
+          font-size: 13px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+        }
+        .hour-precip {
+          font-size: 10px;
+          font-weight: 600;
+          color: #29b6f6;
+          min-height: 12px;
+          font-variant-numeric: tabular-nums;
+        }
+        .daily-list {
+          display: flex;
+          flex-direction: column;
+        }
+        .daily-item {
+          border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+        }
+        .daily-item:last-child {
+          border-bottom: none;
+        }
+        .daily-row {
+          appearance: none;
+          border: none;
+          background: transparent;
+          width: 100%;
+          font-family: inherit;
+          text-align: left;
+          cursor: pointer;
+          display: grid;
+          grid-template-columns: 48px 76px 32px minmax(56px, 1fr) 32px 16px;
+          align-items: center;
+          gap: 6px;
+          padding: 9px 2px;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .daily-day {
+          font-size: 13.5px;
+          font-weight: 500;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+        }
+        .daily-icon-col {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          --mdc-icon-size: 20px;
+          color: var(--primary-text-color);
+          min-width: 0;
+        }
+        .daily-precip {
+          font-size: 11px;
+          font-weight: 600;
+          color: #29b6f6;
+          white-space: nowrap;
+          font-variant-numeric: tabular-nums;
+        }
+        .daily-low,
+        .daily-high {
+          font-size: 13px;
+          font-variant-numeric: tabular-nums;
+          text-align: right;
+        }
+        .daily-low {
+          color: var(--secondary-text-color);
+        }
+        .daily-high {
+          font-weight: 600;
+          color: var(--primary-text-color);
+        }
+        .daily-range-track {
+          position: relative;
+          height: 6px;
+          border-radius: 999px;
+          background: rgba(127, 127, 127, 0.2);
+          overflow: visible;
+        }
+        .daily-range-fill {
+          position: absolute;
+          top: 0;
+          bottom: 0;
+          border-radius: 999px;
+        }
+        .daily-chevron {
+          color: var(--secondary-text-color);
+          opacity: 0.55;
+          --mdc-icon-size: 16px;
+          transition: transform 160ms ease;
+        }
+        .daily-item.expanded .daily-chevron {
+          transform: rotate(180deg);
+          opacity: 0.9;
+        }
+        .daily-details {
+          display: none;
+          flex-wrap: wrap;
+          gap: 6px;
+          padding: 0 2px 10px;
+        }
+        .daily-item.expanded .daily-details {
+          display: flex;
+        }
+        .daily-detail-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 4px 9px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+          color: var(--primary-text-color);
+          font-size: 11.5px;
+          font-weight: 500;
+          --mdc-icon-size: 14px;
+          font-variant-numeric: tabular-nums;
+        }
+        .daily-detail-chip ha-icon {
+          color: var(--secondary-text-color);
+        }
+        .range-now-dot {
+          position: absolute;
+          top: 50%;
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          transform: translate(-50%, -50%);
+          background: #ffffff;
+          border: 2px solid var(--ha-card-background, var(--card-background-color));
+          box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+        }
+        .astro-pair {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 10px;
+        }
+        @media (min-width: 520px) {
+          .astro-pair {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        .sun-arc-svg {
+          width: 100%;
+          height: auto;
+          display: block;
+        }
+        .sun-svg-label {
+          fill: var(--secondary-text-color);
+          font-size: 11px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+        }
+        .sun-schedule {
+          display: grid;
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          gap: 4px;
+          padding-top: 4px;
+          border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+        }
+        .sun-step {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 2px;
+        }
+        .sun-step-label {
+          font-size: 10.5px;
+          color: var(--secondary-text-color);
+        }
+        .sun-step-time {
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        .astro-foot-row {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 6px 10px;
+          font-size: 12px;
+          color: var(--secondary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        .astro-foot-row strong {
+          color: var(--primary-text-color);
+          font-weight: 600;
+        }
+        .moon-main {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+        }
+        .moon-svg {
+          flex-shrink: 0;
+          display: block;
+        }
+        .moon-info {
+          min-width: 0;
+          flex: 1;
+        }
+        .moon-phase-name {
+          font-size: 15px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+        }
+        .moon-age {
+          font-size: 12px;
+          color: var(--secondary-text-color);
+          margin-top: 2px;
+          font-variant-numeric: tabular-nums;
+        }
+        .moon-events {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          padding-top: 6px;
+          border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+        }
+        .moon-event-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          font-size: 12.5px;
+        }
+        .moon-event-label {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 15px;
+        }
+        .moon-event-val {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          color: var(--primary-text-color);
+          font-variant-numeric: tabular-nums;
+          text-align: right;
+        }
+        .moon-rel {
+          font-size: 11px;
+          padding: 1px 6px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
+          color: var(--secondary-text-color);
+        }
+        .outdoor-list {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+        .outdoor-row {
+          appearance: none;
+          border: none;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
+          padding: 8px 10px;
+          border-radius: 10px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          width: 100%;
+          cursor: pointer;
+          font-family: inherit;
+          text-align: left;
+        }
+        .outdoor-name {
+          font-size: 13px;
+          color: var(--primary-text-color);
+        }
+        .outdoor-val {
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        ha-card.alert-banner {
+          padding: 12px 14px;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.14);
+          border-color: rgba(var(--rgb-error-color, 244, 67, 54), 0.35);
+        }
+        .alert-icon {
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.2);
+          color: var(--error-color, #f44336);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          --mdc-icon-size: 20px;
+        }
+        .alert-body {
+          min-width: 0;
+          flex: 1;
+        }
+        .alert-title {
+          font-size: 13.5px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+        }
+        .alert-detail {
+          font-size: 12px;
+          color: var(--secondary-text-color);
+          margin-top: 2px;
+        }
+      </style>
+      ${layoutHtml}
+    `;
+
+    const hourlyScroll = this.shadowRoot.getElementById("hourly-scroll");
+    if (hourlyScroll) {
+      if (prevHourlyScroll > 0) {
+        window.requestAnimationFrame(() => {
+          hourlyScroll.scrollLeft = prevHourlyScroll;
+        });
+      }
+      this._bindHorizontalOverflowFade(hourlyScroll);
+    }
+
+    // In-place hour selection so horizontal scroll NEVER jumps or resets.
+    const hourButtons = this.shadowRoot.querySelectorAll("[data-hour-idx]");
+    const hourDots = this.shadowRoot.querySelectorAll("[data-hour-dot-idx]");
+    const hourlyMetaEl = this.shadowRoot.getElementById("hourly-meta");
+    hourButtons.forEach((hourBtn) => {
+      hourBtn.addEventListener("click", () => {
+        const nextIdx = Number(hourBtn.getAttribute("data-hour-idx"));
+        if (Number.isNaN(nextIdx) || nextIdx === this._selectedHourIndex) {
+          return;
+        }
+        triggerHaptic("selection");
+        this._selectedHourIndex = nextIdx;
+        hourButtons.forEach((btn) => {
+          btn.classList.toggle("selected", Number(btn.getAttribute("data-hour-idx")) === nextIdx);
+        });
+        hourDots.forEach((dot) => {
+          const isSelected = Number(dot.getAttribute("data-hour-dot-idx")) === nextIdx;
+          dot.setAttribute("r", isSelected ? "4.4" : "2.4");
+          dot.setAttribute(
+            "fill",
+            isSelected ? "#42a5f5" : "var(--ha-card-background, var(--card-background-color))"
+          );
+        });
+        if (hourlyMetaEl) {
+          hourlyMetaEl.textContent = hourBtn.getAttribute("data-hour-meta") || "";
+        }
+      });
+    });
+
+    // In-place 7-day expand/collapse without full re-render.
+    const dayItems = this.shadowRoot.querySelectorAll("[data-day-item]");
+    this.shadowRoot.querySelectorAll("[data-day-idx]").forEach((dayBtn) => {
+      dayBtn.addEventListener("click", () => {
+        const idx = Number(dayBtn.getAttribute("data-day-idx"));
+        if (Number.isNaN(idx)) {
+          return;
+        }
+        triggerHaptic("selection");
+        this._expandedDayIndex = this._expandedDayIndex === idx ? null : idx;
+        dayItems.forEach((itemEl) => {
+          const isExpanded = Number(itemEl.getAttribute("data-day-item")) === this._expandedDayIndex;
+          itemEl.classList.toggle("expanded", isExpanded);
+          itemEl
+            .querySelector("[data-day-idx]")
+            ?.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+        });
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-more-info]").forEach((el) => {
+      const entityId = el.getAttribute("data-more-info");
+      if (!entityId) return;
+      el.addEventListener("click", () => this._openMoreInfo(entityId));
+      el.addEventListener("keydown", (keyEvent) => {
+        if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+          keyEvent.preventDefault();
+          this._openMoreInfo(entityId);
+        }
+      });
+    });
+  }
+}
+
+if (!customElements.get("mj-weather-card")) {
+  customElements.define("mj-weather-card", MjWeatherCard);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === "mj-weather-card")) {
+  window.customCards.push({
+    type: "mj-weather-card",
+    name: "MJ Weather",
+    description: "Native weather overview with hourly curve, 7-day range bars, sun arc, and exact moon phases.",
+  });
+}

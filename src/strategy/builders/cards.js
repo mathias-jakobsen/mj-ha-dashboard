@@ -1,0 +1,500 @@
+/**
+ * Capability-aware native Home Assistant card builders:
+ * - Full-width single-line (features_position: inline, columns: 12) for lights, climate, covers, fans, selects, numbers.
+ * - Full-width spacious layout (columns: 12) for media players.
+ * - 2-column native tile cards with footer trend-graph (features_position: bottom) for key sensors.
+ * - Clean compact Area cards (temperature + humidity only, zero 0 lx clutter).
+ */
+
+import {
+  supportsClimateTargetTemperature,
+  supportsCoverOpenClose,
+  supportsCoverPosition,
+  supportsFanPresetModes,
+  supportsFanSpeed,
+  supportsLightBrightness,
+  supportsMediaPlayback,
+  supportsMediaVolume,
+} from "../helpers/capabilities.js";
+import { getEntityDomain, getEntityRegistryEntry } from "../helpers/registries.js";
+
+const SENSOR_DEVICE_CLASS_COLORS = {
+  temperature: "red",
+  humidity: "light-blue",
+  illuminance: "purple",
+  power: "amber",
+  energy: "amber",
+  current: "amber",
+  voltage: "amber",
+  apparent_power: "amber",
+  reactive_power: "amber",
+  aqi: "teal",
+  pm25: "teal",
+  pm10: "teal",
+  carbon_dioxide: "teal",
+  volatile_organic_compounds: "teal",
+  signal_strength: "indigo",
+  distance: "blue",
+  duration: "blue",
+};
+
+/**
+ * Resolves a consistent semantic Home Assistant tile/badge color from entity domain & device_class.
+ * - media_player -> green
+ * - sensor -> semantic color by device_class (temperature: red, illuminance: purple, humidity: light-blue, battery: dynamic)
+ * - binary_sensor -> undefined so HA's native active-only state color engine applies.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Target entity ID.
+ * @returns {string|undefined} Native Home Assistant color name or undefined.
+ */
+export function resolveSensorDeviceClassColor(hass, entityId) {
+  const domain = getEntityDomain(entityId);
+  if (domain === "media_player") {
+    return "green";
+  }
+  if (domain !== "sensor") {
+    return undefined;
+  }
+
+  const stateObject = hass?.states?.[entityId];
+  const deviceClass = stateObject?.attributes?.device_class;
+  if (!deviceClass) {
+    return undefined;
+  }
+
+  if (deviceClass === "battery") {
+    const numericLevel = Number(stateObject?.state);
+    if (Number.isNaN(numericLevel)) {
+      return "primary";
+    }
+    if (numericLevel <= 20) {
+      return "red";
+    }
+    if (numericLevel <= 45) {
+      return "amber";
+    }
+    return "green";
+  }
+
+  return SENSOR_DEVICE_CLASS_COLORS[deviceClass];
+}
+
+/**
+ * Builds a capability-aware native Home Assistant tile card tailored to the entity domain.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Target entity ID.
+ * @param {Object} [cardOptions={}] - Optional overrides (useEntityNameOnly, compact, inlineControl, etc.).
+ * @returns {Object} Native tile card configuration object.
+ */
+export function buildEntityTileCard(hass, entityId, cardOptions = {}) {
+  const {
+    useEntityNameOnly = false,
+    compact = false,
+    inlineControl = true,
+    name = undefined,
+    icon = undefined,
+    color = undefined,
+    stateContent = undefined,
+    tapAction = undefined,
+    holdAction = undefined,
+    visibility = undefined,
+    gridOptions = undefined,
+    featuresPosition = undefined,
+    extraFeatures = undefined,
+    numericStyle = "buttons",
+  } = cardOptions;
+
+  const domain = getEntityDomain(entityId);
+  const features = [];
+  let resolvedFeaturesPosition = featuresPosition;
+  let resolvedGridOptions = gridOptions;
+
+  if (domain === "light") {
+    if (supportsLightBrightness(hass, entityId)) {
+      features.push({ type: "light-brightness" });
+    }
+    if (!compact) {
+      resolvedFeaturesPosition = resolvedFeaturesPosition || "bottom";
+      resolvedGridOptions = resolvedGridOptions || { columns: 6 };
+    }
+  } else if (domain === "media_player") {
+    if (supportsMediaPlayback(hass, entityId)) {
+      features.push({ type: "media-player-playback" });
+    }
+    if (!compact && supportsMediaVolume(hass, entityId)) {
+      features.push({ type: "media-player-volume-slider" });
+    }
+    if (!compact) {
+      resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+      resolvedFeaturesPosition =
+        resolvedFeaturesPosition || (features.length === 1 ? "inline" : "bottom");
+    }
+  } else if (domain === "climate") {
+    if (supportsClimateTargetTemperature(hass, entityId)) {
+      features.push({ type: "target-temperature" });
+    }
+    if (!compact && inlineControl) {
+      resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+      resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+    }
+  } else if (domain === "cover") {
+    if (supportsCoverPosition(hass, entityId)) {
+      features.push({ type: "cover-position" });
+    } else if (supportsCoverOpenClose(hass, entityId)) {
+      features.push({ type: "cover-open-close" });
+    }
+    if (!compact && inlineControl) {
+      resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+      resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+    }
+  } else if (domain === "lock") {
+    if (!compact) {
+      features.push({ type: "lock-commands" });
+      if (inlineControl) {
+        resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+        resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+      }
+    }
+  } else if (domain === "fan") {
+    if (supportsFanPresetModes(hass, entityId)) {
+      features.push({ type: "fan-preset-modes" });
+    } else if (supportsFanSpeed(hass, entityId)) {
+      features.push({ type: "fan-speed" });
+    }
+    if (!compact && inlineControl) {
+      resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+      resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+    }
+  } else if (domain === "number" || domain === "input_number") {
+    if (!compact) {
+      features.push({ type: "numeric-input", style: numericStyle });
+      if (inlineControl) {
+        resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+        resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+      }
+    }
+  } else if (domain === "select" || domain === "input_select") {
+    if (!compact) {
+      features.push({ type: "select-options" });
+      if (inlineControl) {
+        resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+        resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+      }
+    }
+  } else if (domain === "vacuum") {
+    if (!compact) {
+      features.push({ type: "vacuum-commands", commands: ["start_pause", "return_home"] });
+      if (inlineControl) {
+        resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+        resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+      }
+    }
+  } else if (domain === "lawn_mower") {
+    if (!compact) {
+      features.push({ type: "lawn-mower-commands", commands: ["start_pause", "dock"] });
+      if (inlineControl) {
+        resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+        resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+      }
+    }
+  } else if (domain === "valve") {
+    if (!compact) {
+      features.push({ type: "valve-open-close" });
+      if (inlineControl) {
+        resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+        resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+      }
+    }
+  } else if (domain === "water_heater") {
+    if (!compact) {
+      features.push({ type: "water-heater-operation-modes" });
+      if (inlineControl) {
+        resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+        resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+      }
+    }
+  } else if (domain === "humidifier") {
+    if (!compact) {
+      features.push({ type: "target-humidity" });
+      if (inlineControl) {
+        resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
+        resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+      }
+    }
+  }
+
+  if (Array.isArray(extraFeatures) && extraFeatures.length > 0) {
+    features.push(...extraFeatures);
+  }
+
+  const cardConfig = {
+    type: "tile",
+    entity: entityId,
+  };
+
+  if (domain === "media_player") {
+    cardConfig.show_entity_picture = true;
+  }
+  if (name !== undefined) {
+    cardConfig.name = name;
+  } else if (useEntityNameOnly) {
+    cardConfig.name = { type: "entity" };
+  }
+
+  const resolvedColor =
+    color !== undefined ? color : resolveSensorDeviceClassColor(hass, entityId);
+
+  if (icon !== undefined) {
+    cardConfig.icon = icon;
+  }
+  if (resolvedColor !== undefined) {
+    cardConfig.color = resolvedColor;
+  }
+  if (stateContent !== undefined) {
+    cardConfig.state_content = stateContent;
+  } else if (domain === "automation") {
+    cardConfig.state_content = "last_triggered";
+  }
+  if (features.length > 0) {
+    cardConfig.features = features;
+    if (resolvedFeaturesPosition) {
+      cardConfig.features_position = resolvedFeaturesPosition;
+    }
+  }
+  if (tapAction !== undefined) {
+    cardConfig.tap_action = tapAction;
+  }
+  if (holdAction !== undefined) {
+    cardConfig.hold_action = holdAction;
+  }
+  if (Array.isArray(visibility) && visibility.length > 0) {
+    cardConfig.visibility = visibility;
+  }
+  if (resolvedGridOptions !== undefined) {
+    cardConfig.grid_options = resolvedGridOptions;
+  }
+
+  return cardConfig;
+}
+
+/**
+ * Builds a sleek 2-column native tile card with a bottom trend-graph sparkline footer
+ * automatically color-coded by the sensor's device_class.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Numeric sensor entity ID (temperature, humidity, power, battery, etc.).
+ * @param {Object} [cardOptions={}] - Optional useEntityNameOnly, name, icon, color, tapAction, hoursToShow.
+ * @returns {Object} Native tile card with trend-graph footer feature.
+ */
+export function buildSensorTrendTileCard(hass, entityId, cardOptions = {}) {
+  const {
+    useEntityNameOnly = false,
+    name = undefined,
+    icon = undefined,
+    color = undefined,
+    tapAction = undefined,
+    hoursToShow = 24,
+    gridOptions = { columns: 6 },
+  } = cardOptions;
+
+  const cardConfig = {
+    type: "tile",
+    entity: entityId,
+    features_position: "bottom",
+    features: [
+      {
+        type: "trend-graph",
+        hours_to_show: hoursToShow,
+        detail: true,
+      },
+    ],
+    grid_options: gridOptions,
+  };
+
+  if (name !== undefined) {
+    cardConfig.name = name;
+  } else if (useEntityNameOnly) {
+    cardConfig.name = { type: "entity" };
+  }
+  const resolvedColor =
+    color !== undefined ? color : resolveSensorDeviceClassColor(hass, entityId);
+
+  if (icon !== undefined) {
+    cardConfig.icon = icon;
+  }
+  if (resolvedColor !== undefined) {
+    cardConfig.color = resolvedColor;
+  }
+  if (tapAction !== undefined) {
+    cardConfig.tap_action = tapAction;
+  }
+
+  return cardConfig;
+}
+
+/**
+ * Builds our sleek native Tile-style Area card (custom:mj-area-card):
+ * clean 2-zone card with live climate, active light glow, alert dots, and 1-tap light toggle.
+ *
+ * @param {Object} areaEntry - Home Assistant area registry object.
+ * @param {Object} [options={}] - Merged strategy options.
+ * @returns {Object} custom:mj-area-card configuration.
+ */
+export function buildAreaCard(areaEntry, options = {}) {
+  return {
+    type: "custom:mj-area-card",
+    area_id: areaEntry.area_id,
+    navigation_path: `room_${areaEntry.area_id}`,
+    show_light_toggle: true,
+    show_alerts: true,
+    excluded_entities: options?.exclusions?.entities || [],
+    grid_options: { columns: 6, rows: 2 },
+  };
+}
+
+/**
+ * Builds a native camera preview card (full section width).
+ *
+ * @param {string} entityId - Camera entity ID.
+ * @returns {Object} Native picture-entity card configuration.
+ */
+export function buildCameraCard(entityId) {
+  return {
+    type: "picture-entity",
+    entity: entityId,
+    camera_view: "auto",
+    show_state: false,
+    show_name: true,
+    tap_action: {
+      action: "more-info",
+    },
+    grid_options: { columns: 12 },
+  };
+}
+
+/**
+ * Builds the configured energy price chart card (e.g. custom:mj-energy-price-card)
+ * or falls back cleanly to a native sensor graph card when no custom card is configured.
+ *
+ * @param {Object} options - Merged strategy options.
+ * @param {Object} [layoutOptions={}] - Optional fullWidth flag.
+ * @returns {Object|null} Energy chart card config or null if no price entity exists.
+ */
+export function buildEnergyChartCard(options, layoutOptions = {}) {
+  const energyOptions = options?.energy || {};
+  const priceEntity = energyOptions.price_entity;
+  if (!priceEntity) {
+    return null;
+  }
+
+  const configuredChart = energyOptions.chart_card;
+  if (configuredChart && configuredChart.type) {
+    const chartConfig = {
+      type: configuredChart.type,
+      entity: priceEntity,
+      ...(configuredChart.options || {}),
+    };
+    if (layoutOptions.fullWidth) {
+      chartConfig.grid_options = { columns: "full" };
+    }
+    return chartConfig;
+  }
+
+  const nativeGraphCard = {
+    type: "sensor",
+    entity: priceEntity,
+    graph: "line",
+    detail: 2,
+    hours_to_show: 24,
+  };
+  if (layoutOptions.fullWidth) {
+    nativeGraphCard.grid_options = { columns: "full" };
+  }
+  return nativeGraphCard;
+}
+
+/**
+ * Finds a sibling favorite/my-position button.* entity on the same device as a cover entity
+ * (e.g. Somfy RTS button.*_my_position), strictly respecting hidden/disabled states.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} coverEntityId - Target cover entity ID.
+ * @returns {string|null} Sibling my-position button entity ID or null.
+ */
+export function resolveCoverMyPositionButton(hass, coverEntityId) {
+  const coverEntry = getEntityRegistryEntry(hass, coverEntityId);
+  const deviceId = coverEntry?.device_id;
+  if (!deviceId || !hass?.entities || !hass?.states) {
+    return null;
+  }
+
+  for (const [candidateId, candidateEntry] of Object.entries(hass.entities)) {
+    if (
+      !candidateId.startsWith("button.") ||
+      candidateEntry?.device_id !== deviceId ||
+      candidateEntry?.hidden === true ||
+      candidateEntry?.hidden_by != null ||
+      candidateEntry?.disabled_by != null ||
+      !hass.states[candidateId]
+    ) {
+      continue;
+    }
+    const lowerId = candidateId.toLowerCase();
+    if (lowerId.includes("my_position") || lowerId.includes("favorite")) {
+      return candidateId;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Builds an RTS/stateless-aware cover card:
+ * - For assumed_state covers or covers paired with a My position button: returns custom:mj-cover-card
+ *   with unified [Open] [My] [Stop] [Close] controls and zero misleading state labels.
+ * - For standard stateful covers: returns native Home Assistant tile card with position/open-close controls.
+ */
+export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
+  const stateObj = hass?.states?.[coverEntityId];
+  const isAssumedState = stateObj?.attributes?.assumed_state === true;
+  const myPositionButtonId = resolveCoverMyPositionButton(hass, coverEntityId);
+
+  if (isAssumedState || myPositionButtonId) {
+    const coverCard = {
+      type: "custom:mj-cover-card",
+      entity: coverEntityId,
+      grid_options: cardOptions.gridOptions || { columns: 12 },
+    };
+    if (myPositionButtonId) {
+      coverCard.my_position_entity = myPositionButtonId;
+    }
+    if (cardOptions.name) {
+      coverCard.name = cardOptions.name;
+    }
+    return coverCard;
+  }
+
+  return buildEntityTileCard(hass, coverEntityId, {
+    useEntityNameOnly: cardOptions.useEntityNameOnly !== false,
+    inlineControl: true,
+    gridOptions: cardOptions.gridOptions || { columns: 12 },
+  });
+}
+
+/**
+ * Builds a clean, subtle empty-state heading card.
+ *
+ * @param {string} messageText - Localized empty state message in Sentence case.
+ * @param {string} [icon="mdi:check-circle-outline"] - MDI icon.
+ * @returns {Object} Native heading card configuration.
+ */
+export function buildEmptyStateCard(messageText, icon = "mdi:check-circle-outline") {
+  return {
+    type: "heading",
+    heading: messageText,
+    heading_style: "subtitle",
+    icon,
+  };
+}

@@ -1,0 +1,418 @@
+/**
+ * Unified Home view (v11): Calm, dynamic Home built around a native frameless Quick Launcher grid.
+ * - Zone 1 (Dynamic live launcher, column_span: 3): Frameless custom:mj-quick-launcher-card (layout: "grid").
+ *   Active items (Lights, Media, Alerts, Vehicles attention, Cold-morning Preheat, Calendar, Heating)
+ *   appear reactively in real time and vanish when idle, alongside compact Energy, Blinds, and Cameras tiles.
+ *   Short-tap opens focused native popups (#active-lights, #active-media, #energy, #covers, #cameras, #vehicle-preheat);
+ *   long-press executes direct actions (turn off all lights, pause media, close/open blinds, lock vehicle, full view).
+ * - Zone 2 (Floors & Areas): Full-width Floor sections (column_span: 3) ALWAYS positioned cleanly
+ *   below Zone 1 on mobile, unfolded foldable, tablet, and desktop, in HA's exact registry order.
+ */
+
+import { resolveLanguage, t } from "../config/translations.js";
+import { buildHomeHeaderBadges } from "../builders/badges.js";
+import { buildAreaCard, buildEmptyStateCard } from "../builders/cards.js";
+import { buildSectionHeading } from "../builders/headings.js";
+import { buildNavbarCard } from "../builders/navbar.js";
+import {
+  buildActiveLightsPopup,
+  buildActiveMediaPopup,
+  buildCamerasPopup,
+  buildCoversPopup,
+  buildEnergyPopup,
+  buildHouseModePopup,
+  buildOverlayFooterSection,
+  buildVehiclePreheatPopup,
+  buildWeatherPopup,
+  isBubblePopupsEnabled,
+} from "../builders/popups.js";
+import {
+  getAreasByFloor,
+  getEntitiesByDomain,
+  getEntityRegistryEntry,
+  getHouseAlertEntities,
+  getHouseLightEntities,
+  getHouseMediaEntities,
+  hasEnergyView,
+  resolveFloorIcon,
+} from "../helpers/registries.js";
+import { discoverVehicles } from "../helpers/vehicles.js";
+
+function resolveWeatherEntityId(hass, options) {
+  const configured = options?.home?.weather_entity;
+  if (configured && hass?.states?.[configured]) {
+    return configured;
+  }
+  const visibleWeather = getEntitiesByDomain(hass, "weather", options);
+  return visibleWeather[0] || null;
+}
+
+function collectCameraDetectionEntities(hass, options, cameraEntities, vehicleEntityIdSet) {
+  if (!cameraEntities.length) {
+    return [];
+  }
+  const cameraDeviceIds = new Set(
+    cameraEntities
+      .map((cameraId) => getEntityRegistryEntry(hass, cameraId)?.device_id)
+      .filter(Boolean)
+  );
+  if (cameraDeviceIds.size === 0) {
+    return [];
+  }
+
+  const allBinarySensors = getEntitiesByDomain(hass, "binary_sensor", options, {
+    excludedVehicleEntitySet: vehicleEntityIdSet,
+  });
+
+  return allBinarySensors.filter((sensorId) => {
+    const entry = getEntityRegistryEntry(hass, sensorId);
+    if (!entry?.device_id || !cameraDeviceIds.has(entry.device_id)) {
+      return false;
+    }
+    const lowerId = sensorId.toLowerCase();
+    const deviceClass = hass?.states?.[sensorId]?.attributes?.device_class || "";
+    if (lowerId.includes("sleep") || lowerId.includes("online") || lowerId.includes("connectivity")) {
+      return false;
+    }
+    return (
+      ["motion", "occupancy", "presence", "moving", "sound"].includes(deviceClass) ||
+      lowerId.endsWith("_person") ||
+      lowerId.endsWith("_vehicle") ||
+      lowerId.endsWith("_animal") ||
+      lowerId.endsWith("_motion")
+    );
+  });
+}
+
+function buildDynamicHomeLauncherSection(hass, options, context) {
+  const {
+    houseLightEntities,
+    houseMediaEntities,
+    houseCoverEntities,
+    houseClimateEntities,
+    houseCameraEntities,
+    cameraDetectionEntities,
+    houseCalendarEntities,
+    houseAlertEntities,
+    vehicles,
+  } = context;
+
+  const usePopups = isBubblePopupsEnabled(options);
+  const items = [];
+
+  if (houseLightEntities.length > 0) {
+    items.push({
+      kind: "active_lights",
+      entities: houseLightEntities,
+      master_entity: options?.home?.all_lights_entity || null,
+      always_show: true,
+      navigation_path: usePopups ? "#active-lights" : "lights",
+      inactive_navigation_path: "lights",
+    });
+  }
+
+  if (houseMediaEntities.length > 0) {
+    items.push({
+      kind: "active_media",
+      entities: houseMediaEntities,
+      navigation_path: usePopups ? "#active-media" : "media",
+    });
+  }
+
+  if (options?.home?.show_attention_section !== false) {
+    if (houseAlertEntities.length > 0) {
+      items.push({
+        kind: "alerts",
+        entities: houseAlertEntities,
+        navigation_path: "security",
+      });
+    }
+    items.push({
+      kind: "system_attention",
+      low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
+      show_updates: options?.system?.show_updates !== false,
+      show_unavailable: options?.system?.show_unavailable !== false,
+      excluded_devices: options?.exclusions?.devices || [],
+      excluded_areas: options?.exclusions?.areas || [],
+      excluded_labels: options?.exclusions?.labels || [],
+    });
+  }
+
+  if (vehicles.length > 0) {
+    const vehicleAttentionSpecs = vehicles.map((vehicleRecord) => ({
+      name: vehicleRecord.name,
+      slug: vehicleRecord.slug,
+      icon: vehicleRecord.icon,
+      battery: vehicleRecord.slots?.battery || null,
+      location: vehicleRecord.slots?.location || null,
+      plug: vehicleRecord.slots?.plug || null,
+      charging: vehicleRecord.slots?.charging || null,
+      charge_limit_min: vehicleRecord.slots?.chargeLimitMin || null,
+      time_to_arrival: vehicleRecord.slots?.timeToArrival || null,
+      distance_to_arrival: vehicleRecord.slots?.distanceToArrival || null,
+      climate: vehicleRecord.slots?.climate || null,
+      lock: vehicleRecord.slots?.primaryLock || null,
+      doors_windows: vehicleRecord.slots?.securityDoorsAndWindows || [],
+    }));
+    items.push({
+      kind: "vehicles_attention",
+      vehicles: vehicleAttentionSpecs,
+      low_battery_threshold: Number(options?.home?.ev_low_battery_threshold ?? 35),
+      price_level_entity: options?.energy?.price_level_entity || null,
+    });
+
+    const weatherEntityId = resolveWeatherEntityId(hass, options);
+    const preheatSpecs = vehicles.map((vehicleRecord) => {
+      const slots = vehicleRecord.slots || {};
+      const preheatButton = (slots.climateControls || []).find(
+        (entityId) => entityId.startsWith("button.") && hass?.states?.[entityId]
+      );
+      return {
+        name: vehicleRecord.name,
+        slug: vehicleRecord.slug,
+        location: slots.location || null,
+        climate: slots.climate || null,
+        hvac_binary: slots.hvacBinary || null,
+        preheat_button: preheatButton || null,
+      };
+    });
+    if (weatherEntityId && preheatSpecs.some((spec) => spec.climate || spec.preheat_button)) {
+      items.push({
+        kind: "vehicle_preheat",
+        weather_entity: weatherEntityId,
+        temp_threshold: Number(options?.home?.preheat_temp_threshold ?? 5),
+        morning_start: options?.home?.preheat_morning_start || "05:30",
+        morning_end: options?.home?.preheat_morning_end || "09:30",
+        calendar_window_minutes: Number(options?.home?.preheat_calendar_window_minutes ?? 90),
+        calendar_entities: houseCalendarEntities,
+        vehicles: preheatSpecs,
+        navigation_path: usePopups ? "#vehicle-preheat" : "vehicles",
+      });
+    }
+  }
+
+  if (houseCalendarEntities.length > 0) {
+    items.push({
+      kind: "calendar",
+      entities: houseCalendarEntities,
+      navigation_path: "calendar",
+    });
+  }
+
+  if (houseClimateEntities.length > 0) {
+    items.push({
+      kind: "heating",
+      entities: houseClimateEntities,
+      navigation_path: "climate",
+    });
+  }
+
+  const priceEntityId = options?.energy?.price_entity;
+  if (priceEntityId && hass?.states?.[priceEntityId]) {
+    items.push({
+      kind: "energy_price",
+      entity: priceEntityId,
+      price_level_entity: options?.energy?.price_level_entity || null,
+      remaining_lowest_entity: options?.energy?.remaining_lowest_entity || null,
+      navigation_path: usePopups ? "#energy" : "energy",
+      hold_navigation_path: "energy",
+    });
+  }
+
+  // Contextual indoor air quality / high humidity alert (surfaces ONLY when PM2.5, CO2, AQI, or humidity exceeds threshold).
+  const indoorAirSensors = getEntitiesByDomain(hass, "sensor", options, {
+    excludedVehicleEntitySet: context.vehicleEntityIdSet,
+  }).filter((entityId) => {
+    const deviceClass = String(hass?.states?.[entityId]?.attributes?.device_class || "").toLowerCase();
+    return ["pm25", "aqi", "carbon_dioxide", "humidity"].includes(deviceClass);
+  });
+  const houseFanEntities = getEntitiesByDomain(hass, "fan", options, {
+    excludedVehicleEntitySet: context.vehicleEntityIdSet,
+  });
+  if (indoorAirSensors.length > 0) {
+    items.push({
+      kind: "indoor_air",
+      entities: indoorAirSensors,
+      fan_entities: houseFanEntities,
+      pm25_threshold: Number(options?.home?.air_quality_pm25_threshold ?? 25),
+      co2_threshold: Number(options?.home?.air_quality_co2_threshold ?? 1000),
+      humidity_threshold: Number(options?.home?.high_humidity_threshold ?? 72),
+    });
+  }
+
+  // Contextual active appliances (air purifiers/fans, robot vacuums, lawn mowers — surfaces ONLY while actively running).
+  const activeApplianceEntities = [
+    ...houseFanEntities,
+    ...getEntitiesByDomain(hass, "vacuum", options, {
+      excludedVehicleEntitySet: context.vehicleEntityIdSet,
+    }),
+    ...getEntitiesByDomain(hass, "lawn_mower", options, {
+      excludedVehicleEntitySet: context.vehicleEntityIdSet,
+    }),
+  ];
+  if (activeApplianceEntities.length > 0) {
+    items.push({
+      kind: "active_appliances",
+      entities: activeApplianceEntities,
+    });
+  }
+
+  if (houseCoverEntities.length > 0) {
+    items.push({
+      kind: "covers",
+      entities: houseCoverEntities,
+      navigation_path: usePopups ? "#covers" : "climate",
+    });
+  }
+
+  if (houseCameraEntities.length > 0) {
+    items.push({
+      kind: "cameras",
+      entities: houseCameraEntities,
+      detection_entities: cameraDetectionEntities,
+      navigation_path: usePopups ? "#cameras" : "security",
+      hold_navigation_path: "security",
+    });
+  }
+
+  const userShortcuts = Array.isArray(options?.home?.quick_launcher)
+    ? options.home.quick_launcher
+    : [];
+  if (userShortcuts.length > 0) {
+    items.push(...userShortcuts);
+  }
+
+  if (items.length === 0) {
+    return null;
+  }
+
+  return {
+    type: "grid",
+    column_span: 3,
+    cards: [
+      {
+        type: "custom:mj-quick-launcher-card",
+        layout: "grid",
+        card_surface: false,
+        excluded_entities: options?.exclusions?.entities || [],
+        items,
+        grid_options: { columns: "full" },
+      },
+    ],
+  };
+}
+
+/**
+ * Builds Zone 2: full-width Floor bands (column_span: 3) stacked strictly beneath Zone 1
+ * across mobile, unfolded foldable, tablet, and desktop layouts.
+ */
+function buildFloorAreaSections(hass, options, language) {
+  const { floorGroups, unassignedAreas } = getAreasByFloor(hass, options);
+  const floorSections = [];
+
+  for (const floorGroup of floorGroups) {
+    const floorEntry = floorGroup.floor;
+    floorSections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        buildSectionHeading(floorEntry.name, resolveFloorIcon(floorEntry)),
+        ...floorGroup.areas.map((areaEntry) => buildAreaCard(areaEntry, options)),
+      ],
+    });
+  }
+
+  if (unassignedAreas.length > 0) {
+    floorSections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group"),
+        ...unassignedAreas.map((areaEntry) => buildAreaCard(areaEntry, options)),
+      ],
+    });
+  }
+
+  if (floorSections.length === 0) {
+    floorSections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [buildEmptyStateCard(t("rooms.no_areas", language), "mdi:floor-plan")],
+    });
+  }
+
+  return floorSections;
+}
+
+/**
+ * Generates the unified Home view (Zone 1 Dynamic Live Quick Launcher + Zone 2 full-width Floors & Areas).
+ */
+export function generateHomeView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
+  const filterOptions = { excludedVehicleEntitySet: vehicleEntityIdSet };
+
+  const houseLightEntities = getHouseLightEntities(hass, options, vehicleEntityIdSet);
+  const houseMediaEntities = getHouseMediaEntities(hass, options, vehicleEntityIdSet);
+  const houseCoverEntities = getEntitiesByDomain(hass, "cover", options, filterOptions);
+  const houseClimateEntities = getEntitiesByDomain(hass, "climate", options, filterOptions);
+  const houseCameraEntities = getEntitiesByDomain(hass, "camera", options, filterOptions);
+  const cameraDetectionEntities = collectCameraDetectionEntities(
+    hass,
+    options,
+    houseCameraEntities,
+    vehicleEntityIdSet
+  );
+  const houseCalendarEntities = getEntitiesByDomain(hass, "calendar", options, filterOptions);
+  const houseAlertEntities = getHouseAlertEntities(hass, options, vehicleEntityIdSet);
+
+  const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
+  const hasVehicles = vehicles.length > 0;
+
+  // Zone 1: Frameless live Quick Launcher grid (reactive tiles + popups on tap + direct actions on hold).
+  const launcherSection = buildDynamicHomeLauncherSection(hass, options, {
+    houseLightEntities,
+    houseMediaEntities,
+    houseCoverEntities,
+    houseClimateEntities,
+    houseCameraEntities,
+    cameraDetectionEntities,
+    houseCalendarEntities,
+    houseAlertEntities,
+    vehicles,
+    vehicleEntityIdSet,
+  });
+
+  // Zone 2: Full-width Floors & Areas stacked strictly below Zone 1 on every screen width.
+  const floorAreaSections = buildFloorAreaSections(hass, options, language);
+
+  const overlayFooterSection = buildOverlayFooterSection(
+    [
+      buildNavbarCard(options, language, { hasEnergy, hasVehicles }),
+      buildEnergyPopup(options, language),
+      buildActiveLightsPopup(hass, options, language, houseLightEntities),
+      buildActiveMediaPopup(hass, options, language, houseMediaEntities),
+      buildCoversPopup(hass, options, language, houseCoverEntities),
+      buildCamerasPopup(hass, options, language, houseCameraEntities),
+      buildVehiclePreheatPopup(hass, options, language, vehicles),
+      buildHouseModePopup(hass, options, language),
+      buildWeatherPopup(hass, options, language),
+    ],
+    3
+  );
+
+  return {
+    title: options.title || t("views.home", language),
+    path: "home",
+    icon: "mdi:home",
+    type: "sections",
+    max_columns: 3,
+    header: {
+      layout: "start",
+      badges_position: "bottom",
+      badges_wrap: "scroll",
+    },
+    badges: buildHomeHeaderBadges(hass, options, language),
+    sections: [launcherSection, ...floorAreaSections, overlayFooterSection].filter(Boolean),
+  };
+}

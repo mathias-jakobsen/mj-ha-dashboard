@@ -1,0 +1,3339 @@
+/**
+ * MJ Navbar Card (v29)
+ * First-party responsive Home Assistant navigation bar (zero HACS dependencies).
+ *
+ * Features:
+ * - Viewport-fixed Shadow DOM portal on document.body (immune to ancestor transforms & zero flash between views).
+ * - Automatically tracks Home Assistant's Lovelace panel bounds via ResizeObserver so the desktop rail
+ *   and mobile bottom bar never overlap Home Assistant's collapsible sidebar.
+ * - Mobile (< desktop_min_width): docked full-width (or floating pill) bottom bar with safe-area cushion
+ *   and automatic bottom scroll clearance.
+ * - Desktop (>= desktop_min_width): floating vertical left/right rail with automatic view side clearance.
+ * - Floating Now Playing mini-player with resilient artwork fallback, live progress bar, inline volume slider,
+ *   swipe / pill multi-player switcher, swipe-down / button minimize to corner FAB, smart group deduplication,
+ *   inline speaker grouping drawer with per-speaker volume, tap for more-info, and hold for #active-media popup.
+ * - Pure JS route matching (zero eval templates), live system-attention badge dot, tap-active-to-scroll-top,
+ *   Companion App haptics, scroll-memory hook, full getConfigForm(), and en / da i18n.
+ */
+
+const TRANSLATIONS = {
+  en: {
+    "card.name": "MJ Navbar card",
+    "card.description": "Responsive docked bottom bar and desktop side rail with live attention badges.",
+    "editor.base_path": "Dashboard base path",
+    "editor.desktop_position": "Desktop position",
+    "editor.desktop_min_width": "Desktop breakpoint (px)",
+    "editor.mobile_mode": "Mobile style",
+    "editor.mobile_show_labels": "Show labels on mobile",
+    "editor.show_media_player": "Show floating Now Playing bar",
+    "media.pause": "Pause",
+    "media.play": "Play",
+    "media.paused_state": "Paused",
+    "media.buffering_state": "Loading...",
+    "media.next": "Next track",
+    "media.volume": "Volume",
+    "media.mute": "Toggle mute",
+    "media.switch_player": "Switch active player",
+    "media.close_volume": "Close volume controls",
+    "media.minimize": "Minimize player",
+    "media.expand": "Show Now Playing bar",
+    "media.group": "Speaker group",
+    "media.group_close": "Close speaker group",
+    "media.group_leader": "Main",
+    "media.group_error": "Could not update speaker group for {name}.",
+    "editor.position_left": "Left rail",
+    "editor.position_right": "Right rail",
+    "editor.position_bottom": "Bottom bar",
+    "editor.mode_docked": "Docked full-width",
+    "editor.mode_floating": "Floating pill",
+  },
+  da: {
+    "card.name": "MJ Navigationsbar",
+    "card.description": "Responsiv bundbar på mobil og sidebjælke på desktop med live statusprik.",
+    "editor.base_path": "Dashboard basissti",
+    "editor.desktop_position": "Desktop-placering",
+    "editor.desktop_min_width": "Desktop-skillepunkt (px)",
+    "editor.mobile_mode": "Mobil-stil",
+    "editor.mobile_show_labels": "Vis tekst på mobil",
+    "editor.show_media_player": "Vis svævende Afspiller nu-bar",
+    "media.pause": "Pause",
+    "media.play": "Afspil",
+    "media.paused_state": "Sat på pause",
+    "media.buffering_state": "Indlæser...",
+    "media.next": "Næste nummer",
+    "media.volume": "Lydstyrke",
+    "media.mute": "Slå lyd til eller fra",
+    "media.switch_player": "Skift aktiv afspiller",
+    "media.close_volume": "Luk lydstyrkekontrol",
+    "media.minimize": "Minimér afspiller",
+    "media.expand": "Vis Afspiller nu-bar",
+    "media.group": "Højttalergruppe",
+    "media.group_close": "Luk højttalergruppe",
+    "media.group_leader": "Hoved",
+    "media.group_error": "Kunne ikke opdatere højttalergruppe for {name}.",
+    "editor.position_left": "Venstre sidebjælke",
+    "editor.position_right": "Højre sidebjælke",
+    "editor.position_bottom": "Bundbar",
+    "editor.mode_docked": "Fuld bredde i bund",
+    "editor.mode_floating": "Svævende pille",
+  },
+};
+
+const THEME_CSS_VARS = [
+  "--ha-card-background",
+  "--card-background-color",
+  "--primary-background-color",
+  "--secondary-background-color",
+  "--mdc-theme-surface",
+  "--rgb-card-background-color",
+  "--primary-color",
+  "--rgb-primary-color",
+  "--primary-text-color",
+  "--secondary-text-color",
+  "--divider-color",
+  "--ha-card-border-color",
+  "--warning-color",
+  "--error-color",
+  "--app-header-background-color",
+];
+
+function resolveLanguage(config, hass) {
+  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
+  return String(rawLanguage).split("-")[0].toLowerCase();
+}
+
+function translate(translationKey, language = "en", parameters = {}) {
+  const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
+  let resolved = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
+  for (const [paramKey, paramValue] of Object.entries(parameters)) {
+    resolved = resolved.replace(new RegExp(`\\{${paramKey}\\}`, "g"), String(paramValue));
+  }
+  return resolved;
+}
+
+function escapeHtml(rawText) {
+  return String(rawText ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function triggerHaptic(hapticType = "selection") {
+  try {
+    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
+  } catch {
+    // Ignore when haptic bridge is unavailable.
+  }
+}
+
+function findLovelacePanelElement() {
+  try {
+    return (
+      document
+        .querySelector("home-assistant")
+        ?.shadowRoot?.querySelector("home-assistant-main")
+        ?.shadowRoot?.querySelector("ha-panel-lovelace") || null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function findEnclosingSectionsContainer(startNode) {
+  try {
+    let currentRoot = startNode?.getRootNode?.();
+    let safetyCounter = 0;
+    while (currentRoot && safetyCounter < 12) {
+      const hostEl = currentRoot.host;
+      if (!hostEl) {
+        break;
+      }
+      if (hostEl.tagName === "HUI-SECTIONS-VIEW") {
+        return hostEl.shadowRoot?.querySelector(".wrapper, .container") || hostEl;
+      }
+      currentRoot = hostEl.getRootNode?.();
+      safetyCounter += 1;
+    }
+  } catch {
+    // Ignore shadow DOM traversal errors.
+  }
+  return null;
+}
+
+function scrollDashboardToTop() {
+  try {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    const panel = findLovelacePanelElement();
+    const huiRoot = panel?.shadowRoot?.querySelector("hui-root");
+    const viewEl = huiRoot?.shadowRoot?.querySelector("#view");
+    if (viewEl && typeof viewEl.scrollTo === "function") {
+      viewEl.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  } catch {
+    // Ignore scroll errors.
+  }
+}
+
+function getDeviceChainFromMap(devices, startDeviceId) {
+  const chain = [];
+  const seen = new Set();
+  let currentId = startDeviceId || null;
+  let depth = 0;
+  while (currentId && !seen.has(currentId) && depth < 6) {
+    seen.add(currentId);
+    const dev = devices?.[currentId];
+    if (!dev) break;
+    chain.push(dev);
+    currentId = dev.parent_device_id || null;
+    depth += 1;
+  }
+  return chain;
+}
+
+function evaluateSystemAttentionBadge(hass, routeConfig) {
+  if (!hass?.states) {
+    return false;
+  }
+  const lowThreshold = Number(routeConfig.low_battery_threshold ?? 20);
+  const checkUpdates = routeConfig.show_updates !== false;
+  const checkUnavailable = routeConfig.show_unavailable !== false;
+  const excludedEntities = new Set(routeConfig.excluded_entities || []);
+  const excludedLabels = new Set(routeConfig.excluded_labels || []);
+  const entities = hass.entities || {};
+  const devices = hass.devices || {};
+
+  for (const [entityId, stateObject] of Object.entries(hass.states)) {
+    if (excludedEntities.has(entityId)) {
+      continue;
+    }
+    const entityEntry = entities[entityId];
+    if (
+      entityEntry &&
+      (entityEntry.hidden === true ||
+        entityEntry.hidden_by != null ||
+        entityEntry.disabled_by != null)
+    ) {
+      continue;
+    }
+    const deviceChain = getDeviceChainFromMap(devices, entityEntry?.device_id);
+    if (deviceChain.some((dev) => dev.disabled_by != null)) {
+      continue;
+    }
+    if (excludedLabels.size > 0) {
+      const labels = [
+        ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
+        ...deviceChain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : [])),
+      ];
+      if (labels.some((labelId) => excludedLabels.has(labelId))) {
+        continue;
+      }
+    }
+
+    const currentState = stateObject?.state;
+    const deviceClass = stateObject?.attributes?.device_class;
+
+    if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
+      return true;
+    }
+    if (entityId.startsWith("sensor.") && deviceClass === "battery") {
+      const parsedLevel = Number(currentState);
+      if (!Number.isNaN(parsedLevel) && parsedLevel <= lowThreshold) {
+        return true;
+      }
+    }
+    if (
+      entityId.startsWith("binary_sensor.") &&
+      deviceClass === "battery" &&
+      currentState === "on"
+    ) {
+      return true;
+    }
+    if (checkUnavailable && currentState === "unavailable") {
+      return true;
+    }
+    if (
+      entityId.startsWith("sensor.") &&
+      entityId.includes("backup") &&
+      entityId.includes("manager_state") &&
+      currentState === "error"
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+const MEDIA_FEATURE_PAUSE = 1;
+const MEDIA_FEATURE_VOLUME_SET = 4;
+const MEDIA_FEATURE_VOLUME_MUTE = 8;
+const MEDIA_FEATURE_NEXT_TRACK = 32;
+const MEDIA_FEATURE_STOP = 4096;
+const MEDIA_FEATURE_PLAY = 16384;
+const MEDIA_FEATURE_GROUPING = 524288;
+const PAUSED_GRACE_MS = 15 * 60 * 1000;
+
+const FAILED_ARTWORK_URLS = new Set();
+const RECENTLY_PAUSED_MAP = new Map();
+const TV_PASSTHROUGH_EXACT_RE =
+  /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
+const TV_PASSTHROUGH_KEYWORD_RE = /\b(tv|e?arc|optical|hdmi|line[- ]?in)\b/i;
+
+function isTvAudioPassthrough(player) {
+  if (!player || player.isTv) {
+    return false;
+  }
+  const sourceText = String(player.source || "").trim();
+  const titleText = String(player.mediaTitle || "").trim();
+  const appText = String(player.appName || "").trim();
+  if (
+    (sourceText && TV_PASSTHROUGH_EXACT_RE.test(sourceText)) ||
+    (titleText && TV_PASSTHROUGH_EXACT_RE.test(titleText)) ||
+    (appText && TV_PASSTHROUGH_EXACT_RE.test(appText))
+  ) {
+    return true;
+  }
+  if (!player.mediaArtist && !(player.mediaDuration > 0)) {
+    if (!titleText || TV_PASSTHROUGH_KEYWORD_RE.test(`${sourceText} ${titleText}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function bindAxisLockedSlider(trackEl, options = {}) {
+  if (!trackEl) {
+    return;
+  }
+  const min = Number(options.min ?? 0);
+  const max = Number(options.max ?? 100);
+  const disabled = Boolean(options.disabled);
+  let mode = "idle";
+  let activePointerId = null;
+  let startX = 0;
+  let startY = 0;
+
+  const valueFromClientX = (clientX) => {
+    const rect = trackEl.getBoundingClientRect();
+    const ratio =
+      rect.width > 0
+        ? Math.max(0, Math.min(1, (clientX - (rect.left + 9)) / Math.max(1, rect.width - 18)))
+        : 0;
+    return Math.round(min + ratio * (max - min));
+  };
+
+  const applyVisual = (val) => {
+    const clamped = Math.max(min, Math.min(max, Number(val)));
+    const ratio = max > min ? (clamped - min) / (max - min) : 0;
+    const pct = ratio * 100;
+    trackEl.style.setProperty("--slider-pct", `${pct.toFixed(1)}%`);
+    trackEl.style.setProperty("--slider-ratio", ratio.toFixed(4));
+    trackEl.setAttribute("aria-valuenow", String(clamped));
+    trackEl.setAttribute("data-value", String(clamped));
+    return clamped;
+  };
+
+  trackEl.addEventListener("pointerdown", (event) => {
+    if (disabled || event.button > 0) {
+      return;
+    }
+    event.stopPropagation();
+    activePointerId = event.pointerId;
+    startX = event.clientX;
+    startY = event.clientY;
+    if (event.pointerType === "mouse") {
+      mode = "dragging";
+      trackEl.classList.add("dragging");
+      try {
+        trackEl.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture failures.
+      }
+      options.onDragStart?.();
+      const val = applyVisual(valueFromClientX(event.clientX));
+      options.onInput?.(val);
+    } else {
+      mode = "pending";
+    }
+  });
+
+  trackEl.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== activePointerId || mode === "idle" || mode === "cancelled") {
+      return;
+    }
+    const dx = event.clientX - startX;
+    const dy = event.clientY - startY;
+    if (mode === "pending") {
+      if (Math.abs(dy) >= 8 && Math.abs(dy) > Math.abs(dx)) {
+        mode = "cancelled";
+        return;
+      }
+      if (Math.abs(dx) >= 8 && Math.abs(dx) >= Math.abs(dy)) {
+        mode = "dragging";
+        trackEl.classList.add("dragging");
+        try {
+          trackEl.setPointerCapture(event.pointerId);
+        } catch {
+          // Ignore capture failures.
+        }
+        options.onDragStart?.();
+      } else {
+        return;
+      }
+    }
+    if (mode === "dragging") {
+      event.stopPropagation();
+      const val = applyVisual(valueFromClientX(event.clientX));
+      options.onInput?.(val);
+    }
+  });
+
+  const endInteraction = (event, cancelled) => {
+    if (event.pointerId !== activePointerId) {
+      return;
+    }
+    const prevMode = mode;
+    mode = "idle";
+    activePointerId = null;
+    trackEl.classList.remove("dragging");
+    if (prevMode === "dragging") {
+      if (!cancelled) {
+        const val = applyVisual(valueFromClientX(event.clientX));
+        options.onCommit?.(val);
+      }
+      options.onDragEnd?.();
+    } else if (prevMode === "pending" && !cancelled) {
+      const val = applyVisual(valueFromClientX(event.clientX));
+      options.onInput?.(val);
+      options.onCommit?.(val);
+    }
+  };
+
+  trackEl.addEventListener("pointerup", (event) => endInteraction(event, false));
+  trackEl.addEventListener("pointercancel", (event) => endInteraction(event, true));
+  trackEl.addEventListener("click", (event) => event.stopPropagation());
+  trackEl.addEventListener("keydown", (event) => {
+    if (disabled) {
+      return;
+    }
+    const current = Number(trackEl.getAttribute("data-value") ?? min);
+    const step = Math.max(1, Math.round((max - min) / 20));
+    if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = applyVisual(current + step);
+      options.onInput?.(next);
+      options.onCommit?.(next);
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+      event.preventDefault();
+      const next = applyVisual(current - step);
+      options.onInput?.(next);
+      options.onCommit?.(next);
+    }
+  });
+}
+
+function showHostNotification(host, message) {
+  if (!message) {
+    return;
+  }
+  try {
+    const target = host?.isConnected ? host : document.querySelector("home-assistant");
+    target?.dispatchEvent(
+      new CustomEvent("hass-notification", {
+        detail: { message },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  } catch {
+    // Ignore notification errors.
+  }
+}
+
+function buildMediaExclusionContext(hass, config) {
+  const entities = hass?.entities || {};
+  const devices = hass?.devices || {};
+  const states = hass?.states || {};
+  const excludedEntities = new Set(config?.excluded_entities || []);
+  const excludedDevices = new Set(config?.excluded_devices || []);
+  const excludedAreas = new Set(config?.excluded_areas || []);
+  const excludedLabels = new Set(config?.excluded_labels || []);
+  const vehicleLabel = String(config?.vehicle_label || "vehicle").trim().toLowerCase();
+  const vehicleDeviceIds = new Set(config?.vehicle_device_ids || []);
+  const vehicleDeviceNames = new Set(
+    (config?.vehicle_device_names || []).map((name) => String(name).trim().toLowerCase()).filter(Boolean)
+  );
+  const requireArea = config?.media_require_area === true;
+
+  // Generic detection of mobile/vehicle devices: devices that own a GPS device_tracker.
+  const gpsDeviceIds = new Set();
+  for (const [trackerEntityId, stateObj] of Object.entries(states)) {
+    if (!trackerEntityId.startsWith("device_tracker.")) {
+      continue;
+    }
+    const attrs = stateObj?.attributes || {};
+    const isGpsTracker =
+      attrs.source_type === "gps" ||
+      (typeof attrs.latitude === "number" && typeof attrs.longitude === "number");
+    if (!isGpsTracker) {
+      continue;
+    }
+    const deviceId = entities[trackerEntityId]?.device_id;
+    if (deviceId) {
+      gpsDeviceIds.add(deviceId);
+    }
+  }
+
+  return {
+    entities,
+    devices,
+    excludedEntities,
+    excludedDevices,
+    excludedAreas,
+    excludedLabels,
+    vehicleLabel,
+    vehicleDeviceIds,
+    vehicleDeviceNames,
+    gpsDeviceIds,
+    requireArea,
+  };
+}
+
+function isMediaEntityExcluded(entityId, exclusionContext) {
+  const {
+    entities,
+    devices,
+    excludedEntities,
+    excludedDevices,
+    excludedAreas,
+    excludedLabels,
+    vehicleLabel,
+    vehicleDeviceIds,
+    vehicleDeviceNames,
+    gpsDeviceIds,
+    requireArea,
+  } = exclusionContext;
+
+  if (excludedEntities.has(entityId)) {
+    return true;
+  }
+  const entityEntry = entities[entityId];
+  if (
+    entityEntry &&
+    (entityEntry.hidden === true ||
+      entityEntry.hidden_by != null ||
+      entityEntry.disabled_by != null)
+  ) {
+    return true;
+  }
+
+  const deviceId = entityEntry?.device_id || "";
+  const deviceChain = getDeviceChainFromMap(devices, deviceId);
+  if (deviceChain.some((dev) => dev.disabled_by != null)) {
+    return true;
+  }
+  if (
+    deviceId &&
+    (excludedDevices.has(deviceId) ||
+      vehicleDeviceIds.has(deviceId) ||
+      deviceChain.some((dev) => excludedDevices.has(dev.id) || vehicleDeviceIds.has(dev.id)))
+  ) {
+    return true;
+  }
+  if (deviceChain.length > 0 && vehicleDeviceNames.size > 0) {
+    const matchesVehicleName = deviceChain.some((dev) => {
+      const rawName = String(dev.name || "").trim().toLowerCase();
+      const userName = String(dev.name_by_user || "").trim().toLowerCase();
+      return (
+        (rawName && vehicleDeviceNames.has(rawName)) ||
+        (userName && vehicleDeviceNames.has(userName))
+      );
+    });
+    if (matchesVehicleName) {
+      return true;
+    }
+  }
+
+  const inheritedArea = deviceChain.find((dev) => dev.area_id)?.area_id || "";
+  const areaId = entityEntry?.area_id || inheritedArea;
+  if (areaId && excludedAreas.has(areaId)) {
+    return true;
+  }
+  if (requireArea && !areaId) {
+    return true;
+  }
+
+  // Exclude vehicles / mobile devices carrying GPS trackers unless explicitly assigned to a home area.
+  if (
+    deviceId &&
+    (gpsDeviceIds.has(deviceId) || deviceChain.some((dev) => gpsDeviceIds.has(dev.id))) &&
+    !areaId
+  ) {
+    return true;
+  }
+
+  const labels = [
+    ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
+    ...deviceChain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : [])),
+  ];
+  for (const labelId of labels) {
+    if (excludedLabels.has(labelId)) {
+      return true;
+    }
+    const normalizedLabel = String(labelId || "").trim().toLowerCase();
+    if (vehicleLabel && (normalizedLabel === vehicleLabel || normalizedLabel.includes("vehicle"))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function discoverGroupablePeers(hass, config, targetPlatform) {
+  if (!hass?.states || !targetPlatform) {
+    return [];
+  }
+  const exclusionContext = buildMediaExclusionContext(hass, config);
+  const entities = exclusionContext.entities;
+  const peers = [];
+
+  for (const [entityId, stateObject] of Object.entries(hass.states)) {
+    if (!entityId.startsWith("media_player.")) {
+      continue;
+    }
+    if (stateObject?.state === "unavailable") {
+      continue;
+    }
+    if (isMediaEntityExcluded(entityId, exclusionContext)) {
+      continue;
+    }
+    const entityEntry = entities[entityId];
+    if (entityEntry?.platform !== targetPlatform) {
+      continue;
+    }
+    const attributes = stateObject.attributes || {};
+    const supportedFeatures = Number(attributes.supported_features || 0);
+    if ((supportedFeatures & MEDIA_FEATURE_GROUPING) === 0) {
+      continue;
+    }
+    const rawVolumeLevel =
+      typeof attributes.volume_level === "number" ? attributes.volume_level : null;
+    peers.push({
+      entityId,
+      friendlyName: attributes.friendly_name || entityId,
+      supportsVolume: (supportedFeatures & MEDIA_FEATURE_VOLUME_SET) !== 0,
+      supportsMute: (supportedFeatures & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
+      volumePercent:
+        rawVolumeLevel !== null ? Math.round(Math.max(0, Math.min(1, rawVolumeLevel)) * 100) : 50,
+      isMuted: attributes.is_volume_muted === true,
+      state: stateObject.state,
+    });
+  }
+
+  return peers.sort((peerA, peerB) => peerA.friendlyName.localeCompare(peerB.friendlyName));
+}
+
+function computeMediaProgressPercent(mediaPlayer) {
+  if (!mediaPlayer || !(mediaPlayer.mediaDuration > 0)) {
+    return null;
+  }
+  const elapsedSeconds =
+    mediaPlayer.isPlaying !== false && mediaPlayer.mediaPositionUpdatedAt
+      ? Math.max(0, (Date.now() - mediaPlayer.mediaPositionUpdatedAt) / 1000)
+      : 0;
+  const currentPosition = Math.min(
+    mediaPlayer.mediaDuration,
+    Math.max(0, mediaPlayer.mediaPosition + elapsedSeconds)
+  );
+  return Math.max(0, Math.min(100, (currentPosition / mediaPlayer.mediaDuration) * 100));
+}
+
+function discoverPlayingMedia(hass, config) {
+  if (!hass?.states || config.show_media_player === false) {
+    return [];
+  }
+  const exclusionContext = buildMediaExclusionContext(hass, config);
+  const entities = exclusionContext.entities;
+  const devices = exclusionContext.devices;
+  const rawPlaying = [];
+  const tvStatesByArea = new Map();
+  const nowMs = Date.now();
+
+  for (const [entityId, stateObject] of Object.entries(hass.states)) {
+    if (!entityId.startsWith("media_player.")) {
+      continue;
+    }
+    if (isMediaEntityExcluded(entityId, exclusionContext)) {
+      continue;
+    }
+    const attributes = stateObject?.attributes || {};
+    const entityEntry = entities[entityId];
+    const deviceChain = getDeviceChainFromMap(devices, entityEntry?.device_id);
+    const areaId = entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || "";
+    const rawState = stateObject?.state;
+    if (attributes.device_class === "tv" && areaId) {
+      if (!tvStatesByArea.has(areaId)) {
+        tvStatesByArea.set(areaId, []);
+      }
+      tvStatesByArea.get(areaId).push(String(rawState || ""));
+    }
+    const isPlaying = rawState === "playing";
+    const isBuffering = rawState === "buffering";
+    const isPaused = rawState === "paused";
+    if (!isPlaying && !isBuffering && !isPaused) {
+      continue;
+    }
+
+    const mediaTitle = attributes.media_title || attributes.app_name || "";
+    if (isPaused) {
+      if (!mediaTitle && !attributes.source) {
+        continue;
+      }
+      const lastUpdatedMs = stateObject.last_updated ? Date.parse(stateObject.last_updated) : 0;
+      const localPausedMs = RECENTLY_PAUSED_MAP.get(entityId) || 0;
+      const mostRecentPauseMs = Math.max(
+        Number.isFinite(lastUpdatedMs) ? lastUpdatedMs : 0,
+        localPausedMs
+      );
+      if (!mostRecentPauseMs || nowMs - mostRecentPauseMs > PAUSED_GRACE_MS) {
+        continue;
+      }
+    } else if (isPlaying) {
+      RECENTLY_PAUSED_MAP.delete(entityId);
+    }
+
+    const platform = entityEntry?.platform || "";
+    const friendlyName = attributes.friendly_name || entityId;
+    const appName = attributes.app_name || "";
+    const mediaArtist = attributes.media_artist || attributes.media_series_title || "";
+    const rawPictureUrl = attributes.entity_picture_local || attributes.entity_picture || "";
+    const pictureUrl =
+      rawPictureUrl && !FAILED_ARTWORK_URLS.has(rawPictureUrl) ? rawPictureUrl : "";
+    const isTv = attributes.device_class === "tv";
+    const isHdmiInput =
+      isTv &&
+      (/\bhdmi\b/i.test(String(mediaTitle)) || /\bhdmi\b/i.test(String(attributes.source || "")));
+    const supportedFeatures = Number(attributes.supported_features || 0);
+    const mediaDuration = Number(attributes.media_duration || 0);
+    const mediaPosition = Number(attributes.media_position || 0);
+    const mediaPositionUpdatedAt = attributes.media_position_updated_at
+      ? Date.parse(attributes.media_position_updated_at)
+      : 0;
+    const rawVolumeLevel =
+      typeof attributes.volume_level === "number" ? attributes.volume_level : null;
+    const volumePercent =
+      rawVolumeLevel !== null ? Math.round(Math.max(0, Math.min(1, rawVolumeLevel)) * 100) : 50;
+    const isMuted = attributes.is_volume_muted === true;
+    const supportsPause = (supportedFeatures & MEDIA_FEATURE_PAUSE) !== 0;
+    const supportsPlay = (supportedFeatures & MEDIA_FEATURE_PLAY) !== 0;
+    const supportsStop = (supportedFeatures & MEDIA_FEATURE_STOP) !== 0;
+    const supportsGrouping = (supportedFeatures & MEDIA_FEATURE_GROUPING) !== 0;
+    const groupMembers = Array.isArray(attributes.group_members)
+      ? attributes.group_members.filter((memberId) => typeof memberId === "string")
+      : [];
+    const pauseService = supportsPause
+      ? "media_pause"
+      : supportsStop
+        ? "media_stop"
+        : "media_play_pause";
+    const playService = supportsPlay ? "media_play" : "media_play_pause";
+    const pauseIcon = !supportsPause && supportsStop ? "mdi:stop" : "mdi:pause";
+
+    const priorityScore =
+      (isPlaying ? 6 : isBuffering ? 5 : 0) +
+      (isTv ? 0 : 4) +
+      (mediaArtist ? 3 : 0) +
+      (mediaDuration > 0 ? 2 : 0) +
+      (pictureUrl ? 2 : 0) +
+      (mediaTitle && !isHdmiInput ? 2 : 0) -
+      (isHdmiInput ? 3 : 0);
+
+    rawPlaying.push({
+      entityId,
+      areaId,
+      platform,
+      isTv,
+      appName,
+      playerState: rawState,
+      isPlaying,
+      isPaused,
+      isBuffering,
+      friendlyName,
+      mediaTitle,
+      mediaArtist,
+      source: attributes.source || "",
+      pictureUrl,
+      icon: attributes.icon || (isTv ? "mdi:television-play" : "mdi:music-note"),
+      supportsNext: !isHdmiInput && (supportedFeatures & MEDIA_FEATURE_NEXT_TRACK) !== 0,
+      supportsVolume: (supportedFeatures & MEDIA_FEATURE_VOLUME_SET) !== 0,
+      supportsMute: (supportedFeatures & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
+      supportsGrouping,
+      groupMembers,
+      volumePercent,
+      isMuted,
+      pauseService,
+      playService,
+      pauseIcon,
+      mediaDuration: Number.isFinite(mediaDuration) && mediaDuration > 0 ? mediaDuration : 0,
+      mediaPosition: Number.isFinite(mediaPosition) && mediaPosition >= 0 ? mediaPosition : 0,
+      mediaPositionUpdatedAt: Number.isFinite(mediaPositionUpdatedAt) ? mediaPositionUpdatedAt : 0,
+      score: priorityScore,
+    });
+  }
+
+  // Collapse secondary members of active speaker groups under their group leader so grouped music appears once.
+  const playingById = new Map(rawPlaying.map((player) => [player.entityId, player]));
+  const hiddenFollowers = new Set();
+  for (const player of rawPlaying) {
+    if (player.groupMembers.length > 1) {
+      const leaderId = player.groupMembers[0];
+      if (leaderId && playingById.has(leaderId)) {
+        for (const memberId of player.groupMembers) {
+          if (memberId !== leaderId) {
+            hiddenFollowers.add(memberId);
+          }
+        }
+      }
+    }
+  }
+
+  // Generic same-area TV + soundbar deduplication:
+  // 1. Collapse a soundbar playing TV audio into the active TV (inheriting volume & speaker grouping).
+  // 2. Suppress phantom TV-audio passthrough on a soundbar when every TV in that area is off/standby.
+  const activeTvByArea = new Map();
+  for (const player of rawPlaying) {
+    if (player.isTv && player.areaId && !hiddenFollowers.has(player.entityId)) {
+      if (!activeTvByArea.has(player.areaId)) {
+        activeTvByArea.set(player.areaId, player);
+      }
+    }
+  }
+  const awakeTvStates = new Set(["on", "playing", "paused", "buffering", "idle"]);
+  const pairedSoundbarByTvId = new Map();
+  for (const player of rawPlaying) {
+    if (hiddenFollowers.has(player.entityId) || player.isTv || !player.areaId) {
+      continue;
+    }
+    if (!isTvAudioPassthrough(player)) {
+      continue;
+    }
+    const matchingTv = activeTvByArea.get(player.areaId);
+    if (matchingTv) {
+      hiddenFollowers.add(player.entityId);
+      if (!pairedSoundbarByTvId.has(matchingTv.entityId)) {
+        pairedSoundbarByTvId.set(matchingTv.entityId, player);
+      }
+      continue;
+    }
+    const areaTvStates = tvStatesByArea.get(player.areaId);
+    if (
+      Array.isArray(areaTvStates) &&
+      areaTvStates.length > 0 &&
+      !areaTvStates.some((tvState) => awakeTvStates.has(tvState))
+    ) {
+      hiddenFollowers.add(player.entityId);
+    }
+  }
+
+  const peerCacheByPlatform = new Map();
+  const playing = [];
+  for (const player of rawPlaying) {
+    if (hiddenFollowers.has(player.entityId)) {
+      continue;
+    }
+    const pairedSoundbar = pairedSoundbarByTvId.get(player.entityId) || null;
+    const effectiveGroupingSource =
+      !player.supportsGrouping && pairedSoundbar?.supportsGrouping ? pairedSoundbar : player;
+    const effectiveVolumeSource =
+      !player.supportsVolume && pairedSoundbar?.supportsVolume ? pairedSoundbar : player;
+    const effectiveGroupMembers = effectiveGroupingSource.groupMembers || [];
+    const groupedMembersCount = Math.max(1, effectiveGroupMembers.length);
+    const displayDeviceName =
+      groupedMembersCount > 1
+        ? `${player.friendlyName} +${groupedMembersCount - 1}`
+        : player.friendlyName;
+    let groupPeers = [];
+    if (effectiveGroupingSource.supportsGrouping && effectiveGroupingSource.platform) {
+      if (!peerCacheByPlatform.has(effectiveGroupingSource.platform)) {
+        peerCacheByPlatform.set(
+          effectiveGroupingSource.platform,
+          discoverGroupablePeers(hass, config, effectiveGroupingSource.platform)
+        );
+      }
+      groupPeers = peerCacheByPlatform.get(effectiveGroupingSource.platform) || [];
+    }
+    playing.push({
+      ...player,
+      volumeEntityId: effectiveVolumeSource.entityId,
+      supportsVolume: effectiveVolumeSource.supportsVolume,
+      supportsMute: effectiveVolumeSource.supportsMute,
+      volumePercent: effectiveVolumeSource.volumePercent,
+      isMuted: effectiveVolumeSource.isMuted,
+      supportsGrouping: effectiveGroupingSource.supportsGrouping,
+      groupMembers: effectiveGroupMembers,
+      title: player.mediaTitle || displayDeviceName,
+      subtitle: player.mediaTitle
+        ? [player.mediaArtist, displayDeviceName].filter(Boolean).join(" · ")
+        : player.source || (groupedMembersCount > 1 ? displayDeviceName : ""),
+      groupedMembersCount,
+      groupLeaderId:
+        effectiveGroupMembers.length > 0
+          ? effectiveGroupMembers[0]
+          : effectiveGroupingSource.entityId,
+      groupPeers,
+      canGroup: effectiveGroupingSource.supportsGrouping && groupPeers.length > 1,
+    });
+  }
+
+  return playing.sort(
+    (playerA, playerB) =>
+      playerB.score - playerA.score || playerA.friendlyName.localeCompare(playerB.friendlyName)
+  );
+}
+
+function isRouteSelected(route, pathname, basePath) {
+  const cleanPath = String(pathname || "").replace(/\/+$/, "") || "/";
+  const cleanUrl = String(route.url || "").replace(/\/+$/, "");
+
+  if (cleanUrl && cleanPath === cleanUrl) {
+    return true;
+  }
+  if (route.match_root && basePath && cleanPath === basePath.replace(/\/+$/, "")) {
+    return true;
+  }
+  if (Array.isArray(route.match_prefixes)) {
+    for (const prefix of route.match_prefixes) {
+      if (prefix && cleanPath.includes(prefix)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Shared singleton viewport portal so switching views inside the dashboard never flashes or duplicates the bar.
+ */
+const NavbarPortalManager = {
+  portalEl: null,
+  shadowRoot: null,
+  activeHosts: new Set(),
+  currentHost: null,
+  resizeObserver: null,
+  themeMutationObserver: null,
+  colorSchemeMediaQuery: null,
+  observedPanel: null,
+  listenersInstalled: false,
+  lastRenderSignature: "",
+  lastThemeKey: "",
+  panelRect: { left: 0, width: window.innerWidth },
+  selectedMediaEntityId: null,
+  mediaMinimized: false,
+  volumeOpen: false,
+  groupOpen: false,
+  isDraggingVolume: false,
+  isSwipingMedia: false,
+  pendingDeferredRender: false,
+  activeSwipeCleanup: null,
+  pendingGroupPeers: new Map(),
+  lastSwipeDirection: null,
+  lastMediaTransition: null,
+  swipeAnimTimer: null,
+  volumeAutoCloseTimer: null,
+  volumeCommitTimer: null,
+  mediaHoldTimer: null,
+  progressInterval: null,
+  activeProgressMeta: null,
+
+  clearMediaTimers() {
+    if (this.swipeAnimTimer !== null) {
+      window.clearTimeout(this.swipeAnimTimer);
+      this.swipeAnimTimer = null;
+    }
+    if (typeof this.activeSwipeCleanup === "function") {
+      const cleanup = this.activeSwipeCleanup;
+      this.activeSwipeCleanup = null;
+      cleanup();
+    }
+    this.isSwipingMedia = false;
+    this.pendingDeferredRender = false;
+    if (this.volumeAutoCloseTimer !== null) {
+      window.clearTimeout(this.volumeAutoCloseTimer);
+      this.volumeAutoCloseTimer = null;
+    }
+    if (this.volumeCommitTimer !== null) {
+      window.clearTimeout(this.volumeCommitTimer);
+      this.volumeCommitTimer = null;
+    }
+    if (this.mediaHoldTimer !== null) {
+      window.clearTimeout(this.mediaHoldTimer);
+      this.mediaHoldTimer = null;
+    }
+    if (this.progressInterval !== null) {
+      window.clearInterval(this.progressInterval);
+      this.progressInterval = null;
+    }
+    this.activeProgressMeta = null;
+  },
+
+  scheduleVolumeAutoClose() {
+    if (this.volumeAutoCloseTimer !== null) {
+      window.clearTimeout(this.volumeAutoCloseTimer);
+    }
+    this.volumeAutoCloseTimer = window.setTimeout(() => {
+      this.volumeAutoCloseTimer = null;
+      if (this.volumeOpen && !this.isDraggingVolume) {
+        this.volumeOpen = false;
+        this.render(true);
+      }
+    }, 6000);
+  },
+
+  syncProgressTicker(primaryPlayer) {
+    if (
+      primaryPlayer &&
+      primaryPlayer.isPlaying &&
+      primaryPlayer.mediaDuration > 0 &&
+      !this.volumeOpen &&
+      !this.mediaMinimized
+    ) {
+      this.activeProgressMeta = {
+        mediaDuration: primaryPlayer.mediaDuration,
+        mediaPosition: primaryPlayer.mediaPosition,
+        mediaPositionUpdatedAt: primaryPlayer.mediaPositionUpdatedAt,
+      };
+      if (this.progressInterval === null) {
+        this.progressInterval = window.setInterval(() => {
+          if (!this.activeProgressMeta || !this.shadowRoot) {
+            return;
+          }
+          const fillEl = this.shadowRoot.getElementById("media-progress-fill");
+          if (!fillEl) {
+            return;
+          }
+          const percent = computeMediaProgressPercent(this.activeProgressMeta);
+          if (percent !== null) {
+            fillEl.style.width = `${percent.toFixed(1)}%`;
+          }
+        }, 2000);
+      }
+      return;
+    }
+    this.activeProgressMeta = null;
+    if (this.progressInterval !== null) {
+      window.clearInterval(this.progressInterval);
+      this.progressInterval = null;
+    }
+  },
+
+  ensurePortal() {
+    if (!this.portalEl) {
+      this.portalEl = document.createElement("div");
+      this.portalEl.id = "mj-navbar-portal";
+      this.portalEl.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:5;";
+      this.shadowRoot = this.portalEl.attachShadow({ mode: "open" });
+      document.body.appendChild(this.portalEl);
+    }
+    if (!this.listenersInstalled) {
+      this.listenersInstalled = true;
+      const onLocationOrResize = () => {
+        this.measurePanelBounds();
+        this.render(true);
+      };
+      const onThemeEnvironmentChange = () => {
+        window.requestAnimationFrame(() => {
+          this.lastThemeKey = "";
+          if (this.currentHost) {
+            this.syncThemeVars(this.currentHost);
+            this.render(true);
+          }
+        });
+      };
+      window.addEventListener("location-changed", onLocationOrResize);
+      window.addEventListener("popstate", onLocationOrResize);
+      window.addEventListener("resize", onLocationOrResize);
+      if (typeof window.matchMedia === "function") {
+        this.colorSchemeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+        this.colorSchemeMediaQuery?.addEventListener?.("change", onThemeEnvironmentChange);
+      }
+      if (typeof MutationObserver === "function" && document.documentElement) {
+        this.themeMutationObserver = new MutationObserver(onThemeEnvironmentChange);
+        this.themeMutationObserver.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ["style", "class"],
+        });
+      }
+    }
+    this.observePanel();
+  },
+
+  observePanel() {
+    const panel = findLovelacePanelElement();
+    if (panel && panel !== this.observedPanel) {
+      if (this.resizeObserver) {
+        this.resizeObserver.disconnect();
+      }
+      this.observedPanel = panel;
+      if (typeof ResizeObserver === "function") {
+        this.resizeObserver = new ResizeObserver(() => {
+          this.measurePanelBounds();
+          this.render(true);
+        });
+        this.resizeObserver.observe(panel);
+      }
+    }
+    this.measurePanelBounds();
+  },
+
+  measurePanelBounds() {
+    const panel = findLovelacePanelElement();
+    if (panel) {
+      const rect = panel.getBoundingClientRect();
+      if (rect.width > 0) {
+        this.panelRect = { left: Math.max(0, Math.round(rect.left)), width: Math.round(rect.width) };
+        return;
+      }
+    }
+    this.panelRect = { left: 0, width: window.innerWidth };
+  },
+
+  registerHost(hostElement) {
+    this.activeHosts.add(hostElement);
+    this.currentHost = hostElement;
+    this.ensurePortal();
+    this.syncThemeVars(hostElement);
+    this.render(true);
+  },
+
+  unregisterHost(hostElement) {
+    this.activeHosts.delete(hostElement);
+    if (this.currentHost === hostElement) {
+      const remaining = Array.from(this.activeHosts);
+      this.currentHost = remaining[remaining.length - 1] || null;
+    }
+    if (this.activeHosts.size === 0 && this.portalEl) {
+      this.portalEl.style.display = "none";
+      this.lastRenderSignature = "";
+      this.volumeOpen = false;
+      this.groupOpen = false;
+      this.isDraggingVolume = false;
+      this.clearMediaTimers();
+    } else {
+      this.render(true);
+    }
+  },
+
+  syncThemeVars(hostElement) {
+    if (!this.portalEl) {
+      return;
+    }
+    try {
+      const hostComputed = hostElement ? window.getComputedStyle(hostElement) : null;
+      const haRootElement = document.querySelector("home-assistant");
+      const haComputed = haRootElement ? window.getComputedStyle(haRootElement) : null;
+      const rootComputed = document.documentElement ? window.getComputedStyle(document.documentElement) : null;
+
+      for (const cssVar of THEME_CSS_VARS) {
+        const value =
+          hostComputed?.getPropertyValue(cssVar)?.trim() ||
+          haComputed?.getPropertyValue(cssVar)?.trim() ||
+          rootComputed?.getPropertyValue(cssVar)?.trim() ||
+          "";
+        if (value) {
+          this.portalEl.style.setProperty(cssVar, value);
+        } else {
+          this.portalEl.style.removeProperty(cssVar);
+        }
+      }
+    } catch {
+      // Ignore computed style failures.
+    }
+  },
+
+  render(force = false) {
+    if (!this.portalEl || !this.shadowRoot || !this.currentHost) {
+      return;
+    }
+    if ((this.isDraggingVolume || this.isSwipingMedia) && !force) {
+      this.pendingDeferredRender = true;
+      return;
+    }
+    if (force && typeof this.activeSwipeCleanup === "function") {
+      const cleanup = this.activeSwipeCleanup;
+      this.activeSwipeCleanup = null;
+      cleanup();
+      this.isSwipingMedia = false;
+    }
+    this.pendingDeferredRender = false;
+
+    const host = this.currentHost;
+    const config = host._config || {};
+    const hass = host._hass || null;
+    const routes = Array.isArray(config.routes) ? config.routes : [];
+    const basePath = String(config.base_path || "").replace(/\/+$/, "");
+    const pathname = window.location.pathname || "/";
+
+    // Hide automatically when outside the dashboard (e.g. Settings, Device details, Developer tools).
+    const isInsideDashboard = !basePath || pathname === basePath || pathname.startsWith(`${basePath}/`);
+    if (!isInsideDashboard || routes.length === 0) {
+      this.portalEl.style.display = "none";
+      this.lastRenderSignature = "";
+      this.volumeOpen = false;
+      this.clearMediaTimers();
+      return;
+    }
+    this.portalEl.style.display = "block";
+
+    const desktopMinWidth = Number(config.desktop_min_width ?? 1024);
+    const isDesktop = window.innerWidth >= desktopMinWidth;
+    const desktopPosition = config.desktop_position || "left";
+    const mobileMode = config.mobile_mode || "docked";
+    const showLabels = isDesktop
+      ? config.desktop_show_labels !== false
+      : config.mobile_show_labels !== false;
+    const language = resolveLanguage(config, hass);
+    const prefersDark = Boolean(window.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
+    const themeKey = `${hass?.themes?.theme || ""}|${hass?.themes?.darkMode ? 1 : 0}|${prefersDark ? 1 : 0}`;
+    if (themeKey !== this.lastThemeKey) {
+      this.lastThemeKey = themeKey;
+      this.syncThemeVars(host);
+    }
+
+    const evaluatedRoutes = routes.map((route, index) => {
+      const selected = isRouteSelected(route, pathname, basePath);
+      const hasBadge =
+        route.badge_kind === "system_attention"
+          ? evaluateSystemAttentionBadge(hass, route)
+          : Boolean(route.badge_show);
+      return {
+        index,
+        url: route.url || "",
+        label: route.label || "",
+        icon: selected && route.icon_selected ? route.icon_selected : route.icon || "mdi:circle",
+        selected,
+        hasBadge,
+        badgeColor: route.badge_color || "var(--warning-color, #ff9800)",
+      };
+    });
+
+    const isMediaRoute = pathname.replace(/\/+$/, "").endsWith("/media");
+    const playingPlayers = isMediaRoute ? [] : discoverPlayingMedia(hass, config);
+
+    let activePlayerIndex = 0;
+    if (this.selectedMediaEntityId && playingPlayers.length > 0) {
+      const foundIndex = playingPlayers.findIndex(
+        (player) => player.entityId === this.selectedMediaEntityId
+      );
+      if (foundIndex >= 0) {
+        activePlayerIndex = foundIndex;
+      } else {
+        this.selectedMediaEntityId = null;
+      }
+    }
+    const primaryPlayer = playingPlayers[activePlayerIndex] || null;
+    if (!primaryPlayer) {
+      this.volumeOpen = false;
+      this.groupOpen = false;
+      this.mediaMinimized = false;
+      this.pendingGroupPeers.clear();
+    } else {
+      if (!primaryPlayer.supportsVolume) {
+        this.volumeOpen = false;
+      }
+      if (!primaryPlayer.canGroup) {
+        this.groupOpen = false;
+      }
+      if (this.pendingGroupPeers.size > 0) {
+        const nowMs = Date.now();
+        const currentMemberSet = new Set(
+          primaryPlayer.groupMembers.length > 0
+            ? primaryPlayer.groupMembers
+            : [primaryPlayer.groupLeaderId || primaryPlayer.entityId]
+        );
+        for (const [peerId, pendingMeta] of Array.from(this.pendingGroupPeers.entries())) {
+          const isNowMember = currentMemberSet.has(peerId);
+          if (isNowMember === pendingMeta.targetInGroup || nowMs - pendingMeta.startedAt > 8000) {
+            this.pendingGroupPeers.delete(peerId);
+          }
+        }
+      }
+    }
+
+    const progressPercent = primaryPlayer ? computeMediaProgressPercent(primaryPlayer) : null;
+    const roundedProgress = progressPercent !== null ? Math.round(progressPercent) : -1;
+    const groupPeerSig =
+      this.groupOpen && primaryPlayer?.groupPeers
+        ? primaryPlayer.groupPeers
+            .map((peer) => `${peer.entityId}:${peer.volumePercent}:${peer.isMuted ? 1 : 0}`)
+            .join(",")
+        : "";
+    const pendingGroupSig = Array.from(this.pendingGroupPeers.keys()).sort().join(",");
+
+    const mediaSig = primaryPlayer
+      ? [
+          primaryPlayer.entityId,
+          primaryPlayer.playerState,
+          primaryPlayer.title,
+          primaryPlayer.subtitle,
+          primaryPlayer.pictureUrl,
+          primaryPlayer.volumePercent,
+          primaryPlayer.isMuted ? 1 : 0,
+          primaryPlayer.supportsNext ? 1 : 0,
+          primaryPlayer.supportsVolume ? 1 : 0,
+          primaryPlayer.canGroup ? 1 : 0,
+          primaryPlayer.groupMembers.join(","),
+          activePlayerIndex,
+          playingPlayers.length,
+          this.mediaMinimized ? 1 : 0,
+          this.volumeOpen ? 1 : 0,
+          this.groupOpen ? 1 : 0,
+          groupPeerSig,
+          pendingGroupSig,
+          roundedProgress,
+        ].join("|")
+      : "";
+
+    const signature = [
+      language,
+      themeKey,
+      pathname,
+      isDesktop ? "D" : "M",
+      desktopPosition,
+      mobileMode,
+      showLabels ? 1 : 0,
+      this.panelRect.left,
+      this.panelRect.width,
+      mediaSig,
+      evaluatedRoutes.map((r) => `${r.url}:${r.selected ? 1 : 0}:${r.hasBadge ? 1 : 0}:${r.label}`).join("|"),
+    ].join("#");
+
+    if (!force && signature === this.lastRenderSignature) {
+      this.syncProgressTicker(primaryPlayer);
+      return;
+    }
+    this.lastRenderSignature = signature;
+
+    // Update spacer / side padding on all active host views so content never collides with the bar or mini-player.
+    const hasExpandedMediaBar = Boolean(primaryPlayer) && !this.mediaMinimized;
+    for (const activeHost of this.activeHosts) {
+      activeHost._applyLayoutClearance(isDesktop, desktopPosition, mobileMode, hasExpandedMediaBar);
+    }
+
+    const modeClass = isDesktop
+      ? desktopPosition === "bottom"
+        ? "desktop-bottom"
+        : desktopPosition === "right"
+          ? "desktop-rail rail-right"
+          : "desktop-rail rail-left"
+      : mobileMode === "floating"
+        ? "mobile-floating"
+        : "mobile-docked";
+
+    let positionInlineStyle = "";
+    if (isDesktop && desktopPosition === "left") {
+      positionInlineStyle = `left: ${this.panelRect.left + 12}px;`;
+    } else if (isDesktop && desktopPosition === "right") {
+      positionInlineStyle = `right: 12px;`;
+    } else if (isDesktop && desktopPosition === "bottom") {
+      positionInlineStyle = `left: ${this.panelRect.left + Math.round(this.panelRect.width / 2)}px; transform: translateX(-50%);`;
+    } else if (!isDesktop && mobileMode === "docked") {
+      positionInlineStyle = `left: ${this.panelRect.left}px; width: ${this.panelRect.width}px;`;
+    } else if (!isDesktop && mobileMode === "floating") {
+      positionInlineStyle = `left: ${this.panelRect.left + Math.round(this.panelRect.width / 2)}px; transform: translateX(-50%); max-width: ${Math.max(260, this.panelRect.width - 24)}px;`;
+    }
+
+    let mediaBarStyle = "";
+    let groupDrawerStyle = "";
+    let mediaFabStyle = "";
+    if (primaryPlayer) {
+      if (isDesktop) {
+        if (desktopPosition === "right") {
+          mediaBarStyle = `left: ${this.panelRect.left + 20}px; bottom: 20px; width: 388px;`;
+          groupDrawerStyle = `left: ${this.panelRect.left + 20}px; bottom: 106px; width: 388px;`;
+          mediaFabStyle = `left: ${this.panelRect.left + 20}px; bottom: 20px;`;
+        } else {
+          mediaBarStyle = `right: 20px; bottom: 20px; width: 388px;`;
+          groupDrawerStyle = `right: 20px; bottom: 106px; width: 388px;`;
+          mediaFabStyle = `right: 20px; bottom: 20px;`;
+        }
+      } else if (this.panelRect.width >= 600) {
+        // Foldables (unfolded) and tablets: anchor cleanly on the right like desktop instead of full-width stretching.
+        const compactWidth = Math.min(388, Math.max(320, this.panelRect.width - 32));
+        mediaBarStyle = `right: 16px; width: ${compactWidth}px;`;
+        groupDrawerStyle = `right: 16px; width: ${compactWidth}px;`;
+        mediaFabStyle = `right: 16px;`;
+      } else {
+        const barWidth = Math.max(240, this.panelRect.width - 24);
+        mediaBarStyle = `left: ${this.panelRect.left + 12}px; width: ${barWidth}px;`;
+        groupDrawerStyle = `left: ${this.panelRect.left + 12}px; width: ${barWidth}px;`;
+        mediaFabStyle = `right: 14px;`;
+      }
+    }
+
+    let mediaOverlayHtml = "";
+    if (primaryPlayer) {
+      const volumeIcon = primaryPlayer.isMuted
+        ? "mdi:volume-off"
+        : primaryPlayer.volumePercent <= 35
+          ? "mdi:volume-low"
+          : primaryPlayer.volumePercent <= 70
+            ? "mdi:volume-medium"
+            : "mdi:volume-high";
+      const positionClass = isDesktop
+        ? "media-desktop"
+        : mobileMode === "floating"
+          ? "media-mobile-floating"
+          : "media-mobile-docked";
+
+      if (this.mediaMinimized) {
+        const fabAnimClass = this.lastMediaTransition === "minimize" ? "fab-pop-in" : "";
+        this.lastMediaTransition = null;
+        mediaOverlayHtml = `
+          <button
+            type="button"
+            class="media-fab ${positionClass} ${fabAnimClass}"
+            style="${mediaFabStyle}"
+            id="media-fab"
+            aria-label="${escapeHtml(translate("media.expand", language))}"
+            title="${escapeHtml(primaryPlayer.title)}"
+          >
+            <ha-icon icon="${escapeHtml(primaryPlayer.icon)}"></ha-icon>
+            ${
+              playingPlayers.length > 1
+                ? `<span class="media-fab-badge">${playingPlayers.length}</span>`
+                : `<span class="media-fab-dot"></span>`
+            }
+          </button>
+        `;
+      } else {
+        const groupMemberSet = new Set(
+          primaryPlayer.groupMembers.length > 0
+            ? primaryPlayer.groupMembers
+            : [primaryPlayer.entityId]
+        );
+        const groupDrawerHtml =
+          this.groupOpen && primaryPlayer.canGroup
+            ? `
+              <div
+                class="media-group-drawer ${positionClass}"
+                style="${groupDrawerStyle}"
+                id="media-group-drawer"
+              >
+                <div class="group-drawer-header">
+                  <div class="group-drawer-title">
+                    <ha-icon icon="mdi:speaker-multiple"></ha-icon>
+                    <span>${escapeHtml(translate("media.group", language))}</span>
+                    <span class="group-count-pill">${groupMemberSet.size}/${primaryPlayer.groupPeers.length}</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="media-btn media-btn-sm"
+                    id="media-group-close-btn"
+                    aria-label="${escapeHtml(translate("media.group_close", language))}"
+                  >
+                    <ha-icon icon="mdi:close"></ha-icon>
+                  </button>
+                </div>
+                <div class="group-peer-list">
+                  ${primaryPlayer.groupPeers
+                    .map((peer) => {
+                      const isLeader = peer.entityId === primaryPlayer.groupLeaderId;
+                      const isMember = isLeader || groupMemberSet.has(peer.entityId);
+                      const isPending = this.pendingGroupPeers.has(peer.entityId);
+                      return `
+                        <div class="group-peer-row ${isMember ? "is-member" : ""} ${isPending ? "is-pending" : ""}">
+                          <button
+                            type="button"
+                            class="group-peer-toggle"
+                            data-peer-id="${escapeHtml(peer.entityId)}"
+                            data-peer-name="${escapeHtml(peer.friendlyName)}"
+                            data-member="${isMember ? "1" : "0"}"
+                            data-leader="${isLeader ? "1" : "0"}"
+                            ${isLeader || isPending ? "disabled" : ""}
+                          >
+                            <span class="group-check ${isMember && !isPending ? "checked" : ""}">
+                              ${
+                                isPending
+                                  ? `<span class="mj-spin-sm"></span>`
+                                  : `<ha-icon icon="${isMember ? "mdi:check" : "mdi:plus"}"></ha-icon>`
+                              }
+                            </span>
+                            <span class="group-peer-name">${escapeHtml(peer.friendlyName)}</span>
+                            ${
+                              isLeader
+                                ? `<span class="group-leader-tag">${escapeHtml(translate("media.group_leader", language))}</span>`
+                                : ""
+                            }
+                          </button>
+                          ${
+                            isMember && peer.supportsVolume
+                              ? `
+                                <div class="group-peer-vol">
+                                  <div
+                                    class="mj-slider-track group-vol-slider"
+                                    role="slider"
+                                    tabindex="0"
+                                    aria-valuemin="0"
+                                    aria-valuemax="100"
+                                    aria-valuenow="${peer.volumePercent}"
+                                    aria-label="${escapeHtml(peer.friendlyName)}"
+                                    data-peer-vol-id="${escapeHtml(peer.entityId)}"
+                                    data-value="${peer.volumePercent}"
+                                    style="--slider-pct:${peer.volumePercent}%;--slider-ratio:${(peer.volumePercent / 100).toFixed(4)};"
+                                  >
+                                    <div class="mj-slider-rail">
+                                      <div class="mj-slider-fill"><div class="mj-slider-thumb"></div></div>
+                                    </div>
+                                  </div>
+                                  <span class="group-vol-pct">${peer.volumePercent}%</span>
+                                </div>
+                              `
+                              : ""
+                          }
+                        </div>
+                      `;
+                    })
+                    .join("")}
+                </div>
+              </div>
+            `
+            : "";
+
+        if (this.volumeOpen) {
+          mediaOverlayHtml = `
+            ${groupDrawerHtml}
+            <div
+              class="media-pill media-volume-open ${positionClass}"
+              style="${mediaBarStyle}"
+              id="media-pill"
+            >
+              ${
+                primaryPlayer.supportsMute
+                  ? `
+                    <button
+                      type="button"
+                      class="media-btn ${primaryPlayer.isMuted ? "media-btn-muted" : ""}"
+                      id="media-mute-btn"
+                      aria-label="${escapeHtml(translate("media.mute", language))}"
+                    >
+                      <ha-icon icon="${volumeIcon}"></ha-icon>
+                    </button>
+                  `
+                  : `
+                    <span class="media-icon media-icon-compact">
+                      <ha-icon icon="${volumeIcon}"></ha-icon>
+                    </span>
+                  `
+              }
+              <div class="volume-track-wrap">
+                <div class="volume-header">
+                  <span class="volume-device">${escapeHtml(primaryPlayer.friendlyName)}</span>
+                  <span class="volume-value" id="media-volume-value">${primaryPlayer.volumePercent}%</span>
+                </div>
+                <div
+                  class="mj-slider-track"
+                  id="media-volume-slider"
+                  role="slider"
+                  tabindex="0"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="${primaryPlayer.volumePercent}"
+                  aria-label="${escapeHtml(translate("media.volume", language))}"
+                  data-value="${primaryPlayer.volumePercent}"
+                  style="--slider-pct:${primaryPlayer.volumePercent}%;--slider-ratio:${(primaryPlayer.volumePercent / 100).toFixed(4)};"
+                >
+                  <div class="mj-slider-rail">
+                    <div class="mj-slider-fill"><div class="mj-slider-thumb"></div></div>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="media-btn"
+                id="media-volume-close-btn"
+                aria-label="${escapeHtml(translate("media.close_volume", language))}"
+              >
+                <ha-icon icon="mdi:close"></ha-icon>
+              </button>
+            </div>
+          `;
+        } else {
+          const displaySubtitle = primaryPlayer.isBuffering
+            ? [translate("media.buffering_state", language), primaryPlayer.friendlyName].filter(Boolean).join(" · ")
+            : primaryPlayer.isPaused
+              ? [translate("media.paused_state", language), primaryPlayer.subtitle || primaryPlayer.friendlyName]
+                  .filter(Boolean)
+                  .join(" · ")
+              : primaryPlayer.subtitle;
+          const primaryControlLabel = primaryPlayer.isPaused
+            ? translate("media.play", language)
+            : translate("media.pause", language);
+          const primaryControlInner = primaryPlayer.isBuffering
+            ? `<span class="mj-spin"></span>`
+            : `<ha-icon icon="${escapeHtml(primaryPlayer.isPaused ? "mdi:play" : primaryPlayer.pauseIcon)}"></ha-icon>`;
+          const swipeAnimClass =
+            this.lastSwipeDirection === "left"
+              ? "slide-in-right"
+              : this.lastSwipeDirection === "right"
+                ? "slide-in-left"
+                : this.lastMediaTransition === "expand"
+                  ? "pill-expand-in"
+                  : "";
+          this.lastSwipeDirection = null;
+          this.lastMediaTransition = null;
+          const prevPlayer =
+            playingPlayers.length > 1
+              ? playingPlayers[(activePlayerIndex - 1 + playingPlayers.length) % playingPlayers.length]
+              : null;
+          const nextPlayer =
+            playingPlayers.length > 1
+              ? playingPlayers[(activePlayerIndex + 1) % playingPlayers.length]
+              : null;
+          const swipeHintHtml = `
+            <div class="media-swipe-hint ${positionClass}" style="${mediaBarStyle}" id="media-swipe-hint" aria-hidden="true">
+              <div class="swipe-hint-side swipe-hint-left" id="swipe-hint-left">
+                ${
+                  prevPlayer
+                    ? `<ha-icon icon="mdi:chevron-left"></ha-icon><ha-icon icon="${escapeHtml(prevPlayer.icon)}"></ha-icon><span>${escapeHtml(prevPlayer.friendlyName)}</span>`
+                    : ""
+                }
+              </div>
+              <div class="swipe-hint-down" id="swipe-hint-down">
+                <ha-icon icon="mdi:chevron-down"></ha-icon>
+                <span>${escapeHtml(translate("media.minimize", language))}</span>
+              </div>
+              <div class="swipe-hint-side swipe-hint-right" id="swipe-hint-right">
+                ${
+                  nextPlayer
+                    ? `<span>${escapeHtml(nextPlayer.friendlyName)}</span><ha-icon icon="${escapeHtml(nextPlayer.icon)}"></ha-icon><ha-icon icon="mdi:chevron-right"></ha-icon>`
+                    : ""
+                }
+              </div>
+            </div>
+          `;
+          mediaOverlayHtml = `
+            ${groupDrawerHtml}
+            ${swipeHintHtml}
+            <div
+              class="media-pill ${positionClass} ${primaryPlayer.isPaused ? "media-paused" : ""} ${swipeAnimClass}"
+              style="${mediaBarStyle}"
+              id="media-pill"
+              role="button"
+              tabindex="0"
+              aria-label="${escapeHtml(primaryPlayer.title)}"
+            >
+              <span class="media-art-slot" id="media-art-slot">
+                ${
+                  primaryPlayer.pictureUrl
+                    ? `<img class="media-art" id="media-art-img" src="${escapeHtml(primaryPlayer.pictureUrl)}" alt="" />`
+                    : `<span class="media-icon"><ha-icon icon="${escapeHtml(primaryPlayer.icon)}"></ha-icon></span>`
+                }
+              </span>
+              <div class="media-meta">
+                <div class="media-title-row">
+                  <span class="media-title">${escapeHtml(primaryPlayer.title)}</span>
+                  ${
+                    playingPlayers.length > 1
+                      ? `
+                        <button
+                          type="button"
+                          class="media-switcher"
+                          id="media-switch-btn"
+                          aria-label="${escapeHtml(translate("media.switch_player", language))}"
+                        >
+                          ${activePlayerIndex + 1}/${playingPlayers.length}
+                        </button>
+                      `
+                      : ""
+                  }
+                </div>
+                ${
+                  displaySubtitle
+                    ? `<span class="media-subtitle">${escapeHtml(displaySubtitle)}</span>`
+                    : ""
+                }
+              </div>
+              <div class="media-controls">
+                ${
+                  primaryPlayer.canGroup
+                    ? `
+                      <button
+                        type="button"
+                        class="media-btn ${this.groupOpen || primaryPlayer.groupedMembersCount > 1 ? "media-btn-active" : ""}"
+                        id="media-group-btn"
+                        aria-label="${escapeHtml(translate("media.group", language))}"
+                      >
+                        <ha-icon icon="mdi:speaker-multiple"></ha-icon>
+                        ${
+                          primaryPlayer.groupedMembersCount > 1
+                            ? `<span class="btn-mini-badge">${primaryPlayer.groupedMembersCount}</span>`
+                            : ""
+                        }
+                      </button>
+                    `
+                    : ""
+                }
+                ${
+                  primaryPlayer.supportsVolume
+                    ? `
+                      <button
+                        type="button"
+                        class="media-btn ${primaryPlayer.isMuted ? "media-btn-muted" : ""}"
+                        id="media-volume-btn"
+                        aria-label="${escapeHtml(translate("media.volume", language))}"
+                      >
+                        <ha-icon icon="${volumeIcon}"></ha-icon>
+                      </button>
+                    `
+                    : ""
+                }
+                <button
+                  type="button"
+                  class="media-btn media-btn-primary"
+                  id="media-pause-btn"
+                  aria-label="${escapeHtml(primaryControlLabel)}"
+                >
+                  ${primaryControlInner}
+                </button>
+                ${
+                  primaryPlayer.supportsNext
+                    ? `
+                      <button
+                        type="button"
+                        class="media-btn"
+                        id="media-next-btn"
+                        aria-label="${escapeHtml(translate("media.next", language))}"
+                      >
+                        <ha-icon icon="mdi:skip-next"></ha-icon>
+                      </button>
+                    `
+                    : ""
+                }
+              </div>
+              ${
+                primaryPlayer.isBuffering
+                  ? `<div class="media-progress"><div class="media-progress-indeterminate"></div></div>`
+                  : progressPercent !== null
+                    ? `
+                      <div class="media-progress">
+                        <div class="media-progress-fill" id="media-progress-fill" style="width:${progressPercent.toFixed(1)}%;"></div>
+                      </div>
+                    `
+                    : ""
+              }
+            </div>
+          `;
+        }
+      }
+    }
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          all: initial;
+          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+        }
+        .media-pill {
+          position: fixed;
+          pointer-events: auto;
+          box-sizing: border-box;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          height: 76px;
+          padding: 12px 16px;
+          border-radius: 22px;
+          overflow: hidden;
+          z-index: 5;
+          background:
+            linear-gradient(135deg, rgba(76, 175, 80, 0.14) 0%, rgba(76, 175, 80, 0.03) 52%, transparent 100%),
+            color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 93%, transparent);
+          -webkit-backdrop-filter: blur(20px);
+          backdrop-filter: blur(20px);
+          border: 1px solid rgba(76, 175, 80, 0.28);
+          box-shadow: 0 8px 28px rgba(0, 0, 0, 0.34);
+          cursor: pointer;
+          touch-action: none;
+          user-select: none;
+          -webkit-user-select: none;
+          -webkit-tap-highlight-color: transparent;
+          will-change: transform, opacity;
+          transition: transform 240ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity 180ms ease, border-color 140ms ease, left 180ms ease, width 180ms ease;
+        }
+        .media-pill.swipe-ready {
+          border-color: rgba(76, 175, 80, 0.78);
+          box-shadow: 0 10px 30px rgba(76, 175, 80, 0.24);
+        }
+        .media-swipe-hint {
+          position: fixed;
+          box-sizing: border-box;
+          height: 76px;
+          padding: 0 16px;
+          border-radius: 22px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          pointer-events: none;
+          z-index: 4;
+          opacity: 0;
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 72%, transparent);
+          border: 1px dashed rgba(127, 127, 127, 0.34);
+          color: var(--secondary-text-color);
+          font-size: 13px;
+          font-weight: 600;
+          --mdc-icon-size: 18px;
+          transition: opacity 140ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+        }
+        .media-swipe-hint.media-mobile-docked {
+          bottom: max(96px, calc(86px + env(safe-area-inset-bottom, 0px)));
+        }
+        .media-swipe-hint.media-mobile-floating {
+          bottom: max(102px, calc(92px + env(safe-area-inset-bottom, 0px)));
+        }
+        .media-swipe-hint.is-active {
+          opacity: 1;
+        }
+        .media-swipe-hint.swipe-ready {
+          background: rgba(76, 175, 80, 0.18);
+          border: 1px solid rgba(76, 175, 80, 0.62);
+          color: #4caf50;
+        }
+        .swipe-hint-side,
+        .swipe-hint-down {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          opacity: 0;
+          max-width: 65%;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          transition: opacity 120ms ease, transform 140ms ease;
+        }
+        .swipe-hint-side span,
+        .swipe-hint-down span {
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .swipe-hint-down {
+          position: absolute;
+          left: 50%;
+          transform: translateX(-50%);
+        }
+        .media-swipe-hint.dir-right .swipe-hint-left,
+        .media-swipe-hint.dir-left .swipe-hint-right,
+        .media-swipe-hint.dir-down .swipe-hint-down {
+          opacity: 1;
+        }
+        .media-swipe-hint.swipe-ready.dir-right .swipe-hint-left,
+        .media-swipe-hint.swipe-ready.dir-left .swipe-hint-right {
+          transform: scale(1.04);
+        }
+        .media-swipe-hint.swipe-ready.dir-down .swipe-hint-down {
+          transform: translateX(-50%) scale(1.05);
+        }
+        .media-pill.media-volume-open {
+          cursor: default;
+          gap: 10px;
+        }
+        .media-pill.media-paused {
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, transparent);
+          border-color: var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.28)));
+        }
+        .media-pill.media-paused .media-art,
+        .media-pill.media-paused .media-icon {
+          opacity: 0.78;
+        }
+        .mj-spin {
+          width: 16px;
+          height: 16px;
+          border-radius: 50%;
+          border: 2px solid rgba(76, 175, 80, 0.28);
+          border-top-color: #66bb6a;
+          box-sizing: border-box;
+          animation: mjSpin 750ms linear infinite;
+        }
+        .mj-spin-sm {
+          width: 13px;
+          height: 13px;
+          border-radius: 50%;
+          border: 2px solid rgba(76, 175, 80, 0.28);
+          border-top-color: #66bb6a;
+          box-sizing: border-box;
+          animation: mjSpin 720ms linear infinite;
+        }
+        @keyframes mjSpin {
+          to { transform: rotate(360deg); }
+        }
+        .media-pill.slide-in-right {
+          animation: mjSlideInRight 240ms cubic-bezier(0.18, 0.9, 0.25, 1);
+        }
+        .media-pill.slide-in-left {
+          animation: mjSlideInLeft 240ms cubic-bezier(0.18, 0.9, 0.25, 1);
+        }
+        .media-pill.pill-expand-in {
+          animation: mjPillExpandIn 250ms cubic-bezier(0.18, 0.9, 0.25, 1);
+        }
+        @keyframes mjSlideInRight {
+          from { opacity: 0; transform: translateX(84px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes mjSlideInLeft {
+          from { opacity: 0; transform: translateX(-84px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes mjPillExpandIn {
+          from { opacity: 0; transform: translate(28px, 22px) scale(0.84); }
+          to { opacity: 1; transform: translate(0, 0) scale(1); }
+        }
+        .media-fab.fab-pop-in {
+          animation: mjFabPopIn 280ms cubic-bezier(0.18, 0.95, 0.3, 1.15);
+        }
+        @keyframes mjFabPopIn {
+          from { opacity: 0; transform: scale(0.45) translateY(-10px); }
+          to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .group-peer-row.is-pending {
+          border-color: rgba(76, 175, 80, 0.42);
+        }
+        .mj-slider-track {
+          position: relative;
+          flex: 1;
+          width: 100%;
+          height: 34px;
+          border-radius: 10px;
+          display: flex;
+          align-items: center;
+          cursor: pointer;
+          touch-action: pan-y;
+          user-select: none;
+          -webkit-user-select: none;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .mj-slider-track.group-vol-slider {
+          height: 36px;
+        }
+        .mj-slider-rail {
+          position: relative;
+          width: 100%;
+          height: 100%;
+          border-radius: inherit;
+          background: rgba(76, 175, 80, 0.2);
+          overflow: hidden;
+          pointer-events: none;
+        }
+        .mj-slider-fill {
+          position: relative;
+          height: 100%;
+          width: calc(18px + (100% - 18px) * var(--slider-ratio, 0));
+          background: var(--green-color, #4caf50);
+          border-radius: 0 8px 8px 0;
+        }
+        .mj-slider-thumb {
+          position: absolute;
+          top: 50%;
+          right: 7px;
+          width: 4px;
+          height: 50%;
+          max-height: 18px;
+          border-radius: 999px;
+          transform: translateY(-50%);
+          background: #ffffff;
+          pointer-events: none;
+          transition: height 110ms ease, transform 110ms ease;
+        }
+        .mj-slider-track.dragging .mj-slider-thumb {
+          height: 60%;
+          transform: translateY(-50%) scaleX(1.15);
+        }
+        .media-progress-indeterminate {
+          height: 100%;
+          width: 38%;
+          background: #4caf50;
+          border-radius: 2px;
+          animation: mjIndeterminate 1.2s ease-in-out infinite;
+        }
+        @keyframes mjIndeterminate {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(360%); }
+        }
+        .media-pill.media-mobile-docked {
+          bottom: max(96px, calc(86px + env(safe-area-inset-bottom, 0px)));
+        }
+        .media-pill.media-mobile-floating {
+          bottom: max(102px, calc(92px + env(safe-area-inset-bottom, 0px)));
+        }
+        .media-art-slot {
+          display: inline-flex;
+          flex-shrink: 0;
+        }
+        .media-art {
+          width: 52px;
+          height: 52px;
+          border-radius: 14px;
+          object-fit: cover;
+          display: block;
+          background: rgba(76, 175, 80, 0.14);
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+        }
+        .media-icon {
+          width: 52px;
+          height: 52px;
+          border-radius: 14px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          background: rgba(76, 175, 80, 0.18);
+          color: #4caf50;
+          --mdc-icon-size: 26px;
+        }
+        .media-icon-compact {
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          --mdc-icon-size: 19px;
+        }
+        .media-meta {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+          flex: 1;
+          gap: 2px;
+        }
+        .media-title-row {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          min-width: 0;
+        }
+        .media-title {
+          font-size: 15px;
+          font-weight: 600;
+          line-height: 1.24;
+          color: var(--primary-text-color, #ffffff);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .media-switcher {
+          appearance: none;
+          border: 1px solid rgba(76, 175, 80, 0.34);
+          background: rgba(76, 175, 80, 0.16);
+          color: #66bb6a;
+          font-family: inherit;
+          font-size: 11px;
+          font-weight: 700;
+          line-height: 1;
+          padding: 4px 8px;
+          border-radius: 999px;
+          flex-shrink: 0;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 120ms ease, transform 90ms ease;
+        }
+        .media-switcher:hover {
+          background: rgba(76, 175, 80, 0.26);
+        }
+        .media-switcher:active {
+          transform: scale(0.92);
+        }
+        .media-subtitle {
+          font-size: 13px;
+          line-height: 1.22;
+          color: var(--secondary-text-color, #9e9e9e);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .media-controls {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          flex-shrink: 0;
+        }
+        .media-btn {
+          position: relative;
+          appearance: none;
+          border: none;
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
+          background: rgba(127, 127, 127, 0.16);
+          color: var(--primary-text-color, #ffffff);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          --mdc-icon-size: 21px;
+          flex-shrink: 0;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 120ms ease, transform 90ms ease;
+        }
+        .media-btn-sm {
+          width: 34px;
+          height: 34px;
+          --mdc-icon-size: 18px;
+        }
+        .media-btn-primary {
+          width: 44px;
+          height: 44px;
+          background: rgba(76, 175, 80, 0.22);
+          color: #66bb6a;
+          --mdc-icon-size: 24px;
+        }
+        .media-btn-active {
+          background: rgba(76, 175, 80, 0.24);
+          color: #66bb6a;
+        }
+        .media-btn-muted {
+          background: rgba(244, 67, 54, 0.2);
+          color: var(--error-color, #ef5350);
+        }
+        .btn-mini-badge {
+          position: absolute;
+          top: -3px;
+          right: -3px;
+          min-width: 15px;
+          height: 15px;
+          padding: 0 3px;
+          box-sizing: border-box;
+          border-radius: 999px;
+          background: #4caf50;
+          color: #0b1f0d;
+          font-size: 9.5px;
+          font-weight: 800;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .media-btn:hover {
+          background: rgba(127, 127, 127, 0.26);
+        }
+        .media-btn-primary:hover,
+        .media-btn-active:hover {
+          background: rgba(76, 175, 80, 0.34);
+        }
+        .media-btn:active,
+        .media-fab:active {
+          transform: scale(0.92);
+        }
+        .media-fab {
+          position: fixed;
+          pointer-events: auto;
+          appearance: none;
+          width: 50px;
+          height: 50px;
+          border-radius: 50%;
+          border: 1px solid rgba(76, 175, 80, 0.38);
+          background:
+            radial-gradient(circle at 30% 30%, rgba(76, 175, 80, 0.26), rgba(76, 175, 80, 0.08) 70%),
+            color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, transparent);
+          -webkit-backdrop-filter: blur(18px);
+          backdrop-filter: blur(18px);
+          color: #66bb6a;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          --mdc-icon-size: 24px;
+          -webkit-tap-highlight-color: transparent;
+          transition: transform 140ms ease, box-shadow 140ms ease;
+        }
+        .media-fab.media-mobile-docked {
+          bottom: max(96px, calc(86px + env(safe-area-inset-bottom, 0px)));
+        }
+        .media-fab.media-mobile-floating {
+          bottom: max(102px, calc(92px + env(safe-area-inset-bottom, 0px)));
+        }
+        .media-fab-dot {
+          position: absolute;
+          top: 9px;
+          right: 9px;
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: #4caf50;
+          box-shadow: 0 0 6px rgba(76, 175, 80, 0.75);
+          animation: mjPulse 2s ease-in-out infinite;
+        }
+        .media-fab-badge {
+          position: absolute;
+          top: -2px;
+          right: -2px;
+          min-width: 18px;
+          height: 18px;
+          padding: 0 4px;
+          box-sizing: border-box;
+          border-radius: 999px;
+          background: #4caf50;
+          color: #0b1f0d;
+          font-size: 10.5px;
+          font-weight: 800;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+        }
+        @keyframes mjPulse {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50% { opacity: 0.45; transform: scale(0.82); }
+        }
+        .media-group-drawer {
+          position: fixed;
+          pointer-events: auto;
+          box-sizing: border-box;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          padding: 10px 12px;
+          border-radius: 18px;
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 95%, transparent);
+          -webkit-backdrop-filter: blur(22px);
+          backdrop-filter: blur(22px);
+          border: 1px solid rgba(76, 175, 80, 0.28);
+          box-shadow: 0 10px 32px rgba(0, 0, 0, 0.38);
+          z-index: 6;
+        }
+        .media-group-drawer.media-mobile-docked {
+          bottom: max(180px, calc(170px + env(safe-area-inset-bottom, 0px)));
+        }
+        .media-group-drawer.media-mobile-floating {
+          bottom: max(186px, calc(176px + env(safe-area-inset-bottom, 0px)));
+        }
+        .group-drawer-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .group-drawer-title {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--primary-text-color, #ffffff);
+          --mdc-icon-size: 18px;
+        }
+        .group-drawer-title ha-icon {
+          color: #66bb6a;
+        }
+        .group-count-pill {
+          font-size: 10.5px;
+          font-weight: 700;
+          padding: 2px 7px;
+          border-radius: 999px;
+          background: rgba(76, 175, 80, 0.16);
+          color: #66bb6a;
+        }
+        .group-peer-list {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          max-height: 230px;
+          overflow-y: auto;
+        }
+        .group-peer-row {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          padding: 7px 9px;
+          border-radius: 12px;
+          background: rgba(127, 127, 127, 0.08);
+          border: 1px solid transparent;
+        }
+        .group-peer-row.is-member {
+          background: rgba(76, 175, 80, 0.1);
+          border-color: rgba(76, 175, 80, 0.22);
+        }
+        .group-peer-toggle {
+          appearance: none;
+          border: none;
+          background: transparent;
+          padding: 0;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          width: 100%;
+          text-align: left;
+          cursor: pointer;
+          font-family: inherit;
+          color: var(--primary-text-color, #ffffff);
+          -webkit-tap-highlight-color: transparent;
+        }
+        .group-peer-toggle:disabled {
+          cursor: default;
+        }
+        .group-check {
+          width: 22px;
+          height: 22px;
+          border-radius: 7px;
+          background: rgba(127, 127, 127, 0.18);
+          color: var(--secondary-text-color, #9e9e9e);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          --mdc-icon-size: 14px;
+        }
+        .group-check.checked {
+          background: #4caf50;
+          color: #0b1f0d;
+        }
+        .group-peer-name {
+          font-size: 12.5px;
+          font-weight: 500;
+          flex: 1;
+          min-width: 0;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .group-leader-tag {
+          font-size: 10px;
+          font-weight: 700;
+          padding: 2px 6px;
+          border-radius: 999px;
+          background: rgba(76, 175, 80, 0.2);
+          color: #66bb6a;
+          flex-shrink: 0;
+        }
+        .group-peer-vol {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding-left: 30px;
+        }
+        .group-vol-pct {
+          font-size: 11px;
+          font-weight: 600;
+          color: var(--secondary-text-color, #9e9e9e);
+          font-variant-numeric: tabular-nums;
+          min-width: 30px;
+          text-align: right;
+        }
+        .media-progress {
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          height: 3px;
+          background: rgba(76, 175, 80, 0.16);
+          pointer-events: none;
+        }
+        .media-progress-fill {
+          height: 100%;
+          background: #4caf50;
+          border-radius: 0 2px 2px 0;
+          transition: width 600ms linear;
+        }
+        .volume-track-wrap {
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          gap: 4px;
+          flex: 1;
+          min-width: 0;
+        }
+        .volume-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .volume-device {
+          font-size: 11.5px;
+          font-weight: 600;
+          color: var(--primary-text-color, #ffffff);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .volume-value {
+          font-size: 11.5px;
+          font-weight: 700;
+          color: #66bb6a;
+          font-variant-numeric: tabular-nums;
+          flex-shrink: 0;
+        }
+        .nav-shell {
+          position: fixed;
+          pointer-events: auto;
+          box-sizing: border-box;
+          display: flex;
+          align-items: center;
+          justify-content: space-around;
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 90%, transparent);
+          -webkit-backdrop-filter: blur(18px);
+          backdrop-filter: blur(18px);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
+          transition: left 180ms ease, width 180ms ease;
+        }
+        .nav-shell.mobile-docked {
+          bottom: 0;
+          border-left: none;
+          border-right: none;
+          border-bottom: none;
+          border-radius: 0;
+          padding: 8px 6px max(22px, calc(12px + env(safe-area-inset-bottom, 0px)));
+          gap: 2px;
+        }
+        .nav-shell.mobile-floating {
+          bottom: max(16px, calc(10px + env(safe-area-inset-bottom, 0px)));
+          border-radius: 999px;
+          padding: 6px 10px;
+          gap: 4px;
+          width: auto;
+        }
+        .nav-shell.desktop-bottom {
+          bottom: 16px;
+          border-radius: 999px;
+          padding: 6px 12px;
+          gap: 6px;
+        }
+        .nav-shell.desktop-rail {
+          top: 50%;
+          transform: translateY(-50%);
+          flex-direction: column;
+          width: 72px;
+          padding: 10px 6px;
+          gap: 6px;
+          border-radius: 22px;
+        }
+        .nav-btn {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color, #9e9e9e);
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 3px;
+          padding: 4px 6px;
+          min-width: 56px;
+          flex: 1 1 0;
+          border-radius: 14px;
+          cursor: pointer;
+          font-family: inherit;
+          -webkit-tap-highlight-color: transparent;
+          transition: color 140ms ease, transform 90ms ease;
+        }
+        .desktop-rail .nav-btn {
+          flex: 0 0 auto;
+          width: 60px;
+          min-width: 60px;
+          padding: 6px 2px;
+        }
+        .mobile-floating .nav-btn,
+        .desktop-bottom .nav-btn {
+          flex: 0 0 auto;
+          min-width: 58px;
+          padding: 4px 10px;
+        }
+        .nav-btn:active {
+          transform: scale(0.94);
+        }
+        .nav-btn.selected {
+          color: var(--primary-color, #03a9f4);
+        }
+        .icon-pill {
+          position: relative;
+          width: 48px;
+          height: 30px;
+          border-radius: 999px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          transition: background-color 160ms ease;
+        }
+        .desktop-rail .icon-pill {
+          width: 44px;
+          height: 30px;
+        }
+        .nav-btn.selected .icon-pill {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+        }
+        .nav-btn:hover:not(.selected) .icon-pill {
+          background: rgba(127, 127, 127, 0.12);
+        }
+        .icon-pill ha-icon {
+          --mdc-icon-size: 22px;
+        }
+        .badge-dot {
+          position: absolute;
+          top: 3px;
+          right: 10px;
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          box-shadow: 0 0 0 2px var(--ha-card-background, var(--card-background-color));
+        }
+        .nav-label {
+          font-size: 11px;
+          font-weight: 500;
+          line-height: 1.1;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          max-width: 68px;
+        }
+        .nav-btn.selected .nav-label {
+          font-weight: 600;
+        }
+      </style>
+      ${mediaOverlayHtml}
+      <nav class="nav-shell ${modeClass}" style="${positionInlineStyle}" aria-label="Dashboard navigation">
+        ${evaluatedRoutes
+          .map(
+            (route) => `
+              <button
+                type="button"
+                class="nav-btn ${route.selected ? "selected" : ""}"
+                data-url="${escapeHtml(route.url)}"
+                data-selected="${route.selected ? "1" : "0"}"
+                aria-current="${route.selected ? "page" : "false"}"
+                aria-label="${escapeHtml(route.label)}"
+              >
+                <span class="icon-pill">
+                  <ha-icon icon="${escapeHtml(route.icon)}"></ha-icon>
+                  ${route.hasBadge ? `<span class="badge-dot" style="background:${escapeHtml(route.badgeColor)};"></span>` : ""}
+                </span>
+                ${showLabels && route.label ? `<span class="nav-label">${escapeHtml(route.label)}</span>` : ""}
+              </button>
+            `
+          )
+          .join("")}
+      </nav>
+    `;
+
+    this.syncProgressTicker(primaryPlayer);
+
+    if (primaryPlayer) {
+      if (this.mediaMinimized) {
+        this.shadowRoot.getElementById("media-fab")?.addEventListener("click", () => {
+          triggerHaptic("selection");
+          this.lastMediaTransition = "expand";
+          this.mediaMinimized = false;
+          this.render(true);
+        });
+      } else {
+        const openMediaPopup = () => {
+          if (!config.media_popup_hash) {
+            return false;
+          }
+          if (window.location.hash !== config.media_popup_hash) {
+            window.location.hash = config.media_popup_hash;
+          }
+          window.dispatchEvent(
+            new CustomEvent("mj-open-popup", {
+              detail: { hash: config.media_popup_hash },
+              bubbles: true,
+              composed: true,
+            })
+          );
+          window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+          return true;
+        };
+
+        const openPlayerMoreInfo = () => {
+          const dispatchTarget = host.isConnected ? host : document.querySelector("home-assistant");
+          dispatchTarget?.dispatchEvent(
+            new CustomEvent("hass-more-info", {
+              detail: { entityId: primaryPlayer.entityId },
+              bubbles: true,
+              composed: true,
+            })
+          );
+        };
+
+        const cycleActivePlayer = (step) => {
+          if (playingPlayers.length <= 1) {
+            this.isSwipingMedia = false;
+            return;
+          }
+          const nextIndex = (activePlayerIndex + step + playingPlayers.length) % playingPlayers.length;
+          this.selectedMediaEntityId = playingPlayers[nextIndex].entityId;
+          this.groupOpen = false;
+          this.volumeOpen = false;
+          this.isSwipingMedia = false;
+          triggerHaptic("selection");
+          this.render(true);
+        };
+
+        const minimizeMediaBar = () => {
+          triggerHaptic("selection");
+          this.lastMediaTransition = "minimize";
+          this.mediaMinimized = true;
+          this.groupOpen = false;
+          this.volumeOpen = false;
+          this.isDraggingVolume = false;
+          this.isSwipingMedia = false;
+          this.render(true);
+        };
+
+        if (this.groupOpen && primaryPlayer.canGroup) {
+          this.shadowRoot.getElementById("media-group-close-btn")?.addEventListener("click", (clickEvent) => {
+            clickEvent.stopPropagation();
+            triggerHaptic("selection");
+            this.groupOpen = false;
+            this.render(true);
+          });
+
+          this.shadowRoot.querySelectorAll(".group-peer-toggle").forEach((toggleBtn) => {
+            toggleBtn.addEventListener("click", (clickEvent) => {
+              clickEvent.stopPropagation();
+              const peerId = toggleBtn.getAttribute("data-peer-id");
+              const peerName = toggleBtn.getAttribute("data-peer-name") || peerId;
+              const isLeader = toggleBtn.getAttribute("data-leader") === "1";
+              const isMember = toggleBtn.getAttribute("data-member") === "1";
+              if (!peerId || isLeader || !hass || this.pendingGroupPeers.has(peerId)) {
+                return;
+              }
+              triggerHaptic("light");
+              this.pendingGroupPeers.set(peerId, {
+                targetInGroup: !isMember,
+                startedAt: Date.now(),
+              });
+              this.render(true);
+              const callPromise = isMember
+                ? hass.callService("media_player", "unjoin", { entity_id: peerId })
+                : hass.callService("media_player", "join", {
+                    entity_id: primaryPlayer.groupLeaderId || primaryPlayer.entityId,
+                    group_members: [peerId],
+                  });
+              Promise.resolve(callPromise).catch(() => {
+                this.pendingGroupPeers.delete(peerId);
+                this.render(true);
+                showHostNotification(
+                  host,
+                  translate("media.group_error", language, { name: peerName })
+                );
+              });
+            });
+          });
+
+          this.shadowRoot.querySelectorAll(".group-vol-slider").forEach((peerSlider) => {
+            const peerId = peerSlider.getAttribute("data-peer-vol-id");
+            const pctLabel = peerSlider.parentElement?.querySelector(".group-vol-pct");
+            let peerCommitTimer = null;
+            const sendPeerVol = (percentValue) => {
+              if (!peerId) {
+                return;
+              }
+              const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
+              hass?.callService("media_player", "volume_set", {
+                entity_id: peerId,
+                volume_level: Number(normalized.toFixed(2)),
+              });
+            };
+            bindAxisLockedSlider(peerSlider, {
+              min: 0,
+              max: 100,
+              onDragStart: () => {
+                this.isDraggingVolume = true;
+              },
+              onInput: (nextPercent) => {
+                if (pctLabel) {
+                  pctLabel.textContent = `${nextPercent}%`;
+                }
+                if (peerCommitTimer === null) {
+                  peerCommitTimer = window.setTimeout(() => {
+                    peerCommitTimer = null;
+                    sendPeerVol(Number(peerSlider.getAttribute("data-value") ?? nextPercent));
+                  }, 120);
+                }
+              },
+              onCommit: (nextPercent) => {
+                if (peerCommitTimer !== null) {
+                  window.clearTimeout(peerCommitTimer);
+                  peerCommitTimer = null;
+                }
+                sendPeerVol(nextPercent);
+              },
+              onDragEnd: () => {
+                this.isDraggingVolume = false;
+              },
+            });
+          });
+        }
+
+        if (this.volumeOpen) {
+          const volumeTargetId = primaryPlayer.volumeEntityId || primaryPlayer.entityId;
+          const muteBtn = this.shadowRoot.getElementById("media-mute-btn");
+          muteBtn?.addEventListener("click", (clickEvent) => {
+            clickEvent.stopPropagation();
+            triggerHaptic("light");
+            this.scheduleVolumeAutoClose();
+            hass?.callService("media_player", "volume_mute", {
+              entity_id: volumeTargetId,
+              is_volume_muted: !primaryPlayer.isMuted,
+            });
+          });
+
+          const closeVolumeBtn = this.shadowRoot.getElementById("media-volume-close-btn");
+          closeVolumeBtn?.addEventListener("click", (clickEvent) => {
+            clickEvent.stopPropagation();
+            triggerHaptic("selection");
+            this.volumeOpen = false;
+            this.isDraggingVolume = false;
+            if (this.volumeAutoCloseTimer !== null) {
+              window.clearTimeout(this.volumeAutoCloseTimer);
+              this.volumeAutoCloseTimer = null;
+            }
+            this.render(true);
+          });
+
+          const sliderEl = this.shadowRoot.getElementById("media-volume-slider");
+          const valueEl = this.shadowRoot.getElementById("media-volume-value");
+          const sendVolume = (percentValue) => {
+            const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
+            hass?.callService("media_player", "volume_set", {
+              entity_id: volumeTargetId,
+              volume_level: Number(normalized.toFixed(2)),
+            });
+          };
+
+          bindAxisLockedSlider(sliderEl, {
+            min: 0,
+            max: 100,
+            onDragStart: () => {
+              this.isDraggingVolume = true;
+              this.scheduleVolumeAutoClose();
+            },
+            onInput: (nextPercent) => {
+              if (valueEl) {
+                valueEl.textContent = `${nextPercent}%`;
+              }
+              this.scheduleVolumeAutoClose();
+              if (this.volumeCommitTimer === null) {
+                this.volumeCommitTimer = window.setTimeout(() => {
+                  this.volumeCommitTimer = null;
+                  sendVolume(Number(sliderEl.getAttribute("data-value") ?? nextPercent));
+                }, 120);
+              }
+            },
+            onCommit: (nextPercent) => {
+              if (this.volumeCommitTimer !== null) {
+                window.clearTimeout(this.volumeCommitTimer);
+                this.volumeCommitTimer = null;
+              }
+              sendVolume(nextPercent);
+              this.scheduleVolumeAutoClose();
+            },
+            onDragEnd: () => {
+              this.isDraggingVolume = false;
+              this.scheduleVolumeAutoClose();
+            },
+          });
+        } else {
+          const artImgEl = this.shadowRoot.getElementById("media-art-img");
+          if (artImgEl && primaryPlayer.pictureUrl) {
+            artImgEl.addEventListener("error", () => {
+              if (FAILED_ARTWORK_URLS.size > 100) {
+                FAILED_ARTWORK_URLS.clear();
+              }
+              FAILED_ARTWORK_URLS.add(primaryPlayer.pictureUrl);
+              const artSlot = this.shadowRoot?.getElementById("media-art-slot");
+              if (artSlot) {
+                artSlot.innerHTML = `<span class="media-icon"><ha-icon icon="${escapeHtml(primaryPlayer.icon)}"></ha-icon></span>`;
+              }
+            });
+          }
+
+          let gestureConsumed = false;
+
+          const switchBtn = this.shadowRoot.getElementById("media-switch-btn");
+          switchBtn?.addEventListener("click", (clickEvent) => {
+            clickEvent.stopPropagation();
+            if (gestureConsumed) {
+              gestureConsumed = false;
+              return;
+            }
+            this.lastSwipeDirection = "left";
+            cycleActivePlayer(1);
+          });
+
+          const groupBtn = this.shadowRoot.getElementById("media-group-btn");
+          groupBtn?.addEventListener("click", (clickEvent) => {
+            clickEvent.stopPropagation();
+            triggerHaptic("selection");
+            this.groupOpen = !this.groupOpen;
+            if (this.groupOpen) {
+              this.volumeOpen = false;
+            }
+            this.render(true);
+          });
+
+          const volumeBtn = this.shadowRoot.getElementById("media-volume-btn");
+          volumeBtn?.addEventListener("click", (clickEvent) => {
+            clickEvent.stopPropagation();
+            triggerHaptic("selection");
+            this.groupOpen = false;
+            this.volumeOpen = true;
+            this.scheduleVolumeAutoClose();
+            this.render(true);
+          });
+
+          this.shadowRoot.getElementById("media-pause-btn")?.addEventListener("click", (clickEvent) => {
+            clickEvent.stopPropagation();
+            triggerHaptic("light");
+            if (primaryPlayer.isPaused) {
+              RECENTLY_PAUSED_MAP.delete(primaryPlayer.entityId);
+              hass?.callService("media_player", primaryPlayer.playService, {
+                entity_id: primaryPlayer.entityId,
+              });
+            } else {
+              RECENTLY_PAUSED_MAP.set(primaryPlayer.entityId, Date.now());
+              hass?.callService("media_player", primaryPlayer.pauseService, {
+                entity_id: primaryPlayer.entityId,
+              });
+            }
+          });
+
+          this.shadowRoot.getElementById("media-next-btn")?.addEventListener("click", (clickEvent) => {
+            clickEvent.stopPropagation();
+            triggerHaptic("light");
+            hass?.callService("media_player", "media_next_track", {
+              entity_id: primaryPlayer.entityId,
+            });
+          });
+
+          const mediaPillEl = this.shadowRoot.getElementById("media-pill");
+          const swipeHintEl = this.shadowRoot.getElementById("media-swipe-hint");
+          const SWIPE_X_THRESHOLD = 52;
+          const SWIPE_Y_THRESHOLD = 44;
+          const fabDirectionSign = isDesktop && desktopPosition === "right" ? -1 : 1;
+
+          let activePointerId = null;
+          let pointerStartX = 0;
+          let pointerStartY = 0;
+          let pointerStartTime = 0;
+          let trackingGesture = false;
+          let gestureAxis = null;
+          let thresholdReached = false;
+
+          const clearSwipeHint = () => {
+            swipeHintEl?.classList.remove(
+              "is-active",
+              "dir-left",
+              "dir-right",
+              "dir-down",
+              "swipe-ready"
+            );
+            mediaPillEl?.classList.remove("swipe-ready");
+          };
+
+          const resetPillTransform = () => {
+            clearSwipeHint();
+            if (!mediaPillEl) {
+              return;
+            }
+            mediaPillEl.style.transition =
+              "transform 240ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity 200ms ease";
+            mediaPillEl.style.transform = "";
+            mediaPillEl.style.opacity = "";
+          };
+
+          const computeSoftShift = (rawDelta, softLimit = 130) => {
+            const abs = Math.abs(rawDelta);
+            if (abs <= softLimit) {
+              return rawDelta;
+            }
+            return Math.sign(rawDelta) * (softLimit + (abs - softLimit) * 0.28);
+          };
+
+          const flushDeferredRender = (delayMs = 0) => {
+            if (!this.pendingDeferredRender) {
+              return;
+            }
+            if (delayMs > 0) {
+              window.setTimeout(() => {
+                if (!this.isSwipingMedia && this.pendingDeferredRender) {
+                  this.render(false);
+                }
+              }, delayMs);
+            } else {
+              this.render(false);
+            }
+          };
+
+          const handleWindowPointerMove = (pointerEvent) => {
+            if (!trackingGesture || pointerEvent.pointerId !== activePointerId || !mediaPillEl) {
+              return;
+            }
+            const deltaX = pointerEvent.clientX - pointerStartX;
+            const deltaY = pointerEvent.clientY - pointerStartY;
+            if ((Math.abs(deltaX) > 6 || Math.abs(deltaY) > 6) && this.mediaHoldTimer !== null) {
+              window.clearTimeout(this.mediaHoldTimer);
+              this.mediaHoldTimer = null;
+            }
+            if (!gestureAxis && (Math.abs(deltaX) > 6 || Math.abs(deltaY) > 6)) {
+              gestureAxis = Math.abs(deltaX) >= Math.abs(deltaY) ? "x" : "y";
+              try {
+                mediaPillEl.setPointerCapture(pointerEvent.pointerId);
+              } catch {
+                // Ignore capture failures; window listeners guarantee tracking continues.
+              }
+            }
+            if (gestureAxis === "x") {
+              const effectiveDx = deltaX - Math.sign(deltaX) * 6;
+              if (playingPlayers.length > 1) {
+                const shiftX = computeSoftShift(effectiveDx, 130);
+                const isReady = Math.abs(deltaX) >= SWIPE_X_THRESHOLD;
+                mediaPillEl.style.transition = "none";
+                mediaPillEl.style.transform = `translateX(${shiftX.toFixed(1)}px)`;
+                mediaPillEl.style.opacity = String(
+                  Math.max(0.45, 1 - Math.abs(shiftX) / 260).toFixed(2)
+                );
+                mediaPillEl.classList.toggle("swipe-ready", isReady);
+                if (swipeHintEl) {
+                  swipeHintEl.classList.add("is-active");
+                  swipeHintEl.classList.toggle("dir-left", deltaX < 0);
+                  swipeHintEl.classList.toggle("dir-right", deltaX > 0);
+                  swipeHintEl.classList.remove("dir-down");
+                  swipeHintEl.classList.toggle("swipe-ready", isReady);
+                }
+                if (isReady !== thresholdReached) {
+                  thresholdReached = isReady;
+                  if (isReady) {
+                    triggerHaptic("light");
+                  }
+                }
+              } else {
+                const shiftX = computeSoftShift(effectiveDx * 0.25, 28);
+                mediaPillEl.style.transition = "none";
+                mediaPillEl.style.transform = `translateX(${shiftX.toFixed(1)}px)`;
+              }
+            } else if (gestureAxis === "y") {
+              if (deltaY > 0) {
+                const effectiveDy = Math.max(0, deltaY - 6);
+                const shiftY = computeSoftShift(effectiveDy, 86);
+                const pullProgress = Math.min(1, effectiveDy / SWIPE_Y_THRESHOLD);
+                const shiftToFabX = fabDirectionSign * pullProgress * 22;
+                const scaleVal = Math.max(0.84, 1 - shiftY / 380);
+                const isReady = deltaY >= SWIPE_Y_THRESHOLD;
+                mediaPillEl.style.transition = "none";
+                mediaPillEl.style.transform = `translate(${shiftToFabX.toFixed(1)}px, ${shiftY.toFixed(1)}px) scale(${scaleVal.toFixed(3)})`;
+                mediaPillEl.style.opacity = String(Math.max(0.32, 1 - shiftY / 135).toFixed(2));
+                mediaPillEl.classList.toggle("swipe-ready", isReady);
+                if (swipeHintEl) {
+                  swipeHintEl.classList.add("is-active", "dir-down");
+                  swipeHintEl.classList.remove("dir-left", "dir-right");
+                  swipeHintEl.classList.toggle("swipe-ready", isReady);
+                }
+                if (isReady !== thresholdReached) {
+                  thresholdReached = isReady;
+                  if (isReady) {
+                    triggerHaptic("light");
+                  }
+                }
+              } else {
+                const upwardShift = Math.max(-12, deltaY * 0.16);
+                mediaPillEl.style.transition = "none";
+                mediaPillEl.style.transform = `translateY(${upwardShift.toFixed(1)}px)`;
+                mediaPillEl.style.opacity = "1";
+                clearSwipeHint();
+                thresholdReached = false;
+              }
+            }
+          };
+
+          const detachWindowSwipeListeners = () => {
+            window.removeEventListener("pointermove", handleWindowPointerMove);
+            window.removeEventListener("pointerup", handleWindowPointerUp);
+            window.removeEventListener("pointercancel", handleWindowPointerCancel);
+            if (this.activeSwipeCleanup === detachWindowSwipeListeners) {
+              this.activeSwipeCleanup = null;
+            }
+          };
+
+          const handleWindowPointerUp = (pointerEvent) => {
+            if (!trackingGesture || pointerEvent.pointerId !== activePointerId) {
+              return;
+            }
+            if (this.mediaHoldTimer !== null) {
+              window.clearTimeout(this.mediaHoldTimer);
+              this.mediaHoldTimer = null;
+            }
+            detachWindowSwipeListeners();
+            trackingGesture = false;
+            activePointerId = null;
+
+            const deltaX = pointerEvent.clientX - pointerStartX;
+            const deltaY = pointerEvent.clientY - pointerStartY;
+            const elapsedMs = Math.max(16, performance.now() - pointerStartTime);
+            const velocityX = Math.abs(deltaX) / elapsedMs;
+            const velocityY = deltaY / elapsedMs;
+
+            if (
+              gestureAxis === "y" &&
+              (deltaY >= SWIPE_Y_THRESHOLD || (deltaY >= 22 && velocityY >= 0.28))
+            ) {
+              gestureConsumed = true;
+              gestureAxis = null;
+              thresholdReached = false;
+              clearSwipeHint();
+              if (mediaPillEl) {
+                mediaPillEl.style.transition =
+                  "transform 175ms cubic-bezier(0.32, 0, 0.2, 1), opacity 165ms ease";
+                mediaPillEl.style.transform = `translate(${fabDirectionSign * 56}px, 58px) scale(0.42)`;
+                mediaPillEl.style.opacity = "0";
+                this.swipeAnimTimer = window.setTimeout(() => {
+                  this.swipeAnimTimer = null;
+                  minimizeMediaBar();
+                }, 170);
+              } else {
+                minimizeMediaBar();
+              }
+              return;
+            }
+
+            if (
+              gestureAxis === "x" &&
+              playingPlayers.length > 1 &&
+              (Math.abs(deltaX) >= SWIPE_X_THRESHOLD ||
+                (Math.abs(deltaX) >= 24 && velocityX >= 0.3))
+            ) {
+              gestureConsumed = true;
+              gestureAxis = null;
+              thresholdReached = false;
+              const direction = deltaX < 0 ? "left" : "right";
+              const exitShift = deltaX < 0 ? "-115%" : "115%";
+              const step = deltaX < 0 ? 1 : -1;
+              this.lastSwipeDirection = direction;
+              clearSwipeHint();
+              if (mediaPillEl) {
+                mediaPillEl.style.transition =
+                  "transform 170ms cubic-bezier(0.2, 0, 0.2, 1), opacity 160ms ease";
+                mediaPillEl.style.transform = `translateX(${exitShift})`;
+                mediaPillEl.style.opacity = "0";
+                this.swipeAnimTimer = window.setTimeout(() => {
+                  this.swipeAnimTimer = null;
+                  cycleActivePlayer(step);
+                }, 165);
+              } else {
+                cycleActivePlayer(step);
+              }
+              return;
+            }
+
+            const hadDrag = Boolean(gestureAxis) && (Math.abs(deltaX) > 10 || Math.abs(deltaY) > 10);
+            if (hadDrag) {
+              gestureConsumed = true;
+            }
+            if (gestureAxis) {
+              resetPillTransform();
+            } else {
+              clearSwipeHint();
+            }
+            gestureAxis = null;
+            thresholdReached = false;
+            this.isSwipingMedia = false;
+            flushDeferredRender(hadDrag ? 250 : 0);
+          };
+
+          const handleWindowPointerCancel = (pointerEvent) => {
+            if (!trackingGesture || pointerEvent.pointerId !== activePointerId) {
+              return;
+            }
+            if (this.mediaHoldTimer !== null) {
+              window.clearTimeout(this.mediaHoldTimer);
+              this.mediaHoldTimer = null;
+            }
+            detachWindowSwipeListeners();
+            trackingGesture = false;
+            activePointerId = null;
+            gestureAxis = null;
+            thresholdReached = false;
+            resetPillTransform();
+            this.isSwipingMedia = false;
+            flushDeferredRender(250);
+          };
+
+          mediaPillEl?.addEventListener("animationend", () => {
+            mediaPillEl.classList.remove("slide-in-right", "slide-in-left", "pill-expand-in");
+          });
+
+          mediaPillEl?.addEventListener("pointerdown", (pointerEvent) => {
+            if (pointerEvent.pointerType === "mouse" && pointerEvent.button !== 0) {
+              return;
+            }
+            if (pointerEvent.target.closest(".media-btn")) {
+              return;
+            }
+            if (trackingGesture || this.swipeAnimTimer !== null) {
+              return;
+            }
+            mediaPillEl.classList.remove("slide-in-right", "slide-in-left", "pill-expand-in");
+            activePointerId = pointerEvent.pointerId;
+            pointerStartX = pointerEvent.clientX;
+            pointerStartY = pointerEvent.clientY;
+            pointerStartTime = performance.now();
+            gestureConsumed = false;
+            trackingGesture = true;
+            gestureAxis = null;
+            thresholdReached = false;
+            this.isSwipingMedia = true;
+
+            window.addEventListener("pointermove", handleWindowPointerMove, { passive: true });
+            window.addEventListener("pointerup", handleWindowPointerUp);
+            window.addEventListener("pointercancel", handleWindowPointerCancel);
+            this.activeSwipeCleanup = detachWindowSwipeListeners;
+
+            if (this.mediaHoldTimer !== null) {
+              window.clearTimeout(this.mediaHoldTimer);
+              this.mediaHoldTimer = null;
+            }
+            if (config.media_popup_hash) {
+              this.mediaHoldTimer = window.setTimeout(() => {
+                this.mediaHoldTimer = null;
+                gestureConsumed = true;
+                trackingGesture = false;
+                activePointerId = null;
+                gestureAxis = null;
+                thresholdReached = false;
+                detachWindowSwipeListeners();
+                clearSwipeHint();
+                this.isSwipingMedia = false;
+                triggerHaptic("medium");
+                openMediaPopup();
+              }, 520);
+            }
+          });
+
+          mediaPillEl?.addEventListener("click", (clickEvent) => {
+            if (clickEvent.target.closest("button")) {
+              return;
+            }
+            if (gestureConsumed) {
+              gestureConsumed = false;
+              return;
+            }
+            triggerHaptic("selection");
+            openPlayerMoreInfo();
+          });
+
+          mediaPillEl?.addEventListener("keydown", (keyEvent) => {
+            if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+              keyEvent.preventDefault();
+              triggerHaptic("selection");
+              openPlayerMoreInfo();
+            }
+          });
+        }
+      }
+    }
+
+    this.shadowRoot.querySelectorAll(".nav-btn").forEach((buttonEl) => {
+      buttonEl.addEventListener("click", () => {
+        const targetUrl = buttonEl.getAttribute("data-url");
+        if (!targetUrl) {
+          return;
+        }
+        triggerHaptic("selection");
+        const cleanCurrent = (window.location.pathname || "").replace(/\/+$/, "");
+        const cleanTarget = targetUrl.replace(/\/+$/, "");
+        if (cleanCurrent === cleanTarget && !window.location.hash) {
+          scrollDashboardToTop();
+          return;
+        }
+        if (typeof window.__mjHomeSaveScroll === "function") {
+          window.__mjHomeSaveScroll();
+        }
+        window.history.pushState(null, "", targetUrl);
+        window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+      });
+    });
+  },
+};
+
+class MjNavbarCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._hass = null;
+    this._hassThrottleTimer = null;
+    this._styledSectionsContainer = null;
+    this.shadowRoot.innerHTML = `<style>:host{display:block;pointer-events:none;}.spacer{height:0;}</style><div class="spacer"></div>`;
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "base_path", selector: { text: {} } },
+        {
+          name: "desktop_position",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "left", label: "Left rail" },
+                { value: "right", label: "Right rail" },
+                { value: "bottom", label: "Bottom bar" },
+              ],
+            },
+          },
+        },
+        {
+          name: "desktop_min_width",
+          selector: { number: { min: 600, max: 1600, step: 16, unit_of_measurement: "px" } },
+        },
+        {
+          name: "mobile_mode",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "docked", label: "Docked full-width" },
+                { value: "floating", label: "Floating pill" },
+              ],
+            },
+          },
+        },
+        { name: "mobile_show_labels", selector: { boolean: {} } },
+        { name: "show_media_player", selector: { boolean: {} } },
+      ],
+      computeLabel: (schema, localize) => {
+        const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return (
+          translate(`editor.${schema.name}`, language) ||
+          (typeof localize === "function" ? localize(schema.name) : schema.name)
+        );
+      },
+    };
+  }
+
+  static getStubConfig() {
+    return {
+      base_path: "/lovelace",
+      desktop_position: "left",
+      desktop_min_width: 1024,
+      mobile_mode: "docked",
+      mobile_show_labels: true,
+      routes: [],
+    };
+  }
+
+  setConfig(config) {
+    this._config = {
+      base_path: "",
+      desktop_position: "left",
+      desktop_min_width: 1024,
+      desktop_show_labels: true,
+      mobile_mode: "docked",
+      mobile_show_labels: true,
+      routes: [],
+      ...(config || {}),
+    };
+    if (this.isConnected) {
+      NavbarPortalManager.registerHost(this);
+    }
+  }
+
+  connectedCallback() {
+    NavbarPortalManager.registerHost(this);
+  }
+
+  disconnectedCallback() {
+    if (this._hassThrottleTimer !== null) {
+      window.clearTimeout(this._hassThrottleTimer);
+      this._hassThrottleTimer = null;
+    }
+    this._clearDesktopPadding();
+    NavbarPortalManager.unregisterHost(this);
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this.isConnected) {
+      return;
+    }
+    if (this._hassThrottleTimer !== null) {
+      return;
+    }
+    this._hassThrottleTimer = window.setTimeout(() => {
+      this._hassThrottleTimer = null;
+      if (this.isConnected) {
+        NavbarPortalManager.render(false);
+      }
+    }, 300);
+  }
+
+  _clearDesktopPadding() {
+    if (this._styledSectionsContainer) {
+      this._styledSectionsContainer.style.removeProperty("padding-left");
+      this._styledSectionsContainer.style.removeProperty("padding-right");
+      this._styledSectionsContainer = null;
+    }
+  }
+
+  _applyLayoutClearance(isDesktop, desktopPosition, mobileMode, hasMediaOverlay = false) {
+    const spacer = this.shadowRoot?.querySelector(".spacer");
+    if (!isDesktop) {
+      this._clearDesktopPadding();
+      if (spacer) {
+        const baseHeight = mobileMode === "floating" ? 96 : 90;
+        spacer.style.height = `${baseHeight + (hasMediaOverlay ? 94 : 0)}px`;
+      }
+      return;
+    }
+
+    if (desktopPosition === "bottom") {
+      this._clearDesktopPadding();
+      if (spacer) {
+        spacer.style.height = "84px";
+      }
+      return;
+    }
+
+    if (spacer) {
+      spacer.style.height = "0px";
+    }
+    const container = findEnclosingSectionsContainer(this);
+    if (container) {
+      if (this._styledSectionsContainer && this._styledSectionsContainer !== container) {
+        this._clearDesktopPadding();
+      }
+      this._styledSectionsContainer = container;
+      if (desktopPosition === "right") {
+        container.style.paddingRight = "96px";
+        container.style.removeProperty("padding-left");
+      } else {
+        container.style.paddingLeft = "96px";
+        container.style.removeProperty("padding-right");
+      }
+    }
+  }
+
+  getCardSize() {
+    return 0;
+  }
+
+  getGridOptions() {
+    return {
+      columns: "full",
+      rows: "auto",
+    };
+  }
+}
+
+if (!customElements.get("mj-navbar-card")) {
+  customElements.define("mj-navbar-card", MjNavbarCard);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === "mj-navbar-card")) {
+  window.customCards.push({
+    type: "mj-navbar-card",
+    name: "MJ Navbar card",
+    description: "First-party responsive bottom bar and desktop rail with live badges and zero HACS dependencies.",
+    preview: false,
+  });
+}
