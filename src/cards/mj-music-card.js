@@ -2765,11 +2765,9 @@ class MjMusicCard extends HTMLElement {
       [speaker.artist, speaker.album].filter(Boolean).join(" · ") || speaker.friendlyName;
     const volumeIcon = speaker.isMuted
       ? "mdi:volume-off"
-      : speaker.volumePercent <= 35
-        ? "mdi:volume-low"
-        : speaker.volumePercent <= 70
-          ? "mdi:volume-medium"
-          : "mdi:volume-high";
+      : speaker.volumePercent > 50
+        ? "mdi:volume-high"
+        : "mdi:volume-medium";
     const repeatIcon = speaker.repeat === "one" ? "mdi:repeat-once" : "mdi:repeat";
     const canShowPowerOff =
       speaker.supportsTurnOff && speaker.state !== "off" && !speaker.isUnavailable;

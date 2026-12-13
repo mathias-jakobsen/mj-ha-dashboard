@@ -1516,11 +1516,9 @@ const NavbarPortalManager = {
     if (primaryPlayer) {
       const volumeIcon = primaryPlayer.isMuted
         ? "mdi:volume-off"
-        : primaryPlayer.volumePercent <= 35
-          ? "mdi:volume-low"
-          : primaryPlayer.volumePercent <= 70
-            ? "mdi:volume-medium"
-            : "mdi:volume-high";
+        : primaryPlayer.volumePercent > 50
+          ? "mdi:volume-high"
+          : "mdi:volume-medium";
       const positionClass = isDesktop
         ? "media-desktop"
         : mobileMode === "floating"
@@ -1539,7 +1537,7 @@ const NavbarPortalManager = {
             aria-label="${escapeHtml(translate("media.expand", language))}"
             title="${escapeHtml(primaryPlayer.title)}"
           >
-            <ha-icon icon="${escapeHtml(primaryPlayer.icon)}"></ha-icon>
+            <ha-icon icon="mdi:speaker-play"></ha-icon>
             ${
               playingPlayers.length > 1
                 ? `<span class="media-fab-badge">${playingPlayers.length}</span>`
@@ -1781,16 +1779,7 @@ const NavbarPortalManager = {
                   <span class="media-title">${escapeHtml(primaryPlayer.title)}</span>
                   ${
                     playingPlayers.length > 1
-                      ? `
-                        <button
-                          type="button"
-                          class="media-switcher"
-                          id="media-switch-btn"
-                          aria-label="${escapeHtml(translate("media.switch_player", language))}"
-                        >
-                          ${activePlayerIndex + 1}/${playingPlayers.length}
-                        </button>
-                      `
+                      ? `<span class="media-switcher" aria-hidden="true">${activePlayerIndex + 1}/${playingPlayers.length}</span>`
                       : ""
                   }
                 </div>
@@ -2272,7 +2261,6 @@ const NavbarPortalManager = {
           text-overflow: ellipsis;
         }
         .media-switcher {
-          appearance: none;
           border: 1px solid rgba(76, 175, 80, 0.34);
           background: rgba(76, 175, 80, 0.16);
           color: #66bb6a;
@@ -2283,15 +2271,7 @@ const NavbarPortalManager = {
           padding: 4px 8px;
           border-radius: 999px;
           flex-shrink: 0;
-          cursor: pointer;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 120ms ease, transform 90ms ease;
-        }
-        .media-switcher:hover {
-          background: rgba(76, 175, 80, 0.26);
-        }
-        .media-switcher:active {
-          transform: scale(0.92);
+          pointer-events: none;
         }
         .media-subtitle {
           font-size: 13px;
@@ -3118,17 +3098,6 @@ const NavbarPortalManager = {
 
           let gestureConsumed = false;
 
-          const switchBtn = this.shadowRoot.getElementById("media-switch-btn");
-          switchBtn?.addEventListener("click", (clickEvent) => {
-            clickEvent.stopPropagation();
-            if (gestureConsumed) {
-              gestureConsumed = false;
-              return;
-            }
-            this.lastSwipeDirection = "left";
-            cycleActivePlayer(1);
-          });
-
           const groupBtn = this.shadowRoot.getElementById("media-group-btn");
           groupBtn?.addEventListener("click", (clickEvent) => {
             clickEvent.stopPropagation();
@@ -3182,14 +3151,15 @@ const NavbarPortalManager = {
 
           const mediaPillEl = this.shadowRoot.getElementById("media-pill");
           const swipeHintEl = this.shadowRoot.getElementById("media-swipe-hint");
-          const SWIPE_DEADZONE = 14;
-          const SWIPE_X_THRESHOLD = 64;
-          const SWIPE_X_FLICK_DIST = 42;
-          const SWIPE_X_FLICK_VELOCITY = 0.55;
-          const SWIPE_Y_THRESHOLD = 48;
-          const SWIPE_Y_FLICK_DIST = 28;
-          const SWIPE_Y_FLICK_VELOCITY = 0.42;
+          const SWIPE_DEADZONE = 18;
+          const SWIPE_X_FLICK_DIST = 56;
+          const SWIPE_X_FLICK_VELOCITY = 0.75;
+          const SWIPE_Y_THRESHOLD = 52;
+          const SWIPE_Y_FLICK_DIST = 34;
+          const SWIPE_Y_FLICK_VELOCITY = 0.55;
           const fabDirectionSign = isDesktop && desktopPosition === "right" ? -1 : 1;
+          const getSwipeXThreshold = () =>
+            Math.max(72, Math.min(104, Math.round((mediaPillEl?.clientWidth || 340) * 0.25)));
 
           let activePointerId = null;
           let pointerStartX = 0;
@@ -3197,6 +3167,7 @@ const NavbarPortalManager = {
           let latestPointerX = 0;
           let latestPointerY = 0;
           let pointerStartTime = 0;
+          let recentSamples = [];
           let trackingGesture = false;
           let gestureAxis = null;
           let thresholdReached = false;
@@ -3286,8 +3257,9 @@ const NavbarPortalManager = {
                   ? 0
                   : deltaX - Math.sign(deltaX) * SWIPE_DEADZONE;
               if (playingPlayers.length > 1) {
+                const swipeXThreshold = getSwipeXThreshold();
                 const shiftX = computeSoftShift(effectiveDx, 130);
-                const isReady = Math.abs(deltaX) >= SWIPE_X_THRESHOLD;
+                const isReady = Math.abs(deltaX) >= swipeXThreshold;
                 mediaPillEl.style.transition = "none";
                 mediaPillEl.style.transform = `translate3d(${shiftX.toFixed(1)}px, 0, 0)`;
                 mediaPillEl.style.opacity = String(
@@ -3356,21 +3328,35 @@ const NavbarPortalManager = {
             if (!trackingGesture || pointerEvent.pointerId !== activePointerId || !mediaPillEl) {
               return;
             }
+            const nowMs = performance.now();
             latestPointerX = pointerEvent.clientX;
             latestPointerY = pointerEvent.clientY;
+            recentSamples.push({ x: latestPointerX, y: latestPointerY, t: nowMs });
+            while (recentSamples.length > 2 && nowMs - recentSamples[0].t > 95) {
+              recentSamples.shift();
+            }
+
             const deltaX = latestPointerX - pointerStartX;
             const deltaY = latestPointerY - pointerStartY;
-            if ((Math.abs(deltaX) > 10 || Math.abs(deltaY) > 10) && this.mediaHoldTimer !== null) {
+            const absX = Math.abs(deltaX);
+            const absY = Math.abs(deltaY);
+            if ((absX > 12 || absY > 12) && this.mediaHoldTimer !== null) {
               window.clearTimeout(this.mediaHoldTimer);
               this.mediaHoldTimer = null;
             }
-            if (!gestureAxis && (Math.abs(deltaX) > SWIPE_DEADZONE || Math.abs(deltaY) > SWIPE_DEADZONE)) {
-              gestureAxis = Math.abs(deltaX) >= Math.abs(deltaY) ? "x" : "y";
-              dismissOpenGroupDrawerInPlace();
-              try {
-                mediaPillEl.setPointerCapture(pointerEvent.pointerId);
-              } catch {
-                // Ignore capture failures; window listeners guarantee tracking continues.
+            if (!gestureAxis) {
+              if (absX > SWIPE_DEADZONE && absX > absY * 1.5) {
+                gestureAxis = "x";
+              } else if (absY > SWIPE_DEADZONE && absY > absX * 1.35) {
+                gestureAxis = "y";
+              }
+              if (gestureAxis) {
+                dismissOpenGroupDrawerInPlace();
+                try {
+                  mediaPillEl.setPointerCapture(pointerEvent.pointerId);
+                } catch {
+                  // Ignore capture failures; window listeners guarantee tracking continues.
+                }
               }
             }
             if (gestureAxis && swipeRafId === null) {
@@ -3405,14 +3391,22 @@ const NavbarPortalManager = {
 
             const deltaX = pointerEvent.clientX - pointerStartX;
             const deltaY = pointerEvent.clientY - pointerStartY;
-            const elapsedMs = Math.max(16, performance.now() - pointerStartTime);
-            const velocityX = Math.abs(deltaX) / elapsedMs;
-            const velocityY = deltaY / elapsedMs;
+            const nowMs = performance.now();
+            const refSample = recentSamples[0] || {
+              x: pointerStartX,
+              y: pointerStartY,
+              t: pointerStartTime,
+            };
+            const sampleDt = Math.max(16, nowMs - refSample.t);
+            const releaseVelocityX = (pointerEvent.clientX - refSample.x) / sampleDt;
+            const releaseVelocityY = (pointerEvent.clientY - refSample.y) / sampleDt;
+            const swipeXThreshold = getSwipeXThreshold();
+            recentSamples = [];
 
             if (
               gestureAxis === "y" &&
               (deltaY >= SWIPE_Y_THRESHOLD ||
-                (deltaY >= SWIPE_Y_FLICK_DIST && velocityY >= SWIPE_Y_FLICK_VELOCITY && elapsedMs >= 40))
+                (deltaY >= SWIPE_Y_FLICK_DIST && releaseVelocityY >= SWIPE_Y_FLICK_VELOCITY))
             ) {
               gestureConsumed = true;
               gestureAxis = null;
@@ -3436,10 +3430,10 @@ const NavbarPortalManager = {
             if (
               gestureAxis === "x" &&
               playingPlayers.length > 1 &&
-              (Math.abs(deltaX) >= SWIPE_X_THRESHOLD ||
+              (Math.abs(deltaX) >= swipeXThreshold ||
                 (Math.abs(deltaX) >= SWIPE_X_FLICK_DIST &&
-                  velocityX >= SWIPE_X_FLICK_VELOCITY &&
-                  elapsedMs >= 40))
+                  Math.abs(releaseVelocityX) >= SWIPE_X_FLICK_VELOCITY &&
+                  Math.sign(releaseVelocityX) === Math.sign(deltaX)))
             ) {
               gestureConsumed = true;
               gestureAxis = null;
@@ -3520,6 +3514,7 @@ const NavbarPortalManager = {
             latestPointerX = pointerStartX;
             latestPointerY = pointerStartY;
             pointerStartTime = performance.now();
+            recentSamples = [{ x: pointerStartX, y: pointerStartY, t: pointerStartTime }];
             gestureConsumed = false;
             trackingGesture = true;
             gestureAxis = null;

@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-beta.8] - 2026-12-13
+
+### Improved
+- **Mini player minimized icon:** Always uses a consistent `mdi:speaker-play` icon on the minimized corner button regardless of the active TV app or speaker so it is always recognizable as the mini player.
+- **Volume icons:** Replaced the wave-less low-volume icon with sound-wave speaker icons (`mdi:volume-medium` / `mdi:volume-high`) across the mini player, TV media card, and music card.
+- **Mini player swipe precision:** Made the `1/2` player count a non-clickable indicator, added an 18 px directional touch-slop deadzone, and switched to proportional 25% drag thresholds with instantaneous release-velocity detection so taps reliably open more-info without accidental player switches.
+
 ## [v1.0.0-beta.7] - 2026-12-13
 
 ### Improved

@@ -883,11 +883,9 @@ class MjMediaPlayerCard extends HTMLElement {
     const snap = this._collectSnapshot();
     const volumeIcon = snap.isMuted
       ? "mdi:volume-off"
-      : snap.volumePercent <= 35
-        ? "mdi:volume-low"
-        : snap.volumePercent <= 70
-          ? "mdi:volume-medium"
-          : "mdi:volume-high";
+      : snap.volumePercent > 50
+        ? "mdi:volume-high"
+        : "mdi:volume-medium";
 
     const playbackButtonIcon = snap.isPlaying
       ? snap.supportsPause
