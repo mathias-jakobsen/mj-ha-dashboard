@@ -299,7 +299,6 @@ export function generateLightsView(options, hass) {
   return {
     title: t("views.lights", language),
     path: "lights",
-    back_path: `/${options.dashboard_path}/more`,
     icon: "mdi:lightbulb-group-outline",
     type: "sections",
     max_columns: 3,
@@ -366,7 +365,6 @@ export function generateClimateView(options, hass) {
   return {
     title: t("views.climate", language),
     path: "climate",
-    back_path: `/${options.dashboard_path}/more`,
     icon: "mdi:thermostat",
     type: "sections",
     max_columns: 3,
@@ -836,7 +834,6 @@ export function generateSecurityView(options, hass) {
   return {
     title: t("views.security", language),
     path: "security",
-    back_path: `/${options.dashboard_path}/more`,
     icon: "mdi:shield-home-outline",
     type: "sections",
     max_columns: 2,
@@ -910,7 +907,6 @@ export function generateCalendarView(options, hass) {
   return {
     title: t("views.calendar", language),
     path: "calendar",
-    back_path: `/${options.dashboard_path}/more`,
     icon: "mdi:calendar-month-outline",
     type: "sections",
     max_columns: 2,
@@ -960,7 +956,6 @@ export function generateSensorsView(options, hass) {
   return {
     title: t("views.sensors", language),
     path: "sensors",
-    back_path: `/${options.dashboard_path}/more`,
     icon: "mdi:chart-box-outline",
     type: "sections",
     max_columns: 3,
@@ -1003,7 +998,6 @@ export function generateAutomationsView(options, hass) {
   return {
     title: t("views.automations", language),
     path: "automations",
-    back_path: `/${options.dashboard_path}/more`,
     icon: "mdi:robot-outline",
     type: "sections",
     max_columns: 3,
@@ -1053,7 +1047,6 @@ export function generateWeatherView(options, hass) {
   return {
     title: t("views.weather", language),
     path: "weather",
-    back_path: `/${options.dashboard_path}/more`,
     icon: "mdi:weather-partly-cloudy",
     type: "sections",
     max_columns: 2,

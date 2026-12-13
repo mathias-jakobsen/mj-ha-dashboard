@@ -709,6 +709,7 @@ class MjPopupCard extends HTMLElement {
     if (actionType === "navigate" && tapAction.navigation_path) {
       triggerHaptic("selection");
       const targetUrl = resolveNavigationTarget(tapAction.navigation_path);
+      this._clearMatchingHash();
       this._closeInternal();
       if (targetUrl) {
         window.history.pushState(null, "", targetUrl);

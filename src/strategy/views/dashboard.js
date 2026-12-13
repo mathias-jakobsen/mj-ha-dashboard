@@ -20,7 +20,6 @@ export function generateDashboardConfig(options, hass) {
   const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
   const useNavbarCard = options?.navigation?.use_navbar_card !== false;
-  const basePath = `/${options.dashboard_path}`;
 
   const views = [
     {
@@ -63,7 +62,6 @@ export function generateDashboardConfig(options, hass) {
         path: `vehicle_${vehicleRecord.slug}`,
         icon: vehicleRecord.icon,
         subview: true,
-        back_path: `${basePath}/vehicles`,
         strategy: {
           type: "custom:mj-home-vehicle",
           options,
@@ -79,7 +77,6 @@ export function generateDashboardConfig(options, hass) {
       path: `room_${areaEntry.area_id}`,
       icon: areaEntry.icon || "mdi:home-outline",
       subview: true,
-      back_path: `${basePath}/home`,
       strategy: {
         type: "custom:mj-home-room",
         options,
@@ -103,17 +100,13 @@ export function generateDashboardConfig(options, hass) {
   ];
 
   for (const secondarySpec of secondaryViewSpecs) {
-    const viewEntry = {
+    views.push({
       title: t(secondarySpec.titleKey, language),
       path: secondarySpec.path,
       icon: secondarySpec.icon,
       subview: useNavbarCard,
       strategy: { type: secondarySpec.strategyType, options },
-    };
-    if (useNavbarCard && secondarySpec.path !== "more") {
-      viewEntry.back_path = `${basePath}/more`;
-    }
-    views.push(viewEntry);
+    });
   }
 
   for (const detailMode of ["devices", "batteries", "updates", "unavailable"]) {
@@ -121,7 +114,6 @@ export function generateDashboardConfig(options, hass) {
       title: t(`views.${detailMode}`, language),
       path: `system_${detailMode}`,
       subview: true,
-      back_path: detailMode === "devices" ? `${basePath}/more` : `${basePath}/system`,
       strategy: {
         type: "custom:mj-home-system-detail",
         options,

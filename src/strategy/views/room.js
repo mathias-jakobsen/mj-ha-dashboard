@@ -1,5 +1,5 @@
 /**
- * Dynamic Area subview generator (room_<area_id>, back_path: "home").
+ * Dynamic Area subview generator (room_<area_id>, native history back navigation).
  * - 2-column native light tiles (features_position: "bottom", columns: 6).
  * - Room scenes/scripts rendered in full tile-height launcher grid (no tiny stray pills mid-page).
  * - RTS/stateless-aware cover cards (mj-cover-card) integrating sibling My position buttons directly
@@ -454,7 +454,6 @@ export function generateRoomView(options, hass, areaId) {
     path: `room_${areaId}`,
     icon: areaEntry.icon || "mdi:home-outline",
     subview: true,
-    back_path: `/${options.dashboard_path}/home`,
     type: "sections",
     max_columns: 3,
     dense_section_placement: true,

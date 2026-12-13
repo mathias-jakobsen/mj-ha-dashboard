@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc06] - 2026-12-13
+
+### Fixed
+- **Subview back navigation:** Removed hardcoded `back_path` overrides across Weather, Lights, Climate, Security, Sensors, Calendar, Automations, System, Room, and Vehicle subviews so the top-left back arrow always returns to the actual previous view via browser history instead of jumping to More.
+- **Popup-to-full-view back history:** Clears active popup URL hashes (such as `#weather` or `#active-lights`) before navigating to a full view from popup header buttons, so pressing Back returns cleanly to the previous view without re-opening the popup.
+
 ## [v1.0.0-rc05] - 2026-12-13
 
 ### Added

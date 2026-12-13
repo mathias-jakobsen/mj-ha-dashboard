@@ -240,7 +240,6 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
       title: t("views.vehicles", language),
       path: `vehicle_${vehicleSlug}`,
       subview: true,
-      back_path: `/${options.dashboard_path}/vehicles`,
       type: "sections",
       max_columns: 3,
       sections: [
@@ -426,7 +425,6 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
     path: `vehicle_${vehicleRecord.slug}`,
     icon: vehicleRecord.icon,
     subview: true,
-    back_path: `/${options.dashboard_path}/vehicles`,
     type: "sections",
     max_columns: 2,
     dense_section_placement: true,
