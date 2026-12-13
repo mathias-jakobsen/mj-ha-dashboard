@@ -41,25 +41,30 @@ All AI interactions, JavaScript modules, custom cards, workflows, and documentat
 
 ## 3. Build, validation & HACS release workflow
 
-- **Local validation (mandatory before every commit)**:
+- **Local validation & bundle check (mandatory before every commit)**:
+  - Node.js 22 and `esbuild` are installed locally (`$HOME/.local/bin` + `node_modules/.bin`).
   ```bash
-  python3 scripts/validate.py
+  export PATH="$HOME/.local/bin:$PATH"
+  npm run check
   ```
+  - This runs `python3 scripts/validate.py`, builds `dist/mj-ha-dashboard.js` via `esbuild`, and verifies syntax with `node --check dist/mj-ha-dashboard.js`.
 - **Single-file HACS / Marketplace bundle**:
   - Source modules live cleanly in `src/cards/` and `src/strategy/` (no `?v=` query suffixes on ES imports).
-  - Keep `src/strategy/config/defaults.js` (`STRATEGY_VERSION`) and `package.json` (`version`) aligned with the release tag.
-  - GitHub Actions builds and verifies `dist/mj-ha-dashboard.js` via `esbuild` and publishes the release asset automatically on every `v*` tag.
-  - Keep `dist/mj-ha-dashboard.js` up to date on `main` when needed for Home Assistant Marketplace validation on default branch.
-- **Beta pre-release** (tested via HACS "Show beta versions"):
-  ```bash
-  git tag -a vX.Y.Z-beta.N -m "Release vX.Y.Z-beta.N"
-  git push origin main vX.Y.Z-beta.N
-  ```
-- **Stable release** (rolls out to all HACS / Marketplace users):
-  ```bash
-  git tag -a vX.Y.Z -m "Release vX.Y.Z"
-  git push origin main vX.Y.Z
-  ```
+  - Always keep `src/strategy/config/defaults.js` (`STRATEGY_VERSION`), `package.json` (`version`), and `dist/mj-ha-dashboard.js` aligned with the release tag.
+  - GitHub Actions builds and verifies `dist/mj-ha-dashboard.js` via `esbuild` and publishes the GitHub release asset automatically on every `v*` tag (pre-release for `*-beta.*`, stable release otherwise).
+- **Streamlined release script (standard workflow)**:
+  - Use `scripts/release.py` for all beta and stable releases. It automatically bumps both `package.json` and `src/strategy/config/defaults.js`, runs `npm run check` (including rebuilding `dist/mj-ha-dashboard.js`), commits, creates the annotated `v*` tag, and pushes `main` + tag so HACS picks up the update immediately.
+  - **Default testing cadence for code changes**: After completing any user-requested code change under `src/` (unless the user explicitly asks to hold off), automatically publish a new beta pre-release so the user can update and test immediately in Home Assistant via HACS ("Show beta versions").
+  - **Docs/rules-only changes**: For documentation or rule updates that do not change runtime code (e.g. `AGENTS.md`, `README.md`), commit and push directly to `main` without creating a release tag.
+  - **Beta pre-release** (tested via HACS "Show beta versions"):
+    ```bash
+    python3 scripts/release.py beta -m "Short Sentence case summary"
+    ```
+  - **Stable release** (only on explicit user request; rolls out to all HACS / Marketplace users):
+    ```bash
+    python3 scripts/release.py stable -m "Short Sentence case summary"
+    ```
+  - Pass `--dry-run` to preview the next version and tag without modifying files, or `--no-push` to commit and tag locally only.
 
 ---
 
