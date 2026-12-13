@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc04] - 2026-12-13
+
+### Improved
+- **Music card queue list:** Automatically loads up to 20 upcoming queue items (starting from the current track index) when supported by Home Assistant's Music Assistant integration, and resolves nested album artwork on queued tracks.
+
+### Fixed
+- **Music card queue accuracy:** Queries the active group leader instead of a follower's stale queue, prevents out-of-order responses and stale caches when skipping tracks or toggling shuffle/repeat, retries automatically on brief Music Assistant sync lag, and stops showing an old inactive Music Assistant queue as "Now playing" when playback comes from an external source such as Spotify Connect or the Sonos app.
+
 ## [v1.0.0-rc03] - 2026-12-13
 
 ### Improved

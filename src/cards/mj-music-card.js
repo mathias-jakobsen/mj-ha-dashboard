@@ -113,6 +113,7 @@ const TRANSLATIONS = {
     "queue.now_playing": "Now playing",
     "queue.up_next": "Up next",
     "queue.empty": "The playback queue is currently empty.",
+    "queue.external_source": "Playing from an external source. Upcoming queue items are only available for Music Assistant playback.",
     "queue.loading": "Loading queue...",
     "queue.items_count": "{count} tracks in queue",
     "queue.error": "Could not load queue details.",
@@ -199,8 +200,9 @@ const TRANSLATIONS = {
     "speakers.transfer_ok": "Flyttede afspilning til {name}.",
     "speakers.transfer_error": "Kunne ikke flytte afspilning til {name}.",
     "queue.now_playing": "Afspiller nu",
-    "queue.up_next": "Næste nummer",
+    "queue.up_next": "Næste i køen",
     "queue.empty": "Afspilningskøen er tom lige nu.",
+    "queue.external_source": "Afspiller fra en ekstern kilde. Kommende numre i køen vises kun ved afspilning via Music Assistant.",
     "queue.loading": "Indlæser kø...",
     "queue.items_count": "{count} numre i køen",
     "queue.error": "Kunne ikke hente kødetaljer.",
@@ -442,6 +444,7 @@ function extractItemImage(item) {
   if (!item || typeof item !== "object") {
     return "";
   }
+  const albumImage = item.media_item?.album?.image;
   const candidates = [
     typeof item.image === "string" ? item.image : item.image?.path,
     item.image_url,
@@ -449,6 +452,9 @@ function extractItemImage(item) {
       (typeof item.media_item.image === "string"
         ? item.media_item.image
         : item.media_item.image?.path),
+    item.media_item?.metadata?.images?.[0]?.path,
+    typeof albumImage === "string" ? albumImage : albumImage?.path,
+    item.media_item?.album?.metadata?.images?.[0]?.path,
     item.metadata?.images?.[0]?.path,
   ];
   for (const url of candidates) {
@@ -457,6 +463,48 @@ function extractItemImage(item) {
     }
   }
   return "";
+}
+
+function normalizeComparableTrackTitle(rawTitle) {
+  return String(rawTitle || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function extractQueueItemTitle(rawItem) {
+  if (!rawItem || typeof rawItem !== "object") {
+    return "";
+  }
+  return String(rawItem.media_item?.name || rawItem.name || "").trim();
+}
+
+function doesQueueMatchSpeaker(queueData, speaker) {
+  if (!queueData || typeof queueData !== "object") {
+    return false;
+  }
+  if (queueData.active === false) {
+    return false;
+  }
+  const queueState = String(queueData.state || "").toLowerCase();
+  if (speaker?.isPlaying && queueState && ["idle", "off", "standby"].includes(queueState)) {
+    return false;
+  }
+  const speakerTitle = normalizeComparableTrackTitle(speaker?.title);
+  if (speakerTitle) {
+    const queueTitle = normalizeComparableTrackTitle(extractQueueItemTitle(queueData.current_item));
+    if (!queueTitle) {
+      return false;
+    }
+    if (
+      queueTitle !== speakerTitle &&
+      !queueTitle.includes(speakerTitle) &&
+      !speakerTitle.includes(queueTitle)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function extractItemSubtitle(item) {
@@ -624,9 +672,12 @@ class MjMusicCard extends HTMLElement {
     this._libraryAutoRetries = 0;
 
     this._queueData = null;
+    this._queueEntityId = "";
     this._queueLoading = false;
     this._queueError = "";
     this._lastQueueKey = "";
+    this._queueRequestSeq = 0;
+    this._queueRetryTimer = null;
 
     this._lastRoomsSig = "";
     this._lastHeroSig = "";
@@ -716,6 +767,10 @@ class MjMusicCard extends HTMLElement {
     if (this._libraryRetryTimer !== null) {
       window.clearTimeout(this._libraryRetryTimer);
       this._libraryRetryTimer = null;
+    }
+    if (this._queueRetryTimer !== null) {
+      window.clearTimeout(this._queueRetryTimer);
+      this._queueRetryTimer = null;
     }
   }
 
@@ -1275,32 +1330,104 @@ class MjMusicCard extends HTMLElement {
     this._renderActivePanel();
   }
 
-  async _loadQueue(force = false) {
+  async _loadQueue(force = false, isRetry = false) {
     const speakers = this._discoverSpeakers();
     const activeSpeaker = this._pickSelectedSpeaker(speakers);
     if (!activeSpeaker || !this._hass) {
       return;
     }
-    const queueKey = `${activeSpeaker.entityId}|${activeSpeaker.state}|${activeSpeaker.title}`;
+    const queueEntityId = activeSpeaker.groupLeaderId || activeSpeaker.entityId;
+    const queueKey = [
+      queueEntityId,
+      activeSpeaker.state,
+      activeSpeaker.title,
+      activeSpeaker.artist,
+      activeSpeaker.shuffle ? 1 : 0,
+      activeSpeaker.repeat,
+      activeSpeaker.mediaDuration,
+    ].join("|");
     if (!force && queueKey === this._lastQueueKey && this._queueData) {
       return;
     }
+    if (this._queueRetryTimer !== null) {
+      window.clearTimeout(this._queueRetryTimer);
+      this._queueRetryTimer = null;
+    }
     this._lastQueueKey = queueKey;
+    const requestSeq = ++this._queueRequestSeq;
     const language = resolveLanguage(this._config, this._hass);
-    this._queueLoading = true;
-    this._queueError = "";
-    this._renderActivePanel();
+    const shouldShowLoadingState =
+      !this._queueData || this._queueEntityId !== queueEntityId || (force && !isRetry);
+    if (shouldShowLoadingState) {
+      this._queueLoading = true;
+      this._queueError = "";
+      this._renderActivePanel();
+    }
 
     try {
       const response = await this._callMaServiceWithResponse(
         "get_queue",
         {},
-        { entity_id: activeSpeaker.entityId }
+        { entity_id: queueEntityId }
       );
-      this._queueData = response?.[activeSpeaker.entityId] || response || null;
+      if (requestSeq !== this._queueRequestSeq) {
+        return;
+      }
+      let queueData = response?.[queueEntityId] || response || null;
+      const isAligned = doesQueueMatchSpeaker(queueData, activeSpeaker);
+
+      if (queueData && isAligned) {
+        const getQueueFields = this._hass?.services?.music_assistant?.get_queue?.fields || {};
+        const totalCount = Number(queueData.items || 0);
+        if (getQueueFields.limit && totalCount > 2) {
+          const currentIndex = Math.max(0, Number(queueData.current_index || 0));
+          const pagedParams = { limit: 25 };
+          if (getQueueFields.offset) {
+            pagedParams.offset = currentIndex;
+          }
+          try {
+            const pagedResponse = await this._callMaServiceWithResponse(
+              "get_queue",
+              pagedParams,
+              { entity_id: queueEntityId }
+            );
+            if (requestSeq !== this._queueRequestSeq) {
+              return;
+            }
+            const pagedQueue = pagedResponse?.[queueEntityId] || pagedResponse || null;
+            if (pagedQueue && Array.isArray(pagedQueue.queue_items)) {
+              queueData = {
+                ...queueData,
+                queue_items: pagedQueue.queue_items,
+                queue_offset: getQueueFields.offset ? currentIndex : 0,
+              };
+            }
+          } catch {
+            // Keep base queue data with current_item and next_item if paginated query is unsupported.
+          }
+        }
+      } else if (
+        queueData &&
+        queueData.active !== false &&
+        activeSpeaker.isActive &&
+        !isRetry
+      ) {
+        this._queueRetryTimer = window.setTimeout(() => {
+          this._queueRetryTimer = null;
+          if (this.isConnected && this._activeTab === "queue") {
+            this._loadQueue(true, true);
+          }
+        }, 900);
+      }
+
+      this._queueData = queueData;
+      this._queueEntityId = queueEntityId;
       this._queueLoading = false;
       this._queueError = "";
     } catch {
+      if (requestSeq !== this._queueRequestSeq) {
+        return;
+      }
       this._queueLoading = false;
       this._queueError = translate("queue.error", language);
     }
@@ -3019,16 +3146,28 @@ class MjMusicCard extends HTMLElement {
       });
     });
 
+    const scheduleQueueRefreshIfOpen = () => {
+      if (this._activeTab === "queue") {
+        window.setTimeout(() => {
+          if (this.isConnected && this._activeTab === "queue") {
+            this._loadQueue(true);
+          }
+        }, 700);
+      }
+    };
+
     slot.querySelector("#hero-prev-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
       this._hass?.callService("media_player", "media_previous_track", {
         entity_id: speaker.entityId,
       });
+      scheduleQueueRefreshIfOpen();
     });
 
     slot.querySelector("#hero-next-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
       this._hass?.callService("media_player", "media_next_track", { entity_id: speaker.entityId });
+      scheduleQueueRefreshIfOpen();
     });
 
     slot.querySelector("#hero-shuffle-btn")?.addEventListener("click", () => {
@@ -3037,6 +3176,7 @@ class MjMusicCard extends HTMLElement {
         entity_id: speaker.entityId,
         shuffle: !speaker.shuffle,
       });
+      scheduleQueueRefreshIfOpen();
     });
 
     slot.querySelector("#hero-repeat-btn")?.addEventListener("click", () => {
@@ -3046,6 +3186,7 @@ class MjMusicCard extends HTMLElement {
         entity_id: speaker.entityId,
         repeat: nextRepeat,
       });
+      scheduleQueueRefreshIfOpen();
     });
 
     slot.querySelector("#hero-mute-btn")?.addEventListener("click", () => {
@@ -4023,37 +4164,91 @@ class MjMusicCard extends HTMLElement {
       slot.innerHTML = `<div class="status-msg">${escapeHtml(this._queueError)}</div>`;
       return;
     }
-    const q = this._queueData;
-    const currentItem = q?.current_item || null;
-    const nextItem = q?.next_item || null;
-    const totalItems = Number(q?.items || 0);
+    const activeSpeaker = this._pickSelectedSpeaker(this._discoverSpeakers());
+    const queueData = this._queueData;
+    const isQueueAligned = Boolean(queueData) && doesQueueMatchSpeaker(queueData, activeSpeaker);
+    const currentItem = isQueueAligned ? queueData?.current_item || null : null;
+    const nextItem = isQueueAligned ? queueData?.next_item || null : null;
+    const totalItems = isQueueAligned ? Number(queueData?.items || 0) : 0;
+
+    let upcomingItems = [];
+    if (isQueueAligned && Array.isArray(queueData?.queue_items) && queueData.queue_items.length > 0) {
+      const currentItemId = currentItem?.queue_item_id || "";
+      const currentIdx = Number(queueData.current_index ?? -1);
+      const queueOffset = Number(queueData.queue_offset ?? 0);
+      upcomingItems = queueData.queue_items
+        .filter((item, index) => {
+          if (!item) {
+            return false;
+          }
+          if (currentItemId && item.queue_item_id === currentItemId) {
+            return false;
+          }
+          if (currentIdx >= 0 && queueOffset + index <= currentIdx) {
+            return false;
+          }
+          return true;
+        })
+        .slice(0, 20);
+      if (upcomingItems.length === 0 && nextItem) {
+        upcomingItems = [nextItem];
+      }
+    } else if (nextItem) {
+      upcomingItems = [nextItem];
+    }
+
+    const renderTrackRow = ({ image, title, subtitle, duration }) => `
+      <div class="result-row">
+        <div class="result-main" style="cursor:default;">
+          ${
+            image
+              ? `<img class="item-thumb" src="${escapeHtml(image)}" alt="" data-fallback-icon="mdi:music-note" data-fallback-class="item-thumb-icon" />`
+              : `<span class="item-thumb-icon"><ha-icon icon="mdi:music-note"></ha-icon></span>`
+          }
+          <div class="item-text">
+            <div class="item-title">${escapeHtml(title)}</div>
+            <div class="item-sub">${escapeHtml([subtitle, duration > 0 ? formatDuration(duration) : ""].filter(Boolean).join(" · "))}</div>
+          </div>
+        </div>
+      </div>
+    `;
 
     const renderQueueItem = (rawItem) => {
       if (!rawItem) {
         return "";
       }
-      const image = extractItemImage(rawItem);
-      const title = rawItem.media_item?.name || rawItem.name || "";
-      const sub = extractItemSubtitle(rawItem);
-      const dur = Number(rawItem.duration || rawItem.media_item?.duration || 0);
-      return `
-        <div class="result-row">
-          <div class="result-main" style="cursor:default;">
-            ${
-              image
-                ? `<img class="item-thumb" src="${escapeHtml(image)}" alt="" data-fallback-icon="mdi:music-note" data-fallback-class="item-thumb-icon" />`
-                : `<span class="item-thumb-icon"><ha-icon icon="mdi:music-note"></ha-icon></span>`
-            }
-            <div class="item-text">
-              <div class="item-title">${escapeHtml(title)}</div>
-              <div class="item-sub">${escapeHtml([sub, dur > 0 ? formatDuration(dur) : ""].filter(Boolean).join(" · "))}</div>
-            </div>
+      return renderTrackRow({
+        image: extractItemImage(rawItem),
+        title: extractQueueItemTitle(rawItem),
+        subtitle: extractItemSubtitle(rawItem),
+        duration: Number(rawItem.duration || rawItem.media_item?.duration || 0),
+      });
+    };
+
+    if (!isQueueAligned && activeSpeaker?.isActive && activeSpeaker.title) {
+      const liveSubtitle = [activeSpeaker.artist, activeSpeaker.album].filter(Boolean).join(" · ");
+      slot.innerHTML = `
+        <div class="panel-flex">
+          <div class="panel-header-row">
+            <span class="speaker-hint"></span>
+            <button type="button" class="filter-chip" id="queue-refresh-btn">
+              <ha-icon icon="mdi:refresh"></ha-icon>
+              <span>${escapeHtml(translate("library.refresh", language))}</span>
+            </button>
+          </div>
+          <div class="panel-scroll">
+            <div class="queue-section-label">${escapeHtml(translate("queue.now_playing", language))}</div>
+            ${renderTrackRow({
+              image: activeSpeaker.pictureUrl,
+              title: activeSpeaker.title,
+              subtitle: liveSubtitle,
+              duration: activeSpeaker.mediaDuration,
+            })}
+            <div class="status-msg">${escapeHtml(translate("queue.external_source", language))}</div>
           </div>
         </div>
       `;
-    };
-
-    if (!currentItem && !nextItem) {
+    } else if (!currentItem && upcomingItems.length === 0) {
       slot.innerHTML = `
         <div class="panel-flex">
           <div class="panel-header-row">
@@ -4087,8 +4282,8 @@ class MjMusicCard extends HTMLElement {
                 : ""
             }
             ${
-              nextItem
-                ? `<div class="queue-section-label">${escapeHtml(translate("queue.up_next", language))}</div>${renderQueueItem(nextItem)}`
+              upcomingItems.length > 0
+                ? `<div class="queue-section-label">${escapeHtml(translate("queue.up_next", language))}</div>${upcomingItems.map(renderQueueItem).join("")}`
                 : ""
             }
           </div>
