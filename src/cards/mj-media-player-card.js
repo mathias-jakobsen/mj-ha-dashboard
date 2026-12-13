@@ -8,6 +8,8 @@
  *   volume slider (with automatic same-area TV-passthrough soundbar volume inheritance).
  */
 
+import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Media player card",
@@ -474,12 +476,7 @@ class MjMediaPlayerCard extends HTMLElement {
     let volumeEntityId = entityId;
     let volumeStateObject = stateObject;
     let volumeFeatures = features;
-    if (
-      isActive &&
-      isTv &&
-      (features & FEATURE_VOLUME_SET) === 0 &&
-      attributes.volume_level === undefined
-    ) {
+    if (isActive && isTv) {
       const passthroughTargetId = findSameAreaPassthroughVolumeTarget(hass, entityId);
       if (passthroughTargetId && hass?.states?.[passthroughTargetId]) {
         volumeEntityId = passthroughTargetId;
@@ -500,19 +497,37 @@ class MjMediaPlayerCard extends HTMLElement {
     const volumePercent = hasNumericVolume ? Math.max(0, Math.min(100, Math.round(rawVolume * 100))) : 0;
     const isMuted = Boolean(volumeAttributes.is_volume_muted);
 
+    const rawMediaTitle = String(attributes.media_title || "").trim();
+    const rawAppName = String(attributes.app_name || "").trim();
+    const rawCurrentSource = String(attributes.source || "").trim();
+    const titlePresentation = isTv
+      ? resolveTvAppPresentation(hass, entityId, rawMediaTitle)
+      : { name: rawMediaTitle, icon: null };
+    const appPresentation = isTv
+      ? resolveTvAppPresentation(hass, entityId, rawAppName)
+      : { name: rawAppName, icon: null };
+    const sourcePresentation = isTv
+      ? resolveTvAppPresentation(hass, entityId, rawCurrentSource)
+      : { name: rawCurrentSource, icon: null };
+
     const displayName = config.name || attributes.friendly_name || entityId;
-    const icon = resolvePlayerIcon(stateObject, entityEntry, isActive);
+    const baseIcon = resolvePlayerIcon(stateObject, entityEntry, isActive);
+    const icon =
+      isActive && !attributes.icon
+        ? titlePresentation.icon || appPresentation.icon || sourcePresentation.icon || baseIcon
+        : baseIcon;
     const stateLabel = translate(`state.${rawState}`, language);
 
     const rawPicture = attributes.entity_picture_local || attributes.entity_picture || "";
     const pictureUrl = rawPicture && !FAILED_ARTWORK_URLS.has(rawPicture) ? rawPicture : "";
 
-    const mediaTitle = String(attributes.media_title || "").trim();
+    const mediaTitle = titlePresentation.name || rawMediaTitle;
     const mediaArtist = String(
       attributes.media_artist || attributes.media_series_title || attributes.media_album_name || ""
     ).trim();
-    const appName = String(attributes.app_name || "").trim();
-    const currentSource = String(attributes.source || "").trim();
+    const appName = appPresentation.name || rawAppName;
+    const currentSource = rawCurrentSource;
+    const currentSourceLabel = sourcePresentation.name || rawCurrentSource;
     const sourceList = Array.isArray(attributes.source_list)
       ? attributes.source_list.filter((item) => typeof item === "string" && item.trim())
       : [];
@@ -524,7 +539,7 @@ class MjMediaPlayerCard extends HTMLElement {
     const normalizedTitle = normalizeComparableText(mediaTitle);
     const normalizedArtist = normalizeComparableText(mediaArtist);
     const normalizedApp = normalizeComparableText(appName);
-    const normalizedSource = normalizeComparableText(currentSource);
+    const normalizedSource = normalizeComparableText(currentSourceLabel);
     const normalizedDisplayName = normalizeComparableText(displayName);
 
     const isTitleSameAsSourceOrApp =
@@ -537,8 +552,8 @@ class MjMediaPlayerCard extends HTMLElement {
     const activeBadge =
       isPlaying || isPaused || isBuffering
         ? stateLabel
-        : !showSourcePicker && currentSource && normalizedSource !== normalizedDisplayName
-          ? currentSource
+        : !showSourcePicker && currentSourceLabel && normalizedSource !== normalizedDisplayName
+          ? currentSourceLabel
           : "";
 
     let primaryLine = "";
@@ -559,11 +574,11 @@ class MjMediaPlayerCard extends HTMLElement {
         secondaryParts.push(appName);
       } else if (
         !showSourcePicker &&
-        currentSource &&
+        currentSourceLabel &&
         normalizedSource !== normalizedTitle &&
         normalizedSource !== normalizedArtist
       ) {
-        secondaryParts.push(currentSource);
+        secondaryParts.push(currentSourceLabel);
       }
       secondaryLine = secondaryParts.join(" · ");
     } else if (showSourcePicker) {
@@ -571,13 +586,14 @@ class MjMediaPlayerCard extends HTMLElement {
       primaryLine = "";
       secondaryLine = activeBadge ? "" : stateLabel;
     } else {
-      primaryLine = currentSource || appName || "";
+      primaryLine = currentSourceLabel || appName || "";
       secondaryLine = primaryLine && primaryLine !== stateLabel ? stateLabel : !primaryLine ? stateLabel : "";
     }
 
     return {
       language,
       entityId,
+      isTv,
       displayName,
       icon,
       rawState,
@@ -601,6 +617,7 @@ class MjMediaPlayerCard extends HTMLElement {
       canControlPlayback,
       showSourcePicker,
       currentSource,
+      currentSourceLabel,
       sourceList,
       volumeEntityId,
       supportsVolumeSet,
@@ -792,6 +809,10 @@ class MjMediaPlayerCard extends HTMLElement {
         ${snap.sourceList
           .map((sourceName) => {
             const isSelected = sourceName === snap.currentSource;
+            const mapped = snap.isTv
+              ? resolveTvAppPresentation(this._hass, snap.entityId, sourceName)
+              : { name: sourceName, icon: null };
+            const optionLabel = mapped.name || sourceName;
             return `
               <button
                 type="button"
@@ -800,7 +821,7 @@ class MjMediaPlayerCard extends HTMLElement {
                 class="source-option ${isSelected ? "is-selected" : ""}"
                 data-source="${escapeHtml(sourceName)}"
               >
-                <span class="source-option-label">${escapeHtml(sourceName)}</span>
+                <span class="source-option-label">${escapeHtml(optionLabel)}</span>
                 ${isSelected ? `<ha-icon icon="mdi:check"></ha-icon>` : ""}
               </button>
             `;
@@ -1004,7 +1025,7 @@ class MjMediaPlayerCard extends HTMLElement {
                         aria-label="${escapeHtml(translate("action.source", snap.language))}"
                       >
                         <ha-icon class="source-lead-icon" icon="mdi:import"></ha-icon>
-                        <span class="source-trigger-label">${escapeHtml(snap.currentSource || translate("action.source", snap.language))}</span>
+                        <span class="source-trigger-label">${escapeHtml(snap.currentSourceLabel || translate("action.source", snap.language))}</span>
                         <ha-icon class="source-chevron" icon="mdi:chevron-down"></ha-icon>
                       </button>
                     `

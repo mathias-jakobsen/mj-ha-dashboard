@@ -563,6 +563,7 @@ class MjMusicCard extends HTMLElement {
     this._searchDebounceTimer = null;
     this._volumeCommitTimer = null;
     this._pendingClearTimer = null;
+    this._pendingTransportTimer = null;
     this._isDraggingSlider = false;
     this._shellMounted = false;
     this._resolvedConfigEntryId = null;
@@ -590,6 +591,7 @@ class MjMusicCard extends HTMLElement {
     this._activeTab = "library";
     this._reorderMode = false;
     this._pendingPlayback = null;
+    this._pendingTransport = null;
     this._pendingGroupPeers = new Map();
 
     this._searchQuery = "";
@@ -707,6 +709,10 @@ class MjMusicCard extends HTMLElement {
       window.clearTimeout(this._pendingClearTimer);
       this._pendingClearTimer = null;
     }
+    if (this._pendingTransportTimer !== null) {
+      window.clearTimeout(this._pendingTransportTimer);
+      this._pendingTransportTimer = null;
+    }
     if (this._libraryRetryTimer !== null) {
       window.clearTimeout(this._libraryRetryTimer);
       this._libraryRetryTimer = null;
@@ -748,6 +754,14 @@ class MjMusicCard extends HTMLElement {
         composed: true,
       })
     );
+  }
+
+  _clearPendingTransport() {
+    if (this._pendingTransportTimer !== null) {
+      window.clearTimeout(this._pendingTransportTimer);
+      this._pendingTransportTimer = null;
+    }
+    this._pendingTransport = null;
   }
 
   _clearPendingPlayback() {
@@ -2505,6 +2519,21 @@ class MjMusicCard extends HTMLElement {
       this._clearPendingPlayback();
     }
 
+    // Clear optimistic Play/Pause transport spinner once speaker reaches the requested state.
+    if (
+      this._pendingTransport &&
+      this._pendingTransport.speakerId === activeSpeaker.entityId
+    ) {
+      const targetReached =
+        (this._pendingTransport.targetState === "playing" && activeSpeaker.isPlaying) ||
+        (this._pendingTransport.targetState === "paused" &&
+          !activeSpeaker.isPlaying &&
+          !activeSpeaker.isBuffering);
+      if (targetReached) {
+        this._clearPendingTransport();
+      }
+    }
+
     // Prune completed or expired pending speaker-group toggles.
     if (this._pendingGroupPeers.size > 0) {
       const nowMs = Date.now();
@@ -2667,7 +2696,9 @@ class MjMusicCard extends HTMLElement {
   _renderHero(speaker, speakers, language, force) {
     const isPendingHere =
       this._pendingPlayback && this._pendingPlayback.speakerId === speaker.entityId;
-    const isLoadingTrack = Boolean(isPendingHere || speaker.isBuffering);
+    const isPendingTransportHere =
+      this._pendingTransport && this._pendingTransport.speakerId === speaker.entityId;
+    const isLoadingTrack = Boolean(isPendingHere || isPendingTransportHere || speaker.isBuffering);
 
     const elapsedSeconds =
       speaker.isPlaying && speaker.mediaPositionUpdatedAt
@@ -2705,6 +2736,7 @@ class MjMusicCard extends HTMLElement {
       Math.round(speaker.mediaDuration),
       Math.floor(currentPos / 5),
       isPendingHere ? this._pendingPlayback.uri : "",
+      isPendingTransportHere ? this._pendingTransport.targetState : "",
       language,
     ].join("|");
 
@@ -2715,7 +2747,7 @@ class MjMusicCard extends HTMLElement {
 
     const stateLabel = isPendingHere
       ? translate("player.loading_track", language, { title: this._pendingPlayback.title })
-      : speaker.isBuffering
+      : isPendingTransportHere || speaker.isBuffering
         ? translate("player.buffering", language)
         : speaker.isPlaying
           ? translate("player.playing", language)
@@ -2953,8 +2985,31 @@ class MjMusicCard extends HTMLElement {
     });
 
     slot.querySelector("#hero-play-btn")?.addEventListener("click", () => {
+      if (isLoadingTrack) {
+        return;
+      }
       triggerHaptic("light");
-      this._hass?.callService("media_player", "media_play_pause", { entity_id: speaker.entityId });
+      const targetState = speaker.isPlaying ? "paused" : "playing";
+      if (this._pendingTransportTimer !== null) {
+        window.clearTimeout(this._pendingTransportTimer);
+      }
+      this._pendingTransport = {
+        speakerId: speaker.entityId,
+        targetState,
+        startedAt: Date.now(),
+      };
+      this._pendingTransportTimer = window.setTimeout(() => {
+        this._pendingTransportTimer = null;
+        this._clearPendingTransport();
+        this._renderAll(true);
+      }, 9000);
+      this._renderHero(speaker, speakers, language, true);
+      Promise.resolve(
+        this._hass?.callService("media_player", "media_play_pause", { entity_id: speaker.entityId })
+      ).catch(() => {
+        this._clearPendingTransport();
+        this._renderAll(true);
+      });
     });
 
     slot.querySelector("#hero-prev-btn")?.addEventListener("click", () => {

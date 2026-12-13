@@ -16,6 +16,8 @@
  *   Companion App haptics, scroll-memory hook, full getConfigForm(), and en / da i18n.
  */
 
+import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Navbar card",
@@ -690,8 +692,12 @@ function discoverPlayingMedia(hass, config) {
       continue;
     }
 
-    const mediaTitle =
+    const rawMediaTitle =
       attributes.media_title || attributes.app_name || (isTv ? attributes.source || "" : "");
+    const tvPresentation = isTv
+      ? resolveTvAppPresentation(hass, entityId, rawMediaTitle)
+      : null;
+    const mediaTitle = tvPresentation?.name || rawMediaTitle;
     if (isPaused) {
       if (!mediaTitle && !attributes.source) {
         continue;
@@ -779,7 +785,10 @@ function discoverPlayingMedia(hass, config) {
       mediaArtist,
       source: attributes.source || "",
       pictureUrl,
-      icon: attributes.icon || (isTv ? "mdi:television-play" : "mdi:music-note"),
+      icon:
+        attributes.icon ||
+        tvPresentation?.icon ||
+        (isTv ? "mdi:television-play" : "mdi:music-note"),
       supportsNext: !isTvOn && !isHdmiInput && (supportedFeatures & MEDIA_FEATURE_NEXT_TRACK) !== 0,
       supportsVolume: (supportedFeatures & MEDIA_FEATURE_VOLUME_SET) !== 0,
       supportsMute: (supportedFeatures & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
@@ -860,8 +869,7 @@ function discoverPlayingMedia(hass, config) {
     const pairedSoundbar = pairedSoundbarByTvId.get(player.entityId) || null;
     const effectiveGroupingSource =
       !player.supportsGrouping && pairedSoundbar?.supportsGrouping ? pairedSoundbar : player;
-    const effectiveVolumeSource =
-      !player.supportsVolume && pairedSoundbar?.supportsVolume ? pairedSoundbar : player;
+    const effectiveVolumeSource = pairedSoundbar?.supportsVolume ? pairedSoundbar : player;
     const effectiveGroupMembers = effectiveGroupingSource.groupMembers || [];
     const groupedMembersCount = Math.max(1, effectiveGroupMembers.length);
     const displayDeviceName =
@@ -954,10 +962,12 @@ const NavbarPortalManager = {
   pendingGroupPeers: new Map(),
   lastSwipeDirection: null,
   lastMediaTransition: null,
+  hadActiveMedia: false,
   wasMediaPillVisible: false,
   wasGroupDrawerOpen: false,
   swipeAnimTimer: null,
   exitAnimTimer: null,
+  unmountHideTimer: null,
   volumeAutoCloseTimer: null,
   volumeCommitTimer: null,
   mediaHoldTimer: null,
@@ -973,8 +983,10 @@ const NavbarPortalManager = {
       window.clearTimeout(this.exitAnimTimer);
       this.exitAnimTimer = null;
     }
-    this.wasMediaPillVisible = false;
-    this.wasGroupDrawerOpen = false;
+    if (this.unmountHideTimer !== null) {
+      window.clearTimeout(this.unmountHideTimer);
+      this.unmountHideTimer = null;
+    }
     if (typeof this.activeSwipeCleanup === "function") {
       const cleanup = this.activeSwipeCleanup;
       this.activeSwipeCleanup = null;
@@ -1130,6 +1142,10 @@ const NavbarPortalManager = {
   },
 
   registerHost(hostElement) {
+    if (this.unmountHideTimer !== null) {
+      window.clearTimeout(this.unmountHideTimer);
+      this.unmountHideTimer = null;
+    }
     this.activeHosts.add(hostElement);
     this.currentHost = hostElement;
     this.ensurePortal();
@@ -1144,12 +1160,24 @@ const NavbarPortalManager = {
       this.currentHost = remaining[remaining.length - 1] || null;
     }
     if (this.activeHosts.size === 0 && this.portalEl) {
-      this.portalEl.style.display = "none";
-      this.lastRenderSignature = "";
-      this.volumeOpen = false;
-      this.groupOpen = false;
-      this.isDraggingVolume = false;
-      this.clearMediaTimers();
+      // Defer portal teardown slightly so normal dashboard view switches never blink or replay enter animations.
+      if (this.unmountHideTimer !== null) {
+        window.clearTimeout(this.unmountHideTimer);
+      }
+      this.unmountHideTimer = window.setTimeout(() => {
+        this.unmountHideTimer = null;
+        if (this.activeHosts.size === 0 && this.portalEl) {
+          this.portalEl.style.display = "none";
+          this.lastRenderSignature = "";
+          this.volumeOpen = false;
+          this.groupOpen = false;
+          this.isDraggingVolume = false;
+          this.hadActiveMedia = false;
+          this.wasMediaPillVisible = false;
+          this.wasGroupDrawerOpen = false;
+          this.clearMediaTimers();
+        }
+      }, 140);
     } else {
       this.render(true);
     }
@@ -1250,7 +1278,9 @@ const NavbarPortalManager = {
     });
 
     const isMediaRoute = pathname.replace(/\/+$/, "").endsWith("/media");
-    const playingPlayers = isMediaRoute ? [] : discoverPlayingMedia(hass, config);
+    const rawPlayingPlayers = discoverPlayingMedia(hass, config);
+    const hasActiveMedia = rawPlayingPlayers.length > 0;
+    const playingPlayers = isMediaRoute ? [] : rawPlayingPlayers;
 
     let activePlayerIndex = 0;
     if (this.selectedMediaEntityId && playingPlayers.length > 0) {
@@ -1341,6 +1371,7 @@ const NavbarPortalManager = {
     ].join("#");
 
     if (!force && signature === this.lastRenderSignature) {
+      this.hadActiveMedia = hasActiveMedia;
       this.syncProgressTicker(primaryPlayer);
       return;
     }
@@ -1403,10 +1434,11 @@ const NavbarPortalManager = {
       }
     }
 
+    const prevHadActiveMedia = this.hadActiveMedia;
     const wasMediaPillVisible = this.wasMediaPillVisible;
     const wasGroupDrawerOpen = this.wasGroupDrawerOpen;
     let leavingPillHtml = "";
-    if (wasMediaPillVisible && !primaryPlayer && !this.mediaMinimized) {
+    if (prevHadActiveMedia && !hasActiveMedia && wasMediaPillVisible && !primaryPlayer && !this.mediaMinimized) {
       const existingPillEl = this.shadowRoot.getElementById("media-pill");
       if (existingPillEl) {
         const cloneEl = existingPillEl.cloneNode(true);
@@ -1644,7 +1676,7 @@ const NavbarPortalManager = {
                 ? "slide-in-left"
                 : this.lastMediaTransition === "expand"
                   ? "pill-expand-in"
-                  : !wasMediaPillVisible
+                  : !prevHadActiveMedia && hasActiveMedia
                     ? "pill-appear-in"
                     : "";
           this.lastSwipeDirection = null;
@@ -1989,7 +2021,7 @@ const NavbarPortalManager = {
         }
         .mj-slider-track {
           position: relative;
-          flex: 1;
+          flex: none;
           width: 100%;
           height: 34px;
           border-radius: 10px;
@@ -2001,7 +2033,12 @@ const NavbarPortalManager = {
           -webkit-user-select: none;
           -webkit-tap-highlight-color: transparent;
         }
+        .volume-track-wrap .mj-slider-track {
+          touch-action: none;
+        }
         .mj-slider-track.group-vol-slider {
+          flex: 1;
+          width: auto;
           height: 36px;
         }
         .mj-slider-rail {
@@ -2610,6 +2647,7 @@ const NavbarPortalManager = {
       </nav>
     `;
 
+    this.hadActiveMedia = hasActiveMedia;
     this.wasMediaPillVisible = Boolean(primaryPlayer) && !this.mediaMinimized;
     this.wasGroupDrawerOpen = Boolean(primaryPlayer) && !this.mediaMinimized && this.groupOpen && primaryPlayer.canGroup;
     if (leavingPillHtml) {
