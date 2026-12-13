@@ -30,7 +30,6 @@ import {
   hasEnergyView,
   resolveEntityAreaId,
   resolveFloorIcon,
-  resolveWeatherEntity,
 } from "../helpers/registries.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { orCondition, stateCondition } from "../helpers/visibility.js";
@@ -1018,7 +1017,6 @@ export function generateAutomationsView(options, hass) {
 export function generateWeatherView(options, hass) {
   const language = resolveLanguage(options, hass);
   const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
-  const weatherEntityId = resolveWeatherEntity(hass, options);
 
   const sections = [
     {
@@ -1027,7 +1025,9 @@ export function generateWeatherView(options, hass) {
       cards: [
         {
           type: "custom:mj-weather-card",
-          entity: weatherEntityId || "",
+          entity: "",
+          home_weather_entity: options?.home?.weather_entity || null,
+          locations: options?.weather?.locations || [],
           mode: "full",
           outdoor_entities: options?.weather?.outdoor_entities || [],
           outdoor_area_ids: options?.weather?.outdoor_area_ids || [],

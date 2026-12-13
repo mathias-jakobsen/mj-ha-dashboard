@@ -5,6 +5,12 @@
  * so System shortcuts, health cards, and room Devices entries match the dashboard design language 1:1.
  */
 
+import {
+  collectHomeRelevantWeatherAlerts,
+  discoverWeatherLocations,
+  getAlertLevelStyle,
+} from "../strategy/helpers/weather.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Navigation tile",
@@ -536,10 +542,19 @@ class MjNavTileCard extends HTMLElement {
           badgeCount = 0;
         }
       } else if (liveMetric === "weather") {
+        const discovery = discoverWeatherLocations(this._hass, {
+          home_weather_entity: this._config.home_weather_entity || null,
+          locations: this._config.locations || [],
+          excluded_entities: this._config.excluded_entities || [],
+          excluded_labels: this._config.excluded_labels || [],
+          vehicle_label: this._config.vehicle_label || "vehicle",
+        });
         const weatherEntityId =
+          discovery.defaultLocation?.entityId ||
           (this._config.weather_entity && this._hass.states?.[this._config.weather_entity]
             ? this._config.weather_entity
-            : Object.keys(this._hass.states || {}).find((id) => id.startsWith("weather."))) || null;
+            : Object.keys(this._hass.states || {}).find((id) => id.startsWith("weather."))) ||
+          null;
         const weatherState = weatherEntityId ? this._hass.states[weatherEntityId] : null;
         if (weatherState) {
           const cond = String(weatherState.state || "");
@@ -553,6 +568,25 @@ class MjNavTileCard extends HTMLElement {
           subtitle = [condLabel, tempText].filter(Boolean).join(" · ");
           icon = WEATHER_ICON_MAP[cond] || "mdi:weather-partly-cloudy";
           color = cond === "sunny" ? "amber" : cond === "clear-night" ? "purple" : "blue";
+
+          const alertSummary = collectHomeRelevantWeatherAlerts(this._hass, {
+            home_weather_entity: this._config.home_weather_entity || null,
+            locations: this._config.locations || [],
+            home_alert_min_level: this._config.home_alert_min_level || "yellow",
+            excluded_entities: this._config.excluded_entities || [],
+            excluded_labels: this._config.excluded_labels || [],
+            vehicle_label: this._config.vehicle_label || "vehicle",
+          });
+          if (alertSummary.warnings.length > 0) {
+            const levelStyle = getAlertLevelStyle(alertSummary.highestLevel);
+            showBadge = true;
+            badgeColor = levelStyle.launcherColor === "amber" ? "orange" : levelStyle.launcherColor;
+            badgeCount = alertSummary.warnings.length;
+          } else {
+            showBadge = false;
+            badgeColor = "";
+            badgeCount = 0;
+          }
         }
       } else if (liveMetric === "backup") {
         if (metrics.isHealthyBackup) {

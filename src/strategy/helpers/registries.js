@@ -2,6 +2,8 @@
  * Home Assistant registry discovery, visibility filtering, area/floor grouping, and sorting helpers.
  */
 
+import { resolveUserDefaultWeatherEntity } from "./weather.js";
+
 const ALERT_BINARY_DEVICE_CLASSES = new Set([
   "door",
   "window",
@@ -925,13 +927,18 @@ export function sortLightEntitiesByPriority(hass, lightEntityIds, priorityLabels
 }
 
 /**
- * Resolves the primary weather entity (configured option or first available weather.* entity).
+ * Resolves the primary weather entity for the active user
+ * (user's dynamic weather if available, otherwise configured Home weather or first static weather).
  *
  * @param {Object} hass - Home Assistant state object.
  * @param {Object} options - Merged strategy options.
  * @returns {string|null} Weather entity ID or null.
  */
 export function resolveWeatherEntity(hass, options) {
+  const resolved = resolveUserDefaultWeatherEntity(hass, options);
+  if (resolved) {
+    return resolved;
+  }
   const configuredWeather = options?.home?.weather_entity;
   if (configuredWeather && hass?.states?.[configuredWeather]) {
     return configuredWeather;

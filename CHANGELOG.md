@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc05] - 2026-12-13
+
+### Added
+- **Multi-location weather switcher:** Automatically prioritizes the logged-in user's dynamic weather location followed by static locations across the Home weather badge, Weather popup, Weather view, and More overview, with a scrollable chip switcher, per-location alert dots, and optional manual configuration under `weather.locations`.
+- **Home weather warning tile:** Surfaces a live, severity-colored weather warning tile (yellow, orange, or red) in the Home quick launcher whenever the active user's location or Home has an active alert, deduplicating shared region warnings and opening directly on the affected location when tapped.
+
+### Improved
+- **Weather warnings and dynamic caching:** Automatically pairs weather warning sensors on the same Home Assistant device (with fallback matching for standalone alert integrations such as MeteoAlarm), displays multi-warning severity banners with expandable descriptions, impacts, and instructions, scopes measured outdoor sensors to Home, and refreshes cached forecasts automatically when a dynamic location moves.
+
 ## [v1.0.0-rc04] - 2026-12-13
 
 ### Improved

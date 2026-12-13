@@ -35,17 +35,10 @@ import {
   getHouseMediaEntities,
   hasEnergyView,
   resolveFloorIcon,
+  resolveWeatherEntity,
 } from "../helpers/registries.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
-
-function resolveWeatherEntityId(hass, options) {
-  const configured = options?.home?.weather_entity;
-  if (configured && hass?.states?.[configured]) {
-    return configured;
-  }
-  const visibleWeather = getEntitiesByDomain(hass, "weather", options);
-  return visibleWeather[0] || null;
-}
+import { resolveHomeStaticWeatherEntity } from "../helpers/weather.js";
 
 function collectCameraDetectionEntities(hass, options, cameraEntities, vehicleEntityIdSet) {
   if (!cameraEntities.length) {
@@ -127,6 +120,19 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
         navigation_path: "security",
       });
     }
+    if (resolveWeatherEntity(hass, options)) {
+      items.push({
+        kind: "weather_alerts",
+        home_weather_entity: options?.home?.weather_entity || null,
+        locations: options?.weather?.locations || [],
+        min_level: options?.weather?.home_alert_min_level || "yellow",
+        excluded_entities: options?.exclusions?.entities || [],
+        excluded_labels: options?.exclusions?.labels || [],
+        vehicle_label: options?.vehicles?.label || "vehicle",
+        navigation_path: usePopups ? "#weather" : "weather",
+        hold_navigation_path: "weather",
+      });
+    }
     items.push({
       kind: "system_attention",
       low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
@@ -161,7 +167,7 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
       price_level_entity: options?.energy?.price_level_entity || null,
     });
 
-    const weatherEntityId = resolveWeatherEntityId(hass, options);
+    const weatherEntityId = resolveHomeStaticWeatherEntity(hass, options);
     const preheatSpecs = vehicles.map((vehicleRecord) => {
       const slots = vehicleRecord.slots || {};
       const preheatButton = (slots.climateControls || []).find(

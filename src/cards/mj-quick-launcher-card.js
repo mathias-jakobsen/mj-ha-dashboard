@@ -14,6 +14,13 @@
  * - Native getConfigForm(), getStubConfig(), getGridOptions(), and en / da i18n.
  */
 
+import {
+  collectHomeRelevantWeatherAlerts,
+  getAlertIcon,
+  getAlertLevelStyle,
+  setWeatherLocationHandoff,
+} from "../strategy/helpers/weather.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Quick launcher",
@@ -63,6 +70,11 @@ const TRANSLATIONS = {
     "live.calendar_more_today": "+{count} today",
     "live.alert": "Alert",
     "live.alerts_count": "{count} active",
+    "live.weather_alert": "Weather warning",
+    "live.weather_alerts_count": "{count} warnings",
+    "live.weather_level_yellow": "Yellow",
+    "live.weather_level_orange": "Orange",
+    "live.weather_level_red": "Red",
     "live.perimeter": "Doors & safety",
     "live.perimeter_clear": "All closed",
     "live.perimeter_open": "{count} open",
@@ -144,6 +156,11 @@ const TRANSLATIONS = {
     "live.calendar_more_today": "+{count} i dag",
     "live.alert": "Advarsel",
     "live.alerts_count": "{count} aktive",
+    "live.weather_alert": "Vejrvarsel",
+    "live.weather_alerts_count": "{count} varsler",
+    "live.weather_level_yellow": "Gul",
+    "live.weather_level_orange": "Orange",
+    "live.weather_level_red": "Rød",
     "live.perimeter": "Døre & sikkerhed",
     "live.perimeter_clear": "Alt lukket",
     "live.perimeter_open": "{count} åbne",
@@ -1935,6 +1952,55 @@ class MjQuickLauncherCard extends HTMLElement {
       };
     }
 
+    if (kind === "weather_alerts") {
+      const alertSummary = collectHomeRelevantWeatherAlerts(hass, {
+        home_weather_entity: rawItem.home_weather_entity || null,
+        locations: rawItem.locations || [],
+        home_alert_min_level: rawItem.min_level || "yellow",
+        excluded_entities: rawItem.excluded_entities || this._config.excluded_entities || [],
+        excluded_labels: rawItem.excluded_labels || [],
+        vehicle_label: rawItem.vehicle_label || "vehicle",
+      });
+      if (alertSummary.warnings.length === 0) {
+        return null;
+      }
+
+      const topWarning = alertSummary.warnings[0];
+      const levelStyle = getAlertLevelStyle(alertSummary.highestLevel);
+      const levelText = translate(`live.weather_level_${alertSummary.highestLevel}`, language);
+      const placeLabel = topWarning.regionName || topWarning.locationName || "";
+      let tileTitle = translate("live.weather_alert", language);
+      let tileSubtitle = "";
+
+      if (alertSummary.warnings.length === 1) {
+        tileTitle = topWarning.event || topWarning.headline || tileTitle;
+        tileSubtitle = [placeLabel, levelText].filter(Boolean).join(" · ");
+      } else {
+        const countLabel = translate("live.weather_alerts_count", language, {
+          count: alertSummary.warnings.length,
+        });
+        tileSubtitle = [placeLabel, countLabel].filter(Boolean).join(" · ");
+      }
+
+      return {
+        name: tileTitle,
+        subtitle: tileSubtitle,
+        icon: getAlertIcon(topWarning.type, alertSummary.highestLevel),
+        color: levelStyle.launcherColor,
+        isActive: true,
+        tapAction: {
+          type: "navigate_weather",
+          navigationPath: rawItem.navigation_path || "#weather",
+          weatherEntityId: alertSummary.targetLocationEntityId,
+        },
+        holdAction: {
+          type: "navigate_weather",
+          navigationPath: rawItem.hold_navigation_path || "weather",
+          weatherEntityId: alertSummary.targetLocationEntityId,
+        },
+      };
+    }
+
     return null;
   }
 
@@ -2065,6 +2131,17 @@ class MjQuickLauncherCard extends HTMLElement {
     triggerHaptic(hapticType);
 
     if (actionSpec.type === "navigate") {
+      navigateToTarget(actionSpec.navigationPath);
+      return;
+    }
+
+    if (actionSpec.type === "navigate_weather") {
+      if (actionSpec.weatherEntityId) {
+        setWeatherLocationHandoff(actionSpec.weatherEntityId, {
+          targetMode: "any",
+          ttlMs: 5000,
+        });
+      }
       navigateToTarget(actionSpec.navigationPath);
       return;
     }

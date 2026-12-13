@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.0.0-rc04";
+export const STRATEGY_VERSION = "1.0.0-rc05";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -38,8 +38,10 @@ export const DEFAULT_OPTIONS = {
     priority_labels: [],
   },
   weather: {
+    locations: [],
     outdoor_entities: [],
     outdoor_area_ids: [],
+    home_alert_min_level: "yellow",
   },
   energy: {
     price_entity: null,

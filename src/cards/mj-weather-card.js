@@ -2,12 +2,25 @@
  * MJ Weather Card
  * Native Home Assistant-styled weather, forecast, sun arc, and astronomical moon card.
  * - Supports mode: "compact" (for #weather popup) and mode: "full" (2-column responsive Weather view).
- * - Live hourly & daily forecasts via weather.get_forecasts WebSocket service (cached cleanly).
+ * - Multi-location switcher: automatically prioritizes the logged-in user's dynamic weather location
+ *   followed by static locations, with per-location weather warning pairing and alert indicators.
+ * - Live hourly & daily forecasts via weather.get_forecasts WebSocket service (location-aware cache).
  * - Interactive Sun path SVG arc driven by sun.sun (daylight length, countdown, dawn/rise/noon/set/dusk, elevation).
  * - Accurate Moon phase SVG + Jean Meeus (Ch. 49) exact local date & time for next Full Moon & New Moon,
  *   paired with Home Assistant's official Moon integration entity when installed.
  * - 100% generic: zero hardcoded entity IDs, floor names, or external dependencies; full EN/DA i18n.
  */
+
+import {
+  consumeWeatherLocationHandoff,
+  discoverWeatherLocations,
+  expireWeatherLocationHandoffSoon,
+  getAlertIcon,
+  getAlertLevelStyle,
+  getWeatherDeviceChain,
+  resolveLocationContextLabel,
+  setWeatherLocationHandoff,
+} from "../strategy/helpers/weather.js";
 
 const TRANSLATIONS = {
   en: {
@@ -37,6 +50,15 @@ const TRANSLATIONS = {
     "weather.feels_like_label": "Feels like",
     "weather.measured_outside": "Measured outside",
     "weather.alert_title": "Weather alert",
+    "weather.my_location": "My location",
+    "weather.alert_level_yellow": "Yellow warning",
+    "weather.alert_level_orange": "Orange warning",
+    "weather.alert_level_red": "Red warning",
+    "weather.alert_impacts": "Possible impacts",
+    "weather.alert_instruction": "Recommended action",
+    "weather.alert_details": "Sensor details",
+    "weather.alert_until": "Until {time}",
+    "weather.tomorrow": "Tomorrow",
     "scale.uv_low": "Low",
     "scale.uv_moderate": "Moderate",
     "scale.uv_high": "High",
@@ -129,6 +151,15 @@ const TRANSLATIONS = {
     "weather.feels_like_label": "Føles som",
     "weather.measured_outside": "Målt udendørs",
     "weather.alert_title": "Vejrvarsel",
+    "weather.my_location": "Min position",
+    "weather.alert_level_yellow": "Gult varsel",
+    "weather.alert_level_orange": "Orange varsel",
+    "weather.alert_level_red": "Rødt varsel",
+    "weather.alert_impacts": "Mulige konsekvenser",
+    "weather.alert_instruction": "Anbefalet handling",
+    "weather.alert_details": "Sensordetaljer",
+    "weather.alert_until": "Indtil {time}",
+    "weather.tomorrow": "I morgen",
     "scale.uv_low": "Lav",
     "scale.uv_moderate": "Moderat",
     "scale.uv_high": "Høj",
@@ -831,20 +862,60 @@ function buildSunArcSvg(sunInfo, compact = false) {
   `;
 }
 
-function getDeviceChain(hass, deviceId) {
-  const chain = [];
-  const visited = new Set();
-  let currentId = deviceId;
-  while (currentId && !visited.has(currentId)) {
-    visited.add(currentId);
-    const deviceEntry = hass?.devices?.[currentId];
-    if (!deviceEntry) {
-      break;
-    }
-    chain.push(deviceEntry);
-    currentId = deviceEntry.parent_device_id || deviceEntry.via_device_id_parent || null;
+function formatAlertDateTime(dateObj, nowDate, language) {
+  if (!dateObj || Number.isNaN(dateObj.getTime())) {
+    return "";
   }
-  return chain;
+  const sameDay =
+    dateObj.getFullYear() === nowDate.getFullYear() &&
+    dateObj.getMonth() === nowDate.getMonth() &&
+    dateObj.getDate() === nowDate.getDate();
+  const timePart = formatTimeHHMM(dateObj);
+  if (sameDay) {
+    return timePart;
+  }
+  const tomorrow = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + 1);
+  const isTomorrow =
+    dateObj.getFullYear() === tomorrow.getFullYear() &&
+    dateObj.getMonth() === tomorrow.getMonth() &&
+    dateObj.getDate() === tomorrow.getDate();
+  if (isTomorrow) {
+    return `${translate("weather.tomorrow", language)} ${timePart}`;
+  }
+  const locale = language === "da" ? "da-DK" : "en-GB";
+  let weekday = dateObj.toLocaleDateString(locale, { weekday: "short" });
+  weekday = weekday.charAt(0).toUpperCase() + weekday.slice(1).replace(/\.$/, "");
+  return `${weekday} ${timePart}`;
+}
+
+function formatAlertTimeRange(onsetIso, expiresIso, language) {
+  const nowDate = new Date();
+  const onsetDate = onsetIso ? new Date(onsetIso) : null;
+  const expiresDate = expiresIso ? new Date(expiresIso) : null;
+  const hasValidOnset = onsetDate && !Number.isNaN(onsetDate.getTime());
+  const hasValidExpires = expiresDate && !Number.isNaN(expiresDate.getTime());
+
+  if (hasValidOnset && hasValidExpires) {
+    if (onsetDate.getTime() <= nowDate.getTime()) {
+      return translate("weather.alert_until", language, {
+        time: formatAlertDateTime(expiresDate, nowDate, language),
+      });
+    }
+    return `${formatAlertDateTime(onsetDate, nowDate, language)} – ${formatAlertDateTime(
+      expiresDate,
+      nowDate,
+      language
+    )}`;
+  }
+  if (hasValidExpires) {
+    return translate("weather.alert_until", language, {
+      time: formatAlertDateTime(expiresDate, nowDate, language),
+    });
+  }
+  if (hasValidOnset) {
+    return formatAlertDateTime(onsetDate, nowDate, language);
+  }
+  return "";
 }
 
 function isOutdoorAreaOrFloor(hass, areaId) {
@@ -878,7 +949,7 @@ function discoverMoonEntity(hass) {
   return null;
 }
 
-function discoverExtraOutdoorData(hass, config) {
+function discoverOutdoorSensors(hass, config) {
   const excludedEntities = new Set(config?.excluded_entities || []);
   const excludedLabels = new Set(config?.excluded_labels || []);
   const explicitOutdoorEntities = new Set(config?.outdoor_entities || []);
@@ -886,10 +957,9 @@ function discoverExtraOutdoorData(hass, config) {
   const vehicleLabel = String(config?.vehicle_label || "vehicle").toLowerCase();
 
   const outdoorSensors = [];
-  const activeAlerts = [];
 
   for (const [entityId, stateObject] of Object.entries(hass?.states || {})) {
-    if (excludedEntities.has(entityId)) {
+    if (!entityId.startsWith("sensor.") || excludedEntities.has(entityId)) {
       continue;
     }
     const currentState = stateObject?.state;
@@ -905,7 +975,7 @@ function discoverExtraOutdoorData(hass, config) {
     ) {
       continue;
     }
-    const deviceChain = getDeviceChain(hass, entityEntry?.device_id);
+    const deviceChain = getWeatherDeviceChain(hass, entityEntry?.device_id);
     if (deviceChain.some((dev) => dev.disabled_by != null)) {
       continue;
     }
@@ -930,40 +1000,14 @@ function discoverExtraOutdoorData(hass, config) {
     ) {
       continue;
     }
+    // Skip built-in sun/moon/weather-alert sensors.
+    if (platformLower === "sun" || platformLower === "moon" || platformLower === "dynamic_weather") {
+      continue;
+    }
 
     const deviceClass = stateObject?.attributes?.device_class || "";
     const areaId =
       entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
-
-    // Layer 3: Active weather alerts from weather-related integrations/entities.
-    if (
-      (idLower.includes("weather") ||
-        platformLower.includes("meteoalarm") ||
-        platformLower.includes("dmi") ||
-        platformLower.includes("weather")) &&
-      (idLower.includes("alert") || idLower.includes("warning"))
-    ) {
-      const isAlertActive =
-        (entityId.startsWith("binary_sensor.") && currentState === "on") ||
-        (entityId.startsWith("sensor.") &&
-          !["0", "none", "off", "no", "clear", "ok"].includes(currentState.toLowerCase()));
-      if (isAlertActive) {
-        activeAlerts.push({
-          entityId,
-          title: stateObject?.attributes?.headline || stateObject?.attributes?.friendly_name || entityId,
-          detail: stateObject?.attributes?.description || currentState,
-        });
-      }
-      continue;
-    }
-
-    if (!entityId.startsWith("sensor.")) {
-      continue;
-    }
-    // Skip built-in sun/moon/energy sensors.
-    if (platformLower === "sun" || platformLower === "moon") {
-      continue;
-    }
 
     const isExplicit =
       explicitOutdoorEntities.has(entityId) || (areaId && explicitOutdoorAreas.has(areaId));
@@ -989,10 +1033,7 @@ function discoverExtraOutdoorData(hass, config) {
     }
   }
 
-  return {
-    outdoorSensors: outdoorSensors.slice(0, 6),
-    activeAlerts,
-  };
+  return outdoorSensors.slice(0, 6);
 }
 
 class MjWeatherCard extends HTMLElement {
@@ -1004,8 +1045,11 @@ class MjWeatherCard extends HTMLElement {
     this._hourlyForecast = [];
     this._dailyForecast = [];
     this._forecastLoading = false;
+    this._loadingCacheKey = null;
+    this._selectedEntityId = null;
     this._selectedHourIndex = 0;
     this._expandedDayIndex = null;
+    this._expandedAlertIds = new Set();
     this._lastSignature = "";
     this._throttleTimer = null;
     this._overflowObservers = [];
@@ -1044,6 +1088,8 @@ class MjWeatherCard extends HTMLElement {
   setConfig(config) {
     this._config = {
       entity: "",
+      home_weather_entity: null,
+      locations: [],
       mode: "full",
       outdoor_entities: [],
       outdoor_area_ids: [],
@@ -1060,9 +1106,16 @@ class MjWeatherCard extends HTMLElement {
   }
 
   connectedCallback() {
+    const cardMode = this._config.mode === "compact" ? "compact" : "full";
+    const handoffEntityId = consumeWeatherLocationHandoff(cardMode);
+    this._selectedEntityId = handoffEntityId || null;
+    this._selectedHourIndex = 0;
+    this._expandedDayIndex = null;
+    this._expandedAlertIds.clear();
+    this._lastSignature = "";
     if (this._hass) {
       this._ensureForecasts();
-      this._render(true);
+      this._render(false);
     }
   }
 
@@ -1070,6 +1123,9 @@ class MjWeatherCard extends HTMLElement {
     if (this._throttleTimer !== null) {
       window.clearTimeout(this._throttleTimer);
       this._throttleTimer = null;
+    }
+    if (this._config.mode === "compact") {
+      expireWeatherLocationHandoffSoon("full", 1500);
     }
     this._cleanupOverflowObservers();
   }
@@ -1131,45 +1187,91 @@ class MjWeatherCard extends HTMLElement {
     window.requestAnimationFrame(updateFade);
   }
 
-  _resolveWeatherEntityId() {
+  _resolveLocationsModel() {
     if (!this._hass) {
+      return { locations: [], activeLocation: null };
+    }
+    const discovery = discoverWeatherLocations(this._hass, this._config);
+    const locations = discovery.locations;
+
+    let activeLocation = null;
+    if (this._selectedEntityId) {
+      activeLocation = locations.find((loc) => loc.entityId === this._selectedEntityId) || null;
+    }
+    if (!activeLocation && this._config.entity) {
+      activeLocation = locations.find((loc) => loc.entityId === this._config.entity) || null;
+    }
+    if (!activeLocation) {
+      activeLocation = discovery.defaultLocation || locations[0] || null;
+    }
+
+    // Fallback when a standalone user explicitly configured a weather entity that was filtered out.
+    if (!activeLocation && this._config.entity && this._hass.states?.[this._config.entity]) {
+      const stateObj = this._hass.states[this._config.entity];
+      const attrs = stateObj.attributes || {};
+      activeLocation = {
+        entityId: this._config.entity,
+        name: attrs.friendly_name || this._config.entity,
+        configName: null,
+        isDynamic: false,
+        isCurrentUserDynamic: false,
+        isHome: true,
+        includeOutdoorSensors: true,
+        regionCode: String(attrs.region_code || ""),
+        regionName: String(attrs.region_name || ""),
+        latitude: attrs.latitude != null ? Number(attrs.latitude) : null,
+        longitude: attrs.longitude != null ? Number(attrs.longitude) : null,
+        activeAlerts: [],
+        highestAlertLevel: "none",
+        highestAlertRank: 1,
+      };
+    }
+
+    return { locations, activeLocation };
+  }
+
+  _getForecastCacheKey(location) {
+    if (!location?.entityId) {
       return null;
     }
-    if (this._config.entity && this._hass.states?.[this._config.entity]) {
-      return this._config.entity;
+    const stateAttrs = this._hass?.states?.[location.entityId]?.attributes || {};
+    const lat = stateAttrs.latitude;
+    const lon = stateAttrs.longitude;
+    if (lat != null && lon != null && !Number.isNaN(Number(lat)) && !Number.isNaN(Number(lon))) {
+      return `${location.entityId}@${Number(lat).toFixed(2)},${Number(lon).toFixed(2)}`;
     }
-    for (const entityId of Object.keys(this._hass.states || {})) {
-      if (entityId.startsWith("weather.")) {
-        return entityId;
-      }
-    }
-    return null;
+    return location.entityId;
   }
 
   async _ensureForecasts() {
-    const entityId = this._resolveWeatherEntityId();
-    if (!entityId || !this._hass) {
+    const { activeLocation } = this._resolveLocationsModel();
+    const entityId = activeLocation?.entityId || null;
+    const cacheKey = this._getForecastCacheKey(activeLocation);
+    if (!entityId || !cacheKey || !this._hass) {
       return;
     }
 
     const nowMs = Date.now();
-    const cached = FORECAST_CACHE.get(entityId);
+    const cached = FORECAST_CACHE.get(cacheKey);
     if (cached && nowMs - cached.fetchedAt < FORECAST_TTL_MS) {
       if (
         cached.hourly !== this._hourlyForecast ||
-        cached.daily !== this._dailyForecast
+        cached.daily !== this._dailyForecast ||
+        this._forecastLoading
       ) {
         this._hourlyForecast = cached.hourly;
         this._dailyForecast = cached.daily;
         this._forecastLoading = false;
+        this._loadingCacheKey = null;
         this._render(true);
       }
       return;
     }
-    if (this._forecastLoading) {
+    if (this._loadingCacheKey === cacheKey) {
       return;
     }
 
+    this._loadingCacheKey = cacheKey;
     this._forecastLoading = true;
     const fetchType = async (forecastType) => {
       try {
@@ -1199,15 +1301,25 @@ class MjWeatherCard extends HTMLElement {
     const resolvedHourly = hourly.length > 0 ? hourly : [];
     const resolvedDaily = daily.length > 0 ? daily : legacyForecast;
 
-    FORECAST_CACHE.set(entityId, {
+    FORECAST_CACHE.set(cacheKey, {
       hourly: resolvedHourly,
       daily: resolvedDaily,
       fetchedAt: Date.now(),
     });
 
+    // Discard out-of-order response if the user already switched to another location.
+    const currentKey = this._getForecastCacheKey(this._resolveLocationsModel().activeLocation);
+    if (currentKey !== cacheKey) {
+      if (this._loadingCacheKey === cacheKey) {
+        this._loadingCacheKey = null;
+      }
+      return;
+    }
+
     this._hourlyForecast = resolvedHourly;
     this._dailyForecast = resolvedDaily;
     this._forecastLoading = false;
+    this._loadingCacheKey = null;
     if (this.isConnected) {
       this._render(true);
     }
@@ -1657,16 +1769,168 @@ class MjWeatherCard extends HTMLElement {
     `;
   }
 
+  _buildLocationSwitcherHtml(locations, activeEntityId, language) {
+    if (!Array.isArray(locations) || locations.length <= 1) {
+      return "";
+    }
+    const chipsHtml = locations
+      .map((loc) => {
+        const isSelected = loc.entityId === activeEntityId;
+        const label =
+          loc.isCurrentUserDynamic && !loc.configName
+            ? translate("weather.my_location", language)
+            : loc.name;
+        const hasAlert = loc.highestAlertRank >= 2;
+        const alertStyle = hasAlert ? getAlertLevelStyle(loc.highestAlertLevel) : null;
+        return `
+          <button
+            type="button"
+            class="loc-chip ${isSelected ? "selected" : ""}"
+            data-location-entity="${escapeHtml(loc.entityId)}"
+            aria-pressed="${isSelected ? "true" : "false"}"
+          >
+            ${
+              loc.isCurrentUserDynamic
+                ? `<ha-icon class="loc-chip-icon" icon="mdi:crosshairs-gps"></ha-icon>`
+                : ""
+            }
+            <span class="loc-chip-label">${escapeHtml(label)}</span>
+            ${
+              hasAlert && alertStyle
+                ? `<span class="loc-alert-dot" style="background:${alertStyle.fg};" aria-hidden="true"></span>`
+                : ""
+            }
+          </button>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="location-switcher-scroll" id="location-switcher-scroll" role="tablist">
+        <div class="location-switcher-strip">${chipsHtml}</div>
+      </div>
+    `;
+  }
+
+  _buildAlertsHtml(activeAlerts, language) {
+    if (!Array.isArray(activeAlerts) || activeAlerts.length === 0) {
+      return "";
+    }
+    return `
+      <div class="alerts-stack">
+        ${activeAlerts
+          .map((alertItem, idx) => {
+            const alertKey = String(alertItem.id || `${alertItem.entityId}:${idx}`);
+            const levelStyle = getAlertLevelStyle(alertItem.level);
+            const alertIcon = getAlertIcon(alertItem.type, alertItem.level);
+            const levelLabel = translate(`weather.alert_level_${alertItem.level}`, language);
+            const timeRange = formatAlertTimeRange(alertItem.onset, alertItem.expires, language);
+            const hasExtraDetails = Boolean(
+              alertItem.description || alertItem.impacts || alertItem.instruction
+            );
+            const isExpanded = this._expandedAlertIds.has(alertKey);
+            const metaLine = [levelLabel, timeRange].filter(Boolean).join(" · ");
+
+            if (!hasExtraDetails) {
+              return `
+                <ha-card
+                  class="alert-banner clickable"
+                  data-more-info="${escapeHtml(alertItem.entityId)}"
+                  tabindex="0"
+                  role="button"
+                  style="--alert-fg:${levelStyle.fg};--alert-bg:${levelStyle.bg};--alert-border:${levelStyle.border};"
+                >
+                  <div class="alert-main-row">
+                    <div class="alert-icon"><ha-icon icon="${escapeHtml(alertIcon)}"></ha-icon></div>
+                    <div class="alert-body">
+                      <div class="alert-meta">${escapeHtml(metaLine)}</div>
+                      <div class="alert-title">${escapeHtml(alertItem.headline || alertItem.event)}</div>
+                    </div>
+                  </div>
+                </ha-card>
+              `;
+            }
+
+            return `
+              <ha-card
+                class="alert-banner expandable ${isExpanded ? "expanded" : ""}"
+                data-alert-card="${escapeHtml(alertKey)}"
+                style="--alert-fg:${levelStyle.fg};--alert-bg:${levelStyle.bg};--alert-border:${levelStyle.border};"
+              >
+                <button
+                  type="button"
+                  class="alert-toggle-btn"
+                  data-alert-toggle="${escapeHtml(alertKey)}"
+                  aria-expanded="${isExpanded ? "true" : "false"}"
+                >
+                  <div class="alert-icon"><ha-icon icon="${escapeHtml(alertIcon)}"></ha-icon></div>
+                  <div class="alert-body">
+                    <div class="alert-meta">${escapeHtml(metaLine)}</div>
+                    <div class="alert-title">${escapeHtml(alertItem.headline || alertItem.event)}</div>
+                    ${
+                      alertItem.description
+                        ? `<div class="alert-preview">${escapeHtml(alertItem.description)}</div>`
+                        : ""
+                    }
+                  </div>
+                  <ha-icon class="alert-chevron" icon="mdi:chevron-down"></ha-icon>
+                </button>
+                <div class="alert-expanded-body">
+                  ${
+                    alertItem.description
+                      ? `<p class="alert-paragraph">${escapeHtml(alertItem.description)}</p>`
+                      : ""
+                  }
+                  ${
+                    alertItem.impacts
+                      ? `
+                        <div class="alert-subblock">
+                          <div class="alert-sublabel">${escapeHtml(translate("weather.alert_impacts", language))}</div>
+                          <p class="alert-paragraph">${escapeHtml(alertItem.impacts)}</p>
+                        </div>
+                      `
+                      : ""
+                  }
+                  ${
+                    alertItem.instruction
+                      ? `
+                        <div class="alert-subblock">
+                          <div class="alert-sublabel">${escapeHtml(translate("weather.alert_instruction", language))}</div>
+                          <p class="alert-paragraph">${escapeHtml(alertItem.instruction)}</p>
+                        </div>
+                      `
+                      : ""
+                  }
+                  <div class="alert-footer-actions">
+                    <button
+                      type="button"
+                      class="alert-more-btn"
+                      data-more-info="${escapeHtml(alertItem.entityId)}"
+                    >
+                      <ha-icon icon="mdi:information-outline"></ha-icon>
+                      <span>${escapeHtml(translate("weather.alert_details", language))}</span>
+                    </button>
+                  </div>
+                </div>
+              </ha-card>
+            `;
+          })
+          .join("")}
+      </div>
+    `;
+  }
+
   _render(force = false) {
     if (!this.shadowRoot || !this._hass) {
       return;
     }
 
     const language = resolveLanguage(this._hass);
-    const weatherEntityId = this._resolveWeatherEntityId();
+    const { locations, activeLocation } = this._resolveLocationsModel();
+    const weatherEntityId = activeLocation?.entityId || null;
     const stateObj = weatherEntityId ? this._hass.states?.[weatherEntityId] : null;
 
-    if (!stateObj) {
+    if (!stateObj || !activeLocation) {
       this.shadowRoot.innerHTML = `
         <ha-card style="padding:20px;text-align:center;color:var(--secondary-text-color);">
           ${escapeHtml(translate("weather.empty", language))}
@@ -1687,12 +1951,18 @@ class MjWeatherCard extends HTMLElement {
     const sunState = this._hass.states?.["sun.sun"];
     const moonEntityId = discoverMoonEntity(this._hass);
     const moonStateVal = moonEntityId ? this._hass.states?.[moonEntityId]?.state : "";
-    const { outdoorSensors, activeAlerts } = discoverExtraOutdoorData(this._hass, this._config);
+    const outdoorSensors = activeLocation.includeOutdoorSensors
+      ? discoverOutdoorSensors(this._hass, this._config)
+      : [];
+    const activeAlerts = activeLocation.activeAlerts || [];
+    const locationContextLabel = resolveLocationContextLabel(this._hass, activeLocation);
 
     const signature = [
       language,
       this._config.mode,
       weatherEntityId,
+      locationContextLabel,
+      locations.map((loc) => `${loc.entityId}:${loc.name}:${loc.highestAlertLevel}`).join(","),
       condition,
       attrs.temperature,
       attrs.humidity,
@@ -1700,6 +1970,7 @@ class MjWeatherCard extends HTMLElement {
       attrs.wind_bearing,
       attrs.pressure,
       attrs.cloud_coverage,
+      attrs.uv_index,
       sunState?.state,
       Math.round(Number(sunState?.attributes?.elevation || 0) * 2),
       moonStateVal,
@@ -1707,7 +1978,7 @@ class MjWeatherCard extends HTMLElement {
       this._dailyForecast.length,
       this._forecastLoading ? 1 : 0,
       outdoorSensors.map((s) => `${s.entityId}:${s.value}`).join(","),
-      activeAlerts.map((a) => `${a.entityId}:${a.title}`).join(","),
+      activeAlerts.map((a) => `${a.id}:${a.level}:${a.headline}:${a.expires || ""}`).join(","),
     ].join("|");
 
     if (!force && signature === this._lastSignature) {
@@ -1716,6 +1987,8 @@ class MjWeatherCard extends HTMLElement {
     this._lastSignature = signature;
 
     const prevHourlyScroll = this.shadowRoot.getElementById("hourly-scroll")?.scrollLeft || 0;
+    const prevSwitcherScroll =
+      this.shadowRoot.getElementById("location-switcher-scroll")?.scrollLeft || 0;
     this._cleanupOverflowObservers();
 
     const accent = CONDITION_ACCENTS[condition] || CONDITION_ACCENTS.partlycloudy;
@@ -1792,6 +2065,15 @@ class MjWeatherCard extends HTMLElement {
       `
       : "";
 
+    const heroLocationHtml = locationContextLabel
+      ? `
+        <div class="hero-location">
+          <ha-icon icon="${activeLocation.isCurrentUserDynamic ? "mdi:crosshairs-gps" : "mdi:map-marker-outline"}"></ha-icon>
+          <span>${escapeHtml(locationContextLabel)}</span>
+        </div>
+      `
+      : "";
+
     const heroCardHtml = `
       <ha-card
         class="hero-card clickable"
@@ -1807,6 +2089,7 @@ class MjWeatherCard extends HTMLElement {
           <div class="hero-temp-block">
             <div class="hero-temp">${escapeHtml(formatTemp(currentTemp, tempUnit, 1))}</div>
             <div class="hero-cond">${escapeHtml(condLabel)}</div>
+            ${heroLocationHtml}
           </div>
           <div class="hero-right">
             ${
@@ -1959,22 +2242,8 @@ class MjWeatherCard extends HTMLElement {
       }
     }
 
-    const alertsHtml =
-      activeAlerts.length > 0
-        ? activeAlerts
-            .map(
-              (alertItem) => `
-                <ha-card class="alert-banner clickable" data-more-info="${escapeHtml(alertItem.entityId)}" tabindex="0" role="button">
-                  <div class="alert-icon"><ha-icon icon="mdi:weather-lightning-rainy"></ha-icon></div>
-                  <div class="alert-body">
-                    <div class="alert-title">${escapeHtml(alertItem.title)}</div>
-                    <div class="alert-detail">${escapeHtml(alertItem.detail)}</div>
-                  </div>
-                </ha-card>
-              `
-            )
-            .join("")
-        : "";
+    const switcherHtml = this._buildLocationSwitcherHtml(locations, weatherEntityId, language);
+    const alertsHtml = this._buildAlertsHtml(activeAlerts, language);
 
     const outdoorCardHtml =
       !isCompact && outdoorSensors.length > 0
@@ -2025,6 +2294,7 @@ class MjWeatherCard extends HTMLElement {
     const layoutHtml = isCompact
       ? `
         <div class="weather-stack compact">
+          ${switcherHtml}
           ${alertsHtml}
           ${heroCardHtml}
           ${hourlyHtml}
@@ -2036,6 +2306,7 @@ class MjWeatherCard extends HTMLElement {
       `
       : `
         <div class="weather-full-root">
+          ${switcherHtml}
           ${alertsHtml}
           <div class="weather-columns">
             <div class="weather-col">
@@ -2135,6 +2406,89 @@ class MjWeatherCard extends HTMLElement {
           font-weight: 500;
           color: var(--secondary-text-color);
           margin-top: 2px;
+        }
+        .hero-location {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          margin-top: 3px;
+          font-size: 12px;
+          font-weight: 500;
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 13px;
+          max-width: 100%;
+        }
+        .hero-location span {
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .location-switcher-scroll {
+          overflow-x: auto;
+          overflow-y: hidden;
+          scrollbar-width: none;
+          -webkit-overflow-scrolling: touch;
+          margin: 0 -2px;
+          padding: 2px;
+        }
+        .location-switcher-scroll::-webkit-scrollbar {
+          display: none;
+        }
+        .location-switcher-scroll.has-more-right {
+          -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%);
+          mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), transparent 100%);
+        }
+        .location-switcher-scroll.has-more-left {
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+        }
+        .location-switcher-scroll.has-more-left.has-more-right {
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%);
+        }
+        .location-switcher-strip {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .loc-chip {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--secondary-text-color);
+          border-radius: 999px;
+          padding: 7px 13px;
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 500;
+          line-height: 1.2;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          white-space: nowrap;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+        }
+        .loc-chip:hover {
+          color: var(--primary-text-color);
+        }
+        .loc-chip.selected {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.48);
+          color: var(--primary-text-color);
+          font-weight: 600;
+        }
+        .loc-chip-icon {
+          --mdc-icon-size: 15px;
+          color: var(--primary-color, #03a9f4);
+          flex-shrink: 0;
+        }
+        .loc-alert-dot {
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          flex-shrink: 0;
         }
         .hero-right {
           display: flex;
@@ -2615,20 +2969,44 @@ class MjWeatherCard extends HTMLElement {
           color: var(--primary-text-color);
           font-variant-numeric: tabular-nums;
         }
+        .alerts-stack {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
         ha-card.alert-banner {
+          padding: 0;
+          display: flex;
+          flex-direction: column;
+          background: var(--alert-bg, rgba(var(--rgb-error-color, 244, 67, 54), 0.14));
+          border-color: var(--alert-border, rgba(var(--rgb-error-color, 244, 67, 54), 0.35));
+          overflow: hidden;
+        }
+        .alert-main-row,
+        .alert-toggle-btn {
+          appearance: none;
+          border: none;
+          background: transparent;
+          width: 100%;
           padding: 12px 14px;
           display: flex;
           align-items: center;
           gap: 12px;
-          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.14);
-          border-color: rgba(var(--rgb-error-color, 244, 67, 54), 0.35);
+          text-align: left;
+          font-family: inherit;
+          color: inherit;
+          box-sizing: border-box;
+        }
+        .alert-toggle-btn {
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
         }
         .alert-icon {
           width: 36px;
           height: 36px;
           border-radius: 50%;
-          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.2);
-          color: var(--error-color, #f44336);
+          background: color-mix(in srgb, var(--alert-fg, #f44336) 20%, transparent);
+          color: var(--alert-fg, var(--error-color, #f44336));
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -2639,19 +3017,142 @@ class MjWeatherCard extends HTMLElement {
           min-width: 0;
           flex: 1;
         }
+        .alert-meta {
+          font-size: 11px;
+          font-weight: 600;
+          color: var(--alert-fg, var(--error-color, #f44336));
+          line-height: 1.25;
+        }
         .alert-title {
           font-size: 13.5px;
           font-weight: 600;
           color: var(--primary-text-color);
+          margin-top: 1px;
         }
-        .alert-detail {
+        .alert-preview {
           font-size: 12px;
           color: var(--secondary-text-color);
           margin-top: 2px;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+        ha-card.alert-banner.expanded .alert-preview {
+          display: none;
+        }
+        .alert-chevron {
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 18px;
+          flex-shrink: 0;
+          transition: transform 160ms ease;
+        }
+        ha-card.alert-banner.expanded .alert-chevron {
+          transform: rotate(180deg);
+        }
+        .alert-expanded-body {
+          display: none;
+          padding: 0 14px 12px 62px;
+          flex-direction: column;
+          gap: 8px;
+        }
+        ha-card.alert-banner.expanded .alert-expanded-body {
+          display: flex;
+        }
+        .alert-paragraph {
+          margin: 0;
+          font-size: 12.5px;
+          line-height: 1.45;
+          color: var(--primary-text-color);
+          white-space: pre-line;
+        }
+        .alert-subblock {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+        .alert-sublabel {
+          font-size: 11px;
+          font-weight: 600;
+          color: var(--secondary-text-color);
+        }
+        .alert-footer-actions {
+          display: flex;
+          justify-content: flex-start;
+          padding-top: 2px;
+        }
+        .alert-more-btn {
+          appearance: none;
+          border: 1px solid var(--alert-border, rgba(127, 127, 127, 0.3));
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
+          color: var(--primary-text-color);
+          border-radius: 999px;
+          padding: 5px 10px;
+          font-family: inherit;
+          font-size: 11.5px;
+          font-weight: 500;
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          cursor: pointer;
+          --mdc-icon-size: 14px;
         }
       </style>
       ${layoutHtml}
     `;
+
+    const switcherScroll = this.shadowRoot.getElementById("location-switcher-scroll");
+    if (switcherScroll) {
+      if (prevSwitcherScroll > 0) {
+        window.requestAnimationFrame(() => {
+          switcherScroll.scrollLeft = prevSwitcherScroll;
+        });
+      }
+      this._bindHorizontalOverflowFade(switcherScroll);
+    }
+
+    // Location switcher click handlers.
+    this.shadowRoot.querySelectorAll("[data-location-entity]").forEach((locBtn) => {
+      locBtn.addEventListener("click", () => {
+        const nextEntityId = locBtn.getAttribute("data-location-entity");
+        if (!nextEntityId || nextEntityId === weatherEntityId) {
+          return;
+        }
+        triggerHaptic("selection");
+        this._selectedEntityId = nextEntityId;
+        this._selectedHourIndex = 0;
+        this._expandedDayIndex = null;
+        this._expandedAlertIds.clear();
+        this._hourlyForecast = [];
+        this._dailyForecast = [];
+        this._lastSignature = "";
+        if (this._config.mode === "compact") {
+          setWeatherLocationHandoff(nextEntityId, { targetMode: "full", ttlMs: 60000 });
+        }
+        this._ensureForecasts();
+        this._render(false);
+      });
+    });
+
+    // In-place alert expand/collapse without re-render or scroll jump.
+    this.shadowRoot.querySelectorAll("[data-alert-toggle]").forEach((toggleBtn) => {
+      toggleBtn.addEventListener("click", () => {
+        const alertKey = toggleBtn.getAttribute("data-alert-toggle");
+        if (!alertKey) {
+          return;
+        }
+        triggerHaptic("selection");
+        const isNowExpanded = !this._expandedAlertIds.has(alertKey);
+        if (isNowExpanded) {
+          this._expandedAlertIds.add(alertKey);
+        } else {
+          this._expandedAlertIds.delete(alertKey);
+        }
+        const cardEl = toggleBtn.closest("[data-alert-card]");
+        cardEl?.classList.toggle("expanded", isNowExpanded);
+        toggleBtn.setAttribute("aria-expanded", isNowExpanded ? "true" : "false");
+      });
+    });
 
     const hourlyScroll = this.shadowRoot.getElementById("hourly-scroll");
     if (hourlyScroll) {

@@ -156,6 +156,12 @@ export function generateMoreView(options, hass) {
           liveMetric: "weather",
           liveConfig: {
             weather_entity: weatherEntityId,
+            home_weather_entity: options?.home?.weather_entity || null,
+            locations: options?.weather?.locations || [],
+            home_alert_min_level: options?.weather?.home_alert_min_level || "yellow",
+            excluded_entities: options?.exclusions?.entities || [],
+            excluded_labels: options?.exclusions?.labels || [],
+            vehicle_label: options?.vehicles?.label || "vehicle",
           },
         }
       )

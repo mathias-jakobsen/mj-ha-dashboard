@@ -950,7 +950,9 @@ export function buildWeatherPopup(hass, options, language) {
     [
       {
         type: "custom:mj-weather-card",
-        entity: weatherEntityId,
+        entity: "",
+        home_weather_entity: options?.home?.weather_entity || null,
+        locations: options?.weather?.locations || [],
         mode: "compact",
         outdoor_entities: options?.weather?.outdoor_entities || [],
         outdoor_area_ids: options?.weather?.outdoor_area_ids || [],
