@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc15] - 2026-12-13
+
+### Improved
+- **Weather popup wide-screen layout:** Upgraded the compact Weather popup to a balanced 2x2 container-responsive grid on tablets and desktop (current conditions beside hourly forecast, Sun beside Moon), capped the Sun arc height so Sun and Moon match cleanly, expanded the desktop Weather popup width, and switched weather card breakpoints to CSS container queries so layouts adapt to their actual container width.
+
 ## [v1.0.0-rc14] - 2026-12-13
 
 ### Improved

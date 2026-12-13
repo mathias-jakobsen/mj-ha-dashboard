@@ -963,7 +963,7 @@ export function buildWeatherPopup(hass, options, language) {
       },
     ],
     {
-      widthDesktop: "600px",
+      widthDesktop: "780px",
       subButtons: [
         {
           name: t("energy.open_full_view", language),

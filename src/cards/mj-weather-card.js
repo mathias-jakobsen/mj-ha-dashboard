@@ -2819,8 +2819,10 @@ class MjWeatherCard extends HTMLElement {
         <div class="weather-stack compact">
           ${switcherHtml}
           ${alertsHtml}
-          ${heroCardHtml}
-          ${hourlyHtml}
+          <div class="compact-top-grid">
+            ${heroCardHtml}
+            ${hourlyHtml}
+          </div>
           <div class="astro-pair ${sunCardHtml ? "" : "single"}">
             ${sunCardHtml}
             ${moonCardHtml}
@@ -2851,6 +2853,8 @@ class MjWeatherCard extends HTMLElement {
       <style>
         :host {
           display: block;
+          container-type: inline-size;
+          container-name: weather-root;
           font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
         }
         .weather-stack,
@@ -2859,19 +2863,27 @@ class MjWeatherCard extends HTMLElement {
           flex-direction: column;
           gap: 10px;
         }
+        .compact-top-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 10px;
+          align-items: start;
+        }
         .weather-columns {
           display: grid;
           grid-template-columns: minmax(0, 1fr);
           gap: 10px;
           align-items: start;
         }
-        @media (min-width: 840px) {
+        @container weather-root (min-width: 800px) {
           .weather-columns {
             grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
             gap: 12px;
           }
         }
         .weather-col {
+          container-type: inline-size;
+          container-name: weather-col;
           display: flex;
           flex-direction: column;
           gap: 10px;
@@ -3026,11 +3038,13 @@ class MjWeatherCard extends HTMLElement {
           font-weight: 600;
           color: var(--primary-text-color);
           font-variant-numeric: tabular-nums;
+          white-space: nowrap;
         }
         .hero-feels {
           font-size: 12px;
           color: var(--secondary-text-color);
           font-variant-numeric: tabular-nums;
+          white-space: nowrap;
         }
         .hero-pills {
           display: flex;
@@ -3088,6 +3102,7 @@ class MjWeatherCard extends HTMLElement {
           overflow: hidden;
           text-overflow: ellipsis;
           text-align: right;
+          min-width: 0;
         }
         .empty-msg {
           padding: 16px 8px;
@@ -3100,7 +3115,7 @@ class MjWeatherCard extends HTMLElement {
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
         }
-        @media (min-width: 520px) {
+        @container weather-col (min-width: 420px) {
           .metrics-grid {
             grid-template-columns: repeat(3, minmax(0, 1fr));
           }
@@ -3349,7 +3364,11 @@ class MjWeatherCard extends HTMLElement {
           grid-template-columns: minmax(0, 1fr);
           gap: 10px;
         }
-        @media (min-width: 520px) {
+        .astro-pair > ha-card.astro-card {
+          height: 100%;
+          box-sizing: border-box;
+        }
+        @container weather-root (min-width: 500px) {
           .astro-pair {
             grid-template-columns: repeat(2, minmax(0, 1fr));
           }
@@ -3357,10 +3376,75 @@ class MjWeatherCard extends HTMLElement {
             grid-template-columns: minmax(0, 1fr);
           }
         }
+        @container weather-root (min-width: 640px) {
+          .weather-stack.compact {
+            gap: 12px;
+          }
+          .compact-top-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+            align-items: stretch;
+          }
+          .compact-top-grid > ha-card {
+            height: 100%;
+            box-sizing: border-box;
+          }
+          .compact-top-grid > ha-card.hero-card {
+            justify-content: space-between;
+          }
+          .compact-top-grid .hero-top {
+            flex: 1;
+            gap: 12px;
+          }
+          .compact-top-grid .hero-icon-box {
+            width: 52px;
+            height: 52px;
+            border-radius: 16px;
+            --mdc-icon-size: 30px;
+          }
+          .compact-top-grid .hero-temp {
+            font-size: 30px;
+          }
+          .compact-top-grid .hero-pills {
+            padding-top: 10px;
+            border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+          }
+          .compact-top-grid .empty-msg {
+            margin: auto 0;
+          }
+          .weather-stack.compact .astro-pair {
+            gap: 12px;
+          }
+        }
+        @container weather-root (min-width: 740px) {
+          .compact-top-grid .hero-top {
+            gap: 14px;
+          }
+          .compact-top-grid .hero-icon-box {
+            width: 56px;
+            height: 56px;
+            border-radius: 18px;
+            --mdc-icon-size: 34px;
+          }
+          .compact-top-grid .hero-temp {
+            font-size: 32px;
+          }
+        }
         .sun-arc-svg {
           width: 100%;
+          max-width: 360px;
+          max-height: 112px;
           height: auto;
           display: block;
+          margin: 0 auto;
+        }
+        .weather-stack.compact .sun-arc-svg {
+          max-width: 300px;
+          max-height: 86px;
+        }
+        .weather-stack.compact .astro-foot-row,
+        .weather-stack.compact .moon-events {
+          margin-top: auto;
         }
         .sun-svg-label {
           fill: var(--secondary-text-color);
