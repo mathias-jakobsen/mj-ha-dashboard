@@ -617,13 +617,13 @@ export function discoverEnergyPriceSetup(hass, options = {}) {
   if (thresholdItems.length === 0) {
     thresholdItems = [];
     if (siblings.thresholds.low && hass.states[siblings.thresholds.low]) {
-      thresholdItems.push({ entity: siblings.thresholds.low, color: "green" });
+      thresholdItems.push({ entity: siblings.thresholds.low, tier: "low", color: "green" });
     }
     if (siblings.thresholds.medium && hass.states[siblings.thresholds.medium]) {
-      thresholdItems.push({ entity: siblings.thresholds.medium, color: "amber" });
+      thresholdItems.push({ entity: siblings.thresholds.medium, tier: "medium", color: "amber" });
     }
     if (siblings.thresholds.high && hass.states[siblings.thresholds.high]) {
-      thresholdItems.push({ entity: siblings.thresholds.high, color: "red" });
+      thresholdItems.push({ entity: siblings.thresholds.high, tier: "high", color: "red" });
     }
   }
 

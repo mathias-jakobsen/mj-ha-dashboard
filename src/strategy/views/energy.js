@@ -18,6 +18,52 @@ import { getHouseEnergySensors, hasEnergyView } from "../helpers/registries.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { availableEntityVisibility } from "../helpers/visibility.js";
 
+const THRESHOLD_TIER_TRANSLATION_KEYS = {
+  low: "energy.threshold_low",
+  medium: "energy.threshold_medium",
+  high: "energy.threshold_high",
+};
+
+/**
+ * Resolves a concise display name for an energy price threshold tile, avoiding
+ * verbose parent device name prefixes when no custom name is configured.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Threshold entity ID.
+ * @param {string|Object} thresholdItem - Threshold entry from energy setup or user options.
+ * @param {string} language - Resolved dashboard language code.
+ * @returns {string|undefined} Explicit tile name, or undefined to delegate to native entity-only naming.
+ */
+function resolveThresholdTileName(hass, entityId, thresholdItem, language) {
+  if (typeof thresholdItem === "object" && thresholdItem?.name) {
+    return thresholdItem.name;
+  }
+
+  const tierTranslationKey =
+    typeof thresholdItem === "object"
+      ? THRESHOLD_TIER_TRANSLATION_KEYS[thresholdItem?.tier]
+      : null;
+  if (tierTranslationKey) {
+    return t(tierTranslationKey, language);
+  }
+
+  const entityEntry = hass?.entities?.[entityId];
+  const deviceEntry = entityEntry?.device_id ? hass?.devices?.[entityEntry.device_id] : null;
+  const deviceName = String(deviceEntry?.name_by_user || deviceEntry?.name || "").trim();
+  const friendlyName = String(hass?.states?.[entityId]?.attributes?.friendly_name || "").trim();
+  if (deviceName && friendlyName.toLowerCase().startsWith(deviceName.toLowerCase())) {
+    const strippedName = friendlyName
+      .slice(deviceName.length)
+      .replace(/^[\s\-–:]+/, "")
+      .trim();
+    if (strippedName) {
+      return strippedName.charAt(0).toUpperCase() + strippedName.slice(1);
+    }
+  }
+
+  return undefined;
+}
+
 /**
  * Generates the integrated Energy sections view.
  *
@@ -161,9 +207,11 @@ export function generateEnergyView(options, hass) {
     if (!thresholdEntityId || !hass?.states?.[thresholdEntityId]) {
       continue;
     }
+    const resolvedName = resolveThresholdTileName(hass, thresholdEntityId, thresholdItem, language);
     controlCards.push(
       buildEntityTileCard(hass, thresholdEntityId, {
-        name: typeof thresholdItem === "object" ? thresholdItem.name : undefined,
+        name: resolvedName,
+        useEntityNameOnly: resolvedName === undefined,
         color: typeof thresholdItem === "object" ? thresholdItem.color : undefined,
       })
     );

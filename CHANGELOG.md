@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc13] - 2026-12-13
+
+### Fixed
+- **Energy price threshold naming:** Removed redundant device name prefixes (such as integration device names) from the Energy view's price threshold controls, displaying concise localized labels ("Low threshold", "Medium threshold", and "High threshold" in English; "Lav grænse", "Mellem grænse", and "Høj grænse" in Danish) for auto-discovered thresholds and stripping leading device names from manually configured threshold entities.
+
 ## [v1.0.0-rc12] - 2026-12-13
 
 ### Improved
