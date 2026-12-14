@@ -4,6 +4,25 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.1.0] - 2026-12-14
+
+### Added
+- **Smart resume on empty Music Assistant queues:** Tapping Play on an idle Music Assistant speaker in the Music card or media player popup silently attempts native resume and, when the queue is empty, automatically resumes the speaker's last played music (falling back to Music Assistant's `last_played_desc` library history or global last played) instead of showing an empty-queue error.
+- **Clickable Queue tracks:** Every track in the Queue tab of both the Music card and the media player popup can be tapped (with an inline Play button, animated loading feedback, and keyboard support) to start playing immediately via `enqueue: "play"` without clearing upcoming tracks.
+- **Favorite current track button across media controls:** Automatically discovers each Music Assistant speaker's sibling `favorite` button entity via Home Assistant's device registry and embeds a heart button with a subtle pop animation into the Music card hero, the media player popup, and active media player tiles.
+- **Automated unit tests and CI checks:** Added a zero-dependency Node.js and Python test suite covering strategy view generation, registry/activity/health/weather/playback/UI helpers, all 17 custom card contracts (`getConfigForm`, `getStubConfig`, `getGridOptions`), and release scripts, running automatically on every build.
+
+### Improved
+- **Unified optimistic loading states:** Replaced noisy start/resume toast notifications with consistent in-place visual feedback across the Music card and media player popup, showing the top indeterminate progress bar, Play button spinner, loading title, and highlighted row spinner immediately on track selection or resume.
+- **Cleaner Room views:** Deduplicated Music Assistant "Favorite current song" button entities from Room view Media sections now that the favorite action is built directly into the media player controls.
+- **Smaller, shared-first card bundle:** Consolidated duplicated UI and media helpers (axis-locked volume and seek sliders, duration formatting, speaker discovery, TV-passthrough soundbar lookup, floor icons, HTML escaping, language resolution, haptic feedback, and device hierarchy traversal) across all 17 custom cards into shared modules.
+
+### Fixed
+- **Popups sliding during horizontal swipes and sliders:** Prevented bottom-sheet popups (`#weather`, `#energy`, `#active-media`, `#active-lights`, `#room-devices`, and the media player popup) from sliding down when scrolling horizontal strips (such as the Weather hourly forecast or location chips), scrubbing the electricity price chart, or dragging volume, seek, and brightness sliders, while preserving normal vertical scrolling and swipe-down-to-close.
+- **Top-Layer dropdown menus reopening on dismiss or lingering on drag:** Swallowed the trailing synthetic `click` after outside `pointerdown` dismissal so dropdown menus (Music card source, media player card source, and media player popup menus) never reopen or click through to controls underneath when dismissed, and ensured menus close immediately on bottom-sheet slide-down gestures.
+- **Playing now popup and pause grace alignment:** Aligned `#active-media` popup visibility and card state with the same 3-minute pause grace window used by the Home overview tile and floating mini player, so recently paused speakers that flip to `idle` remain controllable until the grace window expires everywhere together.
+- **Media player popup mobile layout and Queue scroll stability:** Fixed mobile flex container overflow around the Speakers and Queue tabs, kept Queue refreshes silent and in-place so scroll position never resets when picking a track, and fixed stray reference errors in the media player card editor/grid helpers and popup source picker.
+
 ## [v1.1.0-beta06] - 2026-12-14
 
 ### Fixed
