@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc20] - 2026-12-14
+
+### Added
+- **Expected-unavailable and unavailable-only exclusions:** Automatically ignores tomorrow/next-day electricity price sensors (`system.ignore_expected_unavailable: true`) that are normally unavailable before daily spot-price publication (~13:00 CET) while still monitoring primary current-price sensors. Also adds unavailable-only opt-out controls via the `ignore_unavailable` Home Assistant label (`system.ignore_unavailable_label`) and `system.unavailable_excluded_entities`, `system.unavailable_excluded_devices`, and `system.unavailable_excluded_labels`, keeping tagged entities visible everywhere else in the dashboard.
+
 ## [v1.0.0-rc19] - 2026-12-14
 
 ### Added

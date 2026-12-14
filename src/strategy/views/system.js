@@ -13,7 +13,10 @@ import {
   getSystemMaintenanceCollections,
   hasEnergyView,
 } from "../helpers/registries.js";
-import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
+import {
+  buildDeviceCardUnavailableConfig,
+  buildSystemHealthFilterConfig,
+} from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 
 function getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet = null) {
@@ -272,12 +275,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
           show_filters: true,
           show_manufacturer: true,
           show_unassigned: true,
-          unavailable_min_minutes: liveHealthConfig.unavailable_min_minutes,
-          ignore_vehicle_unavailable: liveHealthConfig.ignore_vehicle_unavailable,
-          vehicle_label: liveHealthConfig.vehicle_label,
-          vehicle_device_ids: liveHealthConfig.vehicle_device_ids,
-          vehicle_device_names: liveHealthConfig.vehicle_device_names,
-          vehicle_entities: liveHealthConfig.vehicle_entities,
+          ...buildDeviceCardUnavailableConfig(options, vehicleDiscovery),
           excluded_devices: options?.exclusions?.devices || [],
           excluded_areas: options?.exclusions?.areas || [],
           excluded_labels: options?.exclusions?.labels || [],

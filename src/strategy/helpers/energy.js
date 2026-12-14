@@ -12,7 +12,7 @@
  * - Explicit YAML overrides in options.energy.* always take precedence when the target entity exists.
  */
 
-const KNOWN_ENERGY_PRICE_PLATFORMS = new Set([
+export const KNOWN_ENERGY_PRICE_PLATFORMS = new Set([
   "danish_energy_prices",
   "energidataservice",
   "nordpool",

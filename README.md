@@ -84,6 +84,11 @@ strategy:
       show_unavailable: true
       unavailable_min_minutes: 15
       ignore_vehicle_unavailable: true
+      ignore_expected_unavailable: true
+      ignore_unavailable_label: ignore_unavailable
+      unavailable_excluded_entities: []
+      unavailable_excluded_devices: []
+      unavailable_excluded_labels: []
     exclusions:
       floors: []
       areas: []

@@ -6,10 +6,10 @@
  */
 
 import {
-  createVehicleUnavailableMatcher,
+  createUnavailableFilterContext,
   evaluateUnavailableCooldown,
-  isVehicleEntityForUnavailable,
   resolveUnavailableMinMs,
+  shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
 import {
   collectHomeRelevantWeatherAlerts,
@@ -190,7 +190,7 @@ function computeLiveSystemMetrics(hass, config) {
   const checkUnavailable = config?.show_unavailable !== false;
   const minUnavailableMs = resolveUnavailableMinMs(config);
   const nowMs = Date.now();
-  const vehicleMatcher = createVehicleUnavailableMatcher(config);
+  const unavailableContext = createUnavailableFilterContext(hass, config);
 
   const excludedEntities = new Set(config?.excluded_entities || []);
   const excludedDevices = new Set(config?.excluded_devices || []);
@@ -242,7 +242,13 @@ function computeLiveSystemMetrics(hass, config) {
     if (
       checkUnavailable &&
       currentState === "unavailable" &&
-      !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
+      !shouldIgnoreUnavailableEntity(
+        entityId,
+        entityEntry,
+        stateObject,
+        deviceChain,
+        unavailableContext
+      )
     ) {
       const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
       if (cooldown.isEligible) {
@@ -425,6 +431,11 @@ class MjNavTileCard extends HTMLElement {
       show_unavailable: true,
       unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
+      ignore_expected_unavailable: true,
+      ignore_unavailable_label: "ignore_unavailable",
+      unavailable_excluded_entities: [],
+      unavailable_excluded_devices: [],
+      unavailable_excluded_labels: [],
       vehicle_label: "vehicle",
       vehicle_device_ids: [],
       vehicle_device_names: [],

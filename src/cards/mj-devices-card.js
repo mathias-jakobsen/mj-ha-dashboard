@@ -12,11 +12,10 @@
  */
 
 import {
-  createVehicleUnavailableMatcher,
+  createUnavailableFilterContext,
   evaluateUnavailableCooldown,
-  isVehicleDeviceChain,
-  isVehicleEntityForUnavailable,
   resolveUnavailableMinMs,
+  shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
 
 const TRANSLATIONS = {
@@ -271,6 +270,11 @@ class MjDevicesCard extends HTMLElement {
       show_unassigned: false,
       unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
+      ignore_expected_unavailable: true,
+      ignore_unavailable_label: "ignore_unavailable",
+      unavailable_excluded_entities: [],
+      unavailable_excluded_devices: [],
+      unavailable_excluded_labels: [],
       vehicle_label: "vehicle",
       vehicle_device_ids: [],
       vehicle_device_names: [],
@@ -361,7 +365,7 @@ class MjDevicesCard extends HTMLElement {
     const lowThreshold = Number(this._config.low_battery_threshold ?? 20);
     const minUnavailableMs = resolveUnavailableMinMs(this._config);
     const nowMs = Date.now();
-    const vehicleMatcher = createVehicleUnavailableMatcher(this._config);
+    const unavailableContext = createUnavailableFilterContext(hass, this._config);
     let soonestUnavailableExpiryMs = 0;
 
     const devices = hass.devices || {};
@@ -473,8 +477,6 @@ class MjDevicesCard extends HTMLElement {
       let hasUnavailable = false;
       const domainSet = new Set();
 
-      const isVehicleDevice = isVehicleDeviceChain(chain, vehicleMatcher);
-
       for (const { entityId, entityEntry, stateObj } of deviceEntities) {
         const domain = entityId.split(".")[0];
         domainSet.add(domain);
@@ -484,8 +486,13 @@ class MjDevicesCard extends HTMLElement {
 
         if (
           stateValue === "unavailable" &&
-          !isVehicleDevice &&
-          !isVehicleEntityForUnavailable(entityId, entityEntry, chain, vehicleMatcher)
+          !shouldIgnoreUnavailableEntity(
+            entityId,
+            entityEntry,
+            stateObj,
+            chain,
+            unavailableContext
+          )
         ) {
           const cooldown = evaluateUnavailableCooldown(stateObj, minUnavailableMs, nowMs);
           if (cooldown.isEligible) {

@@ -25,10 +25,10 @@ import {
   setPausedMediaRecord,
 } from "../strategy/helpers/media_activity.js";
 import {
-  createVehicleUnavailableMatcher,
+  createUnavailableFilterContext,
   evaluateUnavailableCooldown,
-  isVehicleEntityForUnavailable,
   resolveUnavailableMinMs,
+  shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import {
@@ -2031,7 +2031,7 @@ class MjQuickLauncherCard extends HTMLElement {
       const checkUnavailable = rawItem.show_unavailable !== false;
       const minUnavailableMs = resolveUnavailableMinMs(rawItem);
       const nowMs = Date.now();
-      const vehicleMatcher = createVehicleUnavailableMatcher(rawItem);
+      const unavailableContext = createUnavailableFilterContext(hass, rawItem);
       const excludedDevices = new Set(rawItem.excluded_devices || []);
       const excludedAreas = new Set(rawItem.excluded_areas || []);
       const excludedLabels = new Set(rawItem.excluded_labels || []);
@@ -2081,7 +2081,13 @@ class MjQuickLauncherCard extends HTMLElement {
         if (
           checkUnavailable &&
           currentState === "unavailable" &&
-          !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
+          !shouldIgnoreUnavailableEntity(
+            entityId,
+            entityEntry,
+            stateObject,
+            deviceChain,
+            unavailableContext
+          )
         ) {
           const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
           if (cooldown.isEligible) {

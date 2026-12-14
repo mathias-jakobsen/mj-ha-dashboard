@@ -28,10 +28,10 @@ import {
   setPausedMediaRecord,
 } from "../strategy/helpers/media_activity.js";
 import {
-  createVehicleUnavailableMatcher,
+  createUnavailableFilterContext,
   evaluateUnavailableCooldown,
-  isVehicleEntityForUnavailable,
   resolveUnavailableMinMs,
+  shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 
@@ -222,7 +222,7 @@ function evaluateSystemAttentionBadge(hass, routeConfig) {
   const checkUnavailable = routeConfig.show_unavailable !== false;
   const minUnavailableMs = resolveUnavailableMinMs(routeConfig);
   const nowMs = Date.now();
-  const vehicleMatcher = createVehicleUnavailableMatcher(routeConfig);
+  const unavailableContext = createUnavailableFilterContext(hass, routeConfig);
   const excludedEntities = new Set(routeConfig.excluded_entities || []);
   const excludedDevices = new Set(routeConfig.excluded_devices || []);
   const excludedAreas = new Set(routeConfig.excluded_areas || []);
@@ -285,7 +285,13 @@ function evaluateSystemAttentionBadge(hass, routeConfig) {
     if (
       checkUnavailable &&
       currentState === "unavailable" &&
-      !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
+      !shouldIgnoreUnavailableEntity(
+        entityId,
+        entityEntry,
+        stateObject,
+        deviceChain,
+        unavailableContext
+      )
     ) {
       const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
       if (cooldown.isEligible) {

@@ -5,10 +5,10 @@
 import { discoverEnergyPriceSetup } from "./energy.js";
 import {
   buildSystemHealthFilterConfig,
-  createVehicleUnavailableMatcher,
+  createUnavailableFilterContext,
   evaluateUnavailableCooldown,
-  isVehicleEntityForUnavailable,
   resolveUnavailableMinMs,
+  shouldIgnoreUnavailableEntity,
 } from "./system_health.js";
 import { resolveUserDefaultWeatherEntity } from "./weather.js";
 
@@ -1058,7 +1058,7 @@ export function getHouseSafetyMotionEntities(hass, options, excludedVehicleEntit
 export function getSystemMaintenanceCollections(hass, options, vehicleDiscovery = null) {
   const lowBatteryThreshold = Number(options?.system?.low_battery_threshold ?? 20);
   const healthFilterConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
-  const vehicleMatcher = createVehicleUnavailableMatcher(healthFilterConfig);
+  const unavailableContext = createUnavailableFilterContext(hass, healthFilterConfig);
   const minUnavailableMs = resolveUnavailableMinMs(healthFilterConfig);
   const nowMs = Date.now();
   const allStateIds = Object.keys(hass?.states || {});
@@ -1083,7 +1083,13 @@ export function getSystemMaintenanceCollections(hass, options, vehicleDiscovery 
       const entityEntry = hass?.entities?.[entityId] || null;
       const deviceChain = getDeviceHierarchyChain(hass, entityEntry?.device_id);
       if (
-        !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher) &&
+        !shouldIgnoreUnavailableEntity(
+          entityId,
+          entityEntry,
+          stateObject,
+          deviceChain,
+          unavailableContext
+        ) &&
         evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs).isEligible
       ) {
         unavailableEntities.push(entityId);

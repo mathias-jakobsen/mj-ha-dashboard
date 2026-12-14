@@ -1,12 +1,40 @@
 /**
- * Shared system health filter configuration and vehicle-unavailable matching helpers.
+ * Shared system health filter configuration, unavailable cooldown, expected-unavailable,
+ * and unavailable-only exclusion helpers.
  *
  * Keeps build-time strategy summaries and all live runtime cards (MJ System health,
  * MJ Nav tile, MJ Navbar, MJ Quick launcher, and MJ Devices) 100% consistent when
- * ignoring transient or conditional unavailable entities on vehicle devices.
+ * evaluating unavailable entities.
  */
 
+import { KNOWN_ENERGY_PRICE_PLATFORMS, hasPriceSeriesAttributes } from "./energy.js";
+
 export const DEFAULT_UNAVAILABLE_MIN_MINUTES = 15;
+export const DEFAULT_IGNORE_UNAVAILABLE_LABEL = "ignore_unavailable";
+
+const TOMORROW_PRICE_TOKEN_RE =
+  /(?:^|[\s_.-])(tomorrow|next[\s_-]?day|i[\s_-]?morgen|imorgen|morgendag\w*|morgenens)(?:$|[\s_.-])/i;
+
+function resolveRootDeviceIdFromMap(devices, startDeviceId) {
+  if (!startDeviceId || !devices) {
+    return null;
+  }
+  const visited = new Set();
+  let currentId = startDeviceId;
+  let lastValidId = startDeviceId;
+  let depth = 0;
+  while (currentId && !visited.has(currentId) && depth < 6) {
+    visited.add(currentId);
+    const deviceEntry = devices[currentId];
+    if (!deviceEntry) {
+      break;
+    }
+    lastValidId = deviceEntry.id || currentId;
+    currentId = deviceEntry.parent_device_id || null;
+    depth += 1;
+  }
+  return lastValidId;
+}
 
 /**
  * Resolves the configured unavailable cooldown duration in milliseconds.
@@ -100,6 +128,12 @@ export function buildSystemHealthFilterConfig(options, vehicleDiscovery = null) 
       ? ""
       : String(rawVehicleLabel || "vehicle").trim();
 
+  const rawIgnoreUnavailableLabel = options?.system?.ignore_unavailable_label;
+  const resolvedIgnoreUnavailableLabel =
+    rawIgnoreUnavailableLabel === null || rawIgnoreUnavailableLabel === ""
+      ? ""
+      : String(rawIgnoreUnavailableLabel || DEFAULT_IGNORE_UNAVAILABLE_LABEL).trim();
+
   const rawUnavailableMinutes = options?.system?.unavailable_min_minutes;
   const resolvedUnavailableMinutes =
     rawUnavailableMinutes === undefined || rawUnavailableMinutes === null || rawUnavailableMinutes === ""
@@ -112,6 +146,11 @@ export function buildSystemHealthFilterConfig(options, vehicleDiscovery = null) 
     show_unavailable: options?.system?.show_unavailable !== false,
     unavailable_min_minutes: resolvedUnavailableMinutes,
     ignore_vehicle_unavailable: options?.system?.ignore_vehicle_unavailable !== false,
+    ignore_expected_unavailable: options?.system?.ignore_expected_unavailable !== false,
+    ignore_unavailable_label: resolvedIgnoreUnavailableLabel,
+    unavailable_excluded_entities: options?.system?.unavailable_excluded_entities || [],
+    unavailable_excluded_devices: options?.system?.unavailable_excluded_devices || [],
+    unavailable_excluded_labels: options?.system?.unavailable_excluded_labels || [],
     vehicle_label: resolvedVehicleLabel,
     vehicle_device_ids: Array.from(vehicleDeviceIds),
     vehicle_device_names: Array.from(vehicleDeviceNames),
@@ -120,6 +159,30 @@ export function buildSystemHealthFilterConfig(options, vehicleDiscovery = null) 
     excluded_devices: options?.exclusions?.devices || [],
     excluded_areas: options?.exclusions?.areas || [],
     excluded_labels: options?.exclusions?.labels || [],
+  };
+}
+
+/**
+ * Extracts only the unavailable-filtering subset of config for MJ Devices card instances.
+ *
+ * @param {Object} options - Merged strategy options.
+ * @param {Object|null} [vehicleDiscovery=null] - Optional result from discoverVehicles().
+ * @returns {Object} Unavailable filter properties for custom:mj-devices-card.
+ */
+export function buildDeviceCardUnavailableConfig(options, vehicleDiscovery = null) {
+  const fullConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
+  return {
+    unavailable_min_minutes: fullConfig.unavailable_min_minutes,
+    ignore_vehicle_unavailable: fullConfig.ignore_vehicle_unavailable,
+    ignore_expected_unavailable: fullConfig.ignore_expected_unavailable,
+    ignore_unavailable_label: fullConfig.ignore_unavailable_label,
+    unavailable_excluded_entities: fullConfig.unavailable_excluded_entities,
+    unavailable_excluded_devices: fullConfig.unavailable_excluded_devices,
+    unavailable_excluded_labels: fullConfig.unavailable_excluded_labels,
+    vehicle_label: fullConfig.vehicle_label,
+    vehicle_device_ids: fullConfig.vehicle_device_ids,
+    vehicle_device_names: fullConfig.vehicle_device_names,
+    vehicle_entities: fullConfig.vehicle_entities,
   };
 }
 
@@ -228,4 +291,204 @@ export function isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain
   }
 
   return isVehicleDeviceChain(deviceChain, matcher);
+}
+
+/**
+ * Precomputes the full unavailable-suppression context (vehicles, tomorrow energy prices,
+ * and unavailable-only entity/device/label exclusions) once per scan.
+ *
+ * @param {Object|null} hass - Home Assistant state object.
+ * @param {Object} [config={}] - Card, route, or strategy filter configuration.
+ * @returns {Object} Precomputed unavailable filter context.
+ */
+export function createUnavailableFilterContext(hass, config = {}) {
+  const vehicleMatcher = createVehicleUnavailableMatcher(config);
+  const shouldIgnoreExpectedUnavailable = config?.ignore_expected_unavailable !== false;
+
+  const unavailableExcludedEntities = new Set(
+    (Array.isArray(config?.unavailable_excluded_entities)
+      ? config.unavailable_excluded_entities
+      : []
+    )
+      .map((entityId) => String(entityId || "").trim())
+      .filter(Boolean)
+  );
+
+  const unavailableExcludedDevices = new Set(
+    (Array.isArray(config?.unavailable_excluded_devices)
+      ? config.unavailable_excluded_devices
+      : []
+    )
+      .map((deviceId) => String(deviceId || "").trim())
+      .filter(Boolean)
+  );
+
+  const unavailableExcludedLabels = new Set(
+    (Array.isArray(config?.unavailable_excluded_labels) ? config.unavailable_excluded_labels : [])
+      .map((labelId) => String(labelId || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const rawIgnoreLabel =
+    config?.ignore_unavailable_label !== undefined
+      ? config.ignore_unavailable_label
+      : DEFAULT_IGNORE_UNAVAILABLE_LABEL;
+  const normalizedIgnoreLabel = String(rawIgnoreLabel || "").trim().toLowerCase();
+  if (normalizedIgnoreLabel) {
+    unavailableExcludedLabels.add(normalizedIgnoreLabel);
+  }
+
+  // Discover electricity price root device IDs dynamically so tomorrow-price sensors
+  // from any spot-price integration are recognized generically.
+  const energyPriceRootDeviceIds = new Set();
+  if (shouldIgnoreExpectedUnavailable && hass?.states) {
+    const entities = hass.entities || {};
+    const devices = hass.devices || {};
+    for (const [candidateId, candidateState] of Object.entries(hass.states)) {
+      if (!candidateId.startsWith("sensor.")) {
+        continue;
+      }
+      const candidateEntry = entities[candidateId];
+      const deviceId = candidateEntry?.device_id;
+      if (!deviceId) {
+        continue;
+      }
+      const platformLower = String(candidateEntry?.platform || "").toLowerCase();
+      if (
+        KNOWN_ENERGY_PRICE_PLATFORMS.has(platformLower) ||
+        hasPriceSeriesAttributes(candidateState)
+      ) {
+        const rootDeviceId = resolveRootDeviceIdFromMap(devices, deviceId);
+        if (rootDeviceId) {
+          energyPriceRootDeviceIds.add(rootDeviceId);
+        }
+      }
+    }
+  }
+
+  return {
+    vehicleMatcher,
+    shouldIgnoreExpectedUnavailable,
+    unavailableExcludedEntities,
+    unavailableExcludedDevices,
+    unavailableExcludedLabels,
+    energyPriceRootDeviceIds,
+  };
+}
+
+/**
+ * Checks whether an entity is a tomorrow/next-day electricity price sensor whose
+ * unavailable state before daily spot-price publication (~13:00 CET) is expected.
+ *
+ * @param {string} entityId - Entity ID.
+ * @param {Object|null} entityEntry - Registry entry from hass.entities.
+ * @param {Object|null} stateObject - State object from hass.states.
+ * @param {Array<Object>} deviceChain - Device and ancestor entries.
+ * @param {Object} context - Precomputed context from createUnavailableFilterContext().
+ * @returns {boolean} True when the entity is an expected-unavailable tomorrow price sensor.
+ */
+function isExpectedUnavailableTomorrowPriceSensor(
+  entityId,
+  entityEntry,
+  stateObject,
+  deviceChain,
+  context
+) {
+  if (!context?.shouldIgnoreExpectedUnavailable) {
+    return false;
+  }
+  if (!entityId || (!entityId.startsWith("sensor.") && !entityId.startsWith("binary_sensor."))) {
+    return false;
+  }
+
+  const attributes = stateObject?.attributes || {};
+  const translationKey = String(entityEntry?.translation_key || "");
+  const friendlyName = String(attributes.friendly_name || "");
+  const semanticText = `${translationKey} ${entityId} ${friendlyName}`;
+  if (!TOMORROW_PRICE_TOKEN_RE.test(semanticText)) {
+    return false;
+  }
+
+  const platformLower = String(entityEntry?.platform || "").toLowerCase();
+  if (KNOWN_ENERGY_PRICE_PLATFORMS.has(platformLower)) {
+    return true;
+  }
+
+  if (
+    context.energyPriceRootDeviceIds.size > 0 &&
+    Array.isArray(deviceChain) &&
+    deviceChain.some((deviceEntry) => deviceEntry?.id && context.energyPriceRootDeviceIds.has(deviceEntry.id))
+  ) {
+    return true;
+  }
+
+  const unitLower = String(attributes.unit_of_measurement || "").toLowerCase();
+  if (unitLower.includes("/kwh") || unitLower.includes("/mwh")) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Returns true if an unavailable entity should be ignored across System health views
+ * (unavailable-only exclusions, vehicle entities, or expected tomorrow-price sensors).
+ *
+ * @param {string} entityId - Entity ID being evaluated.
+ * @param {Object|null} entityEntry - Registry entry from hass.entities.
+ * @param {Object|null} stateObject - State object from hass.states.
+ * @param {Array<Object>} deviceChain - Device and ancestor entries from hass.devices.
+ * @param {Object} context - Precomputed context from createUnavailableFilterContext().
+ * @returns {boolean} True when this entity's unavailable state should be suppressed.
+ */
+export function shouldIgnoreUnavailableEntity(
+  entityId,
+  entityEntry,
+  stateObject,
+  deviceChain,
+  context
+) {
+  if (!context) {
+    return false;
+  }
+
+  if (entityId && context.unavailableExcludedEntities.has(entityId)) {
+    return true;
+  }
+
+  if (
+    context.unavailableExcludedDevices.size > 0 &&
+    Array.isArray(deviceChain) &&
+    deviceChain.some((deviceEntry) => deviceEntry?.id && context.unavailableExcludedDevices.has(deviceEntry.id))
+  ) {
+    return true;
+  }
+
+  if (context.unavailableExcludedLabels.size > 0) {
+    const allLabels = [
+      ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
+      ...(Array.isArray(deviceChain)
+        ? deviceChain.flatMap((deviceEntry) =>
+            Array.isArray(deviceEntry?.labels) ? deviceEntry.labels : []
+          )
+        : []),
+    ];
+    for (const labelId of allLabels) {
+      if (context.unavailableExcludedLabels.has(String(labelId || "").trim().toLowerCase())) {
+        return true;
+      }
+    }
+  }
+
+  if (isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, context.vehicleMatcher)) {
+    return true;
+  }
+
+  return isExpectedUnavailableTomorrowPriceSensor(
+    entityId,
+    entityEntry,
+    stateObject,
+    deviceChain,
+    context
+  );
 }

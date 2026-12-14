@@ -8,10 +8,10 @@
  */
 
 import {
-  createVehicleUnavailableMatcher,
+  createUnavailableFilterContext,
   evaluateUnavailableCooldown,
-  isVehicleEntityForUnavailable,
   resolveUnavailableMinMs,
+  shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
 
 const TRANSLATIONS = {
@@ -24,6 +24,7 @@ const TRANSLATIONS = {
     "editor.show_heading": "Show section heading",
     "editor.unavailable_min_minutes": "Unavailable cooldown (minutes)",
     "editor.ignore_vehicle_unavailable": "Ignore unavailable vehicle entities",
+    "editor.ignore_expected_unavailable": "Ignore expected unavailable sensors",
     "heading.attention": "Needs attention",
     "heading.updates": "Updates",
     "heading.unavailable": "Unavailable",
@@ -54,6 +55,7 @@ const TRANSLATIONS = {
     "editor.show_heading": "Vis sektionsoverskrift",
     "editor.unavailable_min_minutes": "Ventetid før utilgængelig (minutter)",
     "editor.ignore_vehicle_unavailable": "Ignorer utilgængelige bil-entiteter",
+    "editor.ignore_expected_unavailable": "Ignorer forventet utilgængelige sensorer",
     "heading.attention": "Kræver opmærksomhed",
     "heading.updates": "Opdateringer",
     "heading.unavailable": "Utilgængelige",
@@ -306,6 +308,7 @@ class MjSystemHealthCard extends HTMLElement {
         },
         { name: "show_heading", selector: { boolean: {} } },
         { name: "ignore_vehicle_unavailable", selector: { boolean: {} } },
+        { name: "ignore_expected_unavailable", selector: { boolean: {} } },
       ],
       computeLabel: (schema, localize) => {
         const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
@@ -325,6 +328,7 @@ class MjSystemHealthCard extends HTMLElement {
       show_heading: true,
       unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
+      ignore_expected_unavailable: true,
     };
   }
 
@@ -338,6 +342,11 @@ class MjSystemHealthCard extends HTMLElement {
       show_unavailable: true,
       unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
+      ignore_expected_unavailable: true,
+      ignore_unavailable_label: "ignore_unavailable",
+      unavailable_excluded_entities: [],
+      unavailable_excluded_devices: [],
+      unavailable_excluded_labels: [],
       vehicle_label: "vehicle",
       vehicle_device_ids: [],
       vehicle_device_names: [],
@@ -440,7 +449,7 @@ class MjSystemHealthCard extends HTMLElement {
     const checkUnavailable = config.show_unavailable !== false;
     const minUnavailableMs = resolveUnavailableMinMs(config);
     const nowMs = Date.now();
-    const vehicleMatcher = createVehicleUnavailableMatcher(config);
+    const unavailableContext = createUnavailableFilterContext(hass, config);
 
     const excludedEntities = new Set(config.excluded_entities || []);
     const excludedDevices = new Set(config.excluded_devices || []);
@@ -540,7 +549,13 @@ class MjSystemHealthCard extends HTMLElement {
       if (
         checkUnavailable &&
         currentState === "unavailable" &&
-        !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
+        !shouldIgnoreUnavailableEntity(
+          entityId,
+          entityEntry,
+          stateObject,
+          deviceChain,
+          unavailableContext
+        )
       ) {
         const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
         if (cooldown.isEligible) {
