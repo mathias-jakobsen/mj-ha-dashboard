@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc23] - 2026-12-14
+
+### Fixed
+- **Music card tab switching ghosting:** Removed excessive per-tile `backdrop-filter` GPU layers on library tiles, isolated the tab panel slot with an opaque card surface, updated tab button active states in-place, rendered target tabs synchronously on click, and stopped redundant 320 ms Queue panel rebuilds so the previous tab never lingers in the background during switches.
+
 ## [v1.0.0-rc22] - 2026-12-14
 
 ### Fixed

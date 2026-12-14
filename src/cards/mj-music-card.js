@@ -2415,9 +2415,7 @@ class MjMusicCard extends HTMLElement {
           height: 28px;
           padding: 0;
           border-radius: 50%;
-          background: rgba(18, 18, 18, 0.68);
-          -webkit-backdrop-filter: blur(8px);
-          backdrop-filter: blur(8px);
+          background: rgba(18, 18, 18, 0.78);
           color: #ffffff;
           display: inline-flex;
           align-items: center;
@@ -2597,11 +2595,18 @@ class MjMusicCard extends HTMLElement {
           cursor: pointer;
           padding: 2px 4px;
         }
+        #panel-slot {
+          position: relative;
+          isolation: isolate;
+          contain: layout style;
+          background: var(--ha-card-background, var(--card-background-color));
+        }
         .panel-flex {
           display: flex;
           flex-direction: column;
           gap: 8px;
           min-height: 0;
+          background: var(--ha-card-background, var(--card-background-color));
         }
         .panel-scroll {
           min-height: 0;
@@ -2849,7 +2854,9 @@ class MjMusicCard extends HTMLElement {
         }
       } else if (this._activeTab === "queue") {
         this._loadQueue(false);
-        this._renderActivePanel();
+        if (force) {
+          this._renderActivePanel();
+        }
       } else if (this._activeTab === "speakers") {
         const pendingSig = Array.from(this._pendingGroupPeers.keys()).sort().join(",");
         const speakersSig = `${this._reorderMode ? 1 : 0}|${pendingSig}|${speakers
@@ -3422,14 +3429,23 @@ class MjMusicCard extends HTMLElement {
     if (!force && tabsSig === this._lastTabsSig) {
       return;
     }
+    const prevLanguage = this._lastTabsSig ? this._lastTabsSig.split("|")[1] : "";
     this._lastTabsSig = tabsSig;
+    const slot = this.shadowRoot.getElementById("tabs-slot");
+    const existingButtons = slot ? slot.querySelectorAll(".tab-btn") : [];
+    if (existingButtons.length === 4 && prevLanguage === language) {
+      existingButtons.forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-tab") === this._activeTab);
+      });
+      return;
+    }
+
     const tabs = [
       { id: "library", icon: "mdi:music-box-multiple-outline", label: translate("tabs.library", language) },
       { id: "search", icon: "mdi:magnify", label: translate("tabs.search", language) },
       { id: "speakers", icon: "mdi:speaker-multiple", label: translate("tabs.speakers", language) },
       { id: "queue", icon: "mdi:playlist-play", label: translate("tabs.queue", language) },
     ];
-    const slot = this.shadowRoot.getElementById("tabs-slot");
     slot.innerHTML = `
       <div class="tabs-bar">
         ${tabs
@@ -3455,14 +3471,33 @@ class MjMusicCard extends HTMLElement {
           return;
         }
         triggerHaptic("selection");
+        this._closeSourceMenu();
+        if (this._searchDebounceTimer !== null) {
+          window.clearTimeout(this._searchDebounceTimer);
+          this._searchDebounceTimer = null;
+        }
         this._activeTab = nextTab;
         if (nextTab !== "speakers") {
           this._reorderMode = false;
+        } else {
+          this._lastSpeakersSig = "";
         }
-        this._renderTabs(language, true);
+        const activeLanguage = resolveLanguage(this._config, this._hass);
+        this._renderTabs(activeLanguage, true);
         if (nextTab === "library") {
-          this._loadLibrary(false);
+          const cacheKey = `${this._libraryMediaType}:${this._libraryFavoritesOnly ? 1 : 0}`;
+          if (this._libraryCache.has(cacheKey)) {
+            this._libraryLoading = false;
+            this._libraryError = "";
+            this._libraryErrorMissingEntry = false;
+            this._renderActivePanel();
+          } else {
+            this._libraryLoading = true;
+            this._renderActivePanel();
+            this._loadLibrary(false);
+          }
         } else if (nextTab === "queue") {
+          this._renderActivePanel();
           this._loadQueue(true);
         } else {
           this._renderActivePanel();
