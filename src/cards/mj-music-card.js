@@ -16,6 +16,7 @@
  */
 
 import { clearPlayerActivityHistory } from "../strategy/helpers/media_activity.js";
+import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
   attachStripOverflowFade,
   openTopLayerDropdownMenu,
@@ -122,6 +123,9 @@ const TRANSLATIONS = {
     "speakers.transfer_error": "Could not move playback to {name}.",
     "queue.now_playing": "Now playing",
     "queue.up_next": "Up next",
+    "queue.previously_played": "Previously played ({count})",
+    "queue.load_more": "Load more ({remaining} left)",
+    "queue.loading_more": "Loading more...",
     "queue.empty": "The playback queue is currently empty.",
     "queue.external_source": "Playing from an external source. Upcoming queue items are only available for Music Assistant playback.",
     "queue.loading": "Loading queue...",
@@ -214,6 +218,9 @@ const TRANSLATIONS = {
     "speakers.transfer_error": "Kunne ikke flytte afspilning til {name}.",
     "queue.now_playing": "Afspiller nu",
     "queue.up_next": "Næste i køen",
+    "queue.previously_played": "Tidligere i køen ({count})",
+    "queue.load_more": "Indlæs flere ({remaining} tilbage)",
+    "queue.loading_more": "Indlæser flere...",
     "queue.empty": "Afspilningskøen er tom lige nu.",
     "queue.external_source": "Afspiller fra en ekstern kilde. Kommende numre i køen vises kun ved afspilning via Music Assistant.",
     "queue.loading": "Indlæser kø...",
@@ -465,10 +472,15 @@ function extractItemImage(item) {
       (typeof item.media_item.image === "string"
         ? item.media_item.image
         : item.media_item.image?.path),
+    item.media_item?.image_url,
     item.media_item?.metadata?.images?.[0]?.path,
+    item.media_item?.metadata?.images?.[0]?.url,
     typeof albumImage === "string" ? albumImage : albumImage?.path,
+    item.media_item?.album?.image_url,
     item.media_item?.album?.metadata?.images?.[0]?.path,
+    item.media_item?.album?.metadata?.images?.[0]?.url,
     item.metadata?.images?.[0]?.path,
+    item.metadata?.images?.[0]?.url,
   ];
   for (const url of candidates) {
     if (typeof url === "string" && url.trim() && !FAILED_ARTWORK_URLS.has(url.trim())) {
@@ -687,6 +699,8 @@ class MjMusicCard extends HTMLElement {
     this._queueData = null;
     this._queueEntityId = "";
     this._queueLoading = false;
+    this._queueLoadingMore = false;
+    this._queueShowPrevious = false;
     this._queueError = "";
     this._lastQueueKey = "";
     this._queueRequestSeq = 0;
@@ -1498,27 +1512,56 @@ class MjMusicCard extends HTMLElement {
       if (queueData && isAligned) {
         const getQueueFields = this._hass?.services?.music_assistant?.get_queue?.fields || {};
         const totalCount = Number(queueData.items || 0);
-        if (getQueueFields.limit && totalCount > 2) {
+        if (getQueueFields.limit && totalCount > 0) {
           const currentIndex = Math.max(0, Number(queueData.current_index || 0));
-          const pagedParams = { limit: 25 };
-          if (getQueueFields.offset) {
-            pagedParams.offset = currentIndex;
-          }
+          const supportsOffset = Boolean(getQueueFields.offset);
+          const pageSize = 100;
+          const autoFetchCap = 200;
+          const startOffset =
+            supportsOffset && totalCount > autoFetchCap && currentIndex > 50
+              ? Math.max(0, currentIndex - 20)
+              : 0;
+          const targetEndOffset = supportsOffset
+            ? Math.min(totalCount, startOffset + autoFetchCap)
+            : Math.min(totalCount, autoFetchCap);
+          const collectedItems = [];
+          let nextOffset = startOffset;
+
           try {
-            const pagedResponse = await this._callMaServiceWithResponse(
-              "get_queue",
-              pagedParams,
-              { entity_id: queueEntityId }
-            );
-            if (requestSeq !== this._queueRequestSeq) {
-              return;
+            while (nextOffset < targetEndOffset) {
+              const remaining = targetEndOffset - nextOffset;
+              const requestLimit = Math.min(pageSize, remaining);
+              const pagedParams = { limit: requestLimit };
+              if (supportsOffset) {
+                pagedParams.offset = nextOffset;
+              }
+              const pagedResponse = await this._callMaServiceWithResponse(
+                "get_queue",
+                pagedParams,
+                { entity_id: queueEntityId }
+              );
+              if (requestSeq !== this._queueRequestSeq) {
+                return;
+              }
+              const pagedQueue = pagedResponse?.[queueEntityId] || pagedResponse || null;
+              const batchItems = Array.isArray(pagedQueue?.queue_items)
+                ? pagedQueue.queue_items
+                : [];
+              if (batchItems.length === 0) {
+                break;
+              }
+              collectedItems.push(...batchItems);
+              nextOffset += batchItems.length;
+              if (!supportsOffset || batchItems.length < requestLimit) {
+                break;
+              }
             }
-            const pagedQueue = pagedResponse?.[queueEntityId] || pagedResponse || null;
-            if (pagedQueue && Array.isArray(pagedQueue.queue_items)) {
+            if (collectedItems.length > 0) {
               queueData = {
                 ...queueData,
-                queue_items: pagedQueue.queue_items,
-                queue_offset: getQueueFields.offset ? currentIndex : 0,
+                queue_items: collectedItems,
+                queue_offset: startOffset,
+                queue_loaded_end: startOffset + collectedItems.length,
               };
             }
           } catch {
@@ -1539,19 +1582,85 @@ class MjMusicCard extends HTMLElement {
         }, 900);
       }
 
+      if (this._queueEntityId !== queueEntityId) {
+        this._queueShowPrevious = false;
+      }
       this._queueData = queueData;
       this._queueEntityId = queueEntityId;
       this._queueLoading = false;
+      this._queueLoadingMore = false;
       this._queueError = "";
     } catch {
       if (requestSeq !== this._queueRequestSeq) {
         return;
       }
       this._queueLoading = false;
+      this._queueLoadingMore = false;
       this._queueError = translate("queue.error", language);
     }
     if (this.isConnected && this._activeTab === "queue") {
       this._renderActivePanel();
+    }
+  }
+
+  async _loadMoreQueueItems() {
+    if (this._queueLoadingMore || !this._queueData || !this._queueEntityId || !this._hass) {
+      return;
+    }
+    const getQueueFields = this._hass?.services?.music_assistant?.get_queue?.fields || {};
+    if (!getQueueFields.limit || !getQueueFields.offset) {
+      return;
+    }
+    const totalCount = Number(this._queueData.items || 0);
+    const currentOffset = Number(this._queueData.queue_offset ?? 0);
+    const existingItems = Array.isArray(this._queueData.queue_items)
+      ? this._queueData.queue_items
+      : [];
+    const nextOffset = Number(
+      this._queueData.queue_loaded_end ?? currentOffset + existingItems.length
+    );
+    if (nextOffset >= totalCount) {
+      return;
+    }
+
+    const requestSeq = this._queueRequestSeq;
+    this._queueLoadingMore = true;
+    this._renderActivePanel();
+
+    try {
+      const requestLimit = Math.min(100, totalCount - nextOffset);
+      const pagedResponse = await this._callMaServiceWithResponse(
+        "get_queue",
+        { limit: requestLimit, offset: nextOffset },
+        { entity_id: this._queueEntityId }
+      );
+      if (requestSeq !== this._queueRequestSeq) {
+        return;
+      }
+      const pagedQueue = pagedResponse?.[this._queueEntityId] || pagedResponse || null;
+      const batchItems = Array.isArray(pagedQueue?.queue_items) ? pagedQueue.queue_items : [];
+      if (batchItems.length > 0) {
+        const mergedItems = [...existingItems, ...batchItems];
+        this._queueData = {
+          ...this._queueData,
+          queue_items: mergedItems,
+          queue_loaded_end: nextOffset + batchItems.length,
+        };
+      } else {
+        this._queueData = {
+          ...this._queueData,
+          queue_loaded_end: totalCount,
+        };
+      }
+    } catch {
+      // Keep currently loaded queue items on error.
+    } finally {
+      if (requestSeq === this._queueRequestSeq) {
+        this._queueLoadingMore = false;
+        if (this.isConnected && this._activeTab === "queue") {
+          this._renderActivePanel();
+        }
+      }
     }
   }
 
@@ -2571,7 +2680,47 @@ class MjMusicCard extends HTMLElement {
           text-transform: uppercase;
           letter-spacing: 0.4px;
           color: var(--secondary-text-color);
-          margin: 8px 0 4px;
+          margin: 12px 0 6px;
+        }
+        .queue-section-label:first-child {
+          margin-top: 2px;
+        }
+        .queue-list {
+          margin-top: 0;
+        }
+        .queue-list.is-previous .result-row {
+          opacity: 0.72;
+        }
+        .queue-now-row {
+          border-color: rgba(76, 175, 80, 0.32);
+          background: rgba(76, 175, 80, 0.1);
+        }
+        .queue-collapse-btn {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          font-family: inherit;
+          font-size: 11.5px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.4px;
+          padding: 4px 0 6px;
+          margin: 0;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          cursor: pointer;
+          --mdc-icon-size: 16px;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .queue-collapse-btn:hover {
+          color: var(--primary-text-color);
+        }
+        .queue-load-more-wrap {
+          display: flex;
+          justify-content: center;
+          padding: 10px 0 4px;
         }
         .status-msg {
           padding: 20px 12px;
@@ -3277,13 +3426,9 @@ class MjMusicCard extends HTMLElement {
         return;
       }
       triggerHaptic("selection");
-      this.dispatchEvent(
-        new CustomEvent("hass-more-info", {
-          detail: { entityId: speaker.entityId },
-          bubbles: true,
-          composed: true,
-        })
-      );
+      openMediaPlayerPopup(this, this._hass, speaker.entityId, {
+        language: this._config.language,
+      });
     });
 
     slot.querySelector("#hero-play-btn")?.addEventListener("click", () => {
@@ -4386,6 +4531,9 @@ class MjMusicCard extends HTMLElement {
   }
 
   _renderQueueTab(slot, language) {
+    const existingScrollEl = slot.querySelector(".panel-scroll");
+    const previousScrollTop = existingScrollEl ? existingScrollEl.scrollTop : 0;
+
     if (this._queueLoading) {
       slot.innerHTML = `<div class="status-msg">${escapeHtml(translate("queue.loading", language))}</div>`;
       return;
@@ -4401,25 +4549,38 @@ class MjMusicCard extends HTMLElement {
     const nextItem = isQueueAligned ? queueData?.next_item || null : null;
     const totalItems = isQueueAligned ? Number(queueData?.items || 0) : 0;
 
+    let previousItems = [];
     let upcomingItems = [];
     if (isQueueAligned && Array.isArray(queueData?.queue_items) && queueData.queue_items.length > 0) {
       const currentItemId = currentItem?.queue_item_id || "";
       const currentIdx = Number(queueData.current_index ?? -1);
       const queueOffset = Number(queueData.queue_offset ?? 0);
-      upcomingItems = queueData.queue_items
-        .filter((item, index) => {
-          if (!item) {
-            return false;
-          }
-          if (currentItemId && item.queue_item_id === currentItemId) {
-            return false;
-          }
-          if (currentIdx >= 0 && queueOffset + index <= currentIdx) {
-            return false;
-          }
-          return true;
-        })
-        .slice(0, 20);
+      const matchedCurrentPosition = currentItemId
+        ? queueData.queue_items.findIndex((item) => item && item.queue_item_id === currentItemId)
+        : -1;
+
+      queueData.queue_items.forEach((item, index) => {
+        if (!item) {
+          return;
+        }
+        if (currentItemId && item.queue_item_id === currentItemId) {
+          return;
+        }
+        const absoluteIndex = queueOffset + index;
+        if (matchedCurrentPosition < 0 && currentIdx >= 0 && absoluteIndex === currentIdx) {
+          return;
+        }
+        const isBeforeCurrent =
+          matchedCurrentPosition >= 0
+            ? index < matchedCurrentPosition
+            : currentIdx >= 0 && absoluteIndex < currentIdx;
+        if (isBeforeCurrent) {
+          previousItems.push(item);
+        } else {
+          upcomingItems.push(item);
+        }
+      });
+
       if (upcomingItems.length === 0 && nextItem) {
         upcomingItems = [nextItem];
       }
@@ -4427,8 +4588,24 @@ class MjMusicCard extends HTMLElement {
       upcomingItems = [nextItem];
     }
 
-    const renderTrackRow = ({ image, title, subtitle, duration }) => `
-      <div class="result-row">
+    const loadedEnd = Number(
+      queueData?.queue_loaded_end ??
+        Number(queueData?.queue_offset ?? 0) +
+          (Array.isArray(queueData?.queue_items) ? queueData.queue_items.length : 0)
+    );
+    const getQueueFields = this._hass?.services?.music_assistant?.get_queue?.fields || {};
+    const remainingToLoad =
+      isQueueAligned &&
+      getQueueFields.limit &&
+      getQueueFields.offset &&
+      totalItems > loadedEnd &&
+      Array.isArray(queueData?.queue_items) &&
+      queueData.queue_items.length > 0
+        ? totalItems - loadedEnd
+        : 0;
+
+    const renderTrackRow = ({ image, title, subtitle, duration, rowClass = "" }) => `
+      <div class="result-row ${rowClass}">
         <div class="result-main" style="cursor:default;">
           ${
             image
@@ -4443,7 +4620,7 @@ class MjMusicCard extends HTMLElement {
       </div>
     `;
 
-    const renderQueueItem = (rawItem) => {
+    const renderQueueItem = (rawItem, rowClass = "") => {
       if (!rawItem) {
         return "";
       }
@@ -4452,6 +4629,7 @@ class MjMusicCard extends HTMLElement {
         title: extractQueueItemTitle(rawItem),
         subtitle: extractItemSubtitle(rawItem),
         duration: Number(rawItem.duration || rawItem.media_item?.duration || 0),
+        rowClass,
       });
     };
 
@@ -4468,17 +4646,20 @@ class MjMusicCard extends HTMLElement {
           </div>
           <div class="panel-scroll">
             <div class="queue-section-label">${escapeHtml(translate("queue.now_playing", language))}</div>
-            ${renderTrackRow({
-              image: activeSpeaker.pictureUrl,
-              title: activeSpeaker.title,
-              subtitle: liveSubtitle,
-              duration: activeSpeaker.mediaDuration,
-            })}
+            <div class="results-list queue-list">
+              ${renderTrackRow({
+                image: activeSpeaker.pictureUrl,
+                title: activeSpeaker.title,
+                subtitle: liveSubtitle,
+                duration: activeSpeaker.mediaDuration,
+                rowClass: "queue-now-row",
+              })}
+            </div>
             <div class="status-msg">${escapeHtml(translate("queue.external_source", language))}</div>
           </div>
         </div>
       `;
-    } else if (!currentItem && upcomingItems.length === 0) {
+    } else if (!currentItem && upcomingItems.length === 0 && previousItems.length === 0) {
       slot.innerHTML = `
         <div class="panel-flex">
           <div class="panel-header-row">
@@ -4494,6 +4675,58 @@ class MjMusicCard extends HTMLElement {
         </div>
       `;
     } else {
+      const previousSectionHtml =
+        previousItems.length > 0
+          ? `
+            <button
+              type="button"
+              class="queue-collapse-btn"
+              id="queue-previous-toggle"
+              aria-expanded="${this._queueShowPrevious ? "true" : "false"}"
+            >
+              <ha-icon icon="${this._queueShowPrevious ? "mdi:chevron-down" : "mdi:chevron-right"}"></ha-icon>
+              <span>${escapeHtml(translate("queue.previously_played", language, { count: previousItems.length }))}</span>
+            </button>
+            ${
+              this._queueShowPrevious
+                ? `<div class="results-list queue-list is-previous">${previousItems.map((item) => renderQueueItem(item)).join("")}</div>`
+                : ""
+            }
+          `
+          : "";
+      const nowPlayingSectionHtml = currentItem
+        ? `
+            <div class="queue-section-label">${escapeHtml(translate("queue.now_playing", language))}</div>
+            <div class="results-list queue-list">
+              ${renderQueueItem(currentItem, "queue-now-row")}
+            </div>
+          `
+        : "";
+      const upNextSectionHtml =
+        upcomingItems.length > 0
+          ? `
+            <div class="queue-section-label">${escapeHtml(translate("queue.up_next", language))}</div>
+            <div class="results-list queue-list">
+              ${upcomingItems.map((item) => renderQueueItem(item)).join("")}
+            </div>
+          `
+          : "";
+      const loadMoreHtml =
+        remainingToLoad > 0
+          ? `
+            <div class="queue-load-more-wrap">
+              <button type="button" class="filter-chip" id="queue-load-more-btn" ${this._queueLoadingMore ? "disabled" : ""}>
+                <ha-icon icon="${this._queueLoadingMore ? "mdi:loading" : "mdi:playlist-plus"}"></ha-icon>
+                <span>${escapeHtml(
+                  this._queueLoadingMore
+                    ? translate("queue.loading_more", language)
+                    : translate("queue.load_more", language, { remaining: remainingToLoad })
+                )}</span>
+              </button>
+            </div>
+          `
+          : "";
+
       slot.innerHTML = `
         <div class="panel-flex">
           <div class="panel-header-row">
@@ -4506,16 +4739,10 @@ class MjMusicCard extends HTMLElement {
             </button>
           </div>
           <div class="panel-scroll">
-            ${
-              currentItem
-                ? `<div class="queue-section-label">${escapeHtml(translate("queue.now_playing", language))}</div>${renderQueueItem(currentItem)}`
-                : ""
-            }
-            ${
-              upcomingItems.length > 0
-                ? `<div class="queue-section-label">${escapeHtml(translate("queue.up_next", language))}</div>${upcomingItems.map(renderQueueItem).join("")}`
-                : ""
-            }
+            ${previousSectionHtml}
+            ${nowPlayingSectionHtml}
+            ${upNextSectionHtml}
+            ${loadMoreHtml}
           </div>
         </div>
       `;
@@ -4526,6 +4753,22 @@ class MjMusicCard extends HTMLElement {
       triggerHaptic("selection");
       this._loadQueue(true);
     });
+    slot.querySelector("#queue-previous-toggle")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._queueShowPrevious = !this._queueShowPrevious;
+      this._renderQueueTab(slot, language);
+    });
+    slot.querySelector("#queue-load-more-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._loadMoreQueueItems();
+    });
+
+    if (previousScrollTop > 0) {
+      const nextScrollEl = slot.querySelector(".panel-scroll");
+      if (nextScrollEl) {
+        nextScrollEl.scrollTop = previousScrollTop;
+      }
+    }
   }
 
   getCardSize() {

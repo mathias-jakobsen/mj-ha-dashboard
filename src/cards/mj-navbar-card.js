@@ -36,6 +36,7 @@ import {
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
+import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 
 const TRANSLATIONS = {
   en: {
@@ -1122,6 +1123,10 @@ const NavbarPortalManager = {
   wasMediaPillVisible: false,
   wasMediaFabVisible: false,
   wasGroupDrawerOpen: false,
+  lastRenderedPathname: "",
+  lastLayoutClearanceArgs: null,
+  appearAnimUntil: 0,
+  appearAnimTimer: null,
   swipeAnimTimer: null,
   pausedExpiryTimer: null,
   pausedExpiryTargetAt: 0,
@@ -1182,6 +1187,11 @@ const NavbarPortalManager = {
   },
 
   clearMediaTimers() {
+    if (this.appearAnimTimer !== null) {
+      window.clearTimeout(this.appearAnimTimer);
+      this.appearAnimTimer = null;
+    }
+    this.appearAnimUntil = 0;
     if (this.swipeAnimTimer !== null) {
       window.clearTimeout(this.swipeAnimTimer);
       this.swipeAnimTimer = null;
@@ -1366,14 +1376,14 @@ const NavbarPortalManager = {
       this.listenersInstalled = true;
       const onLocationOrResize = () => {
         this.measurePanelBounds();
-        this.render(true);
+        this.render(false);
       };
       const onThemeEnvironmentChange = () => {
         window.requestAnimationFrame(() => {
           this.lastThemeKey = "";
           if (this.currentHost) {
             this.syncThemeVars(this.currentHost);
-            this.render(true);
+            this.render(false);
           }
         });
       };
@@ -1404,7 +1414,7 @@ const NavbarPortalManager = {
       };
       const onAppForeground = () => {
         if (!document.hidden && this.currentHost) {
-          this.render(true);
+          this.render(false);
         }
       };
       window.addEventListener("location-changed", onLocationOrResize);
@@ -1443,7 +1453,7 @@ const NavbarPortalManager = {
       if (typeof ResizeObserver === "function") {
         this.resizeObserver = new ResizeObserver(() => {
           this.measurePanelBounds();
-          this.render(true);
+          this.render(false);
         });
         this.resizeObserver.observe(panel);
       }
@@ -1475,7 +1485,7 @@ const NavbarPortalManager = {
     this.currentHost = hostElement;
     this.ensurePortal();
     this.syncThemeVars(hostElement);
-    this.render(true);
+    this.render(false);
   },
 
   unregisterHost(hostElement) {
@@ -1518,7 +1528,7 @@ const NavbarPortalManager = {
         }
       }, 140);
     } else {
-      this.render(true);
+      this.render(false);
     }
   },
 
@@ -1582,6 +1592,17 @@ const NavbarPortalManager = {
     const routes = Array.isArray(config.routes) ? config.routes : [];
     const basePath = String(config.base_path || "").replace(/\/+$/, "");
     const pathname = window.location.pathname || "/";
+
+    // Protect an active pop-in animation from being interrupted by unrelated hass ticks on the same route.
+    if (!force && this.appearAnimUntil > Date.now() && pathname === this.lastRenderedPathname) {
+      if (this.lastLayoutClearanceArgs) {
+        for (const activeHost of this.activeHosts) {
+          activeHost._applyLayoutClearance(...this.lastLayoutClearanceArgs);
+        }
+      }
+      this.pendingDeferredRender = true;
+      return;
+    }
 
     // Hide automatically when outside the dashboard (e.g. Settings, Device details, Developer tools).
     const isInsideDashboard = !basePath || pathname === basePath || pathname.startsWith(`${basePath}/`);
@@ -1746,6 +1767,13 @@ const NavbarPortalManager = {
       evaluatedRoutes.map((r) => `${r.url}:${r.selected ? 1 : 0}:${r.hasBadge ? 1 : 0}:${r.label}`).join("|"),
     ].join("#");
 
+    // Update spacer / side padding on all active host views even when portal DOM signature is unchanged.
+    const hasExpandedMediaBar = Boolean(primaryPlayer) && !this.mediaMinimized;
+    this.lastLayoutClearanceArgs = [isDesktop, desktopPosition, mobileMode, hasExpandedMediaBar];
+    for (const activeHost of this.activeHosts) {
+      activeHost._applyLayoutClearance(isDesktop, desktopPosition, mobileMode, hasExpandedMediaBar);
+    }
+
     if (!force && signature === this.lastRenderSignature) {
       this.hadActiveMedia = hasActiveMedia;
       this.wasOnMediaRoute = isMediaRoute;
@@ -1754,12 +1782,7 @@ const NavbarPortalManager = {
       return;
     }
     this.lastRenderSignature = signature;
-
-    // Update spacer / side padding on all active host views so content never collides with the bar or mini-player.
-    const hasExpandedMediaBar = Boolean(primaryPlayer) && !this.mediaMinimized;
-    for (const activeHost of this.activeHosts) {
-      activeHost._applyLayoutClearance(isDesktop, desktopPosition, mobileMode, hasExpandedMediaBar);
-    }
+    this.lastRenderedPathname = pathname;
 
     const modeClass = isDesktop
       ? desktopPosition === "bottom"
@@ -1841,7 +1864,26 @@ const NavbarPortalManager = {
 
     if (primaryPlayer) {
       this.clearExitLayer(".pill-exit-out, .fab-exit-out");
+      if (shouldAnimateAppear) {
+        this.appearAnimUntil = Date.now() + 350;
+        if (this.appearAnimTimer !== null) {
+          window.clearTimeout(this.appearAnimTimer);
+        }
+        this.appearAnimTimer = window.setTimeout(() => {
+          this.appearAnimTimer = null;
+          this.appearAnimUntil = 0;
+          if (this.pendingDeferredRender && !this.isDraggingVolume && !this.isSwipingMedia) {
+            this.pendingDeferredRender = false;
+            this.render(false);
+          }
+        }, 360);
+      }
     } else {
+      this.appearAnimUntil = 0;
+      if (this.appearAnimTimer !== null) {
+        window.clearTimeout(this.appearAnimTimer);
+        this.appearAnimTimer = null;
+      }
       if (shouldAnimatePillExit) {
         const existingPillEl = this.shadowRoot.getElementById("media-pill");
         if (existingPillEl) {
@@ -2433,7 +2475,7 @@ const NavbarPortalManager = {
           animation: mjPillExpandIn 250ms cubic-bezier(0.18, 0.9, 0.25, 1);
         }
         .media-pill.pill-appear-in {
-          animation: mjPillAppearIn 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
+          animation: mjPillAppearIn 340ms cubic-bezier(0.22, 1, 0.36, 1);
         }
         .media-pill.pill-exit-out {
           pointer-events: none;
@@ -2461,7 +2503,7 @@ const NavbarPortalManager = {
           to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
         }
         @keyframes mjPillAppearIn {
-          from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.95); }
+          from { opacity: 0; transform: translate3d(0, 30px, 0) scale(0.94); }
           to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
         }
         @keyframes mjPillExitOut {
@@ -3142,14 +3184,9 @@ const NavbarPortalManager = {
             this.groupOpen = false;
             this.render(true);
           }
-          const dispatchTarget = host.isConnected ? host : document.querySelector("home-assistant");
-          dispatchTarget?.dispatchEvent(
-            new CustomEvent("hass-more-info", {
-              detail: { entityId: primaryPlayer.entityId },
-              bubbles: true,
-              composed: true,
-            })
-          );
+          openMediaPlayerPopup(host, hass, primaryPlayer.entityId, {
+            language: config.language,
+          });
         };
 
         const cycleActivePlayer = (step) => {

@@ -9,6 +9,7 @@
  */
 
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
+import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import { openTopLayerDropdownMenu } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -774,13 +775,9 @@ class MjMediaPlayerCard extends HTMLElement {
   }
 
   _openMoreInfo() {
-    this.dispatchEvent(
-      new CustomEvent("hass-more-info", {
-        detail: { entityId: this._config.entity },
-        bubbles: true,
-        composed: true,
-      })
-    );
+    openMediaPlayerPopup(this, this._hass, this._config.entity, {
+      language: this._config.language,
+    });
   }
 
   _render(precomputedSnap = null) {

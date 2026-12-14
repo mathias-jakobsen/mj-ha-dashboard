@@ -4,6 +4,18 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc26] - 2026-12-14
+
+### Added
+- **Native-style media player popup:** Added a cohesive first-party media player popup built on Home Assistant's native adaptive dialog and bottom sheet. Tapping any media player across rooms, Media view, Active media popup, Music card, Quick launcher, or the floating mini player now opens live controls with artwork, seekable timeline, capability-aware transport buttons, native-matched volume slider (including automatic TV-passthrough soundbar volume), top-layer source and sound mode pickers, inline multi-room speaker grouping with per-speaker volume and queue transfer, a quick jump to the Media view for Music Assistant speakers, and a subtle header button to open Home Assistant's standard entity details when needed.
+
+### Improved
+- **Music card full queue view:** Removed the 20-track cutoff in the Queue tab so all tracks in the playback queue load automatically via pagination (with a Load more control for very large queues), added a collapsible Previously played section above Now playing, and highlighted the active track row while preserving scroll position.
+
+### Fixed
+- **Music card queue item spacing:** Wrapped queue sections in the standard list container so every track row has consistent vertical spacing matching Search and Library list views.
+- **Mini player pop-in animation:** Stopped redundant forced portal rebuilds when switching views from Media to another page and protected active enter animations from mid-flight state updates so the floating mini player smoothly slides and fades in every time.
+
 ## [v1.0.0-rc25] - 2026-12-14
 
 ### Fixed

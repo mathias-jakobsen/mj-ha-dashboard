@@ -14,6 +14,7 @@
  * - Native getConfigForm(), getStubConfig(), getGridOptions(), and en / da i18n.
  */
 
+import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
   ATTENTION_SEEN_EVENT_NAME,
   buildWeatherAlertFingerprint,
@@ -455,6 +456,12 @@ function isTimestampWithinMinutes(rawState, windowMinutes) {
 
 function openMoreInfo(hostElement, entityId) {
   if (!entityId) {
+    return;
+  }
+  if (entityId.startsWith("media_player.")) {
+    openMediaPlayerPopup(hostElement, hostElement._hass, entityId, {
+      language: hostElement._config?.language,
+    });
     return;
   }
   hostElement.dispatchEvent(

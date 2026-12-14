@@ -1,0 +1,2628 @@
+/**
+ * First-party native-style Media Player popup dialog built on Home Assistant's
+ * `<ha-adaptive-dialog>` (native `<ha-dialog>` on desktop, native draggable
+ * `<ha-bottom-sheet>` on mobile) with zero third-party dependencies.
+ *
+ * Visual & functional cohesion with `custom:mj-media-player-card` and `custom:mj-music-card`:
+ * - Native header with subtle button to open standard Home Assistant More Info when needed,
+ *   plus quick jump to the Media view for Music Assistant speakers.
+ * - Adaptive hero (calm power-on state when off, rich artwork + live seekable timeline when active).
+ * - Capability-aware transport controls (shuffle, previous, play/pause/stop, next, repeat, power).
+ * - Native-matched axis-locked volume slider with automatic same-area TV-passthrough soundbar control.
+ * - Top-layer Source and Sound mode dropdown pickers (renders cleanly above ha-adaptive-dialog).
+ * - Inline multi-room speaker grouping with per-speaker volume sliders and Music Assistant queue transfer.
+ */
+
+import { clearPlayerActivityHistory } from "../../strategy/helpers/media_activity.js";
+import { resolveTvAppPresentation } from "../../strategy/helpers/tv_apps.js";
+import {
+  THEME_CSS_VARS,
+  escapeHtml,
+  getDeviceHierarchy,
+  openTopLayerDropdownMenu,
+  resolveCardLanguage,
+  triggerHaptic,
+} from "./ui_helpers.js";
+
+const FEATURE_PAUSE = 1;
+const FEATURE_SEEK = 2;
+const FEATURE_VOLUME_SET = 4;
+const FEATURE_VOLUME_MUTE = 8;
+const FEATURE_PREVIOUS_TRACK = 16;
+const FEATURE_NEXT_TRACK = 32;
+const FEATURE_TURN_ON = 128;
+const FEATURE_TURN_OFF = 256;
+const FEATURE_VOLUME_STEP = 1024;
+const FEATURE_SELECT_SOURCE = 2048;
+const FEATURE_STOP = 4096;
+const FEATURE_PLAY = 16384;
+const FEATURE_SHUFFLE_SET = 32768;
+const FEATURE_SELECT_SOUND_MODE = 65536;
+const FEATURE_REPEAT_SET = 262144;
+const FEATURE_GROUPING = 524288;
+
+const TV_PASSTHROUGH_PATTERN =
+  /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
+
+const SELECTED_MUSIC_PLAYER_STORAGE_KEY = "mj_music_card_selected_player";
+const FAILED_ARTWORK_URLS = new Set();
+
+const TRANSLATIONS = {
+  en: {
+    "state.off": "Off",
+    "state.standby": "Standby",
+    "state.idle": "Idle",
+    "state.on": "On",
+    "state.playing": "Playing",
+    "state.paused": "Paused",
+    "state.buffering": "Buffering...",
+    "state.unavailable": "Unavailable",
+    "state.unknown": "Unknown",
+    "action.close": "Close",
+    "action.entity_details": "Entity details",
+    "action.open_media_view": "Open Media view",
+    "action.turn_on": "Turn on",
+    "action.turn_off": "Turn off",
+    "action.play": "Play",
+    "action.pause": "Pause",
+    "action.stop": "Stop",
+    "action.previous": "Previous track",
+    "action.next": "Next track",
+    "action.shuffle": "Shuffle",
+    "action.repeat": "Repeat",
+    "action.mute": "Mute",
+    "action.unmute": "Unmute",
+    "action.volume": "Volume",
+    "action.volume_down": "Volume down",
+    "action.volume_up": "Volume up",
+    "action.seek": "Playback position",
+    "action.source": "Source",
+    "action.sound_mode": "Sound mode",
+    "action.select_source": "Select source",
+    "action.select_sound_mode": "Select sound mode",
+    "volume.controlling": "Volume · {name}",
+    "group.title": "Speaker group",
+    "group.main": "Main",
+    "group.move_here": "Move here",
+    "group.speakers_count": "{count} speakers",
+    "group.update_error": "Could not update speaker group for {name}.",
+    "group.transfer_ok": "Moved playback to {name}.",
+    "group.transfer_error": "Could not move playback to {name}.",
+  },
+  da: {
+    "state.off": "Slukket",
+    "state.standby": "Standby",
+    "state.idle": "Inaktiv",
+    "state.on": "Tændt",
+    "state.playing": "Afspiller",
+    "state.paused": "Sat på pause",
+    "state.buffering": "Indlæser...",
+    "state.unavailable": "Utilgængelig",
+    "state.unknown": "Ukendt",
+    "action.close": "Luk",
+    "action.entity_details": "Entitetsdetaljer",
+    "action.open_media_view": "Åbn Medie-visning",
+    "action.turn_on": "Tænd",
+    "action.turn_off": "Sluk",
+    "action.play": "Afspil",
+    "action.pause": "Pause",
+    "action.stop": "Stop",
+    "action.previous": "Forrige nummer",
+    "action.next": "Næste nummer",
+    "action.shuffle": "Bland",
+    "action.repeat": "Gentag",
+    "action.mute": "Slå lyd fra",
+    "action.unmute": "Slå lyd til",
+    "action.volume": "Lydstyrke",
+    "action.volume_down": "Skru ned",
+    "action.volume_up": "Skru op",
+    "action.seek": "Afspilningsposition",
+    "action.source": "Kilde",
+    "action.sound_mode": "Lydtilstand",
+    "action.select_source": "Vælg kilde",
+    "action.select_sound_mode": "Vælg lydtilstand",
+    "volume.controlling": "Lydstyrke · {name}",
+    "group.title": "Højttalergruppe",
+    "group.main": "Hoved",
+    "group.move_here": "Flyt hertil",
+    "group.speakers_count": "{count} højttalere",
+    "group.update_error": "Kunne ikke opdatere højttalergruppe for {name}.",
+    "group.transfer_ok": "Flyttede afspilning til {name}.",
+    "group.transfer_error": "Kunne ikke flytte afspilning til {name}.",
+  },
+};
+
+function translate(translationKey, language = "en", parameters = {}) {
+  const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
+  let resolved = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
+  for (const [paramKey, paramValue] of Object.entries(parameters)) {
+    resolved = resolved.replace(new RegExp(`\\{${paramKey}\\}`, "g"), String(paramValue));
+  }
+  return resolved;
+}
+
+function formatDuration(totalSeconds) {
+  if (!Number.isFinite(totalSeconds) || totalSeconds < 0) {
+    return "0:00";
+  }
+  const rounded = Math.floor(totalSeconds);
+  const hours = Math.floor(rounded / 3600);
+  const minutes = Math.floor((rounded % 3600) / 60);
+  const seconds = rounded % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  }
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+function normalizeComparableText(rawText) {
+  return String(rawText ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9æøå]+/g, "");
+}
+
+function cleanSpeakerName(rawName) {
+  return String(rawName || "")
+    .replace(/\s*\(Music Assistant\)\s*$/i, "")
+    .replace(/\s+Music Assistant\s*$/i, "")
+    .trim();
+}
+
+function resolveEntityAreaId(hass, entityId) {
+  const entityEntry = hass?.entities?.[entityId];
+  if (entityEntry?.area_id) {
+    return entityEntry.area_id;
+  }
+  const deviceChain = getDeviceHierarchy(hass, entityEntry?.device_id);
+  return deviceChain.find((deviceEntry) => deviceEntry.area_id)?.area_id || null;
+}
+
+function resolvePlayerIcon(stateObject, entityEntry, isActive) {
+  const attributes = stateObject?.attributes || {};
+  if (attributes.icon) {
+    return attributes.icon;
+  }
+  const deviceClass = String(attributes.device_class || "").toLowerCase();
+  if (deviceClass === "tv") {
+    return isActive ? "mdi:television" : "mdi:television-off";
+  }
+  if (deviceClass === "receiver") {
+    return "mdi:audio-video";
+  }
+  if (entityEntry?.platform === "cast") {
+    return isActive ? "mdi:cast-connected" : "mdi:cast";
+  }
+  return isActive ? "mdi:speaker" : "mdi:speaker-off";
+}
+
+function findSameAreaPassthroughVolumeTarget(hass, tvEntityId) {
+  const tvAreaId = resolveEntityAreaId(hass, tvEntityId);
+  if (!tvAreaId || !hass?.states) {
+    return null;
+  }
+  for (const [candidateId, candidateState] of Object.entries(hass.states)) {
+    if (!candidateId.startsWith("media_player.") || candidateId === tvEntityId || !candidateState) {
+      continue;
+    }
+    const candidateAttrs = candidateState.attributes || {};
+    if (candidateAttrs.device_class === "tv") {
+      continue;
+    }
+    if (resolveEntityAreaId(hass, candidateId) !== tvAreaId) {
+      continue;
+    }
+    const features = Number(candidateAttrs.supported_features || 0);
+    if ((features & FEATURE_VOLUME_SET) === 0) {
+      continue;
+    }
+    const sourceText = String(candidateAttrs.source || "").trim();
+    const titleText = String(candidateAttrs.media_title || candidateAttrs.app_name || "").trim();
+    if (
+      (sourceText && TV_PASSTHROUGH_PATTERN.test(sourceText)) ||
+      (titleText && TV_PASSTHROUGH_PATTERN.test(titleText))
+    ) {
+      return candidateId;
+    }
+  }
+  return null;
+}
+
+function discoverGroupablePeers(hass, targetPlatform) {
+  if (!hass?.states || !targetPlatform) {
+    return [];
+  }
+  const entities = hass.entities || {};
+  const peers = [];
+  for (const [candidateId, stateObject] of Object.entries(hass.states)) {
+    if (!candidateId.startsWith("media_player.") || !stateObject) {
+      continue;
+    }
+    if (stateObject.state === "unavailable") {
+      continue;
+    }
+    const entityEntry = entities[candidateId];
+    if (
+      entityEntry &&
+      (entityEntry.hidden === true ||
+        entityEntry.hidden_by != null ||
+        entityEntry.disabled_by != null)
+    ) {
+      continue;
+    }
+    const deviceChain = getDeviceHierarchy(hass, entityEntry?.device_id);
+    if (deviceChain.some((deviceEntry) => deviceEntry.disabled_by != null)) {
+      continue;
+    }
+    if (entityEntry?.platform !== targetPlatform) {
+      continue;
+    }
+    const attributes = stateObject.attributes || {};
+    const features = Number(attributes.supported_features || 0);
+    if ((features & FEATURE_GROUPING) === 0) {
+      continue;
+    }
+    const rawVolume = typeof attributes.volume_level === "number" ? attributes.volume_level : null;
+    const rawName = attributes.friendly_name || candidateId;
+    peers.push({
+      entityId: candidateId,
+      friendlyName: targetPlatform === "music_assistant" ? cleanSpeakerName(rawName) || rawName : rawName,
+      supportsVolume: (features & FEATURE_VOLUME_SET) !== 0,
+      volumePercent:
+        rawVolume !== null ? Math.round(Math.max(0, Math.min(1, rawVolume)) * 100) : 50,
+      isMuted: attributes.is_volume_muted === true,
+      state: stateObject.state,
+    });
+  }
+  return peers.sort((peerA, peerB) => peerA.friendlyName.localeCompare(peerB.friendlyName));
+}
+
+function detectNativeDialogTag() {
+  if (customElements.get("ha-adaptive-dialog")) {
+    return "ha-adaptive-dialog";
+  }
+  if (customElements.get("ha-dialog")) {
+    return "ha-dialog";
+  }
+  return null;
+}
+
+function resolveDashboardMediaRoute() {
+  const pathname = (window.location.pathname || "/").replace(/\/+$/, "");
+  if (pathname.endsWith("/media")) {
+    return null;
+  }
+  const segments = pathname.split("/").filter(Boolean);
+  if (segments.length === 0) {
+    return null;
+  }
+  return `/${segments[0]}/media`;
+}
+
+function bindAxisLockedSlider(trackElement, options = {}) {
+  if (!trackElement) {
+    return;
+  }
+  const min = Number(options.min ?? 0);
+  const max = Number(options.max ?? 100);
+  const disabled = Boolean(options.disabled);
+  const isSeekSlider = Boolean(options.isSeekSlider);
+  let interactionMode = "idle";
+  let activePointerId = null;
+  let startX = 0;
+  let startY = 0;
+
+  const valueFromClientX = (clientX) => {
+    const rect = trackElement.getBoundingClientRect();
+    if (rect.width <= 0) {
+      return min;
+    }
+    const ratio = isSeekSlider
+      ? Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+      : Math.max(0, Math.min(1, (clientX - (rect.left + 9)) / Math.max(1, rect.width - 18)));
+    return Math.round(min + ratio * (max - min));
+  };
+
+  const applyVisual = (rawValue) => {
+    const clamped = Math.max(min, Math.min(max, Number(rawValue)));
+    const ratio = max > min ? (clamped - min) / (max - min) : 0;
+    const percent = ratio * 100;
+    trackElement.style.setProperty("--slider-pct", `${percent.toFixed(1)}%`);
+    trackElement.style.setProperty("--slider-ratio", ratio.toFixed(4));
+    trackElement.setAttribute("aria-valuenow", String(clamped));
+    trackElement.setAttribute("data-value", String(clamped));
+    return clamped;
+  };
+
+  trackElement.addEventListener("pointerdown", (pointerEvent) => {
+    if (disabled || pointerEvent.button > 0) {
+      return;
+    }
+    pointerEvent.stopPropagation();
+    activePointerId = pointerEvent.pointerId;
+    startX = pointerEvent.clientX;
+    startY = pointerEvent.clientY;
+    if (pointerEvent.pointerType === "mouse") {
+      interactionMode = "dragging";
+      trackElement.classList.add("dragging");
+      try {
+        trackElement.setPointerCapture(pointerEvent.pointerId);
+      } catch {
+        // Ignore capture failures.
+      }
+      options.onDragStart?.();
+      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+      options.onInput?.(nextValue);
+    } else {
+      interactionMode = "pending";
+    }
+  });
+
+  trackElement.addEventListener("pointermove", (pointerEvent) => {
+    if (
+      pointerEvent.pointerId !== activePointerId ||
+      interactionMode === "idle" ||
+      interactionMode === "cancelled"
+    ) {
+      return;
+    }
+    const deltaX = pointerEvent.clientX - startX;
+    const deltaY = pointerEvent.clientY - startY;
+    if (interactionMode === "pending") {
+      if (Math.abs(deltaY) >= 8 && Math.abs(deltaY) > Math.abs(deltaX)) {
+        interactionMode = "cancelled";
+        return;
+      }
+      if (Math.abs(deltaX) >= 8 && Math.abs(deltaX) >= Math.abs(deltaY)) {
+        interactionMode = "dragging";
+        trackElement.classList.add("dragging");
+        try {
+          trackElement.setPointerCapture(pointerEvent.pointerId);
+        } catch {
+          // Ignore capture failures.
+        }
+        options.onDragStart?.();
+      } else {
+        return;
+      }
+    }
+    if (interactionMode === "dragging") {
+      pointerEvent.stopPropagation();
+      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+      options.onInput?.(nextValue);
+    }
+  });
+
+  const endInteraction = (pointerEvent, isCancelled) => {
+    if (pointerEvent.pointerId !== activePointerId) {
+      return;
+    }
+    const previousMode = interactionMode;
+    interactionMode = "idle";
+    activePointerId = null;
+    trackElement.classList.remove("dragging");
+    if (previousMode === "dragging") {
+      if (!isCancelled) {
+        const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+        options.onCommit?.(nextValue);
+      }
+      options.onDragEnd?.();
+    } else if (previousMode === "pending" && !isCancelled) {
+      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+      options.onInput?.(nextValue);
+      options.onCommit?.(nextValue);
+    }
+  };
+
+  trackElement.addEventListener("pointerup", (pointerEvent) => endInteraction(pointerEvent, false));
+  trackElement.addEventListener("pointercancel", (pointerEvent) =>
+    endInteraction(pointerEvent, true)
+  );
+  trackElement.addEventListener("lostpointercapture", (pointerEvent) => {
+    if (interactionMode === "dragging" && pointerEvent.pointerId === activePointerId) {
+      endInteraction(pointerEvent, true);
+    }
+  });
+  trackElement.addEventListener("click", (clickEvent) => clickEvent.stopPropagation());
+  trackElement.addEventListener("keydown", (keyEvent) => {
+    if (disabled) {
+      return;
+    }
+    const current = Number(trackElement.getAttribute("data-value") ?? min);
+    const step = Math.max(1, Math.round((max - min) / 20));
+    if (keyEvent.key === "ArrowRight" || keyEvent.key === "ArrowUp") {
+      keyEvent.preventDefault();
+      const next = applyVisual(current + step);
+      options.onInput?.(next);
+      options.onCommit?.(next);
+    } else if (keyEvent.key === "ArrowLeft" || keyEvent.key === "ArrowDown") {
+      keyEvent.preventDefault();
+      const next = applyVisual(current - step);
+      options.onInput?.(next);
+      options.onCommit?.(next);
+    }
+  });
+}
+
+class MjMediaPlayerDialogElement extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._entityId = "";
+    this._hass = null;
+    this._originHost = null;
+    this._options = {};
+    this._isOpen = false;
+    this._openToken = 0;
+    this._activeDialogEl = null;
+    this._fallbackPortal = null;
+    this._contentContainer = null;
+    this._lastRenderSignature = "";
+    this._isDraggingSlider = false;
+    this._hasPendingRender = false;
+    this._closeActiveDropdown = null;
+    this._volumeCommitTimer = null;
+    this._peerVolumeTimers = new Map();
+    this._pendingGroupPeers = new Map();
+    this._progressInterval = null;
+    this._activeProgressMeta = null;
+    this._stateUnsubscribe = null;
+    this._hassPollTimer = null;
+    this._previousBodyOverflow = "";
+
+    this._boundLocationClose = () => {
+      if (this._isOpen) {
+        this.close();
+      }
+    };
+    this._boundKeyDown = (keyEvent) => {
+      if (this._isOpen && !this._activeDialogEl && keyEvent.key === "Escape") {
+        keyEvent.preventDefault();
+        this.close();
+      }
+    };
+
+    this._renderHostBase();
+  }
+
+  _renderHostBase() {
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          position: fixed;
+          inset: 0;
+          pointer-events: none;
+          z-index: 8;
+          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+        }
+        ha-adaptive-dialog,
+        ha-dialog {
+          pointer-events: auto;
+          --ha-dialog-max-width: 460px;
+          --dialog-content-padding: 6px 16px max(26px, calc(18px + env(safe-area-inset-bottom, 0px)));
+        }
+        .dialog-header-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
+          padding-right: 8px;
+        }
+        .header-icon-btn {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          --mdc-icon-size: 21px;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 120ms ease, color 120ms ease;
+        }
+        .header-icon-btn:hover {
+          background: rgba(127, 127, 127, 0.14);
+          color: var(--primary-text-color);
+        }
+        .mp-popup-body {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+          padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+          color: var(--primary-text-color);
+        }
+        .mp-hero {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          text-align: center;
+          gap: 12px;
+          padding: 18px 16px 16px;
+          border-radius: 18px;
+          background: linear-gradient(
+            180deg,
+            rgba(76, 175, 80, 0.14) 0%,
+            rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.04) 100%
+          );
+          border: 1px solid rgba(76, 175, 80, 0.24);
+        }
+        .mp-hero.is-idle {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
+          border-color: var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
+          padding: 24px 16px;
+        }
+        .mp-hero-power {
+          position: absolute;
+          top: 10px;
+          right: 10px;
+        }
+        .mp-art {
+          width: 144px;
+          height: 144px;
+          border-radius: 18px;
+          object-fit: cover;
+          box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+          background: rgba(76, 175, 80, 0.16);
+        }
+        .mp-art-fallback {
+          width: 112px;
+          height: 112px;
+          border-radius: 22px;
+          background: rgba(76, 175, 80, 0.18);
+          color: var(--green-color, #4caf50);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          --mdc-icon-size: 46px;
+        }
+        .mp-hero.is-idle .mp-art-fallback {
+          width: 72px;
+          height: 72px;
+          border-radius: 50%;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 32px;
+        }
+        .mp-meta {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 4px;
+          min-width: 0;
+          width: 100%;
+        }
+        .mp-title {
+          font-size: 17px;
+          font-weight: 600;
+          line-height: 1.28;
+          color: var(--primary-text-color);
+          max-width: 100%;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+          word-break: break-word;
+        }
+        .mp-subtitle {
+          font-size: 13px;
+          line-height: 1.3;
+          color: var(--secondary-text-color);
+          max-width: 100%;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .mp-pills {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-wrap: wrap;
+          gap: 6px;
+          margin-top: 2px;
+        }
+        .mp-status-pill {
+          font-size: 11px;
+          font-weight: 600;
+          padding: 2px 9px;
+          border-radius: 999px;
+          background: rgba(76, 175, 80, 0.18);
+          color: var(--green-color, #4caf50);
+        }
+        .mp-hero.is-idle .mp-status-pill {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
+          color: var(--secondary-text-color);
+        }
+        .mp-group-pill {
+          font-size: 11px;
+          font-weight: 600;
+          padding: 2px 9px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
+          color: var(--primary-text-color);
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          --mdc-icon-size: 13px;
+        }
+        .mp-power-cta {
+          appearance: none;
+          border: none;
+          height: 44px;
+          padding: 0 22px;
+          border-radius: 999px;
+          background: var(--green-color, #4caf50);
+          color: #ffffff;
+          font-family: inherit;
+          font-size: 14px;
+          font-weight: 600;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          cursor: pointer;
+          --mdc-icon-size: 20px;
+          -webkit-tap-highlight-color: transparent;
+          transition: filter 120ms ease, transform 90ms ease;
+        }
+        .mp-power-cta:hover {
+          filter: brightness(1.08);
+        }
+        .mp-power-cta:active {
+          transform: scale(0.96);
+        }
+        .mp-seek-wrap {
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          margin-top: 2px;
+        }
+        .mp-seek-track {
+          position: relative;
+          width: 100%;
+          height: 22px;
+          display: flex;
+          align-items: center;
+          cursor: pointer;
+          touch-action: pan-y;
+          user-select: none;
+          -webkit-user-select: none;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .mp-seek-track.is-readonly {
+          cursor: default;
+        }
+        .mp-seek-rail {
+          position: relative;
+          width: 100%;
+          height: 5px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.2);
+          overflow: visible;
+        }
+        .mp-seek-fill {
+          position: relative;
+          height: 100%;
+          width: var(--slider-pct, 0%);
+          border-radius: 999px;
+          background: var(--green-color, #4caf50);
+        }
+        .mp-seek-knob {
+          position: absolute;
+          top: 50%;
+          right: -6px;
+          width: 12px;
+          height: 12px;
+          border-radius: 50%;
+          background: var(--green-color, #4caf50);
+          border: 2px solid #ffffff;
+          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+          transform: translateY(-50%);
+          transition: transform 110ms ease;
+        }
+        .mp-seek-track.dragging .mp-seek-knob {
+          transform: translateY(-50%) scale(1.25);
+        }
+        .mp-seek-times {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          font-size: 11px;
+          font-weight: 500;
+          color: var(--secondary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        .mp-transport {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 10px;
+          width: 100%;
+          padding-top: 2px;
+        }
+        .mp-icon-btn {
+          appearance: none;
+          border: none;
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
+          color: var(--primary-text-color);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          --mdc-icon-size: 20px;
+          flex-shrink: 0;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 140ms ease, color 140ms ease, transform 90ms ease;
+        }
+        .mp-icon-btn:hover {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.18);
+        }
+        .mp-icon-btn:active {
+          transform: scale(0.93);
+        }
+        .mp-icon-btn.is-subtle {
+          width: 34px;
+          height: 34px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 18px;
+        }
+        .mp-icon-btn.is-active-toggle {
+          background: rgba(76, 175, 80, 0.2);
+          color: var(--green-color, #4caf50);
+        }
+        .mp-icon-btn.is-primary {
+          width: 52px;
+          height: 52px;
+          background: var(--green-color, #4caf50);
+          color: #ffffff;
+          --mdc-icon-size: 26px;
+          box-shadow: 0 4px 14px rgba(76, 175, 80, 0.34);
+        }
+        .mp-icon-btn.is-primary:hover {
+          filter: brightness(1.06);
+          background: var(--green-color, #4caf50);
+        }
+        .mp-icon-btn.is-muted,
+        .mp-step-btn.is-muted {
+          background: rgba(244, 67, 54, 0.18);
+          color: var(--error-color, #ef5350);
+        }
+        .mp-section {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          padding: 12px 14px;
+          border-radius: 16px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+        }
+        .mp-section-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--secondary-text-color);
+        }
+        .mp-section-title {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          --mdc-icon-size: 16px;
+        }
+        .mp-vol-row {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+        .mp-vol-static {
+          width: 34px;
+          height: 34px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 20px;
+          flex-shrink: 0;
+        }
+        .mj-slider-track {
+          position: relative;
+          flex: 1;
+          width: 100%;
+          height: 38px;
+          border-radius: 11px;
+          display: flex;
+          align-items: center;
+          cursor: pointer;
+          touch-action: pan-y;
+          user-select: none;
+          -webkit-user-select: none;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .mj-slider-track.is-compact {
+          height: 32px;
+          border-radius: 9px;
+        }
+        .mj-slider-rail {
+          position: relative;
+          width: 100%;
+          height: 100%;
+          border-radius: inherit;
+          background: rgba(76, 175, 80, 0.2);
+          overflow: hidden;
+          pointer-events: none;
+        }
+        .mj-slider-fill {
+          position: relative;
+          height: 100%;
+          width: calc(18px + (100% - 18px) * var(--slider-ratio, 0));
+          background: var(--green-color, #4caf50);
+          border-radius: 0 8px 8px 0;
+        }
+        .mj-slider-thumb {
+          position: absolute;
+          top: 50%;
+          right: 7px;
+          width: 4px;
+          height: 50%;
+          max-height: 18px;
+          border-radius: 999px;
+          transform: translateY(-50%);
+          background: #ffffff;
+          pointer-events: none;
+          transition: height 110ms ease, transform 110ms ease;
+        }
+        .mj-slider-track.dragging .mj-slider-thumb {
+          height: 60%;
+          transform: translateY(-50%) scaleX(1.15);
+        }
+        .mp-vol-pct {
+          font-size: 12.5px;
+          font-weight: 600;
+          color: var(--secondary-text-color);
+          font-variant-numeric: tabular-nums;
+          min-width: 36px;
+          text-align: right;
+          flex-shrink: 0;
+        }
+        .mp-step-row {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+          gap: 8px;
+        }
+        .mp-step-btn {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
+          color: var(--primary-text-color);
+          height: 38px;
+          border-radius: 10px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          --mdc-icon-size: 20px;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 140ms ease, transform 90ms ease;
+        }
+        .mp-step-btn:hover {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.14);
+        }
+        .mp-step-btn:active {
+          transform: scale(0.95);
+        }
+        .mp-pickers-row {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+          gap: 8px;
+        }
+        .mp-picker-btn {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
+          color: var(--primary-text-color);
+          min-height: 44px;
+          padding: 6px 12px;
+          border-radius: 13px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          cursor: pointer;
+          font-family: inherit;
+          text-align: left;
+          min-width: 0;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 140ms ease, border-color 140ms ease;
+        }
+        .mp-picker-btn:hover {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.11);
+        }
+        .mp-picker-btn.is-open {
+          border-color: rgba(76, 175, 80, 0.5);
+          background: rgba(76, 175, 80, 0.12);
+        }
+        .mp-picker-main {
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          min-width: 0;
+          flex: 1;
+        }
+        .mp-picker-icon {
+          --mdc-icon-size: 18px;
+          color: var(--green-color, #4caf50);
+          flex-shrink: 0;
+        }
+        .mp-picker-text {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+        }
+        .mp-picker-label {
+          font-size: 10.5px;
+          font-weight: 600;
+          color: var(--secondary-text-color);
+          line-height: 1.15;
+        }
+        .mp-picker-value {
+          font-size: 13px;
+          font-weight: 500;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          line-height: 1.25;
+        }
+        .mp-picker-chevron {
+          --mdc-icon-size: 18px;
+          color: var(--secondary-text-color);
+          flex-shrink: 0;
+          transition: transform 160ms ease;
+        }
+        .mp-picker-btn.is-open .mp-picker-chevron {
+          transform: rotate(180deg);
+        }
+        .mp-group-list {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .mp-peer-row {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          padding: 9px 10px;
+          border-radius: 12px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
+          border: 1px solid transparent;
+        }
+        .mp-peer-row.is-member {
+          border-color: rgba(76, 175, 80, 0.28);
+          background: rgba(76, 175, 80, 0.08);
+        }
+        .mp-peer-top {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .mp-peer-toggle {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--primary-text-color);
+          font-family: inherit;
+          font-size: 13.5px;
+          font-weight: 500;
+          display: inline-flex;
+          align-items: center;
+          gap: 10px;
+          padding: 0;
+          min-width: 0;
+          flex: 1;
+          text-align: left;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .mp-peer-toggle:disabled {
+          cursor: default;
+        }
+        .mp-peer-check {
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.14);
+          color: var(--secondary-text-color);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          --mdc-icon-size: 15px;
+        }
+        .mp-peer-check.checked {
+          background: var(--green-color, #4caf50);
+          color: #ffffff;
+        }
+        .mp-peer-name {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .mp-leader-tag {
+          font-size: 10.5px;
+          font-weight: 600;
+          padding: 2px 7px;
+          border-radius: 999px;
+          background: rgba(76, 175, 80, 0.2);
+          color: var(--green-color, #4caf50);
+          flex-shrink: 0;
+        }
+        .mp-transfer-btn {
+          appearance: none;
+          border: 1px solid rgba(76, 175, 80, 0.35);
+          background: rgba(76, 175, 80, 0.12);
+          color: var(--green-color, #4caf50);
+          font-family: inherit;
+          font-size: 11px;
+          font-weight: 600;
+          padding: 5px 9px;
+          border-radius: 999px;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          cursor: pointer;
+          flex-shrink: 0;
+          --mdc-icon-size: 14px;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .mp-transfer-btn:hover {
+          background: rgba(76, 175, 80, 0.22);
+        }
+        .mp-peer-vol {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding-left: 34px;
+        }
+        .mp-spin-sm {
+          width: 13px;
+          height: 13px;
+          border-radius: 50%;
+          border: 2px solid rgba(76, 175, 80, 0.3);
+          border-top-color: var(--green-color, #4caf50);
+          animation: mpSpin 700ms linear infinite;
+          box-sizing: border-box;
+        }
+        @keyframes mpSpin {
+          to {
+            transform: rotate(360deg);
+          }
+        }
+      </style>
+      <div id="dialog-mount"></div>
+    `;
+  }
+
+  _syncThemeVars(referenceHost) {
+    try {
+      const hostComputed = referenceHost ? window.getComputedStyle(referenceHost) : null;
+      const haRoot = document.querySelector("home-assistant");
+      const haComputed = haRoot ? window.getComputedStyle(haRoot) : null;
+      const rootComputed = document.documentElement
+        ? window.getComputedStyle(document.documentElement)
+        : null;
+      for (const cssVar of THEME_CSS_VARS) {
+        const value =
+          hostComputed?.getPropertyValue(cssVar)?.trim() ||
+          haComputed?.getPropertyValue(cssVar)?.trim() ||
+          rootComputed?.getPropertyValue(cssVar)?.trim() ||
+          "";
+        if (value) {
+          this.style.setProperty(cssVar, value);
+        } else {
+          this.style.removeProperty(cssVar);
+        }
+      }
+    } catch {
+      // Ignore computed style errors.
+    }
+  }
+
+  _getLiveHass() {
+    const liveHass = document.querySelector("home-assistant")?.hass;
+    if (liveHass) {
+      this._hass = liveHass;
+    }
+    return this._hass;
+  }
+
+  open(hostElement, hass, entityId, options = {}) {
+    if (!entityId) {
+      return;
+    }
+    this._teardownDialogOnly();
+    this._originHost = hostElement || null;
+    this._hass = hass || document.querySelector("home-assistant")?.hass || null;
+    this._entityId = entityId;
+    this._options = options || {};
+    this._isOpen = true;
+    this._lastRenderSignature = "";
+    this._pendingGroupPeers.clear();
+    const token = ++this._openToken;
+
+    this._syncThemeVars(hostElement);
+
+    if (!this._contentContainer) {
+      this._contentContainer = document.createElement("div");
+      this._contentContainer.className = "mp-popup-body";
+    }
+
+    const snap = this._collectSnapshot();
+    this._renderBody(snap, true);
+
+    const nativeTag = detectNativeDialogTag();
+    if (nativeTag) {
+      this._mountNativeDialog(nativeTag, token, snap);
+    } else {
+      this._openFallbackDialog(snap);
+    }
+
+    window.addEventListener("location-changed", this._boundLocationClose);
+    window.addEventListener("keydown", this._boundKeyDown);
+    this._subscribeLiveState();
+  }
+
+  close() {
+    if (!this._isOpen && !this._activeDialogEl && !this._fallbackPortal) {
+      return;
+    }
+    this._isOpen = false;
+    this._openToken += 1;
+    this._teardownDialogOnly();
+  }
+
+  _teardownDialogOnly() {
+    this._closeDropdown();
+    this._unsubscribeLiveState();
+    this._stopProgressTicker();
+    window.removeEventListener("location-changed", this._boundLocationClose);
+    window.removeEventListener("keydown", this._boundKeyDown);
+
+    if (this._volumeCommitTimer !== null) {
+      window.clearTimeout(this._volumeCommitTimer);
+      this._volumeCommitTimer = null;
+    }
+    for (const timerId of this._peerVolumeTimers.values()) {
+      window.clearTimeout(timerId);
+    }
+    this._peerVolumeTimers.clear();
+    this._isDraggingSlider = false;
+    this._hasPendingRender = false;
+
+    if (this._contentContainer && this._contentContainer.parentNode) {
+      this._contentContainer.parentNode.removeChild(this._contentContainer);
+    }
+    if (this._activeDialogEl) {
+      this._activeDialogEl.open = false;
+      if (this._activeDialogEl.parentNode) {
+        this._activeDialogEl.parentNode.removeChild(this._activeDialogEl);
+      }
+      this._activeDialogEl = null;
+    }
+    if (this._fallbackPortal) {
+      document.body.style.overflow = this._previousBodyOverflow;
+      if (this._fallbackPortal.parentNode) {
+        this._fallbackPortal.parentNode.removeChild(this._fallbackPortal);
+      }
+      this._fallbackPortal = null;
+    }
+  }
+
+  _closeDropdown() {
+    if (typeof this._closeActiveDropdown === "function") {
+      const closeFn = this._closeActiveDropdown;
+      this._closeActiveDropdown = null;
+      closeFn();
+    }
+  }
+
+  _subscribeLiveState() {
+    this._unsubscribeLiveState();
+    const hass = this._getLiveHass();
+    if (hass?.connection && typeof hass.connection.subscribeEvents === "function") {
+      const subscribeToken = this._openToken;
+      hass.connection
+        .subscribeEvents((eventObj) => {
+          if (!this._isOpen || subscribeToken !== this._openToken) {
+            return;
+          }
+          const changedEntityId = eventObj?.data?.entity_id || "";
+          if (!changedEntityId || !changedEntityId.startsWith("media_player.")) {
+            return;
+          }
+          window.requestAnimationFrame(() => {
+            if (this._isOpen && subscribeToken === this._openToken) {
+              this._refreshIfChanged();
+            }
+          });
+        }, "state_changed")
+        .then((unsubFn) => {
+          if (subscribeToken !== this._openToken || !this._isOpen) {
+            try {
+              unsubFn();
+            } catch {
+              // Ignore unsubscribe errors.
+            }
+            return;
+          }
+          this._stateUnsubscribe = unsubFn;
+        })
+        .catch(() => {
+          // Fall back to lightweight poll timer below.
+        });
+    }
+
+    this._hassPollTimer = window.setInterval(() => {
+      if (this._isOpen) {
+        this._refreshIfChanged();
+      }
+    }, 900);
+  }
+
+  _unsubscribeLiveState() {
+    if (typeof this._stateUnsubscribe === "function") {
+      const unsub = this._stateUnsubscribe;
+      this._stateUnsubscribe = null;
+      try {
+        unsub();
+      } catch {
+        // Ignore unsubscribe errors.
+      }
+    }
+    if (this._hassPollTimer !== null) {
+      window.clearInterval(this._hassPollTimer);
+      this._hassPollTimer = null;
+    }
+  }
+
+  _stopProgressTicker() {
+    if (this._progressInterval !== null) {
+      window.clearInterval(this._progressInterval);
+      this._progressInterval = null;
+    }
+    this._activeProgressMeta = null;
+  }
+
+  _syncProgressTicker(snap) {
+    if (snap && snap.isPlaying && snap.mediaDuration > 0) {
+      this._activeProgressMeta = {
+        mediaDuration: snap.mediaDuration,
+        mediaPosition: snap.mediaPosition,
+        mediaPositionUpdatedAt: snap.mediaPositionUpdatedAt,
+      };
+      if (this._progressInterval === null) {
+        this._progressInterval = window.setInterval(() => {
+          if (!this._isOpen || !this._activeProgressMeta || this._isDraggingSlider) {
+            return;
+          }
+          const elapsed = this._activeProgressMeta.mediaPositionUpdatedAt
+            ? Math.max(0, (Date.now() - this._activeProgressMeta.mediaPositionUpdatedAt) / 1000)
+            : 0;
+          const currentPos = Math.min(
+            this._activeProgressMeta.mediaDuration,
+            Math.max(0, this._activeProgressMeta.mediaPosition + elapsed)
+          );
+          const percent = Math.max(
+            0,
+            Math.min(100, (currentPos / this._activeProgressMeta.mediaDuration) * 100)
+          );
+          const seekEl = this._contentContainer?.querySelector("#mp-seek-slider");
+          if (seekEl) {
+            seekEl.style.setProperty("--slider-pct", `${percent.toFixed(1)}%`);
+            seekEl.setAttribute("aria-valuenow", String(Math.round(currentPos)));
+            seekEl.setAttribute("data-value", String(Math.round(currentPos)));
+          }
+          const elapsedLabel = this._contentContainer?.querySelector("#mp-elapsed-label");
+          if (elapsedLabel) {
+            elapsedLabel.textContent = formatDuration(currentPos);
+          }
+        }, 1000);
+      }
+    } else {
+      this._stopProgressTicker();
+    }
+  }
+
+  _refreshIfChanged() {
+    if (!this._isOpen) {
+      return;
+    }
+    if (this._isDraggingSlider || this._closeActiveDropdown) {
+      this._hasPendingRender = true;
+      return;
+    }
+    const snap = this._collectSnapshot();
+    const nextSignature = this._computeSignature(snap);
+    if (nextSignature === this._lastRenderSignature) {
+      this._syncProgressTicker(snap);
+      return;
+    }
+    if (this._activeDialogEl) {
+      if (this._activeDialogEl.headerTitle !== snap.displayName) {
+        this._activeDialogEl.headerTitle = snap.displayName;
+        this._activeDialogEl.setAttribute("header-title", snap.displayName);
+      }
+      if (this._hass && "hass" in this._activeDialogEl) {
+        this._activeDialogEl.hass = this._hass;
+      }
+    }
+    this._renderBody(snap, false, nextSignature);
+  }
+
+  _openNativeMoreInfo() {
+    const targetEntityId = this._entityId;
+    const originHost = this._originHost;
+    this.close();
+    if (!targetEntityId) {
+      return;
+    }
+    window.setTimeout(() => {
+      const target =
+        originHost?.isConnected ? originHost : document.querySelector("home-assistant");
+      target?.dispatchEvent(
+        new CustomEvent("hass-more-info", {
+          detail: { entityId: targetEntityId },
+          bubbles: true,
+          composed: true,
+        })
+      );
+    }, 40);
+  }
+
+  _openMediaViewForSpeaker(entityId) {
+    const mediaRoute = resolveDashboardMediaRoute();
+    if (!mediaRoute) {
+      return;
+    }
+    try {
+      window.localStorage.setItem(SELECTED_MUSIC_PLAYER_STORAGE_KEY, entityId);
+    } catch {
+      // Ignore storage errors.
+    }
+    this.close();
+    window.history.pushState(null, "", mediaRoute);
+    window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+  }
+
+  _mountNativeDialog(tagName, token, snap) {
+    this._renderHostBase();
+    const mountEl = this.shadowRoot.getElementById("dialog-mount");
+    if (!mountEl) {
+      return;
+    }
+
+    const dialogEl = document.createElement(tagName);
+    dialogEl.setAttribute("width", "medium");
+    dialogEl.setAttribute("header-title", snap.displayName);
+    dialogEl.headerTitle = snap.displayName;
+    dialogEl.width = "medium";
+    if (this._hass) {
+      dialogEl.hass = this._hass;
+    }
+
+    const actionsSlot = document.createElement("div");
+    actionsSlot.setAttribute("slot", "headerActionItems");
+    actionsSlot.className = "dialog-header-actions";
+
+    const mediaRoute = snap.isMusicAssistant ? resolveDashboardMediaRoute() : null;
+    if (mediaRoute) {
+      const openMediaBtn = document.createElement("button");
+      openMediaBtn.type = "button";
+      openMediaBtn.className = "header-icon-btn";
+      const openMediaLabel = translate("action.open_media_view", snap.language);
+      openMediaBtn.setAttribute("aria-label", openMediaLabel);
+      openMediaBtn.title = openMediaLabel;
+      openMediaBtn.innerHTML = `<ha-icon icon="mdi:music-box-multiple-outline"></ha-icon>`;
+      openMediaBtn.addEventListener("click", () => {
+        triggerHaptic("selection");
+        this._openMediaViewForSpeaker(snap.entityId);
+      });
+      actionsSlot.appendChild(openMediaBtn);
+    }
+
+    const detailsBtn = document.createElement("button");
+    detailsBtn.type = "button";
+    detailsBtn.className = "header-icon-btn";
+    const detailsLabel = translate("action.entity_details", snap.language);
+    detailsBtn.setAttribute("aria-label", detailsLabel);
+    detailsBtn.title = detailsLabel;
+    detailsBtn.innerHTML = `<ha-icon icon="mdi:information-outline"></ha-icon>`;
+    detailsBtn.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._openNativeMoreInfo();
+    });
+    actionsSlot.appendChild(detailsBtn);
+    dialogEl.appendChild(actionsSlot);
+
+    dialogEl.appendChild(this._contentContainer);
+
+    const onNativeClosed = () => {
+      if (token !== this._openToken) {
+        return;
+      }
+      this._isOpen = false;
+      this._teardownDialogOnly();
+    };
+    dialogEl.addEventListener("closed", onNativeClosed);
+    dialogEl.addEventListener("after-hide", onNativeClosed);
+
+    mountEl.appendChild(dialogEl);
+    this._activeDialogEl = dialogEl;
+
+    window.requestAnimationFrame(() => {
+      if (token === this._openToken && this._activeDialogEl === dialogEl && this._isOpen) {
+        dialogEl.open = true;
+      }
+    });
+  }
+
+  _openFallbackDialog(snap) {
+    this._renderHostBase();
+    const mountEl = this.shadowRoot.getElementById("dialog-mount");
+    if (!mountEl) {
+      return;
+    }
+    this._previousBodyOverflow = document.body.style.overflow || "";
+    document.body.style.overflow = "hidden";
+    const wrapper = document.createElement("div");
+    wrapper.style.cssText =
+      "position:fixed;inset:0;pointer-events:auto;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,0.5);";
+    wrapper.innerHTML = `
+      <div style="width:min(460px,100vw);max-height:92dvh;display:flex;flex-direction:column;background:var(--primary-background-color,var(--card-background-color));color:var(--primary-text-color);border-radius:22px 22px 0 0;overflow:hidden;padding-bottom:max(18px,env(safe-area-inset-bottom,0px));">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid var(--divider-color,rgba(127,127,127,0.2));">
+          <span style="font-size:18px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(snap.displayName)}</span>
+          <div style="display:inline-flex;align-items:center;gap:2px;">
+            <button type="button" class="header-icon-btn" id="fb-details-btn" aria-label="${escapeHtml(translate("action.entity_details", snap.language))}">
+              <ha-icon icon="mdi:information-outline"></ha-icon>
+            </button>
+            <button type="button" class="header-icon-btn" id="fb-close-btn" aria-label="${escapeHtml(translate("action.close", snap.language))}">
+              <ha-icon icon="mdi:close"></ha-icon>
+            </button>
+          </div>
+        </div>
+        <div style="overflow-y:auto;padding:14px 16px;" id="fb-body"></div>
+      </div>
+    `;
+    wrapper.querySelector("#fb-body")?.appendChild(this._contentContainer);
+    wrapper.querySelector("#fb-details-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._openNativeMoreInfo();
+    });
+    wrapper.querySelector("#fb-close-btn")?.addEventListener("click", () => this.close());
+    wrapper.addEventListener("click", (clickEvent) => {
+      if (clickEvent.target === wrapper) {
+        this.close();
+      }
+    });
+    mountEl.appendChild(wrapper);
+    this._fallbackPortal = wrapper;
+  }
+
+  _showToast(message) {
+    if (!message) {
+      return;
+    }
+    const target =
+      this._originHost?.isConnected ? this._originHost : document.querySelector("home-assistant");
+    target?.dispatchEvent(
+      new CustomEvent("hass-notification", {
+        detail: { message, duration: 2800 },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
+  _collectSnapshot() {
+    const hass = this._getLiveHass();
+    const entityId = this._entityId;
+    const language = resolveCardLanguage(this._options, hass);
+    const stateObject = hass?.states?.[entityId] || null;
+    const entityEntry = hass?.entities?.[entityId] || null;
+    const attributes = stateObject?.attributes || {};
+    const rawState = String(stateObject?.state || "unavailable").toLowerCase();
+
+    const isUnavailable = rawState === "unavailable" || rawState === "unknown";
+    const isPlaying = rawState === "playing";
+    const isPaused = rawState === "paused";
+    const isBuffering = rawState === "buffering";
+    const isActive = isPlaying || isPaused || isBuffering || rawState === "on";
+    const isTv = String(attributes.device_class || "").toLowerCase() === "tv";
+    const platform = entityEntry?.platform || "";
+    const isMusicAssistant = platform === "music_assistant";
+
+    const features = Number(attributes.supported_features || 0);
+    const supportsTurnOn = (features & FEATURE_TURN_ON) !== 0;
+    const supportsTurnOff = (features & FEATURE_TURN_OFF) !== 0;
+    const supportsPlay = (features & FEATURE_PLAY) !== 0;
+    const supportsPause = (features & FEATURE_PAUSE) !== 0;
+    const supportsStop = (features & FEATURE_STOP) !== 0;
+    const supportsSeek = (features & FEATURE_SEEK) !== 0;
+    const supportsPrevious = (features & FEATURE_PREVIOUS_TRACK) !== 0;
+    const supportsNext = (features & FEATURE_NEXT_TRACK) !== 0;
+    const supportsShuffle = (features & FEATURE_SHUFFLE_SET) !== 0;
+    const supportsRepeat = (features & FEATURE_REPEAT_SET) !== 0;
+    const supportsSelectSource = (features & FEATURE_SELECT_SOURCE) !== 0;
+    const supportsSelectSoundMode = (features & FEATURE_SELECT_SOUND_MODE) !== 0;
+    const supportsGrouping = (features & FEATURE_GROUPING) !== 0;
+
+    let volumeEntityId = entityId;
+    let volumeStateObject = stateObject;
+    let volumeFeatures = features;
+    let volumeTargetLabel = "";
+    if (isActive && isTv) {
+      const passthroughTargetId = findSameAreaPassthroughVolumeTarget(hass, entityId);
+      if (passthroughTargetId && hass?.states?.[passthroughTargetId]) {
+        volumeEntityId = passthroughTargetId;
+        volumeStateObject = hass.states[passthroughTargetId];
+        volumeFeatures = Number(volumeStateObject.attributes?.supported_features || 0);
+        volumeTargetLabel =
+          volumeStateObject.attributes?.friendly_name || passthroughTargetId;
+      }
+    }
+
+    const volumeAttributes = volumeStateObject?.attributes || {};
+    const supportsVolumeSet = (volumeFeatures & FEATURE_VOLUME_SET) !== 0;
+    const supportsVolumeStep = (volumeFeatures & FEATURE_VOLUME_STEP) !== 0;
+    const supportsVolumeMute = (volumeFeatures & FEATURE_VOLUME_MUTE) !== 0;
+    const rawVolume = Number(volumeAttributes.volume_level);
+    const hasNumericVolume =
+      volumeAttributes.volume_level !== undefined &&
+      volumeAttributes.volume_level !== null &&
+      !Number.isNaN(rawVolume);
+    const volumePercent = hasNumericVolume
+      ? Math.max(0, Math.min(100, Math.round(rawVolume * 100)))
+      : 0;
+    const isMuted = Boolean(volumeAttributes.is_volume_muted);
+
+    const rawMediaTitle = String(attributes.media_title || "").trim();
+    const rawAppName = String(attributes.app_name || "").trim();
+    const rawCurrentSource = String(attributes.source || "").trim();
+    const titlePresentation = isTv
+      ? resolveTvAppPresentation(hass, entityId, rawMediaTitle)
+      : { name: rawMediaTitle, icon: null };
+    const appPresentation = isTv
+      ? resolveTvAppPresentation(hass, entityId, rawAppName)
+      : { name: rawAppName, icon: null };
+    const sourcePresentation = isTv
+      ? resolveTvAppPresentation(hass, entityId, rawCurrentSource)
+      : { name: rawCurrentSource, icon: null };
+
+    const rawFriendlyName = attributes.friendly_name || entityId;
+    const displayName = isMusicAssistant
+      ? cleanSpeakerName(rawFriendlyName) || rawFriendlyName
+      : rawFriendlyName;
+    const baseIcon = resolvePlayerIcon(stateObject, entityEntry, isActive);
+    const icon =
+      isActive && !attributes.icon
+        ? titlePresentation.icon || appPresentation.icon || sourcePresentation.icon || baseIcon
+        : baseIcon;
+    const stateLabel = translate(`state.${rawState}`, language);
+
+    const rawPicture =
+      attributes.entity_picture_local ||
+      attributes.entity_picture ||
+      (isTv
+        ? titlePresentation.pictureUrl ||
+          appPresentation.pictureUrl ||
+          sourcePresentation.pictureUrl ||
+          ""
+        : "");
+    const cleanPicture = String(rawPicture || "").trim();
+    const pictureUrl =
+      cleanPicture &&
+      cleanPicture.toLowerCase() !== "none" &&
+      !FAILED_ARTWORK_URLS.has(cleanPicture)
+        ? cleanPicture
+        : "";
+
+    const mediaTitle = titlePresentation.name || rawMediaTitle;
+    const mediaArtist = String(
+      attributes.media_artist || attributes.media_series_title || ""
+    ).trim();
+    const mediaAlbum = String(attributes.media_album_name || "").trim();
+    const appName = appPresentation.name || rawAppName;
+    const currentSourceLabel = sourcePresentation.name || rawCurrentSource;
+    const sourceList = Array.isArray(attributes.source_list)
+      ? attributes.source_list.filter((item) => typeof item === "string" && item.trim())
+      : [];
+    const currentSoundMode = String(attributes.sound_mode || "").trim();
+    const soundModeList = Array.isArray(attributes.sound_mode_list)
+      ? attributes.sound_mode_list.filter((item) => typeof item === "string" && item.trim())
+      : [];
+
+    const normalizedTitle = normalizeComparableText(mediaTitle);
+    const normalizedArtist = normalizeComparableText(mediaArtist);
+    const normalizedAlbum = normalizeComparableText(mediaAlbum);
+    const normalizedApp = normalizeComparableText(appName);
+
+    const heroTitle = mediaTitle || currentSourceLabel || appName || displayName;
+    const subtitleParts = [];
+    if (mediaArtist && normalizedArtist !== normalizedTitle) {
+      subtitleParts.push(mediaArtist);
+    }
+    if (mediaAlbum && normalizedAlbum !== normalizedTitle && normalizedAlbum !== normalizedArtist) {
+      subtitleParts.push(mediaAlbum);
+    }
+    if (
+      subtitleParts.length === 0 &&
+      appName &&
+      normalizedApp !== normalizedTitle &&
+      normalizedApp !== normalizeComparableText(heroTitle)
+    ) {
+      subtitleParts.push(appName);
+    }
+    const heroSubtitle = subtitleParts.join(" · ");
+
+    const mediaDuration = Number(attributes.media_duration || 0);
+    const mediaPosition = Number(attributes.media_position || 0);
+    const mediaPositionUpdatedAt = attributes.media_position_updated_at
+      ? Date.parse(attributes.media_position_updated_at)
+      : 0;
+    const elapsedSeconds =
+      isPlaying && mediaPositionUpdatedAt
+        ? Math.max(0, (Date.now() - mediaPositionUpdatedAt) / 1000)
+        : 0;
+    const currentPosition =
+      mediaDuration > 0
+        ? Math.min(mediaDuration, Math.max(0, mediaPosition + elapsedSeconds))
+        : 0;
+
+    const groupMembers = Array.isArray(attributes.group_members)
+      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
+      : [];
+    const groupPeers = supportsGrouping && platform ? discoverGroupablePeers(hass, platform) : [];
+    const canGroup = supportsGrouping && groupPeers.length > 1;
+    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
+
+    // Clear settled optimistic group toggles.
+    if (this._pendingGroupPeers.size > 0) {
+      const nowMs = Date.now();
+      const memberSet = new Set(groupMembers.length > 0 ? groupMembers : [groupLeaderId]);
+      for (const [peerId, pendingMeta] of Array.from(this._pendingGroupPeers.entries())) {
+        if (memberSet.has(peerId) === pendingMeta.targetInGroup || nowMs - pendingMeta.startedAt > 8000) {
+          this._pendingGroupPeers.delete(peerId);
+        }
+      }
+    }
+
+    const canControlPlayback = supportsPlay || supportsPause || supportsStop;
+
+    return {
+      language,
+      entityId,
+      platform,
+      isMusicAssistant,
+      isTv,
+      displayName,
+      icon,
+      rawState,
+      stateLabel,
+      isUnavailable,
+      isActive,
+      isPlaying,
+      isPaused,
+      isBuffering,
+      pictureUrl,
+      heroTitle,
+      heroSubtitle,
+      mediaDuration,
+      mediaPosition,
+      mediaPositionUpdatedAt,
+      currentPosition,
+      shuffle: attributes.shuffle === true,
+      repeat: String(attributes.repeat || "off").toLowerCase(),
+      supportsTurnOn,
+      supportsTurnOff,
+      supportsPlay,
+      supportsPause,
+      supportsStop,
+      supportsSeek,
+      supportsPrevious,
+      supportsNext,
+      supportsShuffle,
+      supportsRepeat,
+      canControlPlayback,
+      supportsSelectSource: supportsSelectSource && sourceList.length > 0,
+      currentSource: rawCurrentSource,
+      currentSourceLabel,
+      sourceList,
+      supportsSelectSoundMode: supportsSelectSoundMode && soundModeList.length > 0,
+      currentSoundMode,
+      soundModeList,
+      volumeEntityId,
+      volumeTargetLabel,
+      supportsVolumeSet,
+      supportsVolumeStep,
+      supportsVolumeMute,
+      hasNumericVolume,
+      volumePercent,
+      isMuted,
+      canGroup,
+      groupLeaderId,
+      groupMembers,
+      groupPeers,
+    };
+  }
+
+  _computeSignature(snap) {
+    const peersSig = snap.canGroup
+      ? snap.groupPeers
+          .map((peer) => `${peer.entityId}:${peer.volumePercent}:${peer.isMuted ? 1 : 0}`)
+          .join(",")
+      : "";
+    const pendingSig = Array.from(this._pendingGroupPeers.keys()).sort().join(",");
+    return [
+      snap.language,
+      snap.entityId,
+      snap.displayName,
+      snap.icon,
+      snap.rawState,
+      snap.pictureUrl,
+      snap.heroTitle,
+      snap.heroSubtitle,
+      snap.mediaDuration,
+      Math.floor(snap.mediaPosition),
+      snap.shuffle ? 1 : 0,
+      snap.repeat,
+      snap.currentSource,
+      snap.sourceList.join(","),
+      snap.currentSoundMode,
+      snap.soundModeList.join(","),
+      snap.volumeEntityId,
+      snap.volumePercent,
+      snap.isMuted ? 1 : 0,
+      snap.groupMembers.join(","),
+      peersSig,
+      pendingSig,
+    ].join("|");
+  }
+
+  _renderBody(snap, force = false, precomputedSig = null) {
+    if (!this._contentContainer) {
+      return;
+    }
+    const nextSig = precomputedSig || this._computeSignature(snap);
+    if (!force && nextSig === this._lastRenderSignature) {
+      return;
+    }
+    this._lastRenderSignature = nextSig;
+
+    const language = snap.language;
+    const volumeIcon = snap.isMuted
+      ? "mdi:volume-off"
+      : snap.volumePercent > 50
+        ? "mdi:volume-high"
+        : "mdi:volume-medium";
+    const repeatIcon = snap.repeat === "one" ? "mdi:repeat-once" : "mdi:repeat";
+    const isRepeatActive = snap.repeat === "all" || snap.repeat === "one";
+
+    const progressPercent =
+      snap.mediaDuration > 0
+        ? Math.max(0, Math.min(100, (snap.currentPosition / snap.mediaDuration) * 100))
+        : 0;
+
+    const groupMemberSet = new Set(
+      snap.groupMembers.length > 0 ? snap.groupMembers : [snap.groupLeaderId]
+    );
+    const activeGroupCount = snap.canGroup ? groupMemberSet.size : 0;
+
+    let heroHtml = "";
+    if (!snap.isActive) {
+      heroHtml = `
+        <div class="mp-hero is-idle">
+          <span class="mp-art-fallback"><ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon></span>
+          <div class="mp-meta">
+            <div class="mp-title">${escapeHtml(snap.displayName)}</div>
+            <div class="mp-pills">
+              <span class="mp-status-pill">${escapeHtml(snap.stateLabel)}</span>
+            </div>
+          </div>
+          ${
+            snap.supportsTurnOn && !snap.isUnavailable
+              ? `
+                <button type="button" class="mp-power-cta" id="mp-power-on-btn">
+                  <ha-icon icon="mdi:power"></ha-icon>
+                  <span>${escapeHtml(translate("action.turn_on", language))}</span>
+                </button>
+              `
+              : ""
+          }
+        </div>
+      `;
+    } else {
+      const playPauseIcon = snap.isPlaying
+        ? snap.supportsPause
+          ? "mdi:pause"
+          : "mdi:stop"
+        : "mdi:play";
+      const playPauseLabel = snap.isPlaying
+        ? snap.supportsPause
+          ? translate("action.pause", language)
+          : translate("action.stop", language)
+        : translate("action.play", language);
+
+      heroHtml = `
+        <div class="mp-hero">
+          ${
+            snap.supportsTurnOff
+              ? `
+                <button
+                  type="button"
+                  class="mp-icon-btn is-subtle mp-hero-power"
+                  id="mp-power-off-btn"
+                  aria-label="${escapeHtml(translate("action.turn_off", language))}"
+                  title="${escapeHtml(translate("action.turn_off", language))}"
+                >
+                  <ha-icon icon="mdi:power"></ha-icon>
+                </button>
+              `
+              : ""
+          }
+          <span id="mp-art-slot">
+            ${
+              snap.pictureUrl
+                ? `<img class="mp-art" id="mp-art-img" src="${escapeHtml(snap.pictureUrl)}" alt="" />`
+                : `<span class="mp-art-fallback"><ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon></span>`
+            }
+          </span>
+          <div class="mp-meta">
+            <div class="mp-title">${escapeHtml(snap.heroTitle)}</div>
+            ${snap.heroSubtitle ? `<div class="mp-subtitle">${escapeHtml(snap.heroSubtitle)}</div>` : ""}
+            <div class="mp-pills">
+              <span class="mp-status-pill">${escapeHtml(snap.stateLabel)}</span>
+              ${
+                activeGroupCount > 1
+                  ? `<span class="mp-group-pill"><ha-icon icon="mdi:speaker-multiple"></ha-icon><span>${escapeHtml(translate("group.speakers_count", language, { count: activeGroupCount }))}</span></span>`
+                  : ""
+              }
+            </div>
+          </div>
+          ${
+            snap.mediaDuration > 0
+              ? `
+                <div class="mp-seek-wrap">
+                  <div
+                    class="mp-seek-track ${snap.supportsSeek ? "" : "is-readonly"}"
+                    id="mp-seek-slider"
+                    role="${snap.supportsSeek ? "slider" : "progressbar"}"
+                    ${snap.supportsSeek ? 'tabindex="0"' : ""}
+                    aria-valuemin="0"
+                    aria-valuemax="${Math.round(snap.mediaDuration)}"
+                    aria-valuenow="${Math.round(snap.currentPosition)}"
+                    aria-label="${escapeHtml(translate("action.seek", language))}"
+                    data-value="${Math.round(snap.currentPosition)}"
+                    style="--slider-pct:${progressPercent.toFixed(1)}%;"
+                  >
+                    <div class="mp-seek-rail">
+                      <div class="mp-seek-fill">
+                        ${snap.supportsSeek ? `<div class="mp-seek-knob"></div>` : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="mp-seek-times">
+                    <span id="mp-elapsed-label">${formatDuration(snap.currentPosition)}</span>
+                    <span>${formatDuration(snap.mediaDuration)}</span>
+                  </div>
+                </div>
+              `
+              : ""
+          }
+          ${
+            snap.canControlPlayback || snap.supportsPrevious || snap.supportsNext
+              ? `
+                <div class="mp-transport">
+                  ${
+                    snap.supportsShuffle
+                      ? `
+                        <button
+                          type="button"
+                          class="mp-icon-btn is-subtle ${snap.shuffle ? "is-active-toggle" : ""}"
+                          id="mp-shuffle-btn"
+                          aria-label="${escapeHtml(translate("action.shuffle", language))}"
+                        >
+                          <ha-icon icon="mdi:shuffle"></ha-icon>
+                        </button>
+                      `
+                      : ""
+                  }
+                  ${
+                    snap.supportsPrevious
+                      ? `
+                        <button
+                          type="button"
+                          class="mp-icon-btn"
+                          id="mp-prev-btn"
+                          aria-label="${escapeHtml(translate("action.previous", language))}"
+                        >
+                          <ha-icon icon="mdi:skip-previous"></ha-icon>
+                        </button>
+                      `
+                      : ""
+                  }
+                  ${
+                    snap.canControlPlayback
+                      ? `
+                        <button
+                          type="button"
+                          class="mp-icon-btn is-primary"
+                          id="mp-play-pause-btn"
+                          aria-label="${escapeHtml(playPauseLabel)}"
+                        >
+                          <ha-icon icon="${playPauseIcon}"></ha-icon>
+                        </button>
+                      `
+                      : ""
+                  }
+                  ${
+                    snap.supportsNext
+                      ? `
+                        <button
+                          type="button"
+                          class="mp-icon-btn"
+                          id="mp-next-btn"
+                          aria-label="${escapeHtml(translate("action.next", language))}"
+                        >
+                          <ha-icon icon="mdi:skip-next"></ha-icon>
+                        </button>
+                      `
+                      : ""
+                  }
+                  ${
+                    snap.supportsRepeat
+                      ? `
+                        <button
+                          type="button"
+                          class="mp-icon-btn is-subtle ${isRepeatActive ? "is-active-toggle" : ""}"
+                          id="mp-repeat-btn"
+                          aria-label="${escapeHtml(translate("action.repeat", language))}"
+                        >
+                          <ha-icon icon="${repeatIcon}"></ha-icon>
+                        </button>
+                      `
+                      : ""
+                  }
+                </div>
+              `
+              : ""
+          }
+        </div>
+      `;
+    }
+
+    let volumeHtml = "";
+    if (snap.isActive && snap.supportsVolumeSet && snap.hasNumericVolume) {
+      const volumeHeader = snap.volumeTargetLabel
+        ? translate("volume.controlling", language, { name: snap.volumeTargetLabel })
+        : translate("action.volume", language);
+      volumeHtml = `
+        <div class="mp-section">
+          <div class="mp-section-header">
+            <span class="mp-section-title">
+              <ha-icon icon="mdi:volume-high"></ha-icon>
+              <span>${escapeHtml(volumeHeader)}</span>
+            </span>
+            <span class="mp-vol-pct" id="mp-vol-pct">${snap.volumePercent}%</span>
+          </div>
+          <div class="mp-vol-row">
+            ${
+              snap.supportsVolumeMute
+                ? `
+                  <button
+                    type="button"
+                    class="mp-icon-btn is-subtle ${snap.isMuted ? "is-muted" : ""}"
+                    id="mp-mute-btn"
+                    aria-label="${escapeHtml(translate(snap.isMuted ? "action.unmute" : "action.mute", language))}"
+                  >
+                    <ha-icon icon="${volumeIcon}"></ha-icon>
+                  </button>
+                `
+                : `<span class="mp-vol-static"><ha-icon icon="${volumeIcon}"></ha-icon></span>`
+            }
+            <div
+              class="mj-slider-track"
+              id="mp-volume-slider"
+              role="slider"
+              tabindex="0"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="${snap.volumePercent}"
+              aria-label="${escapeHtml(volumeHeader)}"
+              data-value="${snap.volumePercent}"
+              style="--slider-pct:${snap.volumePercent}%;--slider-ratio:${(snap.volumePercent / 100).toFixed(4)};"
+            >
+              <div class="mj-slider-rail">
+                <div class="mj-slider-fill"><div class="mj-slider-thumb"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (snap.isActive && (snap.supportsVolumeStep || snap.supportsVolumeMute)) {
+      volumeHtml = `
+        <div class="mp-section">
+          <div class="mp-section-header">
+            <span class="mp-section-title">
+              <ha-icon icon="mdi:volume-high"></ha-icon>
+              <span>${escapeHtml(translate("action.volume", language))}</span>
+            </span>
+          </div>
+          <div class="mp-step-row">
+            ${
+              snap.supportsVolumeStep
+                ? `<button type="button" class="mp-step-btn" id="mp-vol-down-btn" aria-label="${escapeHtml(translate("action.volume_down", language))}"><ha-icon icon="mdi:volume-minus"></ha-icon></button>`
+                : ""
+            }
+            ${
+              snap.supportsVolumeMute
+                ? `<button type="button" class="mp-step-btn ${snap.isMuted ? "is-muted" : ""}" id="mp-mute-btn" aria-label="${escapeHtml(translate(snap.isMuted ? "action.unmute" : "action.mute", language))}"><ha-icon icon="${snap.isMuted ? "mdi:volume-off" : "mdi:volume-mute"}"></ha-icon></button>`
+                : ""
+            }
+            ${
+              snap.supportsVolumeStep
+                ? `<button type="button" class="mp-step-btn" id="mp-vol-up-btn" aria-label="${escapeHtml(translate("action.volume_up", language))}"><ha-icon icon="mdi:volume-plus"></ha-icon></button>`
+                : ""
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    let pickersHtml = "";
+    if ((snap.isActive || snap.isTv) && (snap.supportsSelectSource || snap.supportsSelectSoundMode)) {
+      pickersHtml = `
+        <div class="mp-pickers-row">
+          ${
+            snap.supportsSelectSource
+              ? `
+                <button
+                  type="button"
+                  class="mp-picker-btn"
+                  id="mp-source-btn"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                >
+                  <span class="mp-picker-main">
+                    <ha-icon class="mp-picker-icon" icon="mdi:import"></ha-icon>
+                    <span class="mp-picker-text">
+                      <span class="mp-picker-label">${escapeHtml(translate("action.source", language))}</span>
+                      <span class="mp-picker-value">${escapeHtml(snap.currentSourceLabel || translate("action.select_source", language))}</span>
+                    </span>
+                  </span>
+                  <ha-icon class="mp-picker-chevron" icon="mdi:chevron-down"></ha-icon>
+                </button>
+              `
+              : ""
+          }
+          ${
+            snap.supportsSelectSoundMode
+              ? `
+                <button
+                  type="button"
+                  class="mp-picker-btn"
+                  id="mp-sound-mode-btn"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                >
+                  <span class="mp-picker-main">
+                    <ha-icon class="mp-picker-icon" icon="mdi:equalizer"></ha-icon>
+                    <span class="mp-picker-text">
+                      <span class="mp-picker-label">${escapeHtml(translate("action.sound_mode", language))}</span>
+                      <span class="mp-picker-value">${escapeHtml(snap.currentSoundMode || translate("action.select_sound_mode", language))}</span>
+                    </span>
+                  </span>
+                  <ha-icon class="mp-picker-chevron" icon="mdi:chevron-down"></ha-icon>
+                </button>
+              `
+              : ""
+          }
+        </div>
+      `;
+    }
+
+    let groupHtml = "";
+    if (snap.canGroup) {
+      const peerRowsHtml = snap.groupPeers
+        .map((peer) => {
+          const isLeader = peer.entityId === snap.groupLeaderId;
+          const isMember = isLeader || groupMemberSet.has(peer.entityId);
+          const isPending = this._pendingGroupPeers.has(peer.entityId);
+          const canTransferHere =
+            snap.isMusicAssistant && snap.isActive && !isMember && !isLeader && !isPending;
+          return `
+            <div class="mp-peer-row ${isMember ? "is-member" : ""}">
+              <div class="mp-peer-top">
+                <button
+                  type="button"
+                  class="mp-peer-toggle"
+                  data-peer-id="${escapeHtml(peer.entityId)}"
+                  data-peer-name="${escapeHtml(peer.friendlyName)}"
+                  data-member="${isMember ? "1" : "0"}"
+                  ${isLeader || isPending ? "disabled" : ""}
+                >
+                  <span class="mp-peer-check ${isMember && !isPending ? "checked" : ""}">
+                    ${
+                      isPending
+                        ? `<span class="mp-spin-sm"></span>`
+                        : `<ha-icon icon="${isMember ? "mdi:check" : "mdi:plus"}"></ha-icon>`
+                    }
+                  </span>
+                  <span class="mp-peer-name">${escapeHtml(peer.friendlyName)}</span>
+                  ${isLeader ? `<span class="mp-leader-tag">${escapeHtml(translate("group.main", language))}</span>` : ""}
+                </button>
+                ${
+                  canTransferHere
+                    ? `
+                      <button
+                        type="button"
+                        class="mp-transfer-btn"
+                        data-transfer-id="${escapeHtml(peer.entityId)}"
+                        data-transfer-name="${escapeHtml(peer.friendlyName)}"
+                      >
+                        <ha-icon icon="mdi:swap-horizontal"></ha-icon>
+                        <span>${escapeHtml(translate("group.move_here", language))}</span>
+                      </button>
+                    `
+                    : ""
+                }
+              </div>
+              ${
+                isMember && peer.supportsVolume
+                  ? `
+                    <div class="mp-peer-vol">
+                      <div
+                        class="mj-slider-track is-compact mp-peer-vol-slider"
+                        role="slider"
+                        tabindex="0"
+                        aria-valuemin="0"
+                        aria-valuemax="100"
+                        aria-valuenow="${peer.volumePercent}"
+                        aria-label="${escapeHtml(peer.friendlyName)}"
+                        data-peer-vol-id="${escapeHtml(peer.entityId)}"
+                        data-value="${peer.volumePercent}"
+                        style="--slider-pct:${peer.volumePercent}%;--slider-ratio:${(peer.volumePercent / 100).toFixed(4)};"
+                      >
+                        <div class="mj-slider-rail">
+                          <div class="mj-slider-fill"><div class="mj-slider-thumb"></div></div>
+                        </div>
+                      </div>
+                      <span class="mp-vol-pct">${peer.volumePercent}%</span>
+                    </div>
+                  `
+                  : ""
+              }
+            </div>
+          `;
+        })
+        .join("");
+
+      groupHtml = `
+        <div class="mp-section">
+          <div class="mp-section-header">
+            <span class="mp-section-title">
+              <ha-icon icon="mdi:speaker-multiple"></ha-icon>
+              <span>${escapeHtml(translate("group.title", language))}</span>
+            </span>
+            <span>${groupMemberSet.size}/${snap.groupPeers.length}</span>
+          </div>
+          <div class="mp-group-list">${peerRowsHtml}</div>
+        </div>
+      `;
+    }
+
+    this._contentContainer.innerHTML = `${heroHtml}${volumeHtml}${pickersHtml}${groupHtml}`;
+    this._bindBodyEvents(snap);
+    this._syncProgressTicker(snap);
+  }
+
+  _bindBodyEvents(snap) {
+    const root = this._contentContainer;
+    if (!root) {
+      return;
+    }
+
+    const artImg = root.querySelector("#mp-art-img");
+    if (artImg && snap.pictureUrl) {
+      artImg.addEventListener("error", () => {
+        FAILED_ARTWORK_URLS.add(snap.pictureUrl);
+        const slot = root.querySelector("#mp-art-slot");
+        if (slot) {
+          slot.innerHTML = `<span class="mp-art-fallback"><ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon></span>`;
+        }
+      });
+    }
+
+    root.querySelector("#mp-power-on-btn")?.addEventListener("click", () => {
+      triggerHaptic("light");
+      this._getLiveHass()?.callService("media_player", "turn_on", { entity_id: snap.entityId });
+    });
+
+    root.querySelector("#mp-power-off-btn")?.addEventListener("click", () => {
+      triggerHaptic("light");
+      this._getLiveHass()?.callService("media_player", "turn_off", { entity_id: snap.entityId });
+    });
+
+    root.querySelector("#mp-prev-btn")?.addEventListener("click", () => {
+      triggerHaptic("light");
+      this._getLiveHass()?.callService("media_player", "media_previous_track", {
+        entity_id: snap.entityId,
+      });
+    });
+
+    root.querySelector("#mp-play-pause-btn")?.addEventListener("click", () => {
+      triggerHaptic("light");
+      const serviceName = snap.isPlaying
+        ? snap.supportsPause
+          ? "media_pause"
+          : "media_stop"
+        : snap.supportsPlay
+          ? "media_play"
+          : "media_play_pause";
+      this._getLiveHass()?.callService("media_player", serviceName, { entity_id: snap.entityId });
+    });
+
+    root.querySelector("#mp-next-btn")?.addEventListener("click", () => {
+      triggerHaptic("light");
+      this._getLiveHass()?.callService("media_player", "media_next_track", {
+        entity_id: snap.entityId,
+      });
+    });
+
+    root.querySelector("#mp-shuffle-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._getLiveHass()?.callService("media_player", "shuffle_set", {
+        entity_id: snap.entityId,
+        shuffle: !snap.shuffle,
+      });
+    });
+
+    root.querySelector("#mp-repeat-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      const nextRepeat =
+        snap.repeat === "off" ? "all" : snap.repeat === "all" ? "one" : "off";
+      this._getLiveHass()?.callService("media_player", "repeat_set", {
+        entity_id: snap.entityId,
+        repeat: nextRepeat,
+      });
+    });
+
+    const seekSlider = root.querySelector("#mp-seek-slider");
+    const elapsedLabel = root.querySelector("#mp-elapsed-label");
+    if (seekSlider && snap.supportsSeek && snap.mediaDuration > 0) {
+      bindAxisLockedSlider(seekSlider, {
+        min: 0,
+        max: Math.round(snap.mediaDuration),
+        isSeekSlider: true,
+        onDragStart: () => {
+          this._isDraggingSlider = true;
+        },
+        onInput: (nextSec) => {
+          if (elapsedLabel) {
+            elapsedLabel.textContent = formatDuration(nextSec);
+          }
+        },
+        onCommit: (nextSec) => {
+          this._getLiveHass()?.callService("media_player", "media_seek", {
+            entity_id: snap.entityId,
+            seek_position: Number(nextSec),
+          });
+        },
+        onDragEnd: () => {
+          this._isDraggingSlider = false;
+          if (this._hasPendingRender) {
+            this._hasPendingRender = false;
+            this._refreshIfChanged();
+          }
+        },
+      });
+    }
+
+    root.querySelector("#mp-mute-btn")?.addEventListener("click", () => {
+      triggerHaptic("light");
+      this._getLiveHass()?.callService("media_player", "volume_mute", {
+        entity_id: snap.volumeEntityId,
+        is_volume_muted: !snap.isMuted,
+      });
+    });
+
+    root.querySelector("#mp-vol-down-btn")?.addEventListener("click", () => {
+      triggerHaptic("light");
+      this._getLiveHass()?.callService("media_player", "volume_down", {
+        entity_id: snap.volumeEntityId,
+      });
+    });
+
+    root.querySelector("#mp-vol-up-btn")?.addEventListener("click", () => {
+      triggerHaptic("light");
+      this._getLiveHass()?.callService("media_player", "volume_up", {
+        entity_id: snap.volumeEntityId,
+      });
+    });
+
+    const volumeSlider = root.querySelector("#mp-volume-slider");
+    const volumePctLabel = root.querySelector("#mp-vol-pct");
+    if (volumeSlider) {
+      const sendVolume = (percentValue) => {
+        const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
+        this._getLiveHass()?.callService("media_player", "volume_set", {
+          entity_id: snap.volumeEntityId,
+          volume_level: Number(normalized.toFixed(2)),
+        });
+      };
+
+      bindAxisLockedSlider(volumeSlider, {
+        min: 0,
+        max: 100,
+        onDragStart: () => {
+          this._isDraggingSlider = true;
+        },
+        onInput: (nextPercent) => {
+          if (volumePctLabel) {
+            volumePctLabel.textContent = `${nextPercent}%`;
+          }
+          if (this._volumeCommitTimer === null) {
+            this._volumeCommitTimer = window.setTimeout(() => {
+              this._volumeCommitTimer = null;
+              sendVolume(Number(volumeSlider.getAttribute("data-value") ?? nextPercent));
+            }, 120);
+          }
+        },
+        onCommit: (nextPercent) => {
+          if (this._volumeCommitTimer !== null) {
+            window.clearTimeout(this._volumeCommitTimer);
+            this._volumeCommitTimer = null;
+          }
+          sendVolume(nextPercent);
+        },
+        onDragEnd: () => {
+          this._isDraggingSlider = false;
+          if (this._hasPendingRender) {
+            this._hasPendingRender = false;
+            this._refreshIfChanged();
+          }
+        },
+      });
+    }
+
+    const sourceBtn = root.querySelector("#mp-source-btn");
+    sourceBtn?.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
+      triggerHaptic("selection");
+      if (this._closeActiveDropdown) {
+        this._closeDropdown();
+        return;
+      }
+      const hass = this._getLiveHass();
+      const menuItems = snap.sourceList.map((sourceName) => {
+        const mapped = snap.isTv
+          ? resolveTvAppPresentation(hass, snap.entityId, sourceName)
+          : { name: sourceName, icon: null };
+        return {
+          value: sourceName,
+          label: mapped.name || sourceName,
+          icon: mapped.icon || "",
+        };
+      });
+      this._closeActiveDropdown = openTopLayerDropdownMenu({
+        hostElement: this,
+        triggerElement: sourceBtn,
+        items: menuItems,
+        selectedValue: snap.currentSource,
+        ariaLabel: translate("action.source", snap.language),
+        onSelect: (selectedSource) => {
+          if (!selectedSource || selectedSource === snap.currentSource) {
+            return;
+          }
+          triggerHaptic("selection");
+          this._getLiveHass()?.callService("media_player", "select_source", {
+            entity_id: snap.entityId,
+            source: selectedSource,
+          });
+        },
+        onClose: () => {
+          this._closeActiveDropdown = null;
+          if (this._hasPendingRender) {
+            this._hasPendingRender = false;
+            this._refreshIfChanged();
+          }
+        },
+      });
+    });
+
+    const soundModeBtn = root.querySelector("#mp-sound-mode-btn");
+    soundModeBtn?.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
+      triggerHaptic("selection");
+      if (this._closeActiveDropdown) {
+        this._closeDropdown();
+        return;
+      }
+      const menuItems = snap.soundModeList.map((modeName) => ({
+        value: modeName,
+        label: modeName,
+        icon: "",
+      }));
+      this._closeActiveDropdown = openTopLayerDropdownMenu({
+        hostElement: this,
+        triggerElement: soundModeBtn,
+        items: menuItems,
+        selectedValue: snap.currentSoundMode,
+        ariaLabel: translate("action.sound_mode", snap.language),
+        onSelect: (selectedMode) => {
+          if (!selectedMode || selectedMode === snap.currentSoundMode) {
+            return;
+          }
+          triggerHaptic("selection");
+          this._getLiveHass()?.callService("media_player", "select_sound_mode", {
+            entity_id: snap.entityId,
+            sound_mode: selectedMode,
+          });
+        },
+        onClose: () => {
+          this._closeActiveDropdown = null;
+          if (this._hasPendingRender) {
+            this._hasPendingRender = false;
+            this._refreshIfChanged();
+          }
+        },
+      });
+    });
+
+    root.querySelectorAll(".mp-peer-toggle").forEach((toggleBtn) => {
+      toggleBtn.addEventListener("click", async () => {
+        const peerId = toggleBtn.getAttribute("data-peer-id");
+        const peerName = toggleBtn.getAttribute("data-peer-name") || peerId;
+        const isMember = toggleBtn.getAttribute("data-member") === "1";
+        if (!peerId || peerId === snap.groupLeaderId || this._pendingGroupPeers.has(peerId)) {
+          return;
+        }
+        triggerHaptic("selection");
+        this._pendingGroupPeers.set(peerId, {
+          targetInGroup: !isMember,
+          startedAt: Date.now(),
+        });
+        this._refreshIfChanged();
+        try {
+          if (isMember) {
+            await this._getLiveHass()?.callService("media_player", "unjoin", {
+              entity_id: peerId,
+            });
+          } else {
+            await this._getLiveHass()?.callService("media_player", "join", {
+              entity_id: snap.groupLeaderId,
+              group_members: [peerId],
+            });
+          }
+        } catch {
+          this._pendingGroupPeers.delete(peerId);
+          this._showToast(translate("group.update_error", snap.language, { name: peerName }));
+          this._refreshIfChanged();
+        }
+      });
+    });
+
+    root.querySelectorAll(".mp-transfer-btn").forEach((transferBtn) => {
+      transferBtn.addEventListener("click", async () => {
+        const targetId = transferBtn.getAttribute("data-transfer-id");
+        const targetName = transferBtn.getAttribute("data-transfer-name") || targetId;
+        if (!targetId) {
+          return;
+        }
+        triggerHaptic("selection");
+        try {
+          await this._getLiveHass()?.callService("music_assistant", "transfer_queue", {
+            entity_id: targetId,
+            source_player: snap.groupLeaderId,
+          });
+          clearPlayerActivityHistory(snap.groupLeaderId);
+          this._showToast(translate("group.transfer_ok", snap.language, { name: targetName }));
+          this._entityId = targetId;
+          this._lastRenderSignature = "";
+          this._refreshIfChanged();
+        } catch {
+          this._showToast(translate("group.transfer_error", snap.language, { name: targetName }));
+        }
+      });
+    });
+
+    root.querySelectorAll(".mp-peer-vol-slider").forEach((peerSlider) => {
+      const peerId = peerSlider.getAttribute("data-peer-vol-id");
+      const peerPctLabel = peerSlider.parentElement?.querySelector(".mp-vol-pct");
+      if (!peerId) {
+        return;
+      }
+      const sendPeerVolume = (percentValue) => {
+        const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
+        this._getLiveHass()?.callService("media_player", "volume_set", {
+          entity_id: peerId,
+          volume_level: Number(normalized.toFixed(2)),
+        });
+      };
+      bindAxisLockedSlider(peerSlider, {
+        min: 0,
+        max: 100,
+        onDragStart: () => {
+          this._isDraggingSlider = true;
+        },
+        onInput: (nextPercent) => {
+          if (peerPctLabel) {
+            peerPctLabel.textContent = `${nextPercent}%`;
+          }
+          if (!this._peerVolumeTimers.has(peerId)) {
+            const timerId = window.setTimeout(() => {
+              this._peerVolumeTimers.delete(peerId);
+              sendPeerVolume(Number(peerSlider.getAttribute("data-value") ?? nextPercent));
+            }, 120);
+            this._peerVolumeTimers.set(peerId, timerId);
+          }
+        },
+        onCommit: (nextPercent) => {
+          const pendingTimer = this._peerVolumeTimers.get(peerId);
+          if (pendingTimer !== undefined) {
+            window.clearTimeout(pendingTimer);
+            this._peerVolumeTimers.delete(peerId);
+          }
+          sendPeerVolume(nextPercent);
+        },
+        onDragEnd: () => {
+          this._isDraggingSlider = false;
+          if (this._hasPendingRender) {
+            this._hasPendingRender = false;
+            this._refreshIfChanged();
+          }
+        },
+      });
+    });
+  }
+}
+
+if (!customElements.get("mj-media-player-dialog")) {
+  customElements.define("mj-media-player-dialog", MjMediaPlayerDialogElement);
+}
+
+let sharedDialogInstance = null;
+
+function ensureMediaPlayerDialogInstance() {
+  if (!sharedDialogInstance || !sharedDialogInstance.isConnected) {
+    const existing = document.getElementById("mj-media-player-dialog-portal");
+    if (existing) {
+      sharedDialogInstance = existing;
+    } else {
+      sharedDialogInstance = document.createElement("mj-media-player-dialog");
+      sharedDialogInstance.id = "mj-media-player-dialog-portal";
+      document.body.appendChild(sharedDialogInstance);
+    }
+  }
+  return sharedDialogInstance;
+}
+
+/**
+ * Opens our native-styled first-party media player popup for any `media_player.*` entity.
+ * Includes a subtle header button to open Home Assistant's native More Info dialog when needed.
+ */
+export function openMediaPlayerPopup(hostElement, hass, entityId, options = {}) {
+  if (!entityId) {
+    return;
+  }
+  const dialogController = ensureMediaPlayerDialogInstance();
+  dialogController.open(hostElement, hass, entityId, options);
+}
