@@ -13,8 +13,10 @@
 
 import {
   createVehicleUnavailableMatcher,
+  evaluateUnavailableCooldown,
   isVehicleDeviceChain,
   isVehicleEntityForUnavailable,
+  resolveUnavailableMinMs,
 } from "../strategy/helpers/system_health.js";
 
 const TRANSLATIONS = {
@@ -170,6 +172,8 @@ class MjDevicesCard extends HTMLElement {
     this._searchQuery = "";
     this._lastRenderSignature = "";
     this._hassThrottleTimer = null;
+    this._unavailableExpiryTimer = null;
+    this._unavailableExpiryTargetAt = 0;
   }
 
   disconnectedCallback() {
@@ -177,6 +181,45 @@ class MjDevicesCard extends HTMLElement {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
     }
+    if (this._unavailableExpiryTimer !== null) {
+      window.clearTimeout(this._unavailableExpiryTimer);
+      this._unavailableExpiryTimer = null;
+    }
+    this._unavailableExpiryTargetAt = 0;
+  }
+
+  _syncUnavailableExpiryTimer(soonestExpiryMs) {
+    if (!soonestExpiryMs || soonestExpiryMs <= 0 || !this.isConnected) {
+      if (this._unavailableExpiryTimer !== null) {
+        window.clearTimeout(this._unavailableExpiryTimer);
+        this._unavailableExpiryTimer = null;
+      }
+      this._unavailableExpiryTargetAt = 0;
+      return;
+    }
+    if (
+      this._unavailableExpiryTimer !== null &&
+      this._unavailableExpiryTargetAt === soonestExpiryMs
+    ) {
+      return;
+    }
+    if (this._unavailableExpiryTimer !== null) {
+      window.clearTimeout(this._unavailableExpiryTimer);
+      this._unavailableExpiryTimer = null;
+    }
+    this._unavailableExpiryTargetAt = soonestExpiryMs;
+    const delayMs = Math.min(2147483000, Math.max(250, soonestExpiryMs - Date.now() + 150));
+    this._unavailableExpiryTimer = window.setTimeout(() => {
+      this._unavailableExpiryTimer = null;
+      this._unavailableExpiryTargetAt = 0;
+      if (this.isConnected && this._hass) {
+        const nextSignature = this._computeRenderSignature();
+        if (nextSignature !== this._lastRenderSignature) {
+          this._lastRenderSignature = nextSignature;
+          this._render();
+        }
+      }
+    }, delayMs);
   }
 
   static getConfigForm() {
@@ -226,6 +269,7 @@ class MjDevicesCard extends HTMLElement {
       show_filters: true,
       show_manufacturer: true,
       show_unassigned: false,
+      unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
       vehicle_label: "vehicle",
       vehicle_device_ids: [],
@@ -315,7 +359,10 @@ class MjDevicesCard extends HTMLElement {
     const excludedLabels = new Set(this._config.excluded_labels || []);
     const targetAreaId = this._config.area_id || null;
     const lowThreshold = Number(this._config.low_battery_threshold ?? 20);
+    const minUnavailableMs = resolveUnavailableMinMs(this._config);
+    const nowMs = Date.now();
     const vehicleMatcher = createVehicleUnavailableMatcher(this._config);
+    let soonestUnavailableExpiryMs = 0;
 
     const devices = hass.devices || {};
     const getDeviceChain = (startDeviceId) => {
@@ -440,7 +487,15 @@ class MjDevicesCard extends HTMLElement {
           !isVehicleDevice &&
           !isVehicleEntityForUnavailable(entityId, entityEntry, chain, vehicleMatcher)
         ) {
-          hasUnavailable = true;
+          const cooldown = evaluateUnavailableCooldown(stateObj, minUnavailableMs, nowMs);
+          if (cooldown.isEligible) {
+            hasUnavailable = true;
+          } else if (
+            cooldown.expiresAtMs &&
+            (soonestUnavailableExpiryMs === 0 || cooldown.expiresAtMs < soonestUnavailableExpiryMs)
+          ) {
+            soonestUnavailableExpiryMs = cooldown.expiresAtMs;
+          }
         }
 
         if (domain === "sensor" && deviceClass === "battery") {
@@ -513,6 +568,7 @@ class MjDevicesCard extends HTMLElement {
       });
     }
 
+    this._syncUnavailableExpiryTimer(soonestUnavailableExpiryMs);
     return records.sort((deviceA, deviceB) => {
       if (deviceA.needsAttention !== deviceB.needsAttention) {
         return deviceA.needsAttention ? -1 : 1;

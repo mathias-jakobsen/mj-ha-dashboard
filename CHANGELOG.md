@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc19] - 2026-12-14
+
+### Added
+- **Unavailable alert cooldown (`system.unavailable_min_minutes`):** Added a configurable cooldown (default `15` minutes, set `0` for immediate alerts) requiring an entity to stay `unavailable` continuously before surfacing in Needs attention, Unavailable, Devices, Home quick launcher, More summary, or the More navigation badge, with automatic timers that wake up as soon as the cooldown elapses.
+
 ## [v1.0.0-rc18] - 2026-12-13
 
 ### Fixed

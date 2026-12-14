@@ -272,6 +272,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
           show_filters: true,
           show_manufacturer: true,
           show_unassigned: true,
+          unavailable_min_minutes: liveHealthConfig.unavailable_min_minutes,
           ignore_vehicle_unavailable: liveHealthConfig.ignore_vehicle_unavailable,
           vehicle_label: liveHealthConfig.vehicle_label,
           vehicle_device_ids: liveHealthConfig.vehicle_device_ids,

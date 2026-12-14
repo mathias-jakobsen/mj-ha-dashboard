@@ -7,7 +7,9 @@
 
 import {
   createVehicleUnavailableMatcher,
+  evaluateUnavailableCooldown,
   isVehicleEntityForUnavailable,
+  resolveUnavailableMinMs,
 } from "../strategy/helpers/system_health.js";
 import {
   collectHomeRelevantWeatherAlerts,
@@ -186,6 +188,8 @@ function computeLiveSystemMetrics(hass, config) {
   const lowThreshold = Number(config?.low_battery_threshold ?? 20);
   const checkUpdates = config?.show_updates !== false;
   const checkUnavailable = config?.show_unavailable !== false;
+  const minUnavailableMs = resolveUnavailableMinMs(config);
+  const nowMs = Date.now();
   const vehicleMatcher = createVehicleUnavailableMatcher(config);
 
   const excludedEntities = new Set(config?.excluded_entities || []);
@@ -196,6 +200,7 @@ function computeLiveSystemMetrics(hass, config) {
   let lowBatteryCount = 0;
   let pendingUpdatesCount = 0;
   let unavailableCount = 0;
+  let soonestUnavailableExpiryMs = 0;
   let backupLastState = null;
   let backupManagerState = null;
 
@@ -239,7 +244,15 @@ function computeLiveSystemMetrics(hass, config) {
       currentState === "unavailable" &&
       !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
     ) {
-      unavailableCount += 1;
+      const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
+      if (cooldown.isEligible) {
+        unavailableCount += 1;
+      } else if (
+        cooldown.expiresAtMs &&
+        (soonestUnavailableExpiryMs === 0 || cooldown.expiresAtMs < soonestUnavailableExpiryMs)
+      ) {
+        soonestUnavailableExpiryMs = cooldown.expiresAtMs;
+      }
     }
     if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
       pendingUpdatesCount += 1;
@@ -277,6 +290,7 @@ function computeLiveSystemMetrics(hass, config) {
     lowBatteryCount,
     pendingUpdatesCount,
     unavailableCount,
+    soonestUnavailableExpiryMs,
     hasBackupError,
     isHealthyBackup,
     backupLastState,
@@ -344,6 +358,8 @@ class MjNavTileCard extends HTMLElement {
     this._hass = null;
     this._lastSignature = "";
     this._throttleTimer = null;
+    this._unavailableExpiryTimer = null;
+    this._unavailableExpiryTargetAt = 0;
   }
 
   static getConfigForm() {
@@ -407,6 +423,7 @@ class MjNavTileCard extends HTMLElement {
       low_battery_threshold: 20,
       show_updates: true,
       show_unavailable: true,
+      unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
       vehicle_label: "vehicle",
       vehicle_device_ids: [],
@@ -433,6 +450,41 @@ class MjNavTileCard extends HTMLElement {
       window.clearTimeout(this._throttleTimer);
       this._throttleTimer = null;
     }
+    if (this._unavailableExpiryTimer !== null) {
+      window.clearTimeout(this._unavailableExpiryTimer);
+      this._unavailableExpiryTimer = null;
+    }
+    this._unavailableExpiryTargetAt = 0;
+  }
+
+  _syncUnavailableExpiryTimer(soonestExpiryMs) {
+    if (!soonestExpiryMs || soonestExpiryMs <= 0 || !this.isConnected) {
+      if (this._unavailableExpiryTimer !== null) {
+        window.clearTimeout(this._unavailableExpiryTimer);
+        this._unavailableExpiryTimer = null;
+      }
+      this._unavailableExpiryTargetAt = 0;
+      return;
+    }
+    if (
+      this._unavailableExpiryTimer !== null &&
+      this._unavailableExpiryTargetAt === soonestExpiryMs
+    ) {
+      return;
+    }
+    if (this._unavailableExpiryTimer !== null) {
+      window.clearTimeout(this._unavailableExpiryTimer);
+      this._unavailableExpiryTimer = null;
+    }
+    this._unavailableExpiryTargetAt = soonestExpiryMs;
+    const delayMs = Math.min(2147483000, Math.max(250, soonestExpiryMs - Date.now() + 150));
+    this._unavailableExpiryTimer = window.setTimeout(() => {
+      this._unavailableExpiryTimer = null;
+      this._unavailableExpiryTargetAt = 0;
+      if (this.isConnected && this._hass) {
+        this._render(false);
+      }
+    }, delayMs);
   }
 
   set hass(hass) {
@@ -465,9 +517,13 @@ class MjNavTileCard extends HTMLElement {
     let badgeCount = Math.max(0, Number(this._config.badge_count || 0));
 
     const liveMetric = this._config.live_metric;
+    let soonestUnavailableExpiryMs = 0;
     if (liveMetric && this._hass) {
       const language = resolveLanguage(this._hass);
       const metrics = computeLiveSystemMetrics(this._hass, this._config);
+      if (liveMetric === "system_summary" || liveMetric === "unavailable") {
+        soonestUnavailableExpiryMs = metrics.soonestUnavailableExpiryMs || 0;
+      }
 
       if (liveMetric === "system_summary") {
         const parts = [];
@@ -643,6 +699,7 @@ class MjNavTileCard extends HTMLElement {
       }
     }
 
+    this._syncUnavailableExpiryTimer(soonestUnavailableExpiryMs);
     return { subtitle, icon, color, showBadge, badgeColor, badgeIcon, badgeCount };
   }
 

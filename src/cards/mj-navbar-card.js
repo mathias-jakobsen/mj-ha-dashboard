@@ -29,7 +29,9 @@ import {
 } from "../strategy/helpers/media_activity.js";
 import {
   createVehicleUnavailableMatcher,
+  evaluateUnavailableCooldown,
   isVehicleEntityForUnavailable,
+  resolveUnavailableMinMs,
 } from "../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 
@@ -213,11 +215,13 @@ function getDeviceChainFromMap(devices, startDeviceId) {
 
 function evaluateSystemAttentionBadge(hass, routeConfig) {
   if (!hass?.states) {
-    return false;
+    return { hasAttention: false, soonestUnavailableExpiryMs: 0 };
   }
   const lowThreshold = Number(routeConfig.low_battery_threshold ?? 20);
   const checkUpdates = routeConfig.show_updates !== false;
   const checkUnavailable = routeConfig.show_unavailable !== false;
+  const minUnavailableMs = resolveUnavailableMinMs(routeConfig);
+  const nowMs = Date.now();
   const vehicleMatcher = createVehicleUnavailableMatcher(routeConfig);
   const excludedEntities = new Set(routeConfig.excluded_entities || []);
   const excludedDevices = new Set(routeConfig.excluded_devices || []);
@@ -225,6 +229,7 @@ function evaluateSystemAttentionBadge(hass, routeConfig) {
   const excludedLabels = new Set(routeConfig.excluded_labels || []);
   const entities = hass.entities || {};
   const devices = hass.devices || {};
+  let soonestUnavailableExpiryMs = 0;
 
   for (const [entityId, stateObject] of Object.entries(hass.states)) {
     if (excludedEntities.has(entityId)) {
@@ -262,12 +267,12 @@ function evaluateSystemAttentionBadge(hass, routeConfig) {
     const deviceClass = stateObject?.attributes?.device_class;
 
     if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
-      return true;
+      return { hasAttention: true, soonestUnavailableExpiryMs: 0 };
     }
     if (entityId.startsWith("sensor.") && deviceClass === "battery") {
       const parsedLevel = Number(currentState);
       if (!Number.isNaN(parsedLevel) && parsedLevel <= lowThreshold) {
-        return true;
+        return { hasAttention: true, soonestUnavailableExpiryMs: 0 };
       }
     }
     if (
@@ -275,14 +280,23 @@ function evaluateSystemAttentionBadge(hass, routeConfig) {
       deviceClass === "battery" &&
       currentState === "on"
     ) {
-      return true;
+      return { hasAttention: true, soonestUnavailableExpiryMs: 0 };
     }
     if (
       checkUnavailable &&
       currentState === "unavailable" &&
       !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
     ) {
-      return true;
+      const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
+      if (cooldown.isEligible) {
+        return { hasAttention: true, soonestUnavailableExpiryMs: 0 };
+      }
+      if (
+        cooldown.expiresAtMs &&
+        (soonestUnavailableExpiryMs === 0 || cooldown.expiresAtMs < soonestUnavailableExpiryMs)
+      ) {
+        soonestUnavailableExpiryMs = cooldown.expiresAtMs;
+      }
     }
     if (
       entityId.startsWith("sensor.") &&
@@ -290,11 +304,11 @@ function evaluateSystemAttentionBadge(hass, routeConfig) {
       entityId.includes("manager_state") &&
       currentState === "error"
     ) {
-      return true;
+      return { hasAttention: true, soonestUnavailableExpiryMs: 0 };
     }
   }
 
-  return false;
+  return { hasAttention: false, soonestUnavailableExpiryMs };
 }
 
 const MEDIA_FEATURE_PAUSE = 1;
@@ -1051,6 +1065,8 @@ const NavbarPortalManager = {
   swipeAnimTimer: null,
   pausedExpiryTimer: null,
   pausedExpiryTargetAt: 0,
+  unavailableExpiryTimer: null,
+  unavailableExpiryTargetAt: 0,
   unmountHideTimer: null,
   volumeAutoCloseTimer: null,
   volumeCommitTimer: null,
@@ -1115,6 +1131,11 @@ const NavbarPortalManager = {
       this.pausedExpiryTimer = null;
     }
     this.pausedExpiryTargetAt = 0;
+    if (this.unavailableExpiryTimer !== null) {
+      window.clearTimeout(this.unavailableExpiryTimer);
+      this.unavailableExpiryTimer = null;
+    }
+    this.unavailableExpiryTargetAt = 0;
     if (this.unmountHideTimer !== null) {
       window.clearTimeout(this.unmountHideTimer);
       this.unmountHideTimer = null;
@@ -1156,6 +1177,31 @@ const NavbarPortalManager = {
         this.render(true);
       }
     }, 6000);
+  },
+
+  syncUnavailableExpiryTimer(soonestExpiryMs) {
+    if (!soonestExpiryMs || soonestExpiryMs <= 0) {
+      if (this.unavailableExpiryTimer !== null) {
+        window.clearTimeout(this.unavailableExpiryTimer);
+        this.unavailableExpiryTimer = null;
+      }
+      this.unavailableExpiryTargetAt = 0;
+      return;
+    }
+    if (this.unavailableExpiryTimer !== null && this.unavailableExpiryTargetAt === soonestExpiryMs) {
+      return;
+    }
+    if (this.unavailableExpiryTimer !== null) {
+      window.clearTimeout(this.unavailableExpiryTimer);
+      this.unavailableExpiryTimer = null;
+    }
+    this.unavailableExpiryTargetAt = soonestExpiryMs;
+    const delayMs = Math.min(2147483000, Math.max(250, soonestExpiryMs - Date.now() + 150));
+    this.unavailableExpiryTimer = window.setTimeout(() => {
+      this.unavailableExpiryTimer = null;
+      this.unavailableExpiryTargetAt = 0;
+      this.render(true);
+    }, delayMs);
   },
 
   syncPausedExpiryTimer(players) {
@@ -1490,12 +1536,21 @@ const NavbarPortalManager = {
       this.syncThemeVars(host);
     }
 
+    let soonestUnavailableExpiryMs = 0;
     const evaluatedRoutes = routes.map((route, index) => {
       const selected = isRouteSelected(route, pathname, basePath);
-      const hasBadge =
-        route.badge_kind === "system_attention"
-          ? evaluateSystemAttentionBadge(hass, route)
-          : Boolean(route.badge_show);
+      let hasBadge = Boolean(route.badge_show);
+      if (route.badge_kind === "system_attention") {
+        const badgeResult = evaluateSystemAttentionBadge(hass, route);
+        hasBadge = badgeResult.hasAttention;
+        if (
+          badgeResult.soonestUnavailableExpiryMs > 0 &&
+          (soonestUnavailableExpiryMs === 0 ||
+            badgeResult.soonestUnavailableExpiryMs < soonestUnavailableExpiryMs)
+        ) {
+          soonestUnavailableExpiryMs = badgeResult.soonestUnavailableExpiryMs;
+        }
+      }
       return {
         index,
         url: route.url || "",
@@ -1506,6 +1561,7 @@ const NavbarPortalManager = {
         badgeColor: route.badge_color || "var(--warning-color, #ff9800)",
       };
     });
+    this.syncUnavailableExpiryTimer(soonestUnavailableExpiryMs);
 
     const isMediaRoute = pathname.replace(/\/+$/, "").endsWith("/media");
     const hasStatesLoaded = hasLoadedHassStates(hass);

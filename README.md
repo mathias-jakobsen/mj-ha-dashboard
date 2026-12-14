@@ -82,6 +82,7 @@ strategy:
       show_repairs: true
       show_updates: true
       show_unavailable: true
+      unavailable_min_minutes: 15
       ignore_vehicle_unavailable: true
     exclusions:
       floors: []

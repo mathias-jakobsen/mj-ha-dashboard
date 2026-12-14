@@ -9,7 +9,9 @@
 
 import {
   createVehicleUnavailableMatcher,
+  evaluateUnavailableCooldown,
   isVehicleEntityForUnavailable,
+  resolveUnavailableMinMs,
 } from "../strategy/helpers/system_health.js";
 
 const TRANSLATIONS = {
@@ -20,6 +22,7 @@ const TRANSLATIONS = {
     "editor.low_battery_threshold": "Low battery threshold (%)",
     "editor.max_items_per_group": "Max items per group (attention mode)",
     "editor.show_heading": "Show section heading",
+    "editor.unavailable_min_minutes": "Unavailable cooldown (minutes)",
     "editor.ignore_vehicle_unavailable": "Ignore unavailable vehicle entities",
     "heading.attention": "Needs attention",
     "heading.updates": "Updates",
@@ -49,6 +52,7 @@ const TRANSLATIONS = {
     "editor.low_battery_threshold": "Grænse for lavt batteri (%)",
     "editor.max_items_per_group": "Maks elementer pr. gruppe",
     "editor.show_heading": "Vis sektionsoverskrift",
+    "editor.unavailable_min_minutes": "Ventetid før utilgængelig (minutter)",
     "editor.ignore_vehicle_unavailable": "Ignorer utilgængelige bil-entiteter",
     "heading.attention": "Kræver opmærksomhed",
     "heading.updates": "Opdateringer",
@@ -272,6 +276,8 @@ class MjSystemHealthCard extends HTMLElement {
     this._hass = null;
     this._lastSignature = "";
     this._throttleTimer = null;
+    this._unavailableExpiryTimer = null;
+    this._unavailableExpiryTargetAt = 0;
   }
 
   static getConfigForm() {
@@ -294,6 +300,10 @@ class MjSystemHealthCard extends HTMLElement {
           name: "max_items_per_group",
           selector: { number: { min: 2, max: 20, step: 1, mode: "box" } },
         },
+        {
+          name: "unavailable_min_minutes",
+          selector: { number: { min: 0, max: 120, step: 1, mode: "box" } },
+        },
         { name: "show_heading", selector: { boolean: {} } },
         { name: "ignore_vehicle_unavailable", selector: { boolean: {} } },
       ],
@@ -313,6 +323,7 @@ class MjSystemHealthCard extends HTMLElement {
       low_battery_threshold: 20,
       max_items_per_group: 6,
       show_heading: true,
+      unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
     };
   }
@@ -325,6 +336,7 @@ class MjSystemHealthCard extends HTMLElement {
       show_heading: true,
       show_updates: true,
       show_unavailable: true,
+      unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
       vehicle_label: "vehicle",
       vehicle_device_ids: [],
@@ -353,6 +365,41 @@ class MjSystemHealthCard extends HTMLElement {
       window.clearTimeout(this._throttleTimer);
       this._throttleTimer = null;
     }
+    if (this._unavailableExpiryTimer !== null) {
+      window.clearTimeout(this._unavailableExpiryTimer);
+      this._unavailableExpiryTimer = null;
+    }
+    this._unavailableExpiryTargetAt = 0;
+  }
+
+  _syncUnavailableExpiryTimer(soonestExpiryMs) {
+    if (!soonestExpiryMs || soonestExpiryMs <= 0 || !this.isConnected) {
+      if (this._unavailableExpiryTimer !== null) {
+        window.clearTimeout(this._unavailableExpiryTimer);
+        this._unavailableExpiryTimer = null;
+      }
+      this._unavailableExpiryTargetAt = 0;
+      return;
+    }
+    if (
+      this._unavailableExpiryTimer !== null &&
+      this._unavailableExpiryTargetAt === soonestExpiryMs
+    ) {
+      return;
+    }
+    if (this._unavailableExpiryTimer !== null) {
+      window.clearTimeout(this._unavailableExpiryTimer);
+      this._unavailableExpiryTimer = null;
+    }
+    this._unavailableExpiryTargetAt = soonestExpiryMs;
+    const delayMs = Math.min(2147483000, Math.max(250, soonestExpiryMs - Date.now() + 150));
+    this._unavailableExpiryTimer = window.setTimeout(() => {
+      this._unavailableExpiryTimer = null;
+      this._unavailableExpiryTargetAt = 0;
+      if (this.isConnected && this._hass) {
+        this._render(false);
+      }
+    }, delayMs);
   }
 
   set hass(hass) {
@@ -391,6 +438,8 @@ class MjSystemHealthCard extends HTMLElement {
     const lowThreshold = Number(config.low_battery_threshold ?? 20);
     const checkUpdates = config.show_updates !== false;
     const checkUnavailable = config.show_unavailable !== false;
+    const minUnavailableMs = resolveUnavailableMinMs(config);
+    const nowMs = Date.now();
     const vehicleMatcher = createVehicleUnavailableMatcher(config);
 
     const excludedEntities = new Set(config.excluded_entities || []);
@@ -401,6 +450,7 @@ class MjSystemHealthCard extends HTMLElement {
     const updates = [];
     const lowBatteries = [];
     const unavailable = [];
+    let soonestUnavailableExpiryMs = 0;
     let backupErrorEntity = null;
 
     for (const [entityId, stateObject] of Object.entries(hass?.states || {})) {
@@ -492,14 +542,22 @@ class MjSystemHealthCard extends HTMLElement {
         currentState === "unavailable" &&
         !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
       ) {
-        unavailable.push({
-          entityId,
-          displayName,
-          areaId,
-          areaName,
-          areaIcon,
-          icon: resolveEntityIcon(hass, entityId, "mdi:cloud-off-outline"),
-        });
+        const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
+        if (cooldown.isEligible) {
+          unavailable.push({
+            entityId,
+            displayName,
+            areaId,
+            areaName,
+            areaIcon,
+            icon: resolveEntityIcon(hass, entityId, "mdi:cloud-off-outline"),
+          });
+        } else if (
+          cooldown.expiresAtMs &&
+          (soonestUnavailableExpiryMs === 0 || cooldown.expiresAtMs < soonestUnavailableExpiryMs)
+        ) {
+          soonestUnavailableExpiryMs = cooldown.expiresAtMs;
+        }
       }
 
       if (
@@ -526,7 +584,13 @@ class MjSystemHealthCard extends HTMLElement {
     });
     unavailable.sort((a, b) => a.displayName.localeCompare(b.displayName));
 
-    return { updates, lowBatteries, unavailable, backupErrorEntity };
+    return {
+      updates,
+      lowBatteries,
+      unavailable,
+      backupErrorEntity,
+      soonestUnavailableExpiryMs,
+    };
   }
 
   _openMoreInfo(entityId) {
@@ -552,7 +616,14 @@ class MjSystemHealthCard extends HTMLElement {
     const mode = this._config.mode || "attention";
     const maxPerGroup = Math.max(2, Number(this._config.max_items_per_group ?? 6));
     const showHeading = this._config.show_heading !== false;
-    const { updates, lowBatteries, unavailable, backupErrorEntity } = this._collectHealthData();
+    const {
+      updates,
+      lowBatteries,
+      unavailable,
+      backupErrorEntity,
+      soonestUnavailableExpiryMs,
+    } = this._collectHealthData();
+    this._syncUnavailableExpiryTimer(soonestUnavailableExpiryMs);
 
     const signature = [
       language,

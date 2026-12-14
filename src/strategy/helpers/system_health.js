@@ -6,6 +6,57 @@
  * ignoring transient or conditional unavailable entities on vehicle devices.
  */
 
+export const DEFAULT_UNAVAILABLE_MIN_MINUTES = 15;
+
+/**
+ * Resolves the configured unavailable cooldown duration in milliseconds.
+ *
+ * @param {Object} [config={}] - Card, route, or strategy system configuration.
+ * @returns {number} Cooldown duration in milliseconds (0 disables cooldown).
+ */
+export function resolveUnavailableMinMs(config = {}) {
+  const rawMinutes = config?.unavailable_min_minutes;
+  if (rawMinutes === undefined || rawMinutes === null || rawMinutes === "") {
+    return DEFAULT_UNAVAILABLE_MIN_MINUTES * 60 * 1000;
+  }
+  const parsedMinutes = Number(rawMinutes);
+  if (!Number.isFinite(parsedMinutes) || parsedMinutes <= 0) {
+    return 0;
+  }
+  return Math.round(parsedMinutes * 60 * 1000);
+}
+
+/**
+ * Evaluates whether an unavailable entity has exceeded the configured cooldown window.
+ *
+ * @param {Object|null} stateObject - Home Assistant state object for the entity.
+ * @param {number} minUnavailableMs - Required unavailable duration in ms (0 means immediate).
+ * @param {number} [nowMs=Date.now()] - Current epoch timestamp in ms.
+ * @returns {{ isEligible: boolean, expiresAtMs: number|null }} Eligibility and next expiry timestamp.
+ */
+export function evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs = Date.now()) {
+  if (!minUnavailableMs || minUnavailableMs <= 0) {
+    return { isEligible: true, expiresAtMs: null };
+  }
+
+  const rawChanged = stateObject?.last_changed;
+  if (!rawChanged) {
+    return { isEligible: true, expiresAtMs: null };
+  }
+
+  const changedMs = Date.parse(rawChanged);
+  if (Number.isNaN(changedMs)) {
+    return { isEligible: true, expiresAtMs: null };
+  }
+
+  const expiresAtMs = changedMs + minUnavailableMs;
+  if (nowMs >= expiresAtMs) {
+    return { isEligible: true, expiresAtMs: null };
+  }
+
+  return { isEligible: false, expiresAtMs };
+}
+
 /**
  * Builds the standardized system health filter configuration passed to live cards.
  *
@@ -49,10 +100,17 @@ export function buildSystemHealthFilterConfig(options, vehicleDiscovery = null) 
       ? ""
       : String(rawVehicleLabel || "vehicle").trim();
 
+  const rawUnavailableMinutes = options?.system?.unavailable_min_minutes;
+  const resolvedUnavailableMinutes =
+    rawUnavailableMinutes === undefined || rawUnavailableMinutes === null || rawUnavailableMinutes === ""
+      ? DEFAULT_UNAVAILABLE_MIN_MINUTES
+      : Math.max(0, Number(rawUnavailableMinutes) || 0);
+
   return {
     low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
     show_updates: options?.system?.show_updates !== false,
     show_unavailable: options?.system?.show_unavailable !== false,
+    unavailable_min_minutes: resolvedUnavailableMinutes,
     ignore_vehicle_unavailable: options?.system?.ignore_vehicle_unavailable !== false,
     vehicle_label: resolvedVehicleLabel,
     vehicle_device_ids: Array.from(vehicleDeviceIds),

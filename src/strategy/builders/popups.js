@@ -734,6 +734,7 @@ export function buildRoomDevicesPopup(hass, areaEntry, areaDevices, options, lan
             low_battery_threshold: healthFilterConfig.low_battery_threshold,
             show_filters: true,
             show_manufacturer: true,
+            unavailable_min_minutes: healthFilterConfig.unavailable_min_minutes,
             ignore_vehicle_unavailable: healthFilterConfig.ignore_vehicle_unavailable,
             vehicle_label: healthFilterConfig.vehicle_label,
             vehicle_device_ids: healthFilterConfig.vehicle_device_ids,

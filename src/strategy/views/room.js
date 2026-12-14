@@ -422,6 +422,7 @@ export function generateRoomView(options, hass, areaId) {
             ...(() => {
               const healthFilterConfig = buildSystemHealthFilterConfig(options);
               return {
+                unavailable_min_minutes: healthFilterConfig.unavailable_min_minutes,
                 ignore_vehicle_unavailable: healthFilterConfig.ignore_vehicle_unavailable,
                 vehicle_label: healthFilterConfig.vehicle_label,
                 vehicle_device_ids: healthFilterConfig.vehicle_device_ids,

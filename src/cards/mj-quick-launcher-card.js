@@ -26,7 +26,9 @@ import {
 } from "../strategy/helpers/media_activity.js";
 import {
   createVehicleUnavailableMatcher,
+  evaluateUnavailableCooldown,
   isVehicleEntityForUnavailable,
+  resolveUnavailableMinMs,
 } from "../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import {
@@ -485,6 +487,8 @@ class MjQuickLauncherCard extends HTMLElement {
     this._calendarRefreshTimerId = null;
     this._mediaPausedExpiryTimerId = null;
     this._mediaPausedExpiryTargetAt = 0;
+    this._unavailableExpiryTimerId = null;
+    this._unavailableExpiryTargetAt = 0;
     this._onAppForeground = () => {
       if (!document.hidden && this.isConnected && this._hass) {
         const nextSignature = this._computeSignature();
@@ -525,9 +529,49 @@ class MjQuickLauncherCard extends HTMLElement {
       this._mediaPausedExpiryTimerId = null;
     }
     this._mediaPausedExpiryTargetAt = 0;
+    if (this._unavailableExpiryTimerId !== null) {
+      window.clearTimeout(this._unavailableExpiryTimerId);
+      this._unavailableExpiryTimerId = null;
+    }
+    this._unavailableExpiryTargetAt = 0;
     this.style.height = "";
     this.style.transition = "";
     this.style.overflow = "";
+  }
+
+  _syncUnavailableExpiryTimer(soonestExpiryMs) {
+    if (!soonestExpiryMs || soonestExpiryMs <= 0) {
+      if (this._unavailableExpiryTimerId !== null) {
+        window.clearTimeout(this._unavailableExpiryTimerId);
+        this._unavailableExpiryTimerId = null;
+      }
+      this._unavailableExpiryTargetAt = 0;
+      return;
+    }
+    if (
+      this._unavailableExpiryTimerId !== null &&
+      this._unavailableExpiryTargetAt === soonestExpiryMs
+    ) {
+      return;
+    }
+    if (this._unavailableExpiryTimerId !== null) {
+      window.clearTimeout(this._unavailableExpiryTimerId);
+      this._unavailableExpiryTimerId = null;
+    }
+    this._unavailableExpiryTargetAt = soonestExpiryMs;
+    const delayMs = Math.min(2147483000, Math.max(250, soonestExpiryMs - Date.now() + 150));
+    this._unavailableExpiryTimerId = window.setTimeout(() => {
+      this._unavailableExpiryTimerId = null;
+      this._unavailableExpiryTargetAt = 0;
+      if (!this.isConnected || !this._hass) {
+        return;
+      }
+      const nextSignature = this._computeSignature();
+      if (nextSignature !== this._lastRenderSignature) {
+        this._lastRenderSignature = nextSignature;
+        this._render();
+      }
+    }, delayMs);
   }
 
   _syncMediaPausedExpiryTimer(soonestExpiry) {
@@ -1985,6 +2029,8 @@ class MjQuickLauncherCard extends HTMLElement {
       const lowThreshold = Number(rawItem.low_battery_threshold ?? 20);
       const checkUpdates = rawItem.show_updates !== false;
       const checkUnavailable = rawItem.show_unavailable !== false;
+      const minUnavailableMs = resolveUnavailableMinMs(rawItem);
+      const nowMs = Date.now();
       const vehicleMatcher = createVehicleUnavailableMatcher(rawItem);
       const excludedDevices = new Set(rawItem.excluded_devices || []);
       const excludedAreas = new Set(rawItem.excluded_areas || []);
@@ -1994,6 +2040,7 @@ class MjQuickLauncherCard extends HTMLElement {
       let lowestBatteryPercent = 100;
       let updatesCount = 0;
       let unavailableCount = 0;
+      let soonestUnavailableExpiryMs = 0;
       let hasBackupError = false;
 
       for (const [entityId, stateObject] of Object.entries(hass.states || {})) {
@@ -2036,7 +2083,15 @@ class MjQuickLauncherCard extends HTMLElement {
           currentState === "unavailable" &&
           !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
         ) {
-          unavailableCount += 1;
+          const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
+          if (cooldown.isEligible) {
+            unavailableCount += 1;
+          } else if (
+            cooldown.expiresAtMs &&
+            (soonestUnavailableExpiryMs === 0 || cooldown.expiresAtMs < soonestUnavailableExpiryMs)
+          ) {
+            soonestUnavailableExpiryMs = cooldown.expiresAtMs;
+          }
         }
         if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
           updatesCount += 1;
@@ -2066,6 +2121,8 @@ class MjQuickLauncherCard extends HTMLElement {
           hasBackupError = true;
         }
       }
+
+      this._syncUnavailableExpiryTimer(soonestUnavailableExpiryMs);
 
       const activeCategories =
         (lowBatteryCount > 0 ? 1 : 0) +
