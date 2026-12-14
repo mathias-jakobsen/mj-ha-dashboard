@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.1.0-beta03] - 2026-12-14
+
+### Fixed
+- **Music card Queue play spinner:** Fixed the spinner CSS class on Queue track play buttons (`mj-spin-green`) so tapping a track in the Queue immediately displays the same animated green spinner as Search and Library.
+- **Playing now popup empty on paused speakers:** Unified the `#active-media` popup visibility and card state with the same 3-minute pause grace window used by the Home overview tile and floating mini player, so recently paused speakers that flip to `idle` still appear inside Playing now with artwork, Play button, and volume controls until the 3-minute window expires everywhere together.
+
 ## [v1.1.0-beta02] - 2026-12-14
 
 ### Added

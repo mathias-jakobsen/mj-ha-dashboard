@@ -4840,7 +4840,7 @@ class MjMusicCard extends HTMLElement {
             ? `
               <div class="row-actions">
                 <button type="button" class="mini-action-btn play" data-queue-play-idx="${queueIdx}" aria-label="${escapeHtml(translate("action.play_now", language))}" ${isLoadingRow ? "disabled" : ""}>
-                  ${isLoadingRow ? `<span class="mj-spin-sm"></span>` : `<ha-icon icon="mdi:play"></ha-icon>`}
+                  ${isLoadingRow ? `<span class="mj-spin-green"></span>` : `<ha-icon icon="mdi:play"></ha-icon>`}
                 </button>
               </div>
             `

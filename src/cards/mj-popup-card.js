@@ -14,6 +14,11 @@
  */
 
 import { markAttentionSeenForDestination } from "../strategy/helpers/attention_seen.js";
+import {
+  evaluatePausedOrIdlePlayer,
+  getPlayingSnapshot,
+  isTvAudioPassthrough,
+} from "../strategy/helpers/media_activity.js";
 import { dispatchNativeHassAction } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -149,6 +154,65 @@ function evaluateVisibilityCondition(hass, condition) {
     }
     if (condition.below !== undefined && !(numeric < Number(condition.below))) {
       return false;
+    }
+    return true;
+  }
+  if (condType === "active_media") {
+    const entityId = condition.entity;
+    const stateObj = entityId ? hass?.states?.[entityId] : null;
+    if (!stateObj) {
+      return false;
+    }
+    const attrs = stateObj.attributes || {};
+    const rawState = String(stateObj.state || "").toLowerCase();
+    const isTv = attrs.device_class === "tv";
+    const isPlaying = rawState === "playing";
+    const isBuffering = rawState === "buffering";
+    const isPausedState = rawState === "paused";
+    const isIdleState = rawState === "idle";
+    const isTvOn = isTv && rawState === "on";
+    if (!isPlaying && !isBuffering && !isPausedState && !isIdleState && !isTvOn) {
+      return false;
+    }
+
+    const cachedSnapshot = getPlayingSnapshot(entityId);
+    const liveMediaTitle =
+      attrs.media_title || attrs.app_name || (isTv ? attrs.source || "" : "");
+    const mediaTitle =
+      liveMediaTitle ||
+      ((isPausedState || isIdleState) && cachedSnapshot ? cachedSnapshot.mediaTitle : "");
+    const mediaArtist = String(attrs.media_artist || attrs.media_series_title || "");
+    const mediaDuration = Number(attrs.media_duration || 0);
+    const isTvPassthrough =
+      !isTv &&
+      isTvAudioPassthrough({
+        isTv,
+        source: attrs.source || "",
+        mediaTitle,
+        appName: attrs.app_name || "",
+        mediaArtist,
+        mediaDuration,
+      });
+
+    if (isTvPassthrough) {
+      const peerTvIds = Array.isArray(condition.same_area_tvs) ? condition.same_area_tvs : [];
+      if (peerTvIds.length > 0) {
+        return false;
+      }
+    }
+
+    if (isPausedState || isIdleState) {
+      const pauseEvaluation = evaluatePausedOrIdlePlayer({
+        entityId,
+        stateObject: stateObj,
+        isTv,
+        isIdleState,
+        isTvPassthrough,
+        mediaTitle,
+        mediaArtist,
+        mediaDuration,
+      });
+      return pauseEvaluation.isActive;
     }
     return true;
   }

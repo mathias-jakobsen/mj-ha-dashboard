@@ -545,6 +545,9 @@ export function buildMediaPlayerCard(hass, entityId, cardOptions = {}) {
       cardConfig.name = String(shortName).trim();
     }
   }
+  if (cardOptions.showGracePaused === true) {
+    cardConfig.show_grace_paused = true;
+  }
   if (Array.isArray(cardOptions.visibility) && cardOptions.visibility.length > 0) {
     cardConfig.visibility = cardOptions.visibility;
   }

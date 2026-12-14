@@ -295,26 +295,18 @@ export function buildActiveMediaPopup(hass, options, language, houseMediaEntitie
 
   const contentCards = houseMediaEntities.map((mediaEntityId) => {
     const isTv = hass?.states?.[mediaEntityId]?.attributes?.device_class === "tv";
-    const activeStates = isTv
-      ? ["on", "playing", "paused", "buffering"]
-      : ["playing", "paused", "buffering"];
-    const visibilityConditions = activeStates.map((stateValue) =>
-      stateCondition(mediaEntityId, stateValue)
-    );
-    const rules = [orCondition(visibilityConditions)];
-    if (!isTv) {
-      const areaId = resolveEntityAreaId(hass, mediaEntityId);
-      const sameAreaTvs = areaId ? tvsByArea.get(areaId) || [] : [];
-      if (sameAreaTvs.length > 0) {
-        rules.push({
-          condition: "not_tv_passthrough",
-          entity: mediaEntityId,
-          same_area_tvs: sameAreaTvs,
-        });
-      }
-    }
+    const areaId = !isTv ? resolveEntityAreaId(hass, mediaEntityId) : null;
+    const sameAreaTvs = areaId ? tvsByArea.get(areaId) || [] : [];
+    const rules = [
+      {
+        condition: "active_media",
+        entity: mediaEntityId,
+        ...(sameAreaTvs.length > 0 ? { same_area_tvs: sameAreaTvs } : {}),
+      },
+    ];
     return buildMediaPlayerCard(hass, mediaEntityId, {
       gridOptions: { columns: 12 },
+      showGracePaused: true,
       visibility: rules,
     });
   });

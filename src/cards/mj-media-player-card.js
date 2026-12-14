@@ -8,6 +8,11 @@
  *   volume slider (with automatic same-area TV-passthrough soundbar volume inheritance).
  */
 
+import {
+  evaluatePausedOrIdlePlayer,
+  getPlayingSnapshot,
+  isTvAudioPassthrough,
+} from "../strategy/helpers/media_activity.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
@@ -564,10 +569,53 @@ class MjMediaPlayerCard extends HTMLElement {
 
     const isUnavailable = rawState === "unavailable" || rawState === "unknown";
     const isPlaying = rawState === "playing";
-    const isPaused = rawState === "paused";
+    const isPausedRaw = rawState === "paused";
+    const isIdleState = rawState === "idle";
     const isBuffering = rawState === "buffering";
-    const isActive = isPlaying || isPaused || isBuffering || rawState === "on";
     const isTv = String(attributes.device_class || "").toLowerCase() === "tv";
+
+    const cachedSnapshot =
+      config.show_grace_paused === true && (isPausedRaw || isIdleState)
+        ? getPlayingSnapshot(entityId)
+        : null;
+    let isGracePaused = false;
+    if (config.show_grace_paused === true && isIdleState) {
+      const graceTitle = String(
+        attributes.media_title ||
+          attributes.app_name ||
+          (cachedSnapshot ? cachedSnapshot.mediaTitle : "") ||
+          ""
+      ).trim();
+      const graceArtist = String(
+        attributes.media_artist ||
+          attributes.media_series_title ||
+          (cachedSnapshot ? cachedSnapshot.mediaArtist : "") ||
+          ""
+      ).trim();
+      const graceEval = evaluatePausedOrIdlePlayer({
+        entityId,
+        stateObject,
+        isTv,
+        isIdleState: true,
+        isTvPassthrough:
+          !isTv &&
+          isTvAudioPassthrough({
+            isTv,
+            source: attributes.source || "",
+            mediaTitle: graceTitle,
+            appName: attributes.app_name || "",
+            mediaArtist: graceArtist,
+            mediaDuration: Number(attributes.media_duration || 0),
+          }),
+        mediaTitle: graceTitle,
+        mediaArtist: graceArtist,
+        mediaDuration: Number(attributes.media_duration || 0),
+      });
+      isGracePaused = graceEval.isActive;
+    }
+
+    const isPaused = isPausedRaw || isGracePaused;
+    const isActive = isPlaying || isPaused || isBuffering || rawState === "on";
 
     const features = Number(attributes.supported_features || 0);
     const supportsTurnOn = (features & FEATURE_TURN_ON) !== 0;
@@ -603,7 +651,9 @@ class MjMediaPlayerCard extends HTMLElement {
     const volumePercent = hasNumericVolume ? Math.max(0, Math.min(100, Math.round(rawVolume * 100))) : 0;
     const isMuted = Boolean(volumeAttributes.is_volume_muted);
 
-    const rawMediaTitle = String(attributes.media_title || "").trim();
+    const rawMediaTitle = String(
+      attributes.media_title || (cachedSnapshot ? cachedSnapshot.mediaTitle : "") || ""
+    ).trim();
     const rawAppName = String(attributes.app_name || "").trim();
     const rawCurrentSource = String(attributes.source || "").trim();
     const titlePresentation = isTv
@@ -622,12 +672,13 @@ class MjMediaPlayerCard extends HTMLElement {
       isActive && !attributes.icon
         ? titlePresentation.icon || appPresentation.icon || sourcePresentation.icon || baseIcon
         : baseIcon;
-    const stateLabel = translate(`state.${rawState}`, language);
+    const stateLabel = translate(isGracePaused ? "state.paused" : `state.${rawState}`, language);
 
     const rawPicture =
       attributes.entity_picture_local ||
       attributes.entity_picture ||
-      (isTv ? titlePresentation.pictureUrl || appPresentation.pictureUrl || sourcePresentation.pictureUrl || "" : "");
+      (isTv ? titlePresentation.pictureUrl || appPresentation.pictureUrl || sourcePresentation.pictureUrl || "" : "") ||
+      (cachedSnapshot ? cachedSnapshot.pictureUrl : "");
     const cleanPicture = String(rawPicture || "").trim();
     const pictureUrl =
       cleanPicture && cleanPicture.toLowerCase() !== "none" && !isArtworkUrlFailed(cleanPicture)
@@ -636,7 +687,11 @@ class MjMediaPlayerCard extends HTMLElement {
 
     const mediaTitle = titlePresentation.name || rawMediaTitle;
     const mediaArtist = String(
-      attributes.media_artist || attributes.media_series_title || attributes.media_album_name || ""
+      attributes.media_artist ||
+        attributes.media_series_title ||
+        attributes.media_album_name ||
+        (cachedSnapshot ? cachedSnapshot.mediaArtist : "") ||
+        ""
     ).trim();
     const appName = appPresentation.name || rawAppName;
     const currentSource = rawCurrentSource;
