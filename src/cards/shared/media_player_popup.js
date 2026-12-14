@@ -567,6 +567,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     this._activeDialogEl = null;
     this._popoverHost = null;
     this._fallbackPortal = null;
+    this._closeCleanupTimer = null;
     this._contentContainer = null;
     this._lastRenderSignature = "";
     this._isDraggingSlider = false;
@@ -599,14 +600,14 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         this._hasHistoryEntry = false;
         this._historyToken = "";
         popEvent.stopImmediatePropagation();
-        this._closeInternal({ popHistory: false });
+        this._closeInternal({ popHistory: false, animate: true });
       }
     };
     this._boundLocationClose = () => {
       if (this._isOpen) {
         this._hasHistoryEntry = false;
         this._historyToken = "";
-        this._closeInternal({ popHistory: false });
+        this._closeInternal({ popHistory: false, animate: false });
       }
     };
     this._boundKeyDown = (keyEvent) => {
@@ -1613,7 +1614,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     }
   }
 
-  _closeInternal({ popHistory = true, onAfterHistoryPop = null } = {}) {
+  _closeInternal({ popHistory = true, animate = true, onAfterHistoryPop = null } = {}) {
     if (!this._isOpen && !this._activeDialogEl && !this._fallbackPortal) {
       if (popHistory) {
         this._consumeHistoryEntryWithBack(onAfterHistoryPop);
@@ -1623,8 +1624,31 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       return;
     }
     this._isOpen = false;
-    this._openToken += 1;
-    this._teardownDialogOnly();
+    this._closeDropdown();
+    this._unsubscribeLiveState();
+    this._stopProgressTicker();
+    window.removeEventListener("popstate", this._boundPopState, true);
+    window.removeEventListener("location-changed", this._boundLocationClose);
+    window.removeEventListener("keydown", this._boundKeyDown);
+
+    if (animate && this._activeDialogEl) {
+      const closingToken = this._openToken;
+      if (this._closeCleanupTimer !== null) {
+        window.clearTimeout(this._closeCleanupTimer);
+      }
+      this._closeCleanupTimer = window.setTimeout(() => {
+        this._closeCleanupTimer = null;
+        if (closingToken === this._openToken && !this._isOpen) {
+          this._openToken += 1;
+          this._teardownDialogOnly();
+        }
+      }, 380);
+      this._activeDialogEl.open = false;
+    } else {
+      this._openToken += 1;
+      this._teardownDialogOnly();
+    }
+
     if (popHistory) {
       this._consumeHistoryEntryWithBack(onAfterHistoryPop);
     } else if (typeof onAfterHistoryPop === "function") {
@@ -1633,10 +1657,14 @@ class MjMediaPlayerDialogElement extends HTMLElement {
   }
 
   close() {
-    this._closeInternal({ popHistory: true });
+    this._closeInternal({ popHistory: true, animate: true });
   }
 
   _teardownDialogOnly() {
+    if (this._closeCleanupTimer !== null) {
+      window.clearTimeout(this._closeCleanupTimer);
+      this._closeCleanupTimer = null;
+    }
     this._closeDropdown();
     this._unsubscribeLiveState();
     this._stopProgressTicker();
@@ -1896,7 +1924,13 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       this._queueError = translate("queue.error", snap.language);
     }
     if (this._isOpen) {
-      this._refreshSidePanelOnly(this._collectSnapshot());
+      const latestSnap = this._collectSnapshot();
+      const nextSig = this._computeSignature(latestSnap);
+      if (nextSig !== this._lastRenderSignature) {
+        this._renderBody(latestSnap, false, nextSig);
+      } else {
+        this._refreshSidePanelOnly(latestSnap);
+      }
     }
   }
 
@@ -1963,6 +1997,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const originHost = this._originHost;
     this._closeInternal({
       popHistory: true,
+      animate: false,
       onAfterHistoryPop: () => {
         if (!targetEntityId) {
           return;
@@ -1989,7 +2024,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const shouldReplaceHistory = this._hasHistoryEntry;
     this._hasHistoryEntry = false;
     this._historyToken = "";
-    this._closeInternal({ popHistory: false });
+    this._closeInternal({ popHistory: false, animate: false });
     if (shouldReplaceHistory) {
       window.history.replaceState(null, "", targetUrl);
     } else {
@@ -2133,7 +2168,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       if (token !== this._openToken) {
         return;
       }
-      this._closeInternal({ popHistory: true });
+      this._closeInternal({ popHistory: true, animate: false });
     };
     dialogEl.addEventListener("closed", onNativeClosed);
     dialogEl.addEventListener("after-hide", onNativeClosed);
@@ -2365,8 +2400,23 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         ? Math.min(mediaDuration, Math.max(0, mediaPosition + elapsedSeconds))
         : 0;
 
+    const groupMembers = Array.isArray(attributes.group_members)
+      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
+      : [];
+    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
+    const hasActiveQueueTrack =
+      isMusicAssistant &&
+      this._queueEntityId === groupLeaderId &&
+      this._queueData?.active !== false &&
+      Number(this._queueData?.items || 0) > 0 &&
+      Boolean(this._queueData?.current_item);
+
     const hasLoadedMedia = Boolean(
-      mediaTitle || pictureUrl || mediaDuration > 0 || (isActive && (currentSourceLabel || appName))
+      mediaTitle ||
+        pictureUrl ||
+        mediaDuration > 0 ||
+        hasActiveQueueTrack ||
+        (isActive && (currentSourceLabel || appName))
     );
     const heroTitle = hasLoadedMedia
       ? mediaTitle || currentSourceLabel || appName || displayName
@@ -2388,12 +2438,8 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     }
     const heroSubtitle = hasLoadedMedia ? subtitleParts.join(" · ") : "";
 
-    const groupMembers = Array.isArray(attributes.group_members)
-      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
-      : [];
     const groupPeers = supportsGrouping && platform ? discoverGroupablePeers(hass, platform) : [];
     const canGroup = supportsGrouping && groupPeers.length > 1;
-    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
     const hasSidePanel = canGroup || isMusicAssistant;
 
     if (this._pendingGroupPeers.size > 0) {
@@ -2413,7 +2459,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const showTransportControls =
       !isUnavailable &&
       !isOff &&
-      (isActive || hasLoadedMedia || supportsPlay) &&
+      (isActive || hasLoadedMedia) &&
       (canControlPlayback || supportsPrevious || supportsNext);
     const showVolumeSlider =
       !isUnavailable && !isOff && supportsVolumeSet && hasNumericVolume;
@@ -2516,6 +2562,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       snap.volumeEntityId,
       snap.volumePercent,
       snap.isMuted ? 1 : 0,
+      snap.showTransportControls ? 1 : 0,
       snap.groupMembers.join(","),
       peersSig,
       pendingSig,

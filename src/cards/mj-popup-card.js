@@ -218,6 +218,7 @@ class MjPopupCard extends HTMLElement {
     this._isOpen = false;
     this._openToken = 0;
     this._activeDialogEl = null;
+    this._closeCleanupTimer = null;
     this._fallbackPortal = null;
     this._fallbackRoot = null;
     this._cardHelpers = null;
@@ -490,7 +491,7 @@ class MjPopupCard extends HTMLElement {
         this.open(false);
       }
     } else if (this._isOpen) {
-      this._closeInternal();
+      this._closeInternal({ animate: true });
     }
   }
 
@@ -690,7 +691,7 @@ class MjPopupCard extends HTMLElement {
 
   close() {
     this._clearMatchingHash();
-    this._closeInternal();
+    this._closeInternal({ animate: true });
   }
 
   _clearMatchingHash() {
@@ -700,11 +701,26 @@ class MjPopupCard extends HTMLElement {
     }
   }
 
-  _closeInternal() {
+  _closeInternal({ animate = false } = {}) {
     if (!this._isOpen && !this._activeDialogEl && !this._fallbackPortal) {
       return;
     }
     this._isOpen = false;
+    if (animate && this._activeDialogEl) {
+      const closingToken = this._openToken;
+      if (this._closeCleanupTimer !== null) {
+        window.clearTimeout(this._closeCleanupTimer);
+      }
+      this._closeCleanupTimer = window.setTimeout(() => {
+        this._closeCleanupTimer = null;
+        if (closingToken === this._openToken && !this._isOpen) {
+          this._openToken += 1;
+          this._destroyActiveDialogOnly();
+        }
+      }, 380);
+      this._activeDialogEl.open = false;
+      return;
+    }
     this._openToken += 1;
     if (this._activeDialogEl) {
       this._activeDialogEl.open = false;
@@ -713,6 +729,10 @@ class MjPopupCard extends HTMLElement {
   }
 
   _destroyActiveDialogOnly() {
+    if (this._closeCleanupTimer !== null) {
+      window.clearTimeout(this._closeCleanupTimer);
+      this._closeCleanupTimer = null;
+    }
     // Rescue cached cards container before discarding the dialog element.
     if (this._contentWrapper && this._contentWrapper.parentNode) {
       this._contentWrapper.parentNode.removeChild(this._contentWrapper);

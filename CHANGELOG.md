@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc30] - 2026-12-14
+
+### Fixed
+- **Idle media player popup empty-queue play error:** Hid playback transport buttons when a speaker is idle with no loaded media or queue items so tapping Play can no longer trigger a "The queue is empty" error, while keeping transport controls visible whenever media or an active Music Assistant queue item is present.
+- **Native slide-down animation on Back gestures:** Kept `<ha-adaptive-dialog>` mounted until its native `closed` / `after-hide` event finishes (with a safety cleanup timer) when dismissing both the media player popup and hash popups via Android back swipe or browser Back, matching Home Assistant's native More Info close animation.
+
 ## [v1.0.0-rc29] - 2026-12-14
 
 ### Fixed
