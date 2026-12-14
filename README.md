@@ -5,7 +5,7 @@ A self-contained, registry-driven Home Assistant Lovelace dashboard strategy and
 ## Key features
 
 - **Zero-config auto-discovery**: Generates your entire Home, Room, Media, Energy, Vehicles, Lights, Climate, Security, Sensors, Calendar, Automations, Weather, and System views straight from Home Assistant's Floor, Area, Device, and Entity registries (including Home Assistant 2026+ `parent_device_id` sub-device inheritance).
-- **Zero third-party HACS dependencies**: Ships 16 first-party custom cards bundled into a single minified ES module (`mj-ha-dashboard.js`), including a custom bottom/side navigation bar (`mj-navbar-card`), native `ha-adaptive-dialog` popups (`mj-popup-card`), Music Assistant browser (`mj-music-card`), interactive weather with sun arc and exact Jean Meeus moon phases (`mj-weather-card`), live system health (`mj-system-health-card`), and more.
+- **Zero third-party HACS dependencies**: Ships 17 first-party custom cards bundled into a single minified ES module (`mj-ha-dashboard.js`), including a custom bottom/side navigation bar (`mj-navbar-card`), native `ha-adaptive-dialog` popups (`mj-popup-card`), Music Assistant browser (`mj-music-card`), TV and standalone media player (`mj-media-player-card`), interactive weather with sun arc and exact Jean Meeus moon phases (`mj-weather-card`), live system health (`mj-system-health-card`), and more.
 - **Native-first design**: Matches Home Assistant's native tile cards, headings, sliders, and light/dark themes automatically.
 - **Bilingual (English and Danish)**: Follows your Home Assistant user language automatically.
 - **Mobile, foldable, tablet, and desktop ready**: Adaptive layouts with bottom navigation on mobile, side rail on desktop, and swipe-enabled floating mini media player.
@@ -20,7 +20,7 @@ A self-contained, registry-driven Home Assistant Lovelace dashboard strategy and
    ```
    and choose category **Dashboard** (or **Lovelace**).
 4. Search for **MJ Home Dashboard** in HACS and select **Download**.
-   - To receive beta releases (`vX.Y.Z-beta.N`), enable **Show beta versions** in the download dialog.
+   - To receive pre-releases (`vX.Y.Z-betaNN` / `vX.Y.Z-rcNN`), enable **Show beta versions** in the download dialog.
 5. Reload your browser or Home Assistant Companion App.
 
 ## Quick start (3 lines of YAML)
@@ -107,6 +107,7 @@ All cards are bundled automatically and can also be used standalone on any dashb
 - `custom:mj-cover-card` — Compact native cover control card
 - `custom:mj-devices-card` — Live device browser grouped by area
 - `custom:mj-energy-price-card` — Interactive hourly spot price chart and cheapest-window planner
+- `custom:mj-media-player-card` — Calm single-row TV, smart display, and standalone media player card
 - `custom:mj-music-card` — Music Assistant player, library, search, speaker grouping, and queue
 - `custom:mj-nav-tile-card` — Native tile-matched navigation and live-metric status card
 - `custom:mj-navbar-card` — Adaptive navigation bar with swipeable mini media player

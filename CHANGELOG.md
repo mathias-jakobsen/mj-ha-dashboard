@@ -4,6 +4,23 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0] - 2026-12-14
+
+### Added
+- **Zero-config Lovelace dashboard strategy (`custom:mj-home`):** Generates Home, Room, Media, Energy, Vehicles, Lights, Climate, Security, Sensors, Calendar, Automations, Weather, and System views directly from Home Assistant's Floor, Area, Device (including `parent_device_id` sub-device chains), and Entity registries with full English and Danish localization and zero third-party HACS card dependencies.
+- **17 bundled first-party custom cards:** Ships a single-file HACS bundle containing area, automations, batteries, cover, devices, energy price, TV and standalone media player, Music Assistant, navigation tile, adaptive navbar with floating mini player, native adaptive-dialog popups, quick launcher, scene, sensors, system health, vehicle, and weather cards.
+- **Native-style media player popup and floating mini player:** Unified media controls across rooms, Media view, Active media popup, Music card, Quick launcher, and the swipeable floating mini player, featuring artwork, seekable timeline, full-pill wash volume slider (with automatic TV-passthrough soundbar volume and grouped speaker volume/mute), Top-Layer source and sound mode pickers, inline multi-room speaker grouping with queue transfer, full Music Assistant queue browsing, 3-minute pause grace window, Android TV app artwork and icons, and native back-gesture dismissal.
+- **Multi-location weather and astronomy:** Prioritizes dynamic user weather locations and static locations with a chip switcher, severity-colored weather warning banners and Home warning tile, paired UV index fallback, container-responsive wide-screen layouts, NOAA/Meeus location-aware solar ephemeris, and exact Jean Meeus moon phases with Southern Hemisphere support.
+- **Zero-config electricity price and cheapest-window planner:** Automatically discovers electricity price devices across major Nordic and European integrations, pairs sibling price-level, min/max, cheapest-window, and threshold controls, renders 15-minute and hourly price charts with component cost breakdowns, and highlights active cheap windows on Home and Energy views.
+- **Smart attention alerts, confirmations, and unavailable filtering:** Adds subtle motion-safe attention pulses with automatic seen tracking for unseen Home alerts, native Home Assistant confirmation dialogs before sensitive actions (vehicle preheat, unlock, trunk, camera siren, and bulk blind actions), and configurable unavailable-entity cooldowns (`system.unavailable_min_minutes`) alongside vehicle, expected-unavailable, and label-based exclusions.
+
+### Improved
+- **Responsive layouts and hierarchy:** Consistent Floor and Area registry grouping across popups and views, adaptive multi-column container-query layouts across phone, unfolded foldable, tablet, and desktop, theme-aware light and dark mode contrast, keyboard accessibility, and clean browser-history Back navigation.
+- **Runtime performance and polish:** Registry-cached room discovery, throttled single-pass card rendering, non-blocking in-place updates during playback, automatic browser storage maintenance, and clean right-arrow version labels (`→`) on system updates.
+
+### Breaking changes
+- **Strategy option names (when upgrading from `v1.0.0-beta.1`–`v1.0.0-rc07`):** Consolidated legacy option names before the stable release: `navigation.use_navbar_card` → `navigation.use_navbar`, `navigation.use_bubble_popups` → `navigation.use_popups`, `home.weather_entity` → `weather.entity`, and `home.all_lights_entity` → `lighting.all_lights_entity`.
+
 ## [v1.0.0-rc32] - 2026-12-14
 
 ### Improved
