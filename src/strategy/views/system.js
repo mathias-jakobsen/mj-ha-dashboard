@@ -245,10 +245,14 @@ export function generateSystemView(options, hass) {
     sections.push(navbarSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.system", language),
     path: "system",
     icon: "mdi:cog-outline",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/more` } : {}),
     type: "sections",
     max_columns: 2,
     dense_section_placement: true,
@@ -265,6 +269,8 @@ export function generateSystemDetailView(options, hass, detailMode) {
   const { vehicles, vehicleEntityIdSet } = vehicleDiscovery;
   const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
   const navbarFlags = getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet);
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+  const systemBackPath = `${basePath}/system`;
   const sections = [];
 
   if (detailMode === "devices") {
@@ -297,6 +303,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
       path: "system_devices",
       icon: "mdi:devices",
       subview: true,
+      back_path: systemBackPath,
       type: "sections",
       max_columns: 3,
       sections,
@@ -330,6 +337,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
       path: "system_batteries",
       icon: "mdi:battery",
       subview: true,
+      back_path: systemBackPath,
       type: "sections",
       max_columns: 3,
       dense_section_placement: true,
@@ -361,6 +369,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
       path: "system_updates",
       icon: "mdi:update",
       subview: true,
+      back_path: systemBackPath,
       type: "sections",
       max_columns: 2,
       sections,
@@ -390,6 +399,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
     path: "system_unavailable",
     icon: "mdi:alert-circle-outline",
     subview: true,
+    back_path: systemBackPath,
     type: "sections",
     max_columns: 2,
     sections,

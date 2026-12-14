@@ -42,6 +42,7 @@ import {
   escapeHtml,
   formatMediaDuration as formatDuration,
   installBottomSheetHorizontalGuard,
+  navigateToDashboardPath,
   openTopLayerDropdownMenu,
   resolveCardLanguage,
   triggerHaptic,
@@ -1928,16 +1929,24 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     if (!targetUrl) {
       return;
     }
+    const hasUnderlyingHashPopup = Boolean(
+      window.location.hash && window.history.state?.__mjPopupHash === window.location.hash
+    );
+    if (this._hasHistoryEntry && hasUnderlyingHashPopup) {
+      this._closeInternal({
+        popHistory: true,
+        animate: false,
+        onAfterHistoryPop: () => {
+          navigateToDashboardPath(targetUrl, { replace: true });
+        },
+      });
+      return;
+    }
     const shouldReplaceHistory = this._hasHistoryEntry;
     this._hasHistoryEntry = false;
     this._historyToken = "";
     this._closeInternal({ popHistory: false, animate: false });
-    if (shouldReplaceHistory) {
-      window.history.replaceState(null, "", targetUrl);
-    } else {
-      window.history.pushState(null, "", targetUrl);
-    }
-    window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+    navigateToDashboardPath(targetUrl, { replace: shouldReplaceHistory });
   }
 
   _openDeviceInfo(deviceId) {

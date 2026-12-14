@@ -33,6 +33,7 @@ import {
   bindAxisLockedSlider,
   escapeHtml,
   formatMediaDuration as formatDuration,
+  navigateToDashboardPath,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
@@ -3380,8 +3381,7 @@ class MjMusicCard extends HTMLElement {
         return;
       }
       triggerHaptic("selection");
-      window.history.pushState(null, "", maPanelPath);
-      window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+      navigateToDashboardPath(maPanelPath);
     });
 
     slot.querySelector("#hero-source-pill")?.addEventListener("click", (event) => {

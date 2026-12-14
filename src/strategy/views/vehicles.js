@@ -213,10 +213,14 @@ export function generateVehiclesView(options, hass) {
     sections.push(navbarSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.vehicles", language),
     path: "vehicles",
     icon: "mdi:car-electric",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/home` } : {}),
     type: "sections",
     max_columns: overviewMaxColumns,
     sections,
@@ -233,6 +237,8 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
   const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
   const hasVehicles = vehicles.length > 0;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+  const vehiclesBackPath = `${basePath}/vehicles`;
   const vehicleRecord = vehicles.find((item) => item.slug === vehicleSlug) || vehicles[0];
 
   if (!vehicleRecord) {
@@ -240,6 +246,7 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
       title: t("views.vehicles", language),
       path: `vehicle_${vehicleSlug}`,
       subview: true,
+      back_path: vehiclesBackPath,
       type: "sections",
       max_columns: 3,
       sections: [
@@ -425,6 +432,7 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
     path: `vehicle_${vehicleRecord.slug}`,
     icon: vehicleRecord.icon,
     subview: true,
+    back_path: vehiclesBackPath,
     type: "sections",
     max_columns: 2,
     dense_section_placement: true,

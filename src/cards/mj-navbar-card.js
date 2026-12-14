@@ -42,6 +42,7 @@ import {
   THEME_CSS_VARS,
   bindAxisLockedSlider,
   escapeHtml,
+  navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -2966,18 +2967,7 @@ const NavbarPortalManager = {
             this.groupOpen = false;
             this.render(true);
           }
-          if (window.location.hash !== config.media_popup_hash) {
-            window.location.hash = config.media_popup_hash;
-          }
-          window.dispatchEvent(
-            new CustomEvent("mj-open-popup", {
-              detail: { hash: config.media_popup_hash },
-              bubbles: true,
-              composed: true,
-            })
-          );
-          window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
-          return true;
+          return navigateToDashboardPath(config.media_popup_hash, { saveScroll: false });
         };
 
         const openPlayerMoreInfo = () => {
@@ -3846,11 +3836,7 @@ const NavbarPortalManager = {
           scrollDashboardToTop();
           return;
         }
-        if (typeof window.__mjHomeSaveScroll === "function") {
-          window.__mjHomeSaveScroll();
-        }
-        window.history.pushState(null, "", targetUrl);
-        window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+        navigateToDashboardPath(targetUrl);
       });
     });
   },

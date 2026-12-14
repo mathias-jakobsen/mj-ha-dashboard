@@ -260,10 +260,14 @@ export function generateEnergyView(options, hass) {
     sections.push(navbarSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.energy", language),
     path: "energy",
     icon: "mdi:flash",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/home` } : {}),
     type: "sections",
     max_columns: 2,
     dense_section_placement: true,

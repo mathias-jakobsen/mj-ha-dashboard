@@ -19,7 +19,7 @@ const { generateDashboardConfig } = await import("../src/strategy/views/dashboar
 const { generateHomeView } = await import("../src/strategy/views/home.js");
 const { generateRoomView } = await import("../src/strategy/views/room.js");
 const { generateMediaView } = await import("../src/strategy/views/secondary.js");
-const { generateSystemView } = await import("../src/strategy/views/system.js");
+const { generateSystemDetailView, generateSystemView } = await import("../src/strategy/views/system.js");
 const { generateMoreView } = await import("../src/strategy/views/more.js");
 
 function createMockHass() {
@@ -181,4 +181,23 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const moreView = generateMoreView(options, hass);
   assert.equal(moreView.type, "sections");
   assert.ok(moreView.sections.length > 0);
+
+  // Verify hierarchical back_path on dashboard stubs and resolved subviews.
+  const viewByPath = new Map(dashboard.views.map((view) => [view.path, view]));
+  assert.equal(viewByPath.get("system_batteries")?.back_path, "/mj-home/system");
+  assert.equal(viewByPath.get("system_devices")?.back_path, "/mj-home/system");
+  assert.equal(viewByPath.get("system_updates")?.back_path, "/mj-home/system");
+  assert.equal(viewByPath.get("system_unavailable")?.back_path, "/mj-home/system");
+  assert.equal(viewByPath.get("system")?.back_path, "/mj-home/more");
+  assert.equal(viewByPath.get("lights")?.back_path, "/mj-home/more");
+  assert.equal(viewByPath.get("weather")?.back_path, "/mj-home/more");
+  assert.equal(viewByPath.get("room_kitchen")?.back_path, "/mj-home/home");
+  assert.equal(viewByPath.get("more")?.back_path, "/mj-home/home");
+  assert.equal(viewByPath.get("media")?.back_path, "/mj-home/home");
+
+  const batteriesDetail = generateSystemDetailView(options, hass, "batteries");
+  assert.equal(batteriesDetail.subview, true);
+  assert.equal(batteriesDetail.back_path, "/mj-home/system");
+  assert.equal(systemView.back_path, "/mj-home/more");
+  assert.equal(kitchenView.back_path, "/mj-home/home");
 });

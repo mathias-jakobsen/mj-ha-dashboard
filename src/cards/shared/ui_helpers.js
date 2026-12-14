@@ -109,6 +109,87 @@ export function resolveFloorIcon(floorEntry) {
 }
 
 /**
+ * Resolves a relative dashboard view slug (e.g. `"system_batteries"`) or absolute path
+ * into a full path prefixed with the current dashboard slug.
+ */
+export function resolveDashboardRouteUrl(navigationPath) {
+  const rawPath = String(navigationPath || "").trim();
+  if (!rawPath) {
+    return "";
+  }
+  if (rawPath.startsWith("#") || rawPath.startsWith("/")) {
+    return rawPath;
+  }
+  const pathSegments = (window.location.pathname || "").split("/").filter(Boolean);
+  const dashboardPrefix = pathSegments.length > 0 ? `/${pathSegments[0]}` : "";
+  return `${dashboardPrefix}/${rawPath}`;
+}
+
+/**
+ * Navigates to a Home Assistant route or `#hash` popup using Home Assistant's native
+ * `location-changed` CustomEvent contract (`detail: { replace }`) while preserving
+ * scroll-memory state and keeping the browser history stack free of duplicate popup entries.
+ */
+export function navigateToDashboardPath(
+  navigationPath,
+  { replace = null, saveScroll = true } = {}
+) {
+  const targetUrl = resolveDashboardRouteUrl(navigationPath);
+  if (!targetUrl) {
+    return false;
+  }
+  if (saveScroll && typeof window.__mjHomeSaveScroll === "function") {
+    window.__mjHomeSaveScroll();
+  }
+  if (targetUrl.startsWith("#")) {
+    if (window.location.hash !== targetUrl) {
+      window.history.pushState(
+        { __mjPopupHash: targetUrl },
+        "",
+        `${window.location.pathname}${window.location.search}${targetUrl}`
+      );
+    }
+    window.dispatchEvent(
+      new CustomEvent("mj-open-popup", {
+        detail: { hash: targetUrl },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    window.dispatchEvent(
+      new CustomEvent("location-changed", {
+        detail: { replace: false },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    return true;
+  }
+
+  const shouldReplace =
+    replace !== null
+      ? Boolean(replace)
+      : Boolean(
+          window.location.hash &&
+            window.history.state?.__mjPopupHash === window.location.hash
+        );
+
+  if (shouldReplace) {
+    window.history.replaceState(null, "", targetUrl);
+  } else {
+    window.history.pushState(null, "", targetUrl);
+  }
+  window.dispatchEvent(
+    new CustomEvent("location-changed", {
+      detail: { replace: shouldReplace },
+      bubbles: true,
+      composed: true,
+    })
+  );
+  return true;
+}
+
+/**
  * Dispatches Home Assistant's native `hass-action` event so built-in Lovelace
  * action handling (including native `confirmation: { text }` dialogs) runs cleanly.
  */

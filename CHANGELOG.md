@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.1.1-beta01] - 2026-12-14
+
+### Fixed
+- **Subview back arrow hierarchy:** Added explicit Home Assistant `back_path` routes across all subviews so tapping the header back arrow on Batteries, Devices, Updates, and Unavailable returns cleanly to System, Vehicle details return to Vehicles, Room views return to Home, and secondary views (System, Lights, Climate, Security, Sensors, Calendar, Automations, Weather) return to More instead of jumping straight back to Home.
+- **Duplicate browser history entries after closing popups:** Consumed pushed `#hash` popup history entries via `history.back()` (with a safe fallback for deep-linked URLs) when closing `#weather`, `#energy`, `#active-lights`, `#active-media`, `#room-devices`, and other popups via the close button, backdrop tap, or swipe-down, so the next Back gesture works on the first try without dead duplicate history entries.
+- **Clean back navigation when jumping out of popups:** Replaced active popup hash entries directly when navigating to "Full view", tapping a room/device inside a popup, or opening the Media view or Device info from a media player popup launched inside `#active-media`, preventing Back from unexpectedly reopening the closed popup.
+
+### Improved
+- **Unified Home Assistant navigation helper:** Consolidated card route navigation into a shared helper using Home Assistant's native `location-changed` CustomEvent contract (`detail: { replace }`) with automatic scroll-memory preservation.
+
 ## [v1.1.0] - 2026-12-14
 
 ### Added

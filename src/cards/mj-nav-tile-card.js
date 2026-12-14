@@ -27,6 +27,7 @@ import {
 import {
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
+  navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -302,35 +303,7 @@ function navigateToTarget(navigationPath) {
     return;
   }
   triggerHaptic("selection");
-  if (typeof window.__mjHomeSaveScroll === "function") {
-    window.__mjHomeSaveScroll();
-  }
-
-  if (navigationPath.startsWith("#")) {
-    const cleanHash = navigationPath;
-    if (window.location.hash !== cleanHash) {
-      window.location.hash = cleanHash;
-    }
-    window.dispatchEvent(
-      new CustomEvent("mj-open-popup", {
-        detail: { hash: cleanHash },
-        bubbles: true,
-        composed: true,
-      })
-    );
-    window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
-    return;
-  }
-
-  let targetUrl = navigationPath;
-  if (!navigationPath.startsWith("/")) {
-    const pathSegments = window.location.pathname.split("/").filter(Boolean);
-    const dashboardPrefix = pathSegments.length > 0 ? `/${pathSegments[0]}` : "";
-    targetUrl = `${dashboardPrefix}/${navigationPath}`;
-  }
-
-  window.history.pushState(null, "", targetUrl);
-  window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+  navigateToDashboardPath(navigationPath);
 }
 
 class MjNavTileCard extends HTMLElement {

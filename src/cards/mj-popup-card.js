@@ -23,6 +23,7 @@ import {
   dispatchNativeHassAction,
   escapeHtml,
   installBottomSheetHorizontalGuard,
+  navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -232,19 +233,6 @@ function isCardVisible(hass, visibilityRules) {
   return visibilityRules.every((rule) => evaluateVisibilityCondition(hass, rule));
 }
 
-function resolveNavigationTarget(rawPath) {
-  const target = String(rawPath || "").trim();
-  if (!target) {
-    return "";
-  }
-  if (target.startsWith("/") || target.startsWith("#")) {
-    return target;
-  }
-  const currentSegments = (window.location.pathname || "/").split("/").filter(Boolean);
-  const dashboardBase = currentSegments[0] ? `/${currentSegments[0]}` : "";
-  return `${dashboardBase}/${target}`;
-}
-
 function resolveGridSpan(cardConfig) {
   const columns = cardConfig?.grid_options?.columns;
   if (columns === "full" || columns === 12 || columns === undefined) {
@@ -276,12 +264,13 @@ class MjPopupCard extends HTMLElement {
     this._builtEntries = [];
     this._cardsBuilt = false;
     this._previousBodyOverflow = "";
+    this._ownsHistoryEntry = false;
 
-    this._boundHashCheck = () => this._syncWithLocationHash();
+    this._boundHashCheck = () => this._syncWithLocationHash({ isInitialSync: false });
     this._boundDirectOpen = (openEvent) => {
       const requestedHash = openEvent?.detail?.hash;
       if (requestedHash && requestedHash === this._config?.hash) {
-        this.open(true);
+        this.open(true, { isInitialSync: false });
       }
     };
     this._boundKeyDown = (keyEvent) => {
@@ -337,7 +326,7 @@ class MjPopupCard extends HTMLElement {
     this._config.hash = normalizedHash;
     this._teardownAll();
     if (this.isConnected) {
-      this._syncWithLocationHash();
+      this._syncWithLocationHash({ isInitialSync: true });
     }
   }
 
@@ -347,7 +336,7 @@ class MjPopupCard extends HTMLElement {
     window.addEventListener("location-changed", this._boundHashCheck);
     window.addEventListener("mj-open-popup", this._boundDirectOpen);
     window.addEventListener("keydown", this._boundKeyDown);
-    this._syncWithLocationHash();
+    this._syncWithLocationHash({ isInitialSync: true });
   }
 
   disconnectedCallback() {
@@ -530,21 +519,22 @@ class MjPopupCard extends HTMLElement {
     }
   }
 
-  _syncWithLocationHash() {
+  _syncWithLocationHash({ isInitialSync = false } = {}) {
     if (!this._config?.hash) {
       return;
     }
     const shouldBeOpen = window.location.hash === this._config.hash;
     if (shouldBeOpen) {
       if (!this._isOpen) {
-        this.open(false);
+        this.open(false, { isInitialSync });
       }
     } else if (this._isOpen) {
+      this._ownsHistoryEntry = false;
       this._closeInternal({ animate: true });
     }
   }
 
-  async open(forceReopen = false) {
+  async open(forceReopen = false, { isInitialSync = false } = {}) {
     if (this._isOpen && !forceReopen) {
       return;
     }
@@ -552,6 +542,11 @@ class MjPopupCard extends HTMLElement {
     // If a previous dialog is still mounted or closing, cleanly detach our cached content and discard it.
     this._destroyActiveDialogOnly();
     this._isOpen = true;
+    const isMatchingHash = Boolean(this._config?.hash && window.location.hash === this._config.hash);
+    const hasTaggedHistoryEntry = Boolean(
+      isMatchingHash && window.history.state?.__mjPopupHash === this._config.hash
+    );
+    this._ownsHistoryEntry = hasTaggedHistoryEntry || (isMatchingHash && !isInitialSync);
     const currentToken = ++this._openToken;
     markAttentionSeenForDestination(window.location.pathname, this._config?.hash || "");
 
@@ -743,11 +738,50 @@ class MjPopupCard extends HTMLElement {
     this._closeInternal({ animate: true });
   }
 
-  _clearMatchingHash() {
-    if (this._config?.hash && window.location.hash === this._config.hash) {
-      const cleanUrl = `${window.location.pathname}${window.location.search}`;
-      window.history.replaceState(null, "", cleanUrl);
+  _consumeHistoryEntryWithBack() {
+    let settled = false;
+    let fallbackTimer = null;
+    const finish = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      window.removeEventListener("popstate", suppressOwnPop, true);
+      window.removeEventListener("hashchange", suppressOwnPop, true);
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+    };
+    const suppressOwnPop = (popEvent) => {
+      if (typeof popEvent?.stopImmediatePropagation === "function") {
+        popEvent.stopImmediatePropagation();
+      }
+      finish();
+    };
+    window.addEventListener("popstate", suppressOwnPop, true);
+    window.addEventListener("hashchange", suppressOwnPop, true);
+    fallbackTimer = window.setTimeout(finish, 250);
+    try {
+      window.history.back();
+    } catch {
+      finish();
     }
+  }
+
+  _clearMatchingHash() {
+    if (!this._config?.hash || window.location.hash !== this._config.hash) {
+      this._ownsHistoryEntry = false;
+      return;
+    }
+    const shouldPopHistory = this._ownsHistoryEntry;
+    this._ownsHistoryEntry = false;
+    if (shouldPopHistory) {
+      this._consumeHistoryEntryWithBack();
+      return;
+    }
+    const cleanUrl = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(null, "", cleanUrl);
   }
 
   _closeInternal({ animate = false } = {}) {
@@ -805,6 +839,7 @@ class MjPopupCard extends HTMLElement {
 
   _teardownAll() {
     this._isOpen = false;
+    this._ownsHistoryEntry = false;
     this._openToken += 1;
     this._destroyActiveDialogOnly();
     this._contentWrapper = null;
@@ -818,13 +853,12 @@ class MjPopupCard extends HTMLElement {
     const actionType = tapAction.action;
     if (actionType === "navigate" && tapAction.navigation_path) {
       triggerHaptic("selection");
-      const targetUrl = resolveNavigationTarget(tapAction.navigation_path);
-      this._clearMatchingHash();
-      this._closeInternal();
-      if (targetUrl) {
-        window.history.pushState(null, "", targetUrl);
-        window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
-      }
+      const shouldReplaceHash = Boolean(
+        this._config?.hash && window.location.hash === this._config.hash
+      );
+      this._ownsHistoryEntry = false;
+      this._closeInternal({ animate: false });
+      navigateToDashboardPath(tapAction.navigation_path, { replace: shouldReplaceHash });
       return;
     }
 

@@ -21,6 +21,7 @@ import {
 import {
   attachStripOverflowFade,
   escapeHtml,
+  navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
   triggerHaptic,
@@ -113,12 +114,7 @@ function getBatteryIcon(percentage, isLow) {
 
 function navigateToPath(navigationPath) {
   triggerHaptic("selection");
-  if (typeof window.__mjHomeSaveScroll === "function") {
-    window.__mjHomeSaveScroll();
-  }
-  window.history.pushState(null, "", navigationPath);
-  const locationEvent = new Event("location-changed", { bubbles: true, composed: true });
-  window.dispatchEvent(locationEvent);
+  navigateToDashboardPath(navigationPath);
 }
 
 class MjDevicesCard extends HTMLElement {

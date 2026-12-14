@@ -295,10 +295,14 @@ export function generateLightsView(options, hass) {
     sections.push(overlayFooterSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.lights", language),
     path: "lights",
     icon: "mdi:lightbulb-group-outline",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/more` } : {}),
     type: "sections",
     max_columns: 3,
     dense_section_placement: true,
@@ -361,10 +365,14 @@ export function generateClimateView(options, hass) {
     sections.push(navbarSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.climate", language),
     path: "climate",
     icon: "mdi:thermostat",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/more` } : {}),
     type: "sections",
     max_columns: 3,
     dense_section_placement: true,
@@ -519,10 +527,14 @@ export function generateMediaView(options, hass) {
     sections.push(navbarSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.media", language),
     path: "media",
     icon: "mdi:speaker-multiple",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/home` } : {}),
     type: "sections",
     max_columns: 3,
     dense_section_placement: true,
@@ -836,10 +848,14 @@ export function generateSecurityView(options, hass) {
     sections.push(navbarSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.security", language),
     path: "security",
     icon: "mdi:shield-home-outline",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/more` } : {}),
     type: "sections",
     max_columns: 2,
     dense_section_placement: true,
@@ -909,10 +925,14 @@ export function generateCalendarView(options, hass) {
     sections.push(navbarSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.calendar", language),
     path: "calendar",
     icon: "mdi:calendar-month-outline",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/more` } : {}),
     type: "sections",
     max_columns: 2,
     dense_section_placement: true,
@@ -958,10 +978,14 @@ export function generateSensorsView(options, hass) {
     sections.push(navbarSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.sensors", language),
     path: "sensors",
     icon: "mdi:chart-box-outline",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/more` } : {}),
     type: "sections",
     max_columns: 3,
     sections,
@@ -1000,10 +1024,14 @@ export function generateAutomationsView(options, hass) {
     sections.push(navbarSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.automations", language),
     path: "automations",
     icon: "mdi:robot-outline",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/more` } : {}),
     type: "sections",
     max_columns: 3,
     sections,
@@ -1049,10 +1077,14 @@ export function generateWeatherView(options, hass) {
     sections.push(navbarSection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: t("views.weather", language),
     path: "weather",
     icon: "mdi:weather-partly-cloudy",
+    ...(useNavbar ? { subview: true, back_path: `${basePath}/more` } : {}),
     type: "sections",
     max_columns: 2,
     sections,

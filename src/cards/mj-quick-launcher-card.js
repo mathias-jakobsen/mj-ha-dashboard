@@ -53,6 +53,7 @@ import {
   attachStripOverflowFade,
   dispatchNativeHassAction,
   escapeHtml,
+  navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -380,34 +381,7 @@ function isEntityVisible(hass, entityId, excludedSet) {
 }
 
 function navigateToTarget(navigationPath) {
-  if (!navigationPath) {
-    return;
-  }
-  if (typeof window.__mjHomeSaveScroll === "function") {
-    window.__mjHomeSaveScroll();
-  }
-  if (navigationPath.startsWith("#")) {
-    if (window.location.hash !== navigationPath) {
-      window.location.hash = navigationPath;
-    }
-    window.dispatchEvent(
-      new CustomEvent("mj-open-popup", {
-        detail: { hash: navigationPath },
-        bubbles: true,
-        composed: true,
-      })
-    );
-    window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
-    return;
-  }
-  let targetUrl = navigationPath;
-  if (!navigationPath.startsWith("/")) {
-    const pathSegments = window.location.pathname.split("/").filter(Boolean);
-    const dashboardPrefix = pathSegments.length > 0 ? `/${pathSegments[0]}` : "";
-    targetUrl = `${dashboardPrefix}/${navigationPath}`;
-  }
-  window.history.pushState(null, "", targetUrl);
-  window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+  navigateToDashboardPath(navigationPath);
 }
 
 function showHassToast(hostElement, message, duration = 3500) {

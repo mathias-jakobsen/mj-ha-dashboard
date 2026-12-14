@@ -85,8 +85,10 @@ const {
   getDeviceHierarchy,
   guardHorizontalTouchGesture,
   installBottomSheetHorizontalGuard,
+  navigateToDashboardPath,
   openTopLayerDropdownMenu,
   resolveCardLanguage,
+  resolveDashboardRouteUrl,
   resolveFloorIcon,
 } = await import("../src/cards/shared/ui_helpers.js");
 
@@ -776,6 +778,91 @@ test("ui_helpers openTopLayerDropdownMenu: dismisses on outside pointerdown and 
     globalThis.window.clearTimeout = prevWindowListeners.clearTimeout;
     globalThis.window.innerWidth = prevWindowListeners.innerWidth;
     globalThis.window.innerHeight = prevWindowListeners.innerHeight;
+  }
+});
+
+test("ui_helpers navigateToDashboardPath: resolves routes, tags popup hashes, and replaces hash entries when navigating away", () => {
+  const prevHistory = globalThis.window.history;
+  const prevLocation = globalThis.window.location;
+  const prevDispatch = globalThis.window.dispatchEvent;
+  const prevCustomEvent = globalThis.CustomEvent;
+
+  const historyCalls = [];
+  const dispatched = [];
+  const mockLocation = { pathname: "/mj-home/home", search: "", hash: "" };
+  const mockHistory = {
+    state: null,
+    pushState(state, _title, url) {
+      historyCalls.push({ op: "push", state, url });
+      mockHistory.state = state;
+      const hashIdx = String(url).indexOf("#");
+      if (hashIdx >= 0) {
+        mockLocation.pathname = String(url).slice(0, hashIdx);
+        mockLocation.hash = String(url).slice(hashIdx);
+      } else {
+        mockLocation.pathname = String(url);
+        mockLocation.hash = "";
+      }
+    },
+    replaceState(state, _title, url) {
+      historyCalls.push({ op: "replace", state, url });
+      mockHistory.state = state;
+      const hashIdx = String(url).indexOf("#");
+      if (hashIdx >= 0) {
+        mockLocation.pathname = String(url).slice(0, hashIdx);
+        mockLocation.hash = String(url).slice(hashIdx);
+      } else {
+        mockLocation.pathname = String(url);
+        mockLocation.hash = "";
+      }
+    },
+  };
+
+  try {
+    globalThis.CustomEvent = class TestCustomEvent {
+      constructor(type, init = {}) {
+        this.type = type;
+        this.detail = init.detail;
+      }
+    };
+    globalThis.window.location = mockLocation;
+    globalThis.window.history = mockHistory;
+    globalThis.window.dispatchEvent = (event) => {
+      dispatched.push(event);
+      return true;
+    };
+
+    assert.equal(resolveDashboardRouteUrl("system_batteries"), "/mj-home/system_batteries");
+    assert.equal(resolveDashboardRouteUrl("/config/devices/device/123"), "/config/devices/device/123");
+    assert.equal(resolveDashboardRouteUrl("#weather"), "#weather");
+
+    // 1. Opening a hash popup pushes a tagged state and emits mj-open-popup + location-changed.
+    navigateToDashboardPath("#weather");
+    assert.equal(historyCalls[0].op, "push");
+    assert.equal(historyCalls[0].url, "/mj-home/home#weather");
+    assert.deepEqual(historyCalls[0].state, { __mjPopupHash: "#weather" });
+    assert.equal(dispatched.some((ev) => ev.type === "mj-open-popup" && ev.detail?.hash === "#weather"), true);
+    assert.equal(dispatched.some((ev) => ev.type === "location-changed" && ev.detail?.replace === false), true);
+
+    // 2. Navigating to a real route while a tagged hash popup is active replaces the hash entry cleanly.
+    dispatched.length = 0;
+    navigateToDashboardPath("weather");
+    assert.equal(historyCalls[1].op, "replace");
+    assert.equal(historyCalls[1].url, "/mj-home/weather");
+    assert.equal(dispatched[0].type, "location-changed");
+    assert.equal(dispatched[0].detail.replace, true);
+
+    // 3. Normal route-to-route navigation pushes cleanly.
+    dispatched.length = 0;
+    navigateToDashboardPath("system_batteries");
+    assert.equal(historyCalls[2].op, "push");
+    assert.equal(historyCalls[2].url, "/mj-home/system_batteries");
+    assert.equal(dispatched[0].detail.replace, false);
+  } finally {
+    globalThis.window.history = prevHistory;
+    globalThis.window.location = prevLocation;
+    globalThis.window.dispatchEvent = prevDispatch;
+    globalThis.CustomEvent = prevCustomEvent;
   }
 });
 

@@ -469,11 +469,14 @@ export function generateRoomView(options, hass, areaId) {
     sections.push(overlayFooterSection);
   }
 
+  const basePath = `/${options.dashboard_path || "lovelace"}`;
+
   return {
     title: areaEntry.name,
     path: `room_${areaId}`,
     icon: areaEntry.icon || "mdi:home-outline",
     subview: true,
+    back_path: `${basePath}/home`,
     type: "sections",
     max_columns: 3,
     dense_section_placement: true,

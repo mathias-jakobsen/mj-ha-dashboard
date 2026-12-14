@@ -13,6 +13,7 @@
 import {
   dispatchNativeHassAction,
   escapeHtml,
+  navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -151,20 +152,7 @@ function openMoreInfo(hostElement, entityId) {
 }
 
 function navigateToTarget(navigationPath) {
-  if (!navigationPath) {
-    return;
-  }
-  if (typeof window.__mjHomeSaveScroll === "function") {
-    window.__mjHomeSaveScroll();
-  }
-  let targetUrl = navigationPath;
-  if (!navigationPath.startsWith("/") && !navigationPath.startsWith("#")) {
-    const pathSegments = window.location.pathname.split("/").filter(Boolean);
-    const dashboardPrefix = pathSegments.length > 0 ? `/${pathSegments[0]}` : "";
-    targetUrl = `${dashboardPrefix}/${navigationPath}`;
-  }
-  window.history.pushState(null, "", targetUrl);
-  window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+  navigateToDashboardPath(navigationPath);
 }
 
 function readNumericState(hass, entityId) {
