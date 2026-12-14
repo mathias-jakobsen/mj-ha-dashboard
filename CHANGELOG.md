@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc25] - 2026-12-14
+
+### Fixed
+- **Attention seen-state cleanup:** Added prefix cleanup for per-room indoor air quality keys (`indoor_air:*`) when air quality returns to normal or shifts rooms, cleared `system_attention` in navigation tiles when only non-urgent updates remain, expired disconnected in-memory attention fingerprints after 5 minutes off Home so externally resolved alerts are not falsely persisted, and pruned expired `mj_attention_seen_v1` entries immediately on dashboard startup.
+
 ## [v1.0.0-rc24] - 2026-12-14
 
 ### Improved

@@ -17,6 +17,9 @@
 import {
   ATTENTION_SEEN_EVENT_NAME,
   buildWeatherAlertFingerprint,
+  clearAttentionPrefix,
+  createAttentionSourceId,
+  disconnectAttentionSource,
   isAttentionSeen,
   markAttentionSeen,
   registerActiveAttention,
@@ -505,6 +508,7 @@ class MjQuickLauncherCard extends HTMLElement {
     this._mediaPausedExpiryTargetAt = 0;
     this._unavailableExpiryTimerId = null;
     this._unavailableExpiryTargetAt = 0;
+    this._attentionSourceId = createAttentionSourceId();
     this._onAppForeground = () => {
       if (!document.hidden && this.isConnected && this._hass) {
         this._evaluateAndRender(false);
@@ -531,6 +535,7 @@ class MjQuickLauncherCard extends HTMLElement {
   disconnectedCallback() {
     this._prevItemKeys = new Set();
     this._connectedAtMs = 0;
+    disconnectAttentionSource(this._attentionSourceId);
     window.removeEventListener("focus", this._onAppForeground);
     document.removeEventListener("visibilitychange", this._onAppForeground);
     window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
@@ -1288,6 +1293,7 @@ class MjQuickLauncherCard extends HTMLElement {
         isEntityVisible(hass, entityId, excludedSet)
       );
       if (cameraIds.length === 0) {
+        registerActiveAttention("cameras", "", this._attentionSourceId);
         return null;
       }
       const detectionIds = (rawItem.detection_entities || []).filter((entityId) =>
@@ -1298,7 +1304,7 @@ class MjQuickLauncherCard extends HTMLElement {
       );
       const hasDetection = activeDetectionIds.length > 0;
       const detectionFingerprint = hasDetection ? activeDetectionIds.slice().sort().join(",") : "";
-      registerActiveAttention("cameras", detectionFingerprint);
+      registerActiveAttention("cameras", detectionFingerprint, this._attentionSourceId);
       const resolvedNavPath =
         rawItem.navigation_path !== undefined ? rawItem.navigation_path : "#cameras";
       const resolvedHoldPath =
@@ -1472,7 +1478,7 @@ class MjQuickLauncherCard extends HTMLElement {
       }
 
       if (attentionMatches.length === 0) {
-        registerActiveAttention("vehicles_attention", "");
+        registerActiveAttention("vehicles_attention", "", this._attentionSourceId);
         return null;
       }
 
@@ -1481,7 +1487,11 @@ class MjQuickLauncherCard extends HTMLElement {
         .map((entry) => `${entry.vehicleSpec.slug}:${entry.color}:${entry.reason}`)
         .sort();
       const vehicleAttentionFingerprint = urgentVehicleTokens.join("|");
-      registerActiveAttention("vehicles_attention", vehicleAttentionFingerprint);
+      registerActiveAttention(
+        "vehicles_attention",
+        vehicleAttentionFingerprint,
+        this._attentionSourceId
+      );
 
       const firstMatch = attentionMatches[0];
       const isSingle = attentionMatches.length === 1;
@@ -1976,7 +1986,8 @@ class MjQuickLauncherCard extends HTMLElement {
       }
 
       if (!worstIssue) {
-        registerActiveAttention("indoor_air", "");
+        registerActiveAttention("indoor_air", "", this._attentionSourceId);
+        clearAttentionPrefix("indoor_air:");
         return null;
       }
 
@@ -1985,9 +1996,10 @@ class MjQuickLauncherCard extends HTMLElement {
         ? `${worstIssue.sensorId}:${worstIssue.color}`
         : "";
       const indoorAirKey = worstIssue.areaId ? `indoor_air:${worstIssue.areaId}` : "indoor_air";
-      registerActiveAttention("indoor_air", indoorAirFingerprint);
+      registerActiveAttention("indoor_air", indoorAirFingerprint, this._attentionSourceId);
+      clearAttentionPrefix("indoor_air:", isUrgentIndoorAir && worstIssue.areaId ? indoorAirKey : "");
       if (worstIssue.areaId) {
-        registerActiveAttention(indoorAirKey, indoorAirFingerprint);
+        registerActiveAttention(indoorAirKey, indoorAirFingerprint, this._attentionSourceId);
       }
 
       // If the affected room has an inactive air purifier/fan, long-press starts it directly.
@@ -2217,7 +2229,7 @@ class MjQuickLauncherCard extends HTMLElement {
         (hasBackupError ? 1 : 0);
 
       if (activeCategories === 0) {
-        registerActiveAttention("system_attention", "");
+        registerActiveAttention("system_attention", "", this._attentionSourceId);
         return null;
       }
 
@@ -2226,7 +2238,11 @@ class MjQuickLauncherCard extends HTMLElement {
       const systemAttentionFingerprint = hasUrgentSystemIssue
         ? `bat:${lowBatteryCount}|unavail:${unavailableCount}|bak:${hasBackupError ? 1 : 0}`
         : "";
-      registerActiveAttention("system_attention", systemAttentionFingerprint);
+      registerActiveAttention(
+        "system_attention",
+        systemAttentionFingerprint,
+        this._attentionSourceId
+      );
 
       if (activeCategories === 1) {
         if (lowBatteryCount > 0) {
@@ -2305,11 +2321,11 @@ class MjQuickLauncherCard extends HTMLElement {
       );
       const activeAlerts = alertIds.filter((entityId) => hass.states[entityId]?.state === "on");
       if (activeAlerts.length === 0) {
-        registerActiveAttention("alerts", "");
+        registerActiveAttention("alerts", "", this._attentionSourceId);
         return null;
       }
       const alertsFingerprint = activeAlerts.slice().sort().join(",");
-      registerActiveAttention("alerts", alertsFingerprint);
+      registerActiveAttention("alerts", alertsFingerprint, this._attentionSourceId);
       const singleAlert = activeAlerts.length === 1 ? activeAlerts[0] : null;
       let alertName = translate("live.alert", language);
       let alertSubtitle = translate("live.alerts_count", language, { count: activeAlerts.length });
@@ -2350,12 +2366,12 @@ class MjQuickLauncherCard extends HTMLElement {
         vehicle_label: rawItem.vehicle_label || "vehicle",
       });
       if (alertSummary.warnings.length === 0) {
-        registerActiveAttention("weather_alerts", "");
+        registerActiveAttention("weather_alerts", "", this._attentionSourceId);
         return null;
       }
 
       const weatherFingerprint = buildWeatherAlertFingerprint(alertSummary);
-      registerActiveAttention("weather_alerts", weatherFingerprint);
+      registerActiveAttention("weather_alerts", weatherFingerprint, this._attentionSourceId);
 
       const topWarning = alertSummary.warnings[0];
       const levelStyle = getAlertLevelStyle(alertSummary.highestLevel);

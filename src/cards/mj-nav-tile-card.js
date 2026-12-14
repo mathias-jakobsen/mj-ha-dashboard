@@ -8,6 +8,8 @@
 import {
   ATTENTION_SEEN_EVENT_NAME,
   buildWeatherAlertFingerprint,
+  createAttentionSourceId,
+  disconnectAttentionSource,
   isAttentionSeen,
   markAttentionSeen,
   registerActiveAttention,
@@ -380,6 +382,7 @@ class MjNavTileCard extends HTMLElement {
     this._unavailableExpiryTargetAt = 0;
     this._currentAttentionKey = "";
     this._currentAttentionFingerprint = "";
+    this._attentionSourceId = createAttentionSourceId();
     this._onAttentionSeen = () => {
       if (this.isConnected && this._config?.live_metric && this._hass) {
         this._render(false);
@@ -488,6 +491,7 @@ class MjNavTileCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    disconnectAttentionSource(this._attentionSourceId);
     window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     if (this._throttleTimer !== null) {
       window.clearTimeout(this._throttleTimer);
@@ -609,7 +613,9 @@ class MjNavTileCard extends HTMLElement {
           if (metrics.lowBatteryCount > 0 || metrics.hasBackupError || metrics.unavailableCount > 0) {
             attentionKey = "system_attention";
             attentionFingerprint = `bat:${metrics.lowBatteryCount}|unavail:${metrics.unavailableCount}|bak:${metrics.hasBackupError ? 1 : 0}`;
-            registerActiveAttention(attentionKey, attentionFingerprint);
+            registerActiveAttention(attentionKey, attentionFingerprint, this._attentionSourceId);
+          } else {
+            registerActiveAttention("system_attention", "", this._attentionSourceId);
           }
         } else {
           subtitle = translate("live.all_healthy", language);
@@ -617,7 +623,7 @@ class MjNavTileCard extends HTMLElement {
           showBadge = false;
           badgeColor = "";
           badgeCount = 0;
-          registerActiveAttention("system_attention", "");
+          registerActiveAttention("system_attention", "", this._attentionSourceId);
         }
       } else if (liveMetric === "low_batteries") {
         if (metrics.lowBatteryCount > 0) {
@@ -715,13 +721,13 @@ class MjNavTileCard extends HTMLElement {
             badgeCount = 0;
             attentionKey = "weather_alerts";
             attentionFingerprint = buildWeatherAlertFingerprint(alertSummary);
-            registerActiveAttention(attentionKey, attentionFingerprint);
+            registerActiveAttention(attentionKey, attentionFingerprint, this._attentionSourceId);
           } else {
             showBadge = false;
             badgeColor = "";
             badgeIcon = "";
             badgeCount = 0;
-            registerActiveAttention("weather_alerts", "");
+            registerActiveAttention("weather_alerts", "", this._attentionSourceId);
           }
         }
       } else if (liveMetric === "backup") {

@@ -13,11 +13,18 @@ import { readStorageJson, removeStorageKey, writeStorageJson } from "./storage.j
 const ATTENTION_SEEN_STORAGE_KEY = "mj_attention_seen_v1";
 const ATTENTION_SEEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const ATTENTION_MAX_ENTRIES = 32;
+const DISCONNECTED_ACTIVE_GRACE_MS = 5 * 60 * 1000;
 export const ATTENTION_SEEN_EVENT_NAME = "mj-attention-seen";
 
-const activeAttentionFingerprints = new Map();
+const activeAttentionByKey = new Map();
 let cachedSeenEntries = null;
 let isAutoSeenInstalled = false;
+let nextAttentionSourceSequence = 0;
+
+export function createAttentionSourceId() {
+  nextAttentionSourceSequence += 1;
+  return `attention_source_${nextAttentionSourceSequence}`;
+}
 
 function loadSeenEntries() {
   if (cachedSeenEntries !== null) {
@@ -92,19 +99,72 @@ function broadcastAttentionSeen(attentionKey, fingerprint) {
 
 /**
  * Registers the current live fingerprint for an attention category.
- * When the condition clears (empty fingerprint), cleans up its stored seen record.
+ * When the condition clears (empty fingerprint), cleans up its active RAM entry
+ * and any stored seen record in localStorage.
  */
-export function registerActiveAttention(attentionKey, fingerprint) {
+export function registerActiveAttention(attentionKey, fingerprint, sourceId = "default") {
   if (!attentionKey) {
     return;
   }
   const normalizedFingerprint = String(fingerprint || "").trim();
   if (!normalizedFingerprint) {
-    activeAttentionFingerprints.delete(attentionKey);
+    activeAttentionByKey.delete(attentionKey);
     clearAttentionSeen(attentionKey);
     return;
   }
-  activeAttentionFingerprints.set(attentionKey, normalizedFingerprint);
+  let sourceMap = activeAttentionByKey.get(attentionKey);
+  if (!sourceMap) {
+    sourceMap = new Map();
+    activeAttentionByKey.set(attentionKey, sourceMap);
+  }
+  sourceMap.set(sourceId, {
+    fingerprint: normalizedFingerprint,
+    disconnectedAtMs: 0,
+  });
+}
+
+/**
+ * Marks all active RAM fingerprints owned by a card source as disconnected so
+ * multi-hop navigation still works briefly, while stale off-screen entries expire
+ * automatically instead of writing outdated alerts to localStorage.
+ */
+export function disconnectAttentionSource(sourceId) {
+  if (!sourceId) {
+    return;
+  }
+  const nowMs = Date.now();
+  for (const sourceMap of activeAttentionByKey.values()) {
+    const entry = sourceMap.get(sourceId);
+    if (entry && entry.disconnectedAtMs === 0) {
+      entry.disconnectedAtMs = nowMs;
+    }
+  }
+}
+
+/**
+ * Clears all active RAM fingerprints and stored seen records matching a key prefix
+ * (such as dynamic per-area `indoor_air:` keys), optionally keeping one active key.
+ */
+export function clearAttentionPrefix(keyPrefix, keepKey = "") {
+  if (!keyPrefix) {
+    return;
+  }
+  for (const existingKey of Array.from(activeAttentionByKey.keys())) {
+    if (existingKey.startsWith(keyPrefix) && existingKey !== keepKey) {
+      activeAttentionByKey.delete(existingKey);
+    }
+  }
+  const entries = loadSeenEntries();
+  let didModify = false;
+  for (const storedKey of Object.keys(entries)) {
+    if (storedKey.startsWith(keyPrefix) && storedKey !== keepKey) {
+      delete entries[storedKey];
+      didModify = true;
+    }
+  }
+  if (didModify) {
+    persistSeenEntries(entries);
+  }
 }
 
 /**
@@ -156,7 +216,34 @@ export function markAttentionKeyViewed(attentionKey) {
   if (!attentionKey) {
     return;
   }
-  const activeFingerprint = activeAttentionFingerprints.get(attentionKey);
+  const sourceMap = activeAttentionByKey.get(attentionKey);
+  if (!sourceMap || sourceMap.size === 0) {
+    return;
+  }
+  const nowMs = Date.now();
+  let liveFingerprint = "";
+  let freshestDisconnectedFingerprint = "";
+  let freshestDisconnectedAtMs = 0;
+
+  for (const [sourceId, entry] of Array.from(sourceMap.entries())) {
+    if (entry.disconnectedAtMs === 0) {
+      liveFingerprint = entry.fingerprint;
+    } else if (nowMs - entry.disconnectedAtMs <= DISCONNECTED_ACTIVE_GRACE_MS) {
+      if (entry.disconnectedAtMs >= freshestDisconnectedAtMs) {
+        freshestDisconnectedAtMs = entry.disconnectedAtMs;
+        freshestDisconnectedFingerprint = entry.fingerprint;
+      }
+    } else {
+      sourceMap.delete(sourceId);
+    }
+  }
+
+  if (sourceMap.size === 0) {
+    activeAttentionByKey.delete(attentionKey);
+    return;
+  }
+
+  const activeFingerprint = liveFingerprint || freshestDisconnectedFingerprint;
   if (activeFingerprint) {
     markAttentionSeen(attentionKey, activeFingerprint);
   }
@@ -247,6 +334,9 @@ export function installAttentionAutoSeen() {
     return;
   }
   isAutoSeenInstalled = true;
+
+  // Immediately prune any TTL-expired entries from localStorage on dashboard boot.
+  loadSeenEntries();
 
   const syncCurrentLocation = () => {
     markAttentionSeenForDestination(window.location.pathname, window.location.hash);
