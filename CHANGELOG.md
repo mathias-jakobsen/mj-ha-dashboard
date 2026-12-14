@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc28] - 2026-12-14
+
+### Fixed
+- **Media player popup overflow menu and dropdown interaction:** Mounted Top-Layer popover menus inside the open adaptive dialog's slotted subtree instead of outside its modal boundary so clicks on Device info, Details, Source, and Sound mode options are never blocked by browser modal inertness.
+- **Native header menu styling and labels:** Styled the header overflow dropdown to match Home Assistant's native menu surface, spacing, and typography with native labels (`Device info` / `Details` in English, `Enhedsinfo` / `Detaljer` in Danish).
+- **Speaker grouping checkbox and volume slider alignment:** Matched the rounded-square green checkbox (`border-radius: 8px`) and full-width left-aligned volume slider directly underneath the checkbox to stay consistent with the Music card and floating mini player.
+
 ## [v1.0.0-rc27] - 2026-12-14
 
 ### Improved

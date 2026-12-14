@@ -67,7 +67,7 @@ const TRANSLATIONS = {
     "action.close": "Close",
     "action.more_options": "More options",
     "action.device_info": "Device info",
-    "action.entity_details": "Entity details",
+    "action.entity_details": "Details",
     "action.open_media_view": "Open Media view",
     "action.turn_on": "Turn on",
     "action.turn_off": "Turn off",
@@ -120,7 +120,7 @@ const TRANSLATIONS = {
     "action.close": "Luk",
     "action.more_options": "Flere muligheder",
     "action.device_info": "Enhedsinfo",
-    "action.entity_details": "Entitetsdetaljer",
+    "action.entity_details": "Detaljer",
     "action.open_media_view": "Åbn Medie-visning",
     "action.turn_on": "Tænd",
     "action.turn_off": "Sluk",
@@ -565,6 +565,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     this._isOpen = false;
     this._openToken = 0;
     this._activeDialogEl = null;
+    this._popoverHost = null;
     this._fallbackPortal = null;
     this._contentContainer = null;
     this._lastRenderSignature = "";
@@ -1248,18 +1249,27 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         .mp-peer-check {
           width: 24px;
           height: 24px;
-          border-radius: 50%;
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.14);
+          border-radius: 8px;
+          background: rgba(127, 127, 127, 0.2);
           color: var(--secondary-text-color);
           display: inline-flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          --mdc-icon-size: 15px;
+          line-height: 0;
+          --mdc-icon-size: 16px;
+        }
+        .mp-peer-check ha-icon {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          width: var(--mdc-icon-size);
+          height: var(--mdc-icon-size);
+          line-height: 0;
         }
         .mp-peer-check.checked {
-          background: var(--green-color, #4caf50);
-          color: #ffffff;
+          background: #4caf50;
+          color: #0b1f0d;
         }
         .mp-peer-name {
           min-width: 0;
@@ -1301,7 +1311,6 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           display: flex;
           align-items: center;
           gap: 8px;
-          padding-left: 34px;
         }
         .mp-queue-label {
           font-size: 11px;
@@ -1561,6 +1570,10 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     if (this._contentContainer && this._contentContainer.parentNode) {
       this._contentContainer.parentNode.removeChild(this._contentContainer);
     }
+    if (this._popoverHost && this._popoverHost.parentNode) {
+      this._popoverHost.parentNode.removeChild(this._popoverHost);
+    }
+    this._popoverHost = null;
     if (this._activeDialogEl) {
       this._activeDialogEl.open = false;
       if (this._activeDialogEl.parentNode) {
@@ -1923,9 +1936,11 @@ class MjMediaPlayerDialogElement extends HTMLElement {
 
     this._closeActiveDropdown = openTopLayerDropdownMenu({
       hostElement: this,
+      mountContainer: this._popoverHost || this._contentContainer,
       triggerElement,
       items,
       selectedValue: "",
+      variant: "native-menu",
       ariaLabel: translate("action.more_options", snap.language),
       onSelect: (chosenAction) => {
         triggerHaptic("selection");
@@ -2006,6 +2021,10 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     dialogEl.appendChild(actionsSlot);
 
     dialogEl.appendChild(this._contentContainer);
+    const popoverHost = document.createElement("div");
+    popoverHost.style.cssText = "display:contents;";
+    dialogEl.appendChild(popoverHost);
+    this._popoverHost = popoverHost;
 
     const onNativeClosed = () => {
       if (token !== this._openToken) {
@@ -2059,6 +2078,10 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       </div>
     `;
     wrapper.querySelector("#fb-body")?.appendChild(this._contentContainer);
+    const popoverHost = document.createElement("div");
+    popoverHost.style.cssText = "display:contents;";
+    wrapper.appendChild(popoverHost);
+    this._popoverHost = popoverHost;
     const moreBtn = wrapper.querySelector("#fb-more-btn");
     moreBtn?.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
@@ -3183,6 +3206,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       });
       this._closeActiveDropdown = openTopLayerDropdownMenu({
         hostElement: this,
+        mountContainer: this._popoverHost || this._contentContainer,
         triggerElement: sourceBtn,
         items: menuItems,
         selectedValue: snap.currentSource,
@@ -3222,6 +3246,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       }));
       this._closeActiveDropdown = openTopLayerDropdownMenu({
         hostElement: this,
+        mountContainer: this._popoverHost || this._contentContainer,
         triggerElement: soundModeBtn,
         items: menuItems,
         selectedValue: snap.currentSoundMode,

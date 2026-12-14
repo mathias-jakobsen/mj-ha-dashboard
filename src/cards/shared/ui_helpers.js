@@ -108,9 +108,11 @@ export function dispatchNativeHassAction(hostElement, tapAction, entityId = unde
  */
 export function openTopLayerDropdownMenu({
   hostElement,
+  mountContainer: explicitMountContainer = null,
   triggerElement,
   items = [],
   selectedValue = "",
+  variant = "default",
   ariaLabel = "Select option",
   onSelect,
   onClose,
@@ -154,19 +156,30 @@ export function openTopLayerDropdownMenu({
     // Ignore computed style errors.
   }
 
+  const isNativeMenu = variant === "native-menu";
   const triggerRect = triggerElement.getBoundingClientRect();
-  const menuWidth = Math.max(200, Math.min(280, Math.round(triggerRect.width + 56)));
-  const estimatedHeight = Math.min(300, items.length * 42 + 16);
+  const menuWidth = isNativeMenu
+    ? Math.max(180, Math.min(240, Math.round(window.innerWidth - 24)))
+    : Math.max(200, Math.min(280, Math.round(triggerRect.width + 56)));
+  const estimatedHeight = Math.min(300, items.length * (isNativeMenu ? 44 : 42) + 16);
   const spaceBelow = window.innerHeight - triggerRect.bottom - 16;
   const spaceAbove = triggerRect.top - 16;
   const shouldOpenUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+  const clampedRight = Math.max(
+    12,
+    Math.min(window.innerWidth - 192, Math.round(window.innerWidth - triggerRect.right))
+  );
   const clampedLeft = Math.max(
     12,
     Math.min(window.innerWidth - menuWidth - 12, Math.round(triggerRect.right - menuWidth))
   );
-  const positionCss = shouldOpenUpward
-    ? `left:${clampedLeft}px;bottom:${Math.max(12, Math.round(window.innerHeight - triggerRect.top + 6))}px;width:${menuWidth}px;`
-    : `left:${clampedLeft}px;top:${Math.max(12, Math.round(triggerRect.bottom + 6))}px;width:${menuWidth}px;`;
+  const positionCss = isNativeMenu
+    ? shouldOpenUpward
+      ? `right:${clampedRight}px;bottom:${Math.max(12, Math.round(window.innerHeight - triggerRect.top + 4))}px;min-width:184px;max-width:248px;`
+      : `right:${clampedRight}px;top:${Math.max(12, Math.round(triggerRect.bottom + 4))}px;min-width:184px;max-width:248px;`
+    : shouldOpenUpward
+      ? `left:${clampedLeft}px;bottom:${Math.max(12, Math.round(window.innerHeight - triggerRect.top + 6))}px;width:${menuWidth}px;`
+      : `left:${clampedLeft}px;top:${Math.max(12, Math.round(triggerRect.bottom + 6))}px;width:${menuWidth}px;`;
 
   const shadow = portalElement.attachShadow({ mode: "open" });
   shadow.innerHTML = `
@@ -187,23 +200,30 @@ export function openTopLayerDropdownMenu({
         box-sizing: border-box;
         max-height: 300px;
         overflow-y: auto;
-        padding: 6px;
-        border-radius: 16px;
-        background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 96%, transparent);
-        -webkit-backdrop-filter: blur(20px);
-        backdrop-filter: blur(20px);
+        padding: ${isNativeMenu ? "6px 0" : "6px"};
+        border-radius: ${isNativeMenu ? "12px" : "16px"};
+        background: ${
+          isNativeMenu
+            ? "var(--card-background-color, var(--ha-card-background))"
+            : "color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 96%, transparent)"
+        };
+        ${isNativeMenu ? "" : "-webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);"}
         border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+        box-shadow: ${
+          isNativeMenu
+            ? "0 6px 20px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16)"
+            : "0 10px 30px rgba(0, 0, 0, 0.28)"
+        };
         display: flex;
         flex-direction: column;
-        gap: 3px;
+        gap: ${isNativeMenu ? "0" : "3px"};
         transform-origin: ${shouldOpenUpward ? "bottom right" : "top right"};
-        animation: mjDropdownMenuIn 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
+        animation: mjDropdownMenuIn 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
       }
       @keyframes mjDropdownMenuIn {
         from {
           opacity: 0;
-          transform: scale(0.94) translateY(${shouldOpenUpward ? "6px" : "-6px"});
+          transform: scale(0.95) translateY(${shouldOpenUpward ? "5px" : "-5px"});
         }
         to {
           opacity: 1;
@@ -216,25 +236,25 @@ export function openTopLayerDropdownMenu({
         background: transparent;
         color: var(--primary-text-color);
         font-family: inherit;
-        font-size: 13px;
-        font-weight: 500;
+        font-size: ${isNativeMenu ? "14px" : "13px"};
+        font-weight: ${isNativeMenu ? "400" : "500"};
         line-height: 1.25;
         text-align: left;
         width: 100%;
-        min-height: 38px;
-        padding: 8px 10px;
-        border-radius: 10px;
+        min-height: ${isNativeMenu ? "44px" : "38px"};
+        padding: ${isNativeMenu ? "0 16px" : "8px 10px"};
+        border-radius: ${isNativeMenu ? "0" : "10px"};
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: ${isNativeMenu ? "14px" : "10px"};
         cursor: pointer;
         -webkit-tap-highlight-color: transparent;
         transition: background-color 120ms ease;
       }
       .dropdown-option:hover,
       .dropdown-option:focus-visible {
-        background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
+        background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
         outline: none;
       }
       .dropdown-option.is-selected {
@@ -245,7 +265,7 @@ export function openTopLayerDropdownMenu({
       .dropdown-option-main {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: ${isNativeMenu ? "14px" : "8px"};
         min-width: 0;
         flex: 1;
       }
@@ -256,7 +276,8 @@ export function openTopLayerDropdownMenu({
         white-space: nowrap;
       }
       .dropdown-option ha-icon {
-        --mdc-icon-size: 18px;
+        --mdc-icon-size: ${isNativeMenu ? "20px" : "18px"};
+        color: ${isNativeMenu ? "var(--secondary-text-color)" : "inherit"};
         flex-shrink: 0;
       }
     </style>
@@ -287,7 +308,8 @@ export function openTopLayerDropdownMenu({
   `;
 
   const mountContainer =
-    supportsPopoverApi && hostElement?.shadowRoot ? hostElement.shadowRoot : document.body;
+    explicitMountContainer ||
+    (supportsPopoverApi && hostElement?.shadowRoot ? hostElement.shadowRoot : document.body);
 
   let isClosed = false;
   const closeMenu = () => {
