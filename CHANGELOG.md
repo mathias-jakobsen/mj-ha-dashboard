@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc24] - 2026-12-14
+
+### Improved
+- **Mini player grouped volume and mute:** When multiple speakers are grouped, the floating mini player volume slider now displays the group average, applies relative delta-preserving volume adjustments across all grouped speakers (while snapping all speakers to 0% or 100% at the endpoints), and mutes or unmutes the entire group together.
+- **Wider mini player on tablet and desktop:** Increased the floating mini player and speaker-group drawer width on desktop (up to 520 px with side-rail clearance) and tablets/unfolded foldables (up to 480 px) so longer track titles stay readable.
+
+### Fixed
+- **Ghost paused speaker after queue transfer or unjoin:** Immediately cleared departed speaker activity snapshots on Music Assistant queue transfers and speaker unjoins, and added generic transferred-track suppression so an idle speaker whose queue was moved to another player never reappears as paused in the mini player or Home media tile.
+
 ## [v1.0.0-rc23] - 2026-12-14
 
 ### Fixed

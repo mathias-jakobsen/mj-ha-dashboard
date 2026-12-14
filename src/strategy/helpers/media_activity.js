@@ -163,6 +163,83 @@ export function deletePausedMediaRecord(entityId) {
   saveStoredPausedMediaMap(RECENTLY_PAUSED_MAP);
 }
 
+/**
+ * Immediately clears both the in-memory playing snapshot and persisted pause-grace
+ * record for a player (used after queue transfer or speaker unjoin so the departed
+ * speaker does not ghost-appear as paused).
+ */
+export function clearPlayerActivityHistory(entityId) {
+  if (!entityId) {
+    return;
+  }
+  deletePlayingSnapshot(entityId);
+  deletePausedMediaRecord(entityId);
+}
+
+/**
+ * Suppresses idle/paused players whose media title exists only because of a cached
+ * playing snapshot when another non-hidden player is actively playing or buffering
+ * that exact same title (for example after a Music Assistant queue transfer).
+ */
+export function suppressTransferredIdlePlayers(rawPlayers, hiddenSet) {
+  if (!Array.isArray(rawPlayers) || rawPlayers.length < 2) {
+    return;
+  }
+  const activeEntitiesByTitle = new Map();
+  for (const player of rawPlayers) {
+    if (!player || hiddenSet?.has(player.entityId)) {
+      continue;
+    }
+    if (!(player.isPlaying || player.isBuffering)) {
+      continue;
+    }
+    const normalizedTitle = String(player.mediaTitle || "").trim().toLowerCase();
+    if (!normalizedTitle) {
+      continue;
+    }
+    if (!activeEntitiesByTitle.has(normalizedTitle)) {
+      activeEntitiesByTitle.set(normalizedTitle, new Set());
+    }
+    activeEntitiesByTitle.get(normalizedTitle).add(player.entityId);
+  }
+  if (activeEntitiesByTitle.size === 0) {
+    return;
+  }
+  for (const player of rawPlayers) {
+    if (!player || hiddenSet?.has(player.entityId)) {
+      continue;
+    }
+    if (player.isPlaying || player.isBuffering || player.isTvOn) {
+      continue;
+    }
+    if (!player.isIdleState && !player.isPaused) {
+      continue;
+    }
+    if (player.hasOwnMediaTitle) {
+      continue;
+    }
+    const normalizedTitle = String(player.mediaTitle || "").trim().toLowerCase();
+    if (!normalizedTitle) {
+      continue;
+    }
+    const matchingActiveIds = activeEntitiesByTitle.get(normalizedTitle);
+    if (!matchingActiveIds) {
+      continue;
+    }
+    let hasOtherActivePlayer = false;
+    for (const activeEntityId of matchingActiveIds) {
+      if (activeEntityId !== player.entityId) {
+        hasOtherActivePlayer = true;
+        break;
+      }
+    }
+    if (hasOtherActivePlayer) {
+      clearPlayerActivityHistory(player.entityId);
+      hiddenSet?.add(player.entityId);
+    }
+  }
+}
+
 export function markTvPassthroughSeen(entityId, nowMs = Date.now()) {
   const previousSeenAt = TV_PASSTHROUGH_SEEN_MAP.get(entityId) || 0;
   TV_PASSTHROUGH_SEEN_MAP.set(entityId, nowMs);

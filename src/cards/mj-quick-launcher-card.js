@@ -30,6 +30,7 @@ import {
   recordActiveMediaPlayer,
   resolveSoonestPausedExpiry,
   setPausedMediaRecord,
+  suppressTransferredIdlePlayers,
 } from "../strategy/helpers/media_activity.js";
 import {
   createUnavailableFilterContext,
@@ -953,10 +954,13 @@ class MjQuickLauncherCard extends HTMLElement {
         }
 
         const cachedSnapshot = getPlayingSnapshot(entityId);
-        const rawMediaTitle =
+        const liveMediaTitle =
           attributes.media_title ||
           attributes.app_name ||
-          (isTv ? attributes.source || "" : "") ||
+          (isTv ? attributes.source || "" : "");
+        const hasOwnMediaTitle = Boolean(String(liveMediaTitle || "").trim());
+        const rawMediaTitle =
+          liveMediaTitle ||
           ((isPausedState || isIdleState) && cachedSnapshot ? cachedSnapshot.mediaTitle : "");
         const tvPresentation = isTv
           ? resolveTvAppPresentation(hass, entityId, rawMediaTitle)
@@ -1014,6 +1018,8 @@ class MjQuickLauncherCard extends HTMLElement {
           isPlaying,
           isBuffering,
           isPaused,
+          isIdleState,
+          hasOwnMediaTitle,
           pausedExpiresAt,
           isTvPassthrough,
           groupMembers,
@@ -1059,6 +1065,10 @@ class MjQuickLauncherCard extends HTMLElement {
           hiddenFollowers.add(player.entityId);
         }
       }
+
+      // Suppress idle/paused players whose title was only resurrected from a cached snapshot
+      // while another active player is playing the exact same track (e.g. after queue transfer).
+      suppressTransferredIdlePlayers(rawPlayers, hiddenFollowers);
 
       const activePlayers = [];
       for (const player of rawPlayers) {

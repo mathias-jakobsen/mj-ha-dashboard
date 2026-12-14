@@ -15,6 +15,7 @@
  * - Native HA light/dark theme variables, full en / da i18n, and getConfigForm().
  */
 
+import { clearPlayerActivityHistory } from "../strategy/helpers/media_activity.js";
 import {
   attachStripOverflowFade,
   openTopLayerDropdownMenu,
@@ -4266,18 +4267,27 @@ class MjMusicCard extends HTMLElement {
         });
         this._lastSpeakersSig = "";
         this._renderActivePanel();
+        if (inGroup) {
+          clearPlayerActivityHistory(peerId);
+        }
         const actionPromise = inGroup
           ? this._hass.callService("media_player", "unjoin", { entity_id: peerId })
           : this._hass.callService("media_player", "join", {
               entity_id: leaderId,
               group_members: [peerId],
             });
-        Promise.resolve(actionPromise).catch(() => {
-          this._pendingGroupPeers.delete(peerId);
-          this._lastSpeakersSig = "";
-          this._renderActivePanel();
-          this._showToast(translate("speakers.group_error", language, { name: peerName }));
-        });
+        Promise.resolve(actionPromise)
+          .then(() => {
+            if (inGroup) {
+              clearPlayerActivityHistory(peerId);
+            }
+          })
+          .catch(() => {
+            this._pendingGroupPeers.delete(peerId);
+            this._lastSpeakersSig = "";
+            this._renderActivePanel();
+            this._showToast(translate("speakers.group_error", language, { name: peerName }));
+          });
       });
     });
 
@@ -4292,11 +4302,13 @@ class MjMusicCard extends HTMLElement {
         triggerHaptic("medium");
         try {
           const originSpeakerId = activeSpeaker.entityId;
+          clearPlayerActivityHistory(originSpeakerId);
           await this._hass.callService("music_assistant", "transfer_queue", {
             entity_id: targetId,
             source_player: originSpeakerId,
             auto_play: true,
           });
+          clearPlayerActivityHistory(originSpeakerId);
           if (!this.isConnected) {
             return;
           }

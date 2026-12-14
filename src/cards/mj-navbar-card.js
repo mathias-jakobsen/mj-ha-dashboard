@@ -17,6 +17,7 @@
  */
 
 import {
+  clearPlayerActivityHistory,
   deletePausedMediaRecord,
   deletePlayingSnapshot,
   evaluatePausedOrIdlePlayer,
@@ -26,6 +27,7 @@ import {
   recordActiveMediaPlayer,
   resolveSoonestPausedExpiry,
   setPausedMediaRecord,
+  suppressTransferredIdlePlayers,
 } from "../strategy/helpers/media_activity.js";
 import {
   createUnavailableFilterContext,
@@ -715,10 +717,13 @@ function discoverPlayingMedia(hass, config) {
     }
 
     const cachedSnapshot = getPlayingSnapshot(entityId);
-    const rawMediaTitle =
+    const liveMediaTitle =
       attributes.media_title ||
       attributes.app_name ||
-      (isTv ? attributes.source || "" : "") ||
+      (isTv ? attributes.source || "" : "");
+    const hasOwnMediaTitle = Boolean(String(liveMediaTitle || "").trim());
+    const rawMediaTitle =
+      liveMediaTitle ||
       ((isPausedState || isIdleState) && cachedSnapshot ? cachedSnapshot.mediaTitle : "");
     const tvPresentation = isTv
       ? resolveTvAppPresentation(hass, entityId, rawMediaTitle)
@@ -839,6 +844,8 @@ function discoverPlayingMedia(hass, config) {
       playerState: rawState,
       isPlaying,
       isPaused,
+      isIdleState,
+      hasOwnMediaTitle,
       pausedExpiresAt,
       isBuffering,
       friendlyName,
@@ -916,6 +923,10 @@ function discoverPlayingMedia(hass, config) {
     }
   }
 
+  // Suppress idle/paused players whose title was only resurrected from a cached snapshot
+  // while another active player is playing the exact same track (e.g. after queue transfer).
+  suppressTransferredIdlePlayers(rawPlaying, hiddenFollowers);
+
   // Only record playing snapshots and clear pause/TV-passthrough history for genuinely active non-hidden players.
   for (const player of rawPlaying) {
     if (!hiddenFollowers.has(player.entityId)) {
@@ -939,6 +950,47 @@ function discoverPlayingMedia(hass, config) {
       groupedMembersCount > 1
         ? `${player.friendlyName} +${groupedMembersCount - 1}`
         : player.friendlyName;
+    const groupVolumeTargets = [];
+    if (effectiveGroupMembers.length > 1) {
+      for (const memberId of effectiveGroupMembers) {
+        const memberState = hass.states?.[memberId];
+        if (!memberState) {
+          continue;
+        }
+        const memberAttributes = memberState.attributes || {};
+        const memberFeatures = Number(memberAttributes.supported_features || 0);
+        if ((memberFeatures & MEDIA_FEATURE_VOLUME_SET) === 0) {
+          continue;
+        }
+        const memberRawVolume =
+          typeof memberAttributes.volume_level === "number"
+            ? memberAttributes.volume_level
+            : null;
+        if (memberRawVolume === null) {
+          continue;
+        }
+        groupVolumeTargets.push({
+          entityId: memberId,
+          volumePercent: Math.round(Math.max(0, Math.min(1, memberRawVolume)) * 100),
+          isMuted: memberAttributes.is_volume_muted === true,
+          supportsMute: (memberFeatures & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
+        });
+      }
+    }
+    const hasGroupedVolume = groupVolumeTargets.length > 1;
+    const effectiveVolumePercent = hasGroupedVolume
+      ? Math.round(
+          groupVolumeTargets.reduce((sum, member) => sum + member.volumePercent, 0) /
+            groupVolumeTargets.length
+        )
+      : effectiveVolumeSource.volumePercent;
+    const effectiveIsMuted = hasGroupedVolume
+      ? groupVolumeTargets.every((member) => member.isMuted)
+      : effectiveVolumeSource.isMuted;
+    const effectiveSupportsVolume = hasGroupedVolume || effectiveVolumeSource.supportsVolume;
+    const effectiveSupportsMute = hasGroupedVolume
+      ? groupVolumeTargets.some((member) => member.supportsMute)
+      : effectiveVolumeSource.supportsMute;
     let groupPeers = [];
     if (effectiveGroupingSource.supportsGrouping && effectiveGroupingSource.platform) {
       if (!peerCacheByPlatform.has(effectiveGroupingSource.platform)) {
@@ -952,10 +1004,12 @@ function discoverPlayingMedia(hass, config) {
     playing.push({
       ...player,
       volumeEntityId: effectiveVolumeSource.entityId,
-      supportsVolume: effectiveVolumeSource.supportsVolume,
-      supportsMute: effectiveVolumeSource.supportsMute,
-      volumePercent: effectiveVolumeSource.volumePercent,
-      isMuted: effectiveVolumeSource.isMuted,
+      volumeDisplayName: displayDeviceName,
+      groupVolumeTargets,
+      supportsVolume: effectiveSupportsVolume,
+      supportsMute: effectiveSupportsMute,
+      volumePercent: effectiveVolumePercent,
+      isMuted: effectiveIsMuted,
       supportsGrouping: effectiveGroupingSource.supportsGrouping,
       groupMembers: effectiveGroupMembers,
       title: player.mediaTitle || displayDeviceName,
@@ -1646,6 +1700,12 @@ const NavbarPortalManager = {
             .map((peer) => `${peer.entityId}:${peer.volumePercent}:${peer.isMuted ? 1 : 0}`)
             .join(",")
         : "";
+    const groupVolumeSig =
+      this.volumeOpen && primaryPlayer?.groupVolumeTargets?.length > 1
+        ? primaryPlayer.groupVolumeTargets
+            .map((member) => `${member.entityId}:${member.volumePercent}:${member.isMuted ? 1 : 0}`)
+            .join(",")
+        : "";
     const pendingGroupSig = Array.from(this.pendingGroupPeers.keys()).sort().join(",");
 
     const mediaSig = primaryPlayer
@@ -1667,6 +1727,7 @@ const NavbarPortalManager = {
           this.volumeOpen ? 1 : 0,
           this.groupOpen ? 1 : 0,
           groupPeerSig,
+          groupVolumeSig,
           pendingGroupSig,
         ].join("|")
       : "";
@@ -1728,18 +1789,28 @@ const NavbarPortalManager = {
     let mediaFabStyle = "";
     if (primaryPlayer) {
       if (isDesktop) {
+        const desktopWidth =
+          desktopPosition === "bottom"
+            ? Math.min(520, Math.max(440, Math.round(this.panelRect.width * 0.42)))
+            : Math.min(
+                520,
+                Math.max(
+                  420,
+                  Math.min(Math.round(this.panelRect.width * 0.44), this.panelRect.width - 124)
+                )
+              );
         if (desktopPosition === "right") {
-          mediaBarStyle = `left: ${this.panelRect.left + 20}px; bottom: 20px; width: 388px;`;
-          groupDrawerStyle = `left: ${this.panelRect.left + 20}px; bottom: 106px; width: 388px;`;
+          mediaBarStyle = `left: ${this.panelRect.left + 20}px; bottom: 20px; width: ${desktopWidth}px;`;
+          groupDrawerStyle = `left: ${this.panelRect.left + 20}px; bottom: 106px; width: ${desktopWidth}px;`;
           mediaFabStyle = `left: ${this.panelRect.left + 20}px; bottom: 20px;`;
         } else {
-          mediaBarStyle = `right: 20px; bottom: 20px; width: 388px;`;
-          groupDrawerStyle = `right: 20px; bottom: 106px; width: 388px;`;
+          mediaBarStyle = `right: 20px; bottom: 20px; width: ${desktopWidth}px;`;
+          groupDrawerStyle = `right: 20px; bottom: 106px; width: ${desktopWidth}px;`;
           mediaFabStyle = `right: 20px; bottom: 20px;`;
         }
       } else if (this.panelRect.width >= 600) {
-        // Foldables (unfolded) and tablets: anchor cleanly on the right like desktop instead of full-width stretching.
-        const compactWidth = Math.min(388, Math.max(320, this.panelRect.width - 32));
+        // Foldables (unfolded) and tablets: wider floating pill on the right so long track titles remain readable.
+        const compactWidth = Math.min(480, Math.max(360, this.panelRect.width - 32));
         mediaBarStyle = `right: 16px; width: ${compactWidth}px;`;
         groupDrawerStyle = `right: 16px; width: ${compactWidth}px;`;
         mediaFabStyle = `right: 16px;`;
@@ -1964,7 +2035,7 @@ const NavbarPortalManager = {
                   `
               }
               <div class="volume-wash-meta">
-                <span class="volume-device">${escapeHtml(primaryPlayer.friendlyName)}</span>
+                <span class="volume-device">${escapeHtml(primaryPlayer.volumeDisplayName || primaryPlayer.friendlyName)}</span>
                 <span class="volume-pct-pill" id="media-volume-value">${primaryPlayer.volumePercent}%</span>
               </div>
               <button
@@ -3130,20 +3201,29 @@ const NavbarPortalManager = {
                 startedAt: Date.now(),
               });
               this.render(true);
+              if (isMember) {
+                clearPlayerActivityHistory(peerId);
+              }
               const callPromise = isMember
                 ? hass.callService("media_player", "unjoin", { entity_id: peerId })
                 : hass.callService("media_player", "join", {
                     entity_id: primaryPlayer.groupLeaderId || primaryPlayer.entityId,
                     group_members: [peerId],
                   });
-              Promise.resolve(callPromise).catch(() => {
-                this.pendingGroupPeers.delete(peerId);
-                this.render(true);
-                showHostNotification(
-                  host,
-                  translate("media.group_error", language, { name: peerName })
-                );
-              });
+              Promise.resolve(callPromise)
+                .then(() => {
+                  if (isMember) {
+                    clearPlayerActivityHistory(peerId);
+                  }
+                })
+                .catch(() => {
+                  this.pendingGroupPeers.delete(peerId);
+                  this.render(true);
+                  showHostNotification(
+                    host,
+                    translate("media.group_error", language, { name: peerName })
+                  );
+                });
             });
           });
 
@@ -3194,6 +3274,17 @@ const NavbarPortalManager = {
 
         if (this.volumeOpen) {
           const volumeTargetId = primaryPlayer.volumeEntityId || primaryPlayer.entityId;
+          const groupVolumeTargets = Array.isArray(primaryPlayer.groupVolumeTargets)
+            ? primaryPlayer.groupVolumeTargets
+            : [];
+          const hasGroupedVolume = groupVolumeTargets.length > 1;
+          const baseGroupPercent = primaryPlayer.volumePercent;
+          const baseMemberLevels = hasGroupedVolume
+            ? groupVolumeTargets.map((member) => ({
+                entityId: member.entityId,
+                startPercent: member.volumePercent,
+              }))
+            : [];
           const muteBtn = this.shadowRoot.getElementById("media-mute-btn");
           const closeVolumeBtn = this.shadowRoot.getElementById("media-volume-close-btn");
           const volumePillEl = this.shadowRoot.getElementById("media-pill");
@@ -3209,8 +3300,16 @@ const NavbarPortalManager = {
             }
             triggerHaptic("light");
             this.scheduleVolumeAutoClose();
+            const muteEntityTarget = hasGroupedVolume
+              ? groupVolumeTargets
+                  .filter((member) => member.supportsMute)
+                  .map((member) => member.entityId)
+              : volumeTargetId;
+            if (Array.isArray(muteEntityTarget) && muteEntityTarget.length === 0) {
+              return;
+            }
             hass?.callService("media_player", "volume_mute", {
-              entity_id: volumeTargetId,
+              entity_id: muteEntityTarget,
               is_volume_muted: !primaryPlayer.isMuted,
             });
           });
@@ -3233,7 +3332,24 @@ const NavbarPortalManager = {
           });
 
           const sendVolume = (percentValue) => {
-            const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
+            const clampedPercent = Math.max(0, Math.min(100, Math.round(Number(percentValue))));
+            if (hasGroupedVolume) {
+              const delta = clampedPercent - baseGroupPercent;
+              for (const member of baseMemberLevels) {
+                const targetPercent =
+                  clampedPercent <= 0
+                    ? 0
+                    : clampedPercent >= 100
+                      ? 100
+                      : Math.max(0, Math.min(100, Math.round(member.startPercent + delta)));
+                hass?.callService("media_player", "volume_set", {
+                  entity_id: member.entityId,
+                  volume_level: Number((targetPercent / 100).toFixed(2)),
+                });
+              }
+              return;
+            }
+            const normalized = clampedPercent / 100;
             hass?.callService("media_player", "volume_set", {
               entity_id: volumeTargetId,
               volume_level: Number(normalized.toFixed(2)),
