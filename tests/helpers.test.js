@@ -83,6 +83,8 @@ const {
   escapeHtml,
   formatMediaDuration,
   getDeviceHierarchy,
+  guardHorizontalTouchGesture,
+  installBottomSheetHorizontalGuard,
   resolveCardLanguage,
   resolveFloorIcon,
 } = await import("../src/cards/shared/ui_helpers.js");
@@ -530,6 +532,74 @@ test("ui_helpers: escapes HTML, resolves language/floor icons, formats media dur
     ["child", "root"]
   );
   assert.equal(getDeviceHierarchy(hierarchyHass, "loop_a").length, 2);
+});
+
+test("ui_helpers bottom-sheet gesture guards: isolate horizontal drags while preserving vertical swipe-to-dismiss", () => {
+  const createEventTarget = () => {
+    const listeners = new Map();
+    return {
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) {
+          listeners.set(type, new Set());
+        }
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        listeners.get(type)?.delete(fn);
+      },
+      emit(type, payload = {}) {
+        let stopped = false;
+        const event = {
+          ...payload,
+          stopPropagation() {
+            stopped = true;
+          },
+        };
+        for (const fn of listeners.get(type) || []) {
+          fn(event);
+        }
+        return stopped;
+      },
+    };
+  };
+
+  // 1. Direct horizontal control guard stops touch/pointer bubbling only when horizontally active.
+  let canScrollHorizontally = true;
+  const stripEl = createEventTarget();
+  const cleanupStripGuard = guardHorizontalTouchGesture(stripEl, {
+    isHorizontallyActive: () => canScrollHorizontally,
+  });
+  assert.equal(stripEl.emit("touchstart"), true);
+  assert.equal(stripEl.emit("touchmove"), true);
+  stripEl.emit("touchend");
+  assert.equal(stripEl.emit("pointerdown", { pointerType: "touch" }), true);
+  assert.equal(stripEl.emit("pointermove", { pointerType: "touch" }), true);
+  stripEl.emit("pointerup");
+  // Mouse clicks should not be intercepted.
+  assert.equal(stripEl.emit("pointerdown", { pointerType: "mouse" }), false);
+
+  canScrollHorizontally = false;
+  assert.equal(stripEl.emit("touchstart"), false);
+  assert.equal(stripEl.emit("touchmove"), false);
+  cleanupStripGuard();
+
+  // 2. Popup content-level guard blocks horizontal drags but allows vertical swipe-down-to-close.
+  const popupBody = createEventTarget();
+  const cleanupPopupGuard = installBottomSheetHorizontalGuard(popupBody);
+
+  // Horizontal drag -> touchstart bubbles, touchmove stops propagation once horizontal.
+  assert.equal(popupBody.emit("touchstart", { touches: [{ clientX: 100, clientY: 200 }] }), false);
+  assert.equal(popupBody.emit("touchmove", { touches: [{ clientX: 120, clientY: 206 }] }), true);
+  // Subsequent diagonal drift after horizontal lock still stops propagation.
+  assert.equal(popupBody.emit("touchmove", { touches: [{ clientX: 128, clientY: 230 }] }), true);
+  popupBody.emit("touchend");
+
+  // Vertical swipe down -> bubbles cleanly to <ha-bottom-sheet>.
+  assert.equal(popupBody.emit("touchstart", { touches: [{ clientX: 100, clientY: 200 }] }), false);
+  assert.equal(popupBody.emit("touchmove", { touches: [{ clientX: 102, clientY: 225 }] }), false);
+  popupBody.emit("touchend");
+
+  cleanupPopupGuard();
 });
 
 test("music_playback shared media helpers: cleans names, resolves icons/areas, finds TV passthrough target, and discovers groupable peers", () => {

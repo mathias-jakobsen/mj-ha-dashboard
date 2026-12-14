@@ -41,6 +41,7 @@ import {
   bindAxisLockedSlider,
   escapeHtml,
   formatMediaDuration as formatDuration,
+  installBottomSheetHorizontalGuard,
   openTopLayerDropdownMenu,
   resolveCardLanguage,
   triggerHaptic,
@@ -1394,6 +1395,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     if (!this._contentContainer) {
       this._contentContainer = document.createElement("div");
       this._contentContainer.className = "mp-popup-body";
+      installBottomSheetHorizontalGuard(this._contentContainer);
     }
 
     const snap = this._collectSnapshot();

@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.1.0-beta05] - 2026-12-14
+
+### Fixed
+- **Popups sliding during horizontal swipes and sliders:** Prevented bottom-sheet popups (`#weather`, `#energy`, `#active-media`, `#active-lights`, `#room-devices`, and the media player popup) from accidentally sliding down when scrolling the Weather hourly forecast or location strip, scrubbing the electricity price chart, dragging volume/seek/brightness sliders, or scrolling horizontal filter strips, while keeping normal vertical scrolling and swipe-down-to-close intact.
+
 ## [v1.1.0-beta04] - 2026-12-14
 
 ### Fixed

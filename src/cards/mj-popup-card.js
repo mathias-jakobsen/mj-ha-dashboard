@@ -22,6 +22,7 @@ import {
 import {
   dispatchNativeHassAction,
   escapeHtml,
+  installBottomSheetHorizontalGuard,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -512,6 +513,7 @@ class MjPopupCard extends HTMLElement {
     if (!this._contentWrapper) {
       this._contentWrapper = document.createElement("div");
       this._contentWrapper.className = "popup-content-root";
+      installBottomSheetHorizontalGuard(this._contentWrapper);
 
       this._cardsGridEl = document.createElement("div");
       this._cardsGridEl.className = "cards-grid";

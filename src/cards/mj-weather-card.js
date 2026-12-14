@@ -27,6 +27,7 @@ import {
   setWeatherLocationHandoff,
 } from "../strategy/helpers/weather.js";
 import {
+  attachStripOverflowFade,
   escapeHtml,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
@@ -1630,8 +1631,12 @@ class MjWeatherCard extends HTMLElement {
   }
 
   _cleanupOverflowObservers() {
-    for (const observer of this._overflowObservers) {
-      observer.disconnect();
+    for (const cleanup of this._overflowObservers) {
+      if (typeof cleanup === "function") {
+        cleanup();
+      } else {
+        cleanup?.disconnect?.();
+      }
     }
     this._overflowObservers = [];
   }
@@ -1640,19 +1645,7 @@ class MjWeatherCard extends HTMLElement {
     if (!scrollEl) {
       return;
     }
-    const updateFade = () => {
-      const maxScroll = Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth);
-      const hasOverflow = maxScroll > 4;
-      scrollEl.classList.toggle("has-more-left", hasOverflow && scrollEl.scrollLeft > 4);
-      scrollEl.classList.toggle("has-more-right", hasOverflow && scrollEl.scrollLeft < maxScroll - 4);
-    };
-    scrollEl.addEventListener("scroll", updateFade, { passive: true });
-    if (typeof ResizeObserver === "function") {
-      const ro = new ResizeObserver(updateFade);
-      ro.observe(scrollEl);
-      this._overflowObservers.push(ro);
-    }
-    window.requestAnimationFrame(updateFade);
+    this._overflowObservers.push(attachStripOverflowFade(scrollEl));
   }
 
   _resolveLocationsModel() {
@@ -2972,6 +2965,8 @@ class MjWeatherCard extends HTMLElement {
         .location-switcher-scroll {
           overflow-x: auto;
           overflow-y: hidden;
+          overscroll-behavior-x: contain;
+          touch-action: pan-x pan-y;
           scrollbar-width: none;
           -webkit-overflow-scrolling: touch;
           margin: 0 -2px;
@@ -3178,6 +3173,8 @@ class MjWeatherCard extends HTMLElement {
         .hourly-scroll {
           overflow-x: auto;
           overflow-y: hidden;
+          overscroll-behavior-x: contain;
+          touch-action: pan-x pan-y;
           scrollbar-width: none;
           -webkit-overflow-scrolling: touch;
           margin: 0 -4px;

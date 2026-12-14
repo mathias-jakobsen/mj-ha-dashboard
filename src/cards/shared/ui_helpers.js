@@ -449,8 +449,194 @@ export function openTopLayerDropdownMenu({
 }
 
 /**
+ * Prevents ancestor bottom-sheet swipe-to-dismiss handlers (such as `<ha-bottom-sheet>`)
+ * from hijacking touch/pointer gestures on horizontally interactive controls (scroll strips,
+ * sliders, or chart scrubbers). Uses passive listeners without calling `preventDefault()`
+ * so native vertical and horizontal browser scrolling remain completely unobstructed.
+ */
+export function guardHorizontalTouchGesture(
+  element,
+  { isHorizontallyActive = () => true, guardPointerEvents = true } = {}
+) {
+  if (!element) {
+    return () => {};
+  }
+  let isGuardingTouch = false;
+  let isGuardingPointer = false;
+
+  const onTouchStart = (touchEvent) => {
+    if (isHorizontallyActive()) {
+      isGuardingTouch = true;
+      touchEvent.stopPropagation();
+    } else {
+      isGuardingTouch = false;
+    }
+  };
+  const onTouchMove = (touchEvent) => {
+    if (isGuardingTouch) {
+      touchEvent.stopPropagation();
+    }
+  };
+  const resetTouchGuard = () => {
+    isGuardingTouch = false;
+  };
+
+  element.addEventListener("touchstart", onTouchStart, { passive: true });
+  element.addEventListener("touchmove", onTouchMove, { passive: true });
+  element.addEventListener("touchend", resetTouchGuard, { passive: true });
+  element.addEventListener("touchcancel", resetTouchGuard, { passive: true });
+
+  const onPointerDown = (pointerEvent) => {
+    if (pointerEvent.pointerType !== "mouse" && isHorizontallyActive()) {
+      isGuardingPointer = true;
+      pointerEvent.stopPropagation();
+    } else {
+      isGuardingPointer = false;
+    }
+  };
+  const onPointerMove = (pointerEvent) => {
+    if (isGuardingPointer) {
+      pointerEvent.stopPropagation();
+    }
+  };
+  const resetPointerGuard = () => {
+    isGuardingPointer = false;
+  };
+
+  if (guardPointerEvents) {
+    element.addEventListener("pointerdown", onPointerDown);
+    element.addEventListener("pointermove", onPointerMove);
+    element.addEventListener("pointerup", resetPointerGuard);
+    element.addEventListener("pointercancel", resetPointerGuard);
+    element.addEventListener("lostpointercapture", resetPointerGuard);
+  }
+
+  return () => {
+    element.removeEventListener("touchstart", onTouchStart);
+    element.removeEventListener("touchmove", onTouchMove);
+    element.removeEventListener("touchend", resetTouchGuard);
+    element.removeEventListener("touchcancel", resetTouchGuard);
+    if (guardPointerEvents) {
+      element.removeEventListener("pointerdown", onPointerDown);
+      element.removeEventListener("pointermove", onPointerMove);
+      element.removeEventListener("pointerup", resetPointerGuard);
+      element.removeEventListener("pointercancel", resetPointerGuard);
+      element.removeEventListener("lostpointercapture", resetPointerGuard);
+    }
+  };
+}
+
+/**
+ * Installs a direction-aware horizontal gesture shield on the slotted content container
+ * of an `<ha-adaptive-dialog>` / `<ha-bottom-sheet>` popup. Vertical swipes continue to
+ * bubble normally (preserving swipe-down-to-close), while horizontal drags (such as native
+ * brightness sliders or horizontal carousels inside child cards) are blocked from sliding
+ * the bottom sheet.
+ */
+export function installBottomSheetHorizontalGuard(contentElement) {
+  if (!contentElement) {
+    return () => {};
+  }
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchLockedAxis = null;
+  let isTrackingTouch = false;
+
+  let pointerStartX = 0;
+  let pointerStartY = 0;
+  let pointerLockedAxis = null;
+  let activePointerId = null;
+
+  const onTouchStart = (touchEvent) => {
+    const firstTouch = touchEvent.touches?.[0];
+    if (!firstTouch) {
+      isTrackingTouch = false;
+      return;
+    }
+    isTrackingTouch = true;
+    touchStartX = firstTouch.clientX;
+    touchStartY = firstTouch.clientY;
+    touchLockedAxis = null;
+  };
+
+  const onTouchMove = (touchEvent) => {
+    if (!isTrackingTouch) {
+      return;
+    }
+    const firstTouch = touchEvent.touches?.[0];
+    if (!firstTouch) {
+      return;
+    }
+    const deltaX = Math.abs(firstTouch.clientX - touchStartX);
+    const deltaY = Math.abs(firstTouch.clientY - touchStartY);
+    if (touchLockedAxis === null && (deltaX >= 5 || deltaY >= 5)) {
+      touchLockedAxis = deltaX >= deltaY ? "x" : "y";
+    }
+    if (touchLockedAxis === "x" || (touchLockedAxis === null && deltaX > deltaY)) {
+      touchEvent.stopPropagation();
+    }
+  };
+
+  const resetTouch = () => {
+    isTrackingTouch = false;
+    touchLockedAxis = null;
+  };
+
+  const onPointerDown = (pointerEvent) => {
+    if (pointerEvent.pointerType === "mouse") {
+      return;
+    }
+    activePointerId = pointerEvent.pointerId;
+    pointerStartX = pointerEvent.clientX;
+    pointerStartY = pointerEvent.clientY;
+    pointerLockedAxis = null;
+  };
+
+  const onPointerMove = (pointerEvent) => {
+    if (activePointerId === null || pointerEvent.pointerId !== activePointerId) {
+      return;
+    }
+    const deltaX = Math.abs(pointerEvent.clientX - pointerStartX);
+    const deltaY = Math.abs(pointerEvent.clientY - pointerStartY);
+    if (pointerLockedAxis === null && (deltaX >= 5 || deltaY >= 5)) {
+      pointerLockedAxis = deltaX >= deltaY ? "x" : "y";
+    }
+    if (pointerLockedAxis === "x" || (pointerLockedAxis === null && deltaX > deltaY)) {
+      pointerEvent.stopPropagation();
+    }
+  };
+
+  const resetPointer = (pointerEvent) => {
+    if (pointerEvent.pointerId === activePointerId) {
+      activePointerId = null;
+      pointerLockedAxis = null;
+    }
+  };
+
+  contentElement.addEventListener("touchstart", onTouchStart, { passive: true });
+  contentElement.addEventListener("touchmove", onTouchMove, { passive: true });
+  contentElement.addEventListener("touchend", resetTouch, { passive: true });
+  contentElement.addEventListener("touchcancel", resetTouch, { passive: true });
+  contentElement.addEventListener("pointerdown", onPointerDown);
+  contentElement.addEventListener("pointermove", onPointerMove);
+  contentElement.addEventListener("pointerup", resetPointer);
+  contentElement.addEventListener("pointercancel", resetPointer);
+
+  return () => {
+    contentElement.removeEventListener("touchstart", onTouchStart);
+    contentElement.removeEventListener("touchmove", onTouchMove);
+    contentElement.removeEventListener("touchend", resetTouch);
+    contentElement.removeEventListener("touchcancel", resetTouch);
+    contentElement.removeEventListener("pointerdown", onPointerDown);
+    contentElement.removeEventListener("pointermove", onPointerMove);
+    contentElement.removeEventListener("pointerup", resetPointer);
+    contentElement.removeEventListener("pointercancel", resetPointer);
+  };
+}
+
+/**
  * Attaches dynamic horizontal edge-overflow fades (`.has-more-left` / `.has-more-right`)
- * to a scrollable strip and returns a cleanup function that disconnects its ResizeObserver.
+ * and bottom-sheet touch-gesture isolation to a scrollable strip, returning a cleanup function.
  */
 export function attachStripOverflowFade(stripElement) {
   if (!stripElement) {
@@ -464,6 +650,9 @@ export function attachStripOverflowFade(stripElement) {
     stripElement.classList.toggle("has-more-right", hasMoreRight);
   };
   stripElement.addEventListener("scroll", syncOverflowFade, { passive: true });
+  const cleanupGestureGuard = guardHorizontalTouchGesture(stripElement, {
+    isHorizontallyActive: () => stripElement.scrollWidth > stripElement.clientWidth + 1,
+  });
   let resizeObserver = null;
   if (typeof ResizeObserver === "function") {
     resizeObserver = new ResizeObserver(syncOverflowFade);
@@ -473,6 +662,7 @@ export function attachStripOverflowFade(stripElement) {
   return () => {
     window.cancelAnimationFrame(frameId);
     stripElement.removeEventListener("scroll", syncOverflowFade);
+    cleanupGestureGuard();
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;
@@ -537,6 +727,11 @@ export function bindAxisLockedSlider(trackElement, options = {}) {
     trackElement.setAttribute("data-value", String(clamped));
     return clamped;
   };
+
+  guardHorizontalTouchGesture(trackElement, {
+    isHorizontallyActive: () => !disabled,
+    guardPointerEvents: false,
+  });
 
   trackElement.addEventListener("pointerdown", (pointerEvent) => {
     if (disabled || pointerEvent.button > 0) {

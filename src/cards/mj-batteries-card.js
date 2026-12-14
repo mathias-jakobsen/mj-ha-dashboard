@@ -16,6 +16,7 @@ const SORT_STORAGE_KEY = "mj_batteries_card_sort";
 
 import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
 import {
+  attachStripOverflowFade,
   escapeHtml,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
@@ -126,15 +127,14 @@ class MjBatteriesCard extends HTMLElement {
     this._searchQuery = "";
     this._lastSignature = "";
     this._shellMounted = false;
-    this._stripResizeObserver = null;
+    this._stripOverflowCleanup = null;
   }
 
   connectedCallback() {
-    if (this._shellMounted && !this._stripResizeObserver) {
+    if (this._shellMounted && !this._stripOverflowCleanup) {
       const stripEl = this.shadowRoot?.getElementById("batt-filter-strip");
-      if (stripEl && typeof ResizeObserver === "function") {
-        this._stripResizeObserver = new ResizeObserver(() => this._syncStripOverflowFade());
-        this._stripResizeObserver.observe(stripEl);
+      if (stripEl) {
+        this._stripOverflowCleanup = attachStripOverflowFade(stripEl);
       }
     }
     if (this._hass) {
@@ -147,9 +147,9 @@ class MjBatteriesCard extends HTMLElement {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
     }
-    if (this._stripResizeObserver) {
-      this._stripResizeObserver.disconnect();
-      this._stripResizeObserver = null;
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
     }
   }
 
@@ -799,11 +799,8 @@ class MjBatteriesCard extends HTMLElement {
 
     const stripEl = this.shadowRoot.getElementById("batt-filter-strip");
     if (stripEl) {
-      stripEl.addEventListener("scroll", () => this._syncStripOverflowFade(), { passive: true });
-      if (typeof ResizeObserver === "function") {
-        this._stripResizeObserver = new ResizeObserver(() => this._syncStripOverflowFade());
-        this._stripResizeObserver.observe(stripEl);
-      }
+      this._stripOverflowCleanup?.();
+      this._stripOverflowCleanup = attachStripOverflowFade(stripEl);
     }
 
     this.shadowRoot.querySelectorAll(".filter-chip").forEach((chipEl) => {

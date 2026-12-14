@@ -15,7 +15,7 @@ import {
   discoverEnergyPriceSetup,
   discoverEnergyPriceSiblings,
 } from "../strategy/helpers/energy.js";
-import { escapeHtml } from "./shared/ui_helpers.js";
+import { escapeHtml, guardHorizontalTouchGesture } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   da: {
@@ -3256,6 +3256,8 @@ class MjEnergyPriceCard extends HTMLElement {
     let startX = 0;
     let startY = 0;
     let activePointerId = null;
+
+    guardHorizontalTouchGesture(container);
 
     container.addEventListener("pointerdown", (event) => {
       if (event.pointerType === "mouse" && event.button !== 0) {
