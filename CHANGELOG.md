@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc27] - 2026-12-14
+
+### Improved
+- **Media player popup responsive layout and full-height sheet:** Configured the media player popup with `flexcontent`, area `header-subtitle`, and full bottom-sheet height on mobile and tablet to match Home Assistant's native More Info proportions. On tablets and desktops, players with speaker grouping or Music Assistant queues now display a balanced 2-column layout (player controls on the left, Speakers and Queue tabs on the right), while standalone players stay cleanly centered instead of stretching edge-to-edge.
+- **Media player popup header navigation:** Replaced the standalone info button with a native overflow menu (`Device info` jumping directly to the Home Assistant device page, plus `Entity details` for native More Info) alongside the Music Assistant Media view shortcut.
+
+### Fixed
+- **Idle and paused media controls and volume:** Kept the volume slider, mute toggle, source/sound mode pickers, artwork, track metadata, seek timeline, and Play/resume controls visible when a speaker transitions from paused to idle while retaining loaded media or playback capability.
+
 ## [v1.0.0-rc26] - 2026-12-14
 
 ### Added
