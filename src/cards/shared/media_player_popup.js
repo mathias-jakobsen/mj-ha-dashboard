@@ -580,6 +580,8 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     this._stateUnsubscribe = null;
     this._hassPollTimer = null;
     this._previousBodyOverflow = "";
+    this._hasHistoryEntry = false;
+    this._historyToken = "";
 
     this._activeSideTab = "group";
     this._queueData = null;
@@ -589,9 +591,22 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     this._queueError = "";
     this._queueRequestSeq = 0;
 
+    this._boundPopState = (popEvent) => {
+      if (!this._isOpen || !this._hasHistoryEntry) {
+        return;
+      }
+      if (window.history.state?.__mjMediaPopupToken !== this._historyToken) {
+        this._hasHistoryEntry = false;
+        this._historyToken = "";
+        popEvent.stopImmediatePropagation();
+        this._closeInternal({ popHistory: false });
+      }
+    };
     this._boundLocationClose = () => {
       if (this._isOpen) {
-        this.close();
+        this._hasHistoryEntry = false;
+        this._historyToken = "";
+        this._closeInternal({ popHistory: false });
       }
     };
     this._boundKeyDown = (keyEvent) => {
@@ -1491,6 +1506,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     if (!entityId) {
       return;
     }
+    const alreadyHadHistoryEntry = this._hasHistoryEntry;
     this._teardownDialogOnly();
     this._originHost = hostElement || null;
     this._hass = hass || document.querySelector("home-assistant")?.hass || null;
@@ -1506,6 +1522,23 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     this._queueError = "";
     this._queueRequestSeq += 1;
     const token = ++this._openToken;
+
+    this._historyToken = `mj_mp_${token}`;
+    try {
+      const existingState =
+        window.history.state && typeof window.history.state === "object"
+          ? window.history.state
+          : {};
+      const nextState = { ...existingState, __mjMediaPopupToken: this._historyToken };
+      if (alreadyHadHistoryEntry) {
+        window.history.replaceState(nextState, "", window.location.href);
+      } else {
+        window.history.pushState(nextState, "", window.location.href);
+      }
+      this._hasHistoryEntry = true;
+    } catch {
+      this._hasHistoryEntry = false;
+    }
 
     this._syncThemeVars(hostElement);
 
@@ -1531,6 +1564,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       this._openFallbackDialog(snap);
     }
 
+    window.addEventListener("popstate", this._boundPopState, true);
     window.addEventListener("location-changed", this._boundLocationClose);
     window.addEventListener("keydown", this._boundKeyDown);
     this._subscribeLiveState();
@@ -1540,19 +1574,73 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     }
   }
 
-  close() {
+  _consumeHistoryEntryWithBack(onAfterPop = null) {
+    if (!this._hasHistoryEntry) {
+      if (typeof onAfterPop === "function") {
+        onAfterPop();
+      }
+      return;
+    }
+    this._hasHistoryEntry = false;
+    this._historyToken = "";
+
+    let settled = false;
+    let fallbackTimer = null;
+    const finish = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      window.removeEventListener("popstate", suppressOwnPop, true);
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      if (typeof onAfterPop === "function") {
+        onAfterPop();
+      }
+    };
+    const suppressOwnPop = (popEvent) => {
+      popEvent.stopImmediatePropagation();
+      finish();
+    };
+    window.addEventListener("popstate", suppressOwnPop, true);
+    fallbackTimer = window.setTimeout(finish, 250);
+    try {
+      window.history.back();
+    } catch {
+      finish();
+    }
+  }
+
+  _closeInternal({ popHistory = true, onAfterHistoryPop = null } = {}) {
     if (!this._isOpen && !this._activeDialogEl && !this._fallbackPortal) {
+      if (popHistory) {
+        this._consumeHistoryEntryWithBack(onAfterHistoryPop);
+      } else if (typeof onAfterHistoryPop === "function") {
+        onAfterHistoryPop();
+      }
       return;
     }
     this._isOpen = false;
     this._openToken += 1;
     this._teardownDialogOnly();
+    if (popHistory) {
+      this._consumeHistoryEntryWithBack(onAfterHistoryPop);
+    } else if (typeof onAfterHistoryPop === "function") {
+      onAfterHistoryPop();
+    }
+  }
+
+  close() {
+    this._closeInternal({ popHistory: true });
   }
 
   _teardownDialogOnly() {
     this._closeDropdown();
     this._unsubscribeLiveState();
     this._stopProgressTicker();
+    window.removeEventListener("popstate", this._boundPopState, true);
     window.removeEventListener("location-changed", this._boundLocationClose);
     window.removeEventListener("keydown", this._boundKeyDown);
 
@@ -1873,31 +1961,48 @@ class MjMediaPlayerDialogElement extends HTMLElement {
   _openNativeMoreInfo() {
     const targetEntityId = this._entityId;
     const originHost = this._originHost;
-    this.close();
-    if (!targetEntityId) {
+    this._closeInternal({
+      popHistory: true,
+      onAfterHistoryPop: () => {
+        if (!targetEntityId) {
+          return;
+        }
+        window.setTimeout(() => {
+          const target =
+            originHost?.isConnected ? originHost : document.querySelector("home-assistant");
+          target?.dispatchEvent(
+            new CustomEvent("hass-more-info", {
+              detail: { entityId: targetEntityId },
+              bubbles: true,
+              composed: true,
+            })
+          );
+        }, 30);
+      },
+    });
+  }
+
+  _navigateFromPopup(targetUrl) {
+    if (!targetUrl) {
       return;
     }
-    window.setTimeout(() => {
-      const target =
-        originHost?.isConnected ? originHost : document.querySelector("home-assistant");
-      target?.dispatchEvent(
-        new CustomEvent("hass-more-info", {
-          detail: { entityId: targetEntityId },
-          bubbles: true,
-          composed: true,
-        })
-      );
-    }, 40);
+    const shouldReplaceHistory = this._hasHistoryEntry;
+    this._hasHistoryEntry = false;
+    this._historyToken = "";
+    this._closeInternal({ popHistory: false });
+    if (shouldReplaceHistory) {
+      window.history.replaceState(null, "", targetUrl);
+    } else {
+      window.history.pushState(null, "", targetUrl);
+    }
+    window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
   }
 
   _openDeviceInfo(deviceId) {
     if (!deviceId) {
       return;
     }
-    const targetUrl = `/config/devices/device/${encodeURIComponent(deviceId)}`;
-    this.close();
-    window.history.pushState(null, "", targetUrl);
-    window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+    this._navigateFromPopup(`/config/devices/device/${encodeURIComponent(deviceId)}`);
   }
 
   _openMediaViewForSpeaker(entityId) {
@@ -1910,9 +2015,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     } catch {
       // Ignore storage errors.
     }
-    this.close();
-    window.history.pushState(null, "", mediaRoute);
-    window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
+    this._navigateFromPopup(mediaRoute);
   }
 
   _openHeaderOverflowMenu(triggerElement, snap) {
@@ -2030,8 +2133,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       if (token !== this._openToken) {
         return;
       }
-      this._isOpen = false;
-      this._teardownDialogOnly();
+      this._closeInternal({ popHistory: true });
     };
     dialogEl.addEventListener("closed", onNativeClosed);
     dialogEl.addEventListener("after-hide", onNativeClosed);

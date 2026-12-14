@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc29] - 2026-12-14
+
+### Fixed
+- **Media player popup Android back-swipe and browser Back button:** Added history-stack state management to the media player popup so Android edge back-swipe and browser Back cleanly close the popup while staying on the underlying view, while manual dismissals, Device info, Media view navigation, and native Details handoffs keep browser history clean without double-back steps.
+
 ## [v1.0.0-rc28] - 2026-12-14
 
 ### Fixed
