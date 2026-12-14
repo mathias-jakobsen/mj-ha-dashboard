@@ -10,6 +10,88 @@
 
 const LAST_PLAYED_STORAGE_KEY = "mj_music_last_played_v1";
 const MAX_STORED_SPEAKERS = 24;
+const FAVORITED_TRACK_KEYS = new Set();
+
+export function buildTrackFavoriteKey(title, artist = "") {
+  const cleanTitle = String(title || "").trim().toLowerCase();
+  if (!cleanTitle) {
+    return "";
+  }
+  const cleanArtist = String(artist || "").trim().toLowerCase();
+  return `${cleanTitle}|${cleanArtist}`;
+}
+
+export function isTrackLocallyFavorited(trackKey) {
+  return Boolean(trackKey && FAVORITED_TRACK_KEYS.has(trackKey));
+}
+
+export function findFavoriteCurrentSongButton(hass, mediaPlayerEntityId, fallbackEntityId = null) {
+  if (!hass?.entities || !hass?.states) {
+    return null;
+  }
+  const targetDeviceIds = new Set();
+  for (const candidatePlayerId of [mediaPlayerEntityId, fallbackEntityId]) {
+    if (!candidatePlayerId) {
+      continue;
+    }
+    const playerEntry = hass.entities[candidatePlayerId];
+    if (playerEntry?.device_id) {
+      targetDeviceIds.add(playerEntry.device_id);
+    }
+  }
+  if (targetDeviceIds.size === 0) {
+    return null;
+  }
+
+  let fallbackButtonId = null;
+  for (const [entityId, entityEntry] of Object.entries(hass.entities)) {
+    if (!entityId.startsWith("button.") || !entityEntry) {
+      continue;
+    }
+    if (entityEntry.disabled_by != null) {
+      continue;
+    }
+    if (!entityEntry.device_id || !targetDeviceIds.has(entityEntry.device_id)) {
+      continue;
+    }
+    const stateObj = hass.states[entityId];
+    if (!stateObj || stateObj.state === "unavailable") {
+      continue;
+    }
+    const translationKey = String(entityEntry.translation_key || "").toLowerCase();
+    const lowerId = entityId.toLowerCase();
+    const isFavoriteButton =
+      translationKey.includes("favorite") || lowerId.includes("favorite");
+    if (!isFavoriteButton) {
+      continue;
+    }
+    if (entityEntry.platform === "music_assistant") {
+      return entityId;
+    }
+    if (!fallbackButtonId) {
+      fallbackButtonId = entityId;
+    }
+  }
+  return fallbackButtonId;
+}
+
+export async function pressFavoriteCurrentSong(hass, buttonEntityId, trackKey = "") {
+  if (!hass || !buttonEntityId) {
+    return false;
+  }
+  try {
+    await callServiceViaWs(hass, "button", "press", {}, { entity_id: buttonEntityId }, false);
+    if (trackKey) {
+      if (FAVORITED_TRACK_KEYS.size > 150) {
+        FAVORITED_TRACK_KEYS.clear();
+      }
+      FAVORITED_TRACK_KEYS.add(trackKey);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function readLastPlayedMap() {
   try {

@@ -147,13 +147,31 @@ export function generateRoomView(options, hass, areaId) {
   const mediaDeviceIds = deviceIdsOf(mediaEntities);
   const cameraDeviceIds = deviceIdsOf(cameraEntities);
 
+  // Exclude Music Assistant "Favorite current song" sibling buttons already embedded inside
+  // custom:mj-music-card, custom:mj-media-player-card, and the media player popup.
+  const embeddedMediaButtons = new Set();
+  for (const buttonId of buttonEntities) {
+    const entry = getEntityRegistryEntry(hass, buttonId);
+    if (!entry?.device_id || !mediaDeviceIds.has(entry.device_id)) {
+      continue;
+    }
+    const translationKey = String(entry.translation_key || "").toLowerCase();
+    const lowerButtonId = buttonId.toLowerCase();
+    if (
+      (entry.platform === "music_assistant" || lowerButtonId.includes("song")) &&
+      (translationKey.includes("favorite") || lowerButtonId.includes("favorite"))
+    ) {
+      embeddedMediaButtons.add(buttonId);
+    }
+  }
+
   const climateButtons = [];
   const mediaButtons = [];
   const cameraButtons = [];
   const otherButtons = [];
 
   for (const buttonId of buttonEntities) {
-    if (embeddedCoverButtons.has(buttonId)) {
+    if (embeddedCoverButtons.has(buttonId) || embeddedMediaButtons.has(buttonId)) {
       continue;
     }
     const deviceId = getEntityRegistryEntry(hass, buttonId)?.device_id;

@@ -10,6 +10,12 @@
 
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
+import {
+  buildTrackFavoriteKey,
+  findFavoriteCurrentSongButton,
+  isTrackLocallyFavorited,
+  pressFavoriteCurrentSong,
+} from "./shared/music_playback.js";
 import { openTopLayerDropdownMenu } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -27,6 +33,8 @@ const TRANSLATIONS = {
     "state.unknown": "Unknown",
     "action.turn_on": "Turn on",
     "action.turn_off": "Turn off",
+    "action.favorite": "Favorite current track",
+    "action.favorited": "Added to favorites",
     "action.play": "Play",
     "action.pause": "Pause",
     "action.stop": "Stop",
@@ -56,6 +64,8 @@ const TRANSLATIONS = {
     "state.unknown": "Ukendt",
     "action.turn_on": "Tænd",
     "action.turn_off": "Sluk",
+    "action.favorite": "Tilføj aktuelt nummer til favoritter",
+    "action.favorited": "Tilføjet til favoritter",
     "action.play": "Afspil",
     "action.pause": "Pause",
     "action.stop": "Stop",
@@ -388,6 +398,20 @@ class MjMediaPlayerCard extends HTMLElement {
   }
 
   static getConfigForm() {
+    const groupMembers = Array.isArray(attributes.group_members)
+      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
+      : [];
+    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
+    const rawFavButtonId = !isTv
+      ? findFavoriteCurrentSongButton(hass, groupLeaderId, entityId)
+      : null;
+    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
+    const favoriteButtonId =
+      isActive && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
+        ? rawFavButtonId
+        : null;
+    const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));
+
     return {
       schema: [
         { name: "entity", required: true, selector: { entity: { domain: "media_player" } } },
@@ -406,6 +430,20 @@ class MjMediaPlayerCard extends HTMLElement {
 
   static getStubConfig(hass, entities = []) {
     const samplePlayer = entities.find((entityId) => entityId.startsWith("media_player.")) || "";
+    const groupMembers = Array.isArray(attributes.group_members)
+      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
+      : [];
+    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
+    const rawFavButtonId = !isTv
+      ? findFavoriteCurrentSongButton(hass, groupLeaderId, entityId)
+      : null;
+    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
+    const favoriteButtonId =
+      isActive && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
+        ? rawFavButtonId
+        : null;
+    const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));
+
     return {
       entity: samplePlayer,
       name: "",
@@ -493,6 +531,20 @@ class MjMediaPlayerCard extends HTMLElement {
   }
 
   getGridOptions() {
+    const groupMembers = Array.isArray(attributes.group_members)
+      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
+      : [];
+    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
+    const rawFavButtonId = !isTv
+      ? findFavoriteCurrentSongButton(hass, groupLeaderId, entityId)
+      : null;
+    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
+    const favoriteButtonId =
+      isActive && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
+        ? rawFavButtonId
+        : null;
+    const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));
+
     return {
       columns: 6,
       min_columns: 6,
@@ -651,6 +703,20 @@ class MjMediaPlayerCard extends HTMLElement {
       secondaryLine = primaryLine && primaryLine !== stateLabel ? stateLabel : !primaryLine ? stateLabel : "";
     }
 
+    const groupMembers = Array.isArray(attributes.group_members)
+      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
+      : [];
+    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
+    const rawFavButtonId = !isTv
+      ? findFavoriteCurrentSongButton(hass, groupLeaderId, entityId)
+      : null;
+    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
+    const favoriteButtonId =
+      isActive && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
+        ? rawFavButtonId
+        : null;
+    const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));
+
     return {
       language,
       entityId,
@@ -687,6 +753,9 @@ class MjMediaPlayerCard extends HTMLElement {
       hasNumericVolume,
       volumePercent,
       isMuted,
+      favoriteButtonId,
+      trackFavKey,
+      isCurrentFavorited,
     };
   }
 
@@ -715,6 +784,8 @@ class MjMediaPlayerCard extends HTMLElement {
       snap.supportsVolumeMute ? 1 : 0,
       snap.hasNumericVolume ? snap.volumePercent : -1,
       snap.isMuted ? 1 : 0,
+      snap.favoriteButtonId || "",
+      snap.isCurrentFavorited ? 1 : 0,
     ].join("|");
   }
 
@@ -741,7 +812,21 @@ class MjMediaPlayerCard extends HTMLElement {
       const mapped = snap.isTv
         ? resolveTvAppPresentation(this._hass, snap.entityId, sourceName)
         : { name: sourceName, icon: null };
-      return {
+      const groupMembers = Array.isArray(attributes.group_members)
+      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
+      : [];
+    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
+    const rawFavButtonId = !isTv
+      ? findFavoriteCurrentSongButton(hass, groupLeaderId, entityId)
+      : null;
+    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
+    const favoriteButtonId =
+      isActive && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
+        ? rawFavButtonId
+        : null;
+    const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));
+
+    return {
         value: sourceName,
         label: mapped.name || sourceName,
         icon: mapped.icon || "",
@@ -916,6 +1001,21 @@ class MjMediaPlayerCard extends HTMLElement {
                                 aria-label="${escapeHtml(translate("action.next", snap.language))}"
                               >
                                 <ha-icon icon="mdi:skip-next"></ha-icon>
+                              </button>
+                            `
+                            : ""
+                        }
+                        ${
+                          snap.favoriteButtonId
+                            ? `
+                              <button
+                                type="button"
+                                class="icon-btn ${snap.isCurrentFavorited ? "is-favorited" : ""}"
+                                id="fav-btn"
+                                aria-label="${escapeHtml(translate(snap.isCurrentFavorited ? "action.favorited" : "action.favorite", snap.language))}"
+                                title="${escapeHtml(translate(snap.isCurrentFavorited ? "action.favorited" : "action.favorite", snap.language))}"
+                              >
+                                <ha-icon icon="${snap.isCurrentFavorited ? "mdi:heart" : "mdi:heart-outline"}"></ha-icon>
                               </button>
                             `
                             : ""
@@ -1201,6 +1301,18 @@ class MjMediaPlayerCard extends HTMLElement {
           background: rgba(244, 67, 54, 0.18);
           color: var(--error-color, #ef5350);
         }
+        .icon-btn.is-favorited {
+          background: rgba(233, 30, 99, 0.18);
+          color: #e91e63;
+        }
+        .icon-btn.fav-pop ha-icon {
+          animation: mjTileHeartPop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
+        }
+        @keyframes mjTileHeartPop {
+          0% { transform: scale(0.75); }
+          50% { transform: scale(1.28); }
+          100% { transform: scale(1); }
+        }
         .controls-row {
           display: flex;
           align-items: center;
@@ -1434,6 +1546,27 @@ class MjMediaPlayerCard extends HTMLElement {
       clickEvent.stopPropagation();
       triggerHaptic("light");
       this._hass?.callService("media_player", "media_next_track", { entity_id: snap.entityId });
+    });
+
+    this.shadowRoot.getElementById("fav-btn")?.addEventListener("click", async (clickEvent) => {
+      clickEvent.stopPropagation();
+      if (!snap.favoriteButtonId) {
+        return;
+      }
+      const favBtnEl = clickEvent.currentTarget;
+      triggerHaptic("selection");
+      favBtnEl.classList.add("is-favorited", "fav-pop");
+      const iconEl = favBtnEl.querySelector("ha-icon");
+      if (iconEl) {
+        iconEl.setAttribute("icon", "mdi:heart");
+      }
+      const ok = await pressFavoriteCurrentSong(this._hass, snap.favoriteButtonId, snap.trackFavKey);
+      if (!ok && this.isConnected) {
+        favBtnEl.classList.remove("is-favorited", "fav-pop");
+        if (iconEl) {
+          iconEl.setAttribute("icon", "mdi:heart-outline");
+        }
+      }
     });
 
     const sourceTriggerElement = this.shadowRoot.getElementById("source-trigger-btn");

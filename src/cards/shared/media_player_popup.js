@@ -22,8 +22,12 @@ import {
 } from "../../strategy/helpers/media_activity.js";
 import { resolveTvAppPresentation } from "../../strategy/helpers/tv_apps.js";
 import {
+  buildTrackFavoriteKey,
   extractPlayableQueueItem,
+  findFavoriteCurrentSongButton,
+  isTrackLocallyFavorited,
   playQueueTrack,
+  pressFavoriteCurrentSong,
   recordLastPlayedMusic,
   smartPlayOrPauseSpeaker,
 } from "./music_playback.js";
@@ -78,6 +82,8 @@ const TRANSLATIONS = {
     "action.open_media_view": "Open Media view",
     "action.turn_on": "Turn on",
     "action.turn_off": "Turn off",
+    "action.favorite": "Favorite current track",
+    "action.favorited": "Added to favorites",
     "action.play": "Play",
     "action.pause": "Pause",
     "action.stop": "Stop",
@@ -117,6 +123,7 @@ const TRANSLATIONS = {
     "toast.resuming": "Resuming {title}...",
     "toast.no_recent_music": "No recent music found to resume.",
     "toast.play_error": "Could not start playback.",
+    "toast.favorite_error": "Could not add track to favorites.",
   },
   da: {
     "state.off": "Slukket",
@@ -136,6 +143,8 @@ const TRANSLATIONS = {
     "action.open_media_view": "Åbn Medie-visning",
     "action.turn_on": "Tænd",
     "action.turn_off": "Sluk",
+    "action.favorite": "Tilføj aktuelt nummer til favoritter",
+    "action.favorited": "Tilføjet til favoritter",
     "action.play": "Afspil",
     "action.pause": "Pause",
     "action.stop": "Stop",
@@ -175,6 +184,7 @@ const TRANSLATIONS = {
     "toast.resuming": "Genoptager {title}...",
     "toast.no_recent_music": "Ingen nylig musik fundet at genoptage.",
     "toast.play_error": "Kunne ikke starte afspilning.",
+    "toast.favorite_error": "Kunne ikke tilføje nummer til favoritter.",
   },
 };
 
@@ -777,6 +787,23 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           position: absolute;
           top: 4px;
           right: 4px;
+        }
+        .mp-stage-fav {
+          position: absolute;
+          top: 4px;
+          left: 4px;
+        }
+        .mp-icon-btn.is-favorited {
+          background: rgba(233, 30, 99, 0.16);
+          color: #e91e63;
+        }
+        .mp-icon-btn.fav-pop ha-icon {
+          animation: mpHeartPop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
+        }
+        @keyframes mpHeartPop {
+          0% { transform: scale(0.75); }
+          50% { transform: scale(1.28); }
+          100% { transform: scale(1); }
         }
         .mp-art {
           width: min(216px, 52vw);
@@ -2664,6 +2691,23 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const showVolumeSteps =
       !isUnavailable && !showVolumeSlider && !isOff && (supportsVolumeStep || supportsVolumeMute);
 
+    const favoriteButtonId = findFavoriteCurrentSongButton(hass, groupLeaderId, entityId);
+    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
+    const queueCurrentFavorited =
+      isMusicAssistant &&
+      this._queueEntityId === groupLeaderId &&
+      this._queueData?.current_item?.media_item?.favorite === true;
+    const canFavoriteCurrent = Boolean(
+      favoriteButtonId &&
+        !isUnavailable &&
+        !isOff &&
+        (isActive || hasLoadedMedia) &&
+        !isLoadingTrack
+    );
+    const isCurrentFavorited = Boolean(
+      canFavoriteCurrent && (queueCurrentFavorited || isTrackLocallyFavorited(trackFavKey))
+    );
+
     return {
       language,
       entityId,
@@ -2712,6 +2756,9 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       pendingPlaybackTitle: isPendingPlayback ? this._pendingPlayback?.title || "" : "",
       pendingPlaybackImage: isPendingPlayback ? this._pendingPlayback?.image || "" : "",
       pendingPlaybackUri: isPendingPlayback ? this._pendingPlayback?.uri || "" : "",
+      favoriteButtonId: canFavoriteCurrent ? favoriteButtonId : null,
+      trackFavKey,
+      isCurrentFavorited,
       supportsSelectSource: supportsSelectSource && sourceList.length > 0,
       currentSource: rawCurrentSource,
       currentSourceLabel,
@@ -2770,6 +2817,8 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       snap.isLoadingTrack ? 1 : 0,
       snap.pendingPlaybackUri,
       snap.pendingPlaybackTitle,
+      snap.favoriteButtonId || "",
+      snap.isCurrentFavorited ? 1 : 0,
       snap.groupMembers.join(","),
       peersSig,
       pendingSig,
@@ -3110,6 +3159,21 @@ class MjMediaPlayerDialogElement extends HTMLElement {
             : ""
         }
         ${
+          snap.favoriteButtonId
+            ? `
+              <button
+                type="button"
+                class="mp-icon-btn is-subtle mp-stage-fav ${snap.isCurrentFavorited ? "is-favorited" : ""}"
+                id="mp-fav-btn"
+                aria-label="${escapeHtml(translate(snap.isCurrentFavorited ? "action.favorited" : "action.favorite", language))}"
+                title="${escapeHtml(translate(snap.isCurrentFavorited ? "action.favorited" : "action.favorite", language))}"
+              >
+                <ha-icon icon="${snap.isCurrentFavorited ? "mdi:heart" : "mdi:heart-outline"}"></ha-icon>
+              </button>
+            `
+            : ""
+        }
+        ${
           !snap.isOff && !snap.isUnavailable && snap.supportsTurnOff
             ? `
               <button
@@ -3434,6 +3498,32 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       });
     }
 
+    root.querySelector("#mp-fav-btn")?.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      if (!snap.favoriteButtonId) {
+        return;
+      }
+      const favBtnEl = event.currentTarget;
+      triggerHaptic("selection");
+      favBtnEl.classList.add("is-favorited", "fav-pop");
+      const iconEl = favBtnEl.querySelector("ha-icon");
+      if (iconEl) {
+        iconEl.setAttribute("icon", "mdi:heart");
+      }
+      const ok = await pressFavoriteCurrentSong(
+        this._getLiveHass(),
+        snap.favoriteButtonId,
+        snap.trackFavKey
+      );
+      if (!ok && this._isOpen) {
+        favBtnEl.classList.remove("is-favorited", "fav-pop");
+        if (iconEl) {
+          iconEl.setAttribute("icon", "mdi:heart-outline");
+        }
+        this._showToast(translate("toast.favorite_error", snap.language));
+      }
+    });
+
     root.querySelector("#mp-power-on-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
       this._getLiveHass()?.callService("media_player", "turn_on", { entity_id: snap.entityId });
@@ -3627,7 +3717,24 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         const mapped = snap.isTv
           ? resolveTvAppPresentation(hass, snap.entityId, sourceName)
           : { name: sourceName, icon: null };
-        return {
+        const favoriteButtonId = findFavoriteCurrentSongButton(hass, groupLeaderId, entityId);
+    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
+    const queueCurrentFavorited =
+      isMusicAssistant &&
+      this._queueEntityId === groupLeaderId &&
+      this._queueData?.current_item?.media_item?.favorite === true;
+    const canFavoriteCurrent = Boolean(
+      favoriteButtonId &&
+        !isUnavailable &&
+        !isOff &&
+        (isActive || hasLoadedMedia) &&
+        !isLoadingTrack
+    );
+    const isCurrentFavorited = Boolean(
+      canFavoriteCurrent && (queueCurrentFavorited || isTrackLocallyFavorited(trackFavKey))
+    );
+
+    return {
           value: sourceName,
           label: mapped.name || sourceName,
           icon: mapped.icon || "",

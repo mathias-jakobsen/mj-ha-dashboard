@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.1.0-beta02] - 2026-12-14
+
+### Added
+- **Favorite current track button across media controls:** Automatically discovers each Music Assistant speaker's sibling `favorite` button entity via Home Assistant's device registry and embeds a heart button with a subtle pop animation into the Music card hero, the media player popup stage, and active media player tiles (reflecting existing favorite status when available from the queue).
+
+### Improved
+- **Cleaner Room views:** Deduplicated Music Assistant "Favorite current song" button entities from Room view Media sections now that the favorite action is integrated directly into the media player controls.
+
 ## [v1.1.0-beta01] - 2026-12-14
 
 ### Improved

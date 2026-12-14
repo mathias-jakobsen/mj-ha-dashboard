@@ -18,8 +18,12 @@
 import { clearPlayerActivityHistory } from "../strategy/helpers/media_activity.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
+  buildTrackFavoriteKey,
   extractPlayableQueueItem,
+  findFavoriteCurrentSongButton,
+  isTrackLocallyFavorited,
   playQueueTrack,
+  pressFavoriteCurrentSong,
   recordLastPlayedMusic,
   smartPlayOrPauseSpeaker,
 } from "./shared/music_playback.js";
@@ -75,6 +79,8 @@ const TRANSLATIONS = {
     "player.mute": "Toggle mute",
     "player.volume": "Volume",
     "player.power_off": "Turn off speaker",
+    "player.favorite": "Favorite current track",
+    "player.favorited": "Added to favorites",
     "player.open_ma": "Open Music Assistant",
     "player.more_info": "Open player details",
     "player.manage_group": "Manage speaker group",
@@ -143,6 +149,7 @@ const TRANSLATIONS = {
     "toast.queued_next": "Playing {title} next on {player}.",
     "toast.queued_add": "Added {title} to queue on {player}.",
     "toast.play_error": "Could not start playback on {player}.",
+    "toast.favorite_error": "Could not add track to favorites.",
   },
   da: {
     "card.name": "MJ Musikkort",
@@ -172,6 +179,8 @@ const TRANSLATIONS = {
     "player.mute": "Slå lyd til eller fra",
     "player.volume": "Lydstyrke",
     "player.power_off": "Sluk højttaler",
+    "player.favorite": "Tilføj aktuelt nummer til favoritter",
+    "player.favorited": "Tilføjet til favoritter",
     "player.open_ma": "Åbn Music Assistant",
     "player.more_info": "Åbn afspillerdetaljer",
     "player.manage_group": "Administrer højttalergruppe",
@@ -240,6 +249,7 @@ const TRANSLATIONS = {
     "toast.queued_next": "Afspiller {title} som næste på {player}.",
     "toast.queued_add": "Tilføjede {title} til køen på {player}.",
     "toast.play_error": "Kunne ikke starte afspilning på {player}.",
+    "toast.favorite_error": "Kunne ikke tilføje nummer til favoritter.",
   },
 };
 
@@ -2170,6 +2180,18 @@ class MjMusicCard extends HTMLElement {
           background: rgba(244, 67, 54, 0.2);
           color: var(--error-color, #ef5350);
         }
+        .ctrl-btn.fav-active {
+          color: #e91e63;
+          background: rgba(233, 30, 99, 0.16);
+        }
+        .ctrl-btn.fav-pop ha-icon {
+          animation: mjHeartPop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
+        }
+        @keyframes mjHeartPop {
+          0% { transform: scale(0.75); }
+          50% { transform: scale(1.28); }
+          100% { transform: scale(1); }
+        }
         .btn-count-dot {
           position: absolute;
           top: -2px;
@@ -3228,6 +3250,23 @@ class MjMusicCard extends HTMLElement {
             .filter(Boolean)
         : [];
 
+    const favoriteButtonId = findFavoriteCurrentSongButton(
+      this._hass,
+      speaker.groupLeaderId || speaker.entityId,
+      speaker.entityId
+    );
+    const hasFavoriteTrack = Boolean(
+      favoriteButtonId && (speaker.isPlaying || speaker.isPaused || Boolean(speaker.title)) && !isLoadingTrack
+    );
+    const trackFavKey = buildTrackFavoriteKey(speaker.title, speaker.artist);
+    const queueCurrentFav =
+      this._queueEntityId === (speaker.groupLeaderId || speaker.entityId) &&
+      doesQueueMatchSpeaker(this._queueData, speaker) &&
+      this._queueData?.current_item?.media_item?.favorite === true;
+    const isCurrentFavorited = Boolean(
+      hasFavoriteTrack && (queueCurrentFav || isTrackLocallyFavorited(trackFavKey))
+    );
+
     const heroSig = [
       speaker.entityId,
       speaker.state,
@@ -3245,6 +3284,8 @@ class MjMusicCard extends HTMLElement {
       Math.round(speaker.mediaDuration),
       isPendingHere ? this._pendingPlayback.uri : "",
       isPendingTransportHere ? this._pendingTransport.targetState : "",
+      hasFavoriteTrack ? favoriteButtonId : "",
+      isCurrentFavorited ? 1 : 0,
       language,
     ].join("|");
 
@@ -3335,6 +3376,21 @@ class MjMusicCard extends HTMLElement {
             </div>
           </div>
           <div class="hero-top-actions">
+            ${
+              hasFavoriteTrack
+                ? `
+                  <button
+                    type="button"
+                    class="ctrl-btn ghost sm ${isCurrentFavorited ? "fav-active" : ""}"
+                    id="hero-fav-btn"
+                    aria-label="${escapeHtml(translate(isCurrentFavorited ? "player.favorited" : "player.favorite", language))}"
+                    title="${escapeHtml(translate(isCurrentFavorited ? "player.favorited" : "player.favorite", language))}"
+                  >
+                    <ha-icon icon="${isCurrentFavorited ? "mdi:heart" : "mdi:heart-outline"}"></ha-icon>
+                  </button>
+                `
+                : ""
+            }
             ${
               maPanelPath
                 ? `
@@ -3468,6 +3524,28 @@ class MjMusicCard extends HTMLElement {
     `;
 
     this._attachImgFallbacks(slot);
+
+    slot.querySelector("#hero-fav-btn")?.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      if (!favoriteButtonId) {
+        return;
+      }
+      const favBtnEl = event.currentTarget;
+      triggerHaptic("selection");
+      favBtnEl.classList.add("fav-active", "fav-pop");
+      const iconEl = favBtnEl.querySelector("ha-icon");
+      if (iconEl) {
+        iconEl.setAttribute("icon", "mdi:heart");
+      }
+      const ok = await pressFavoriteCurrentSong(this._hass, favoriteButtonId, trackFavKey);
+      if (!ok && this.isConnected) {
+        favBtnEl.classList.remove("fav-active", "fav-pop");
+        if (iconEl) {
+          iconEl.setAttribute("icon", "mdi:heart-outline");
+        }
+        this._showToast(translate("toast.favorite_error", language));
+      }
+    });
 
     slot.querySelector("#hero-open-ma-btn")?.addEventListener("click", () => {
       if (!maPanelPath) {
