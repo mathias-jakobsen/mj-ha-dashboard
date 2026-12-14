@@ -286,6 +286,9 @@ export function openTopLayerDropdownMenu({
     </div>
   `;
 
+  const mountContainer =
+    supportsPopoverApi && hostElement?.shadowRoot ? hostElement.shadowRoot : document.body;
+
   let isClosed = false;
   const closeMenu = () => {
     if (isClosed) {
@@ -295,6 +298,7 @@ export function openTopLayerDropdownMenu({
     window.removeEventListener("keydown", handleKeyDown, true);
     window.removeEventListener("resize", closeMenu);
     window.removeEventListener("location-changed", closeMenu);
+    window.removeEventListener("hashchange", closeMenu);
     window.removeEventListener("scroll", handleWindowScroll, true);
     if (supportsPopoverApi) {
       try {
@@ -346,7 +350,7 @@ export function openTopLayerDropdownMenu({
     });
   });
 
-  document.body.appendChild(portalElement);
+  mountContainer.appendChild(portalElement);
   if (supportsPopoverApi) {
     try {
       portalElement.showPopover();
@@ -359,6 +363,7 @@ export function openTopLayerDropdownMenu({
   window.addEventListener("keydown", handleKeyDown, true);
   window.addEventListener("resize", closeMenu);
   window.addEventListener("location-changed", closeMenu);
+  window.addEventListener("hashchange", closeMenu);
   window.addEventListener("scroll", handleWindowScroll, { passive: true, capture: true });
 
   return closeMenu;

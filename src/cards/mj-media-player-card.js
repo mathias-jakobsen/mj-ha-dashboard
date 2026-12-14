@@ -457,7 +457,7 @@ class MjMediaPlayerCard extends HTMLElement {
     if (!this._config?.entity || !this.isConnected) {
       return;
     }
-    if (this._isDraggingVolume) {
+    if (this._isDraggingVolume || this._closeDropdownMenu) {
       this._hasPendingRender = true;
       return;
     }
@@ -470,7 +470,7 @@ class MjMediaPlayerCard extends HTMLElement {
     }
     this._hassThrottleTimer = window.setTimeout(() => {
       this._hassThrottleTimer = null;
-      if (this.isConnected && !this._isDraggingVolume) {
+      if (this.isConnected && !this._isDraggingVolume && !this._closeDropdownMenu) {
         this._evaluateAndRender(false);
       }
     }, 150);
@@ -765,6 +765,10 @@ class MjMediaPlayerCard extends HTMLElement {
       },
       onClose: () => {
         this._closeDropdownMenu = null;
+        if (this._hasPendingRender && this.isConnected && !this._isDraggingVolume) {
+          this._hasPendingRender = false;
+          this._evaluateAndRender(false);
+        }
       },
     });
   }
@@ -785,9 +789,7 @@ class MjMediaPlayerCard extends HTMLElement {
     }
 
     const snap = precomputedSnap || this._collectSnapshot();
-    if (!snap.isActive || !snap.showSourcePicker) {
-      this._closeSourceMenu();
-    }
+    this._closeSourceMenu();
     const volumeIcon = snap.isMuted
       ? "mdi:volume-off"
       : snap.volumePercent > 50
@@ -1441,7 +1443,7 @@ class MjMediaPlayerCard extends HTMLElement {
     sourceTriggerElement?.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
       triggerHaptic("selection");
-      if (this._sourceMenuPortal) {
+      if (this._closeDropdownMenu) {
         this._closeSourceMenu();
       } else {
         this._openSourceMenu(sourceTriggerElement, snap);

@@ -3241,7 +3241,11 @@ class MjMusicCard extends HTMLElement {
     slot.querySelector("#hero-source-pill")?.addEventListener("click", (event) => {
       event.stopPropagation();
       triggerHaptic("selection");
-      this._openSpeakerSourceMenu(event.currentTarget, speaker, language);
+      if (this._closeSourceDropdown) {
+        this._closeSourceMenu();
+      } else {
+        this._openSpeakerSourceMenu(event.currentTarget, speaker, language);
+      }
     });
 
     slot.querySelector("#hero-group-pill")?.addEventListener("click", (event) => {

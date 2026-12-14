@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc22] - 2026-12-14
+
+### Fixed
+- **Active media popup source dropdown interaction:** Mounted Top-Layer popover dropdowns inside the host card's Shadow DOM instead of `document.body` so Home Assistant's modal dialog inertness never blocks clicks on the dropdown backdrop or source options, fixed the trigger toggle check, and deferred background card re-renders while a source dropdown is open.
+
 ## [v1.0.0-rc21] - 2026-12-14
 
 ### Added
