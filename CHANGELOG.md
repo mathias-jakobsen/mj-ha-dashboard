@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc32] - 2026-12-14
+
+### Improved
+- **System update version labels:** Replaced the ASCII `->` separator with a right arrow (`→`) between installed and latest versions in both the Needs attention card and the Updates view.
+
 ## [v1.0.0-rc31] - 2026-12-14
 
 ### Fixed

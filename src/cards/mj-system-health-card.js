@@ -756,7 +756,7 @@ class MjSystemHealthCard extends HTMLElement {
                 const versionText = item.inProgress
                   ? translate("status.installing", language)
                   : item.installedVersion && item.latestVersion
-                    ? `${item.installedVersion} -> ${item.latestVersion}`
+                    ? `${item.installedVersion} → ${item.latestVersion}`
                     : translate("status.update_available", language);
                 return renderTileHtml({
                   entityId: item.entityId,
@@ -891,7 +891,7 @@ class MjSystemHealthCard extends HTMLElement {
           const versionText = item.inProgress
             ? translate("status.installing", language)
             : item.installedVersion && item.latestVersion
-              ? `${item.installedVersion} -> ${item.latestVersion}`
+              ? `${item.installedVersion} → ${item.latestVersion}`
               : translate("status.update_available", language);
           tilesHtml.push(
             renderTileHtml({
