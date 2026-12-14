@@ -2050,6 +2050,11 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     } catch {
       // Ignore storage errors.
     }
+    window.dispatchEvent(
+      new CustomEvent("mj-music-select-speaker", {
+        detail: { entityId },
+      })
+    );
     this._navigateFromPopup(mediaRoute);
   }
 

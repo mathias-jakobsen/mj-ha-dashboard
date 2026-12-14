@@ -716,6 +716,13 @@ class MjMusicCard extends HTMLElement {
     this._lastTabsSig = "";
     this._lastSpeakersSig = "";
     this._activeProgressMeta = null;
+    this._shouldScrollSelectedChip = false;
+    this._boundExternalSelect = (selectEvent) => {
+      const requestedId = selectEvent?.detail?.entityId;
+      if (typeof requestedId === "string" && requestedId) {
+        this._applyExternalSpeakerSelection(requestedId);
+      }
+    };
   }
 
   static getConfigForm() {
@@ -767,11 +774,68 @@ class MjMusicCard extends HTMLElement {
     this._renderAll(true);
   }
 
+  _applyExternalSpeakerSelection(entityId) {
+    if (!entityId || typeof entityId !== "string") {
+      return;
+    }
+    const didChange = entityId !== this._selectedEntityId;
+    this._selectedEntityId = entityId;
+    try {
+      window.localStorage.setItem(SELECTED_PLAYER_STORAGE_KEY, entityId);
+    } catch {
+      // Ignore storage errors.
+    }
+    if (didChange) {
+      this._lastQueueKey = "";
+      this._queueData = null;
+      this._queueShowPrevious = false;
+    }
+    this._shouldScrollSelectedChip = true;
+    if (this.isConnected) {
+      this._renderAll(true);
+      this._scrollSelectedSpeakerChipIntoView();
+    }
+  }
+
+  _scrollSelectedSpeakerChipIntoView() {
+    if (!this._shouldScrollSelectedChip || !this.shadowRoot || !this._selectedEntityId) {
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      if (!this.isConnected || !this.shadowRoot) {
+        return;
+      }
+      const stripEl = this.shadowRoot.querySelector("#rooms-slot .rooms-strip");
+      const activeChip = stripEl?.querySelector(".room-chip.active");
+      if (activeChip && stripEl) {
+        const targetLeft =
+          activeChip.offsetLeft - Math.max(0, (stripEl.clientWidth - activeChip.offsetWidth) / 2);
+        stripEl.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
+        this._shouldScrollSelectedChip = false;
+      }
+    });
+  }
+
   connectedCallback() {
+    window.addEventListener("mj-music-select-speaker", this._boundExternalSelect);
+    try {
+      const storedId = window.localStorage.getItem(SELECTED_PLAYER_STORAGE_KEY);
+      if (storedId && storedId !== this._selectedEntityId) {
+        this._selectedEntityId = storedId;
+        this._lastQueueKey = "";
+        this._queueData = null;
+        this._queueShowPrevious = false;
+        this._shouldScrollSelectedChip = true;
+      }
+    } catch {
+      // Ignore storage access errors.
+    }
     this._renderAll(true);
+    this._scrollSelectedSpeakerChipIntoView();
   }
 
   disconnectedCallback() {
+    window.removeEventListener("mj-music-select-speaker", this._boundExternalSelect);
     this._closeSourceMenu();
     this._isDraggingSlider = false;
     for (const cleanupFn of this._activeStripCleanups) {
@@ -828,6 +892,7 @@ class MjMusicCard extends HTMLElement {
     }
     if (isFirstHass) {
       this._renderAll(true);
+      this._scrollSelectedSpeakerChipIntoView();
       return;
     }
     if (this._isDraggingSlider) {

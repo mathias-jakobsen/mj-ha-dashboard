@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc31] - 2026-12-14
+
+### Fixed
+- **Preselecting speaker when jumping to Media view:** Synced the Music card's active speaker selection on reconnect and via a live `mj-music-select-speaker` event (and scrolled the chosen speaker pill into view), so tapping the Media view shortcut in any Music Assistant speaker popup always lands on that exact speaker even when Home Assistant reuses the cached Media view.
+
 ## [v1.0.0-rc30] - 2026-12-14
 
 ### Fixed
