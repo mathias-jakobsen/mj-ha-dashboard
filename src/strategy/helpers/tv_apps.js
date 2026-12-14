@@ -223,6 +223,25 @@ function findSiblingAndroidTvInfo(hass, mediaEntityId) {
  * @param {string} rawText - Candidate title, app_name, or source text.
  * @returns {{ name: string, icon: string|null, pictureUrl: string, isPackageMapped: boolean }}
  */
+const SIBLING_TV_INFO_CACHE = new WeakMap();
+
+function getCachedSiblingAndroidTvInfo(hass, entityId) {
+  if (!hass || !entityId) {
+    return { activity: "", pictureUrl: "" };
+  }
+  let perEntityMap = SIBLING_TV_INFO_CACHE.get(hass);
+  if (!perEntityMap) {
+    perEntityMap = new Map();
+    SIBLING_TV_INFO_CACHE.set(hass, perEntityMap);
+  }
+  if (perEntityMap.has(entityId)) {
+    return perEntityMap.get(entityId);
+  }
+  const resolved = findSiblingAndroidTvInfo(hass, entityId);
+  perEntityMap.set(entityId, resolved);
+  return resolved;
+}
+
 export function resolveTvAppPresentation(hass, entityId, rawText) {
   const attributes = hass?.states?.[entityId]?.attributes || {};
   const trimmed = String(rawText || "").trim();
@@ -231,19 +250,22 @@ export function resolveTvAppPresentation(hass, entityId, rawText) {
   const lowerAppId = appId.toLowerCase();
 
   const ownPictureUrl = normalizePictureUrl(attributes);
-  const siblingInfo = findSiblingAndroidTvInfo(hass, entityId);
-  const resolvedPictureUrl = ownPictureUrl || siblingInfo.pictureUrl;
-  const remoteActivity = siblingInfo.activity;
+  const getSiblingInfo = () => getCachedSiblingAndroidTvInfo(hass, entityId);
+  const resolvePictureUrl = () => ownPictureUrl || getSiblingInfo().pictureUrl;
 
   // 1. If sibling androidtv_remote already has a user-configured friendly name for a raw package ID, prefer it.
-  if (isAndroidPackageId(trimmed) && remoteActivity && !isAndroidPackageId(remoteActivity)) {
-    const knownForPkg = KNOWN_TV_APPS[lowerTrimmed] || KNOWN_TV_APPS[lowerAppId] || null;
-    return {
-      name: remoteActivity,
-      icon: knownForPkg?.icon || "mdi:television-play",
-      pictureUrl: resolvedPictureUrl,
-      isPackageMapped: true,
-    };
+  if (isAndroidPackageId(trimmed)) {
+    const siblingInfo = getSiblingInfo();
+    const remoteActivity = siblingInfo.activity;
+    if (remoteActivity && !isAndroidPackageId(remoteActivity)) {
+      const knownForPkg = KNOWN_TV_APPS[lowerTrimmed] || KNOWN_TV_APPS[lowerAppId] || null;
+      return {
+        name: remoteActivity,
+        icon: knownForPkg?.icon || "mdi:television-play",
+        pictureUrl: ownPictureUrl || siblingInfo.pictureUrl,
+        isPackageMapped: true,
+      };
+    }
   }
 
   // 2. Direct exact catalog lookup on rawText or app_id.
@@ -251,7 +273,7 @@ export function resolveTvAppPresentation(hass, entityId, rawText) {
     return {
       name: KNOWN_TV_APPS[lowerTrimmed].name,
       icon: KNOWN_TV_APPS[lowerTrimmed].icon,
-      pictureUrl: resolvedPictureUrl,
+      pictureUrl: resolvePictureUrl(),
       isPackageMapped: true,
     };
   }
@@ -260,27 +282,29 @@ export function resolveTvAppPresentation(hass, entityId, rawText) {
       return {
         name: KNOWN_TV_APPS[lowerAppId].name,
         icon: KNOWN_TV_APPS[lowerAppId].icon,
-        pictureUrl: resolvedPictureUrl,
+        pictureUrl: resolvePictureUrl(),
         isPackageMapped: true,
       };
     }
     return {
       name: trimmed,
       icon: KNOWN_TV_APPS[lowerAppId].icon,
-      pictureUrl: resolvedPictureUrl,
+      pictureUrl: resolvePictureUrl(),
       isPackageMapped: false,
     };
   }
 
   // 3. Fallback humanization for unknown raw Android package IDs.
   if (isAndroidPackageId(trimmed)) {
+    const siblingInfo = getSiblingInfo();
+    const remoteActivity = siblingInfo.activity;
     if (remoteActivity) {
       const lowerRemote = remoteActivity.toLowerCase();
       if (KNOWN_TV_APPS[lowerRemote]) {
         return {
           name: KNOWN_TV_APPS[lowerRemote].name,
           icon: KNOWN_TV_APPS[lowerRemote].icon,
-          pictureUrl: resolvedPictureUrl,
+          pictureUrl: ownPictureUrl || siblingInfo.pictureUrl,
           isPackageMapped: true,
         };
       }
@@ -288,18 +312,21 @@ export function resolveTvAppPresentation(hass, entityId, rawText) {
     return {
       name: humanizeAndroidPackageId(trimmed),
       icon: "mdi:apps",
-      pictureUrl: resolvedPictureUrl,
+      pictureUrl: ownPictureUrl || siblingInfo.pictureUrl,
       isPackageMapped: true,
     };
   }
 
   // 4. Even if rawText is already friendly (e.g. "TV 2 Play"), resolve matching icon from sibling activity if available.
-  const remoteKnown = remoteActivity ? KNOWN_TV_APPS[remoteActivity.toLowerCase()] : null;
+  const siblingInfo = getSiblingInfo();
+  const remoteKnown = siblingInfo.activity
+    ? KNOWN_TV_APPS[siblingInfo.activity.toLowerCase()]
+    : null;
 
   return {
     name: trimmed,
     icon: remoteKnown?.icon || null,
-    pictureUrl: resolvedPictureUrl,
+    pictureUrl: ownPictureUrl || siblingInfo.pictureUrl,
     isPackageMapped: false,
   };
 }

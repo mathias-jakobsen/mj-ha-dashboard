@@ -10,6 +10,8 @@
  * 100% generic across any vehicle integration (Tesla, Renault, VW, Volvo, BMW, Kia, Polestar, etc.).
  */
 
+import { dispatchNativeHassAction } from "./shared/ui_helpers.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Vehicle card",
@@ -43,6 +45,14 @@ const TRANSLATIONS = {
     "toast.preheat_already_active": "{name} is already preheating",
     "toast.charge_sent": "Charge command sent to {name}",
     "toast.wake_sent": "Wake sent to {name}",
+    "toast.action_failed": "Could not run action for {name}",
+    "confirm.unlock": "Unlock {name}?",
+    "confirm.preheat": "Start preheating {name}?",
+    "confirm.trunk_open": "Open trunk on {name}?",
+    "confirm.trunk_close": "Close trunk on {name}?",
+    "default.vehicle_name": "Vehicle",
+    "unit.hour_short": "h",
+    "unit.minute_short": "m",
     "editor.name": "Vehicle name",
     "editor.battery_entity": "Battery sensor",
     "editor.range_entity": "Range sensor",
@@ -82,6 +92,14 @@ const TRANSLATIONS = {
     "toast.preheat_already_active": "{name} forvarmer allerede",
     "toast.charge_sent": "Opladning sendt til {name}",
     "toast.wake_sent": "Væk-kommando sendt til {name}",
+    "toast.action_failed": "Kunne ikke udføre handling for {name}",
+    "confirm.unlock": "Lås {name} op?",
+    "confirm.preheat": "Start forvarmning af {name}?",
+    "confirm.trunk_open": "Åbn bagagerum på {name}?",
+    "confirm.trunk_close": "Luk bagagerum på {name}?",
+    "default.vehicle_name": "Bil",
+    "unit.hour_short": "t",
+    "unit.minute_short": "min",
     "editor.name": "Bilnavn",
     "editor.battery_entity": "Batterisensor",
     "editor.range_entity": "Rækkeviddesensor",
@@ -100,7 +118,7 @@ function translate(translationKey, language = "en", parameters = {}) {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   let resolved = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
   for (const [paramKey, paramValue] of Object.entries(parameters)) {
-    resolved = resolved.replace(new RegExp(`\\{${paramKey}\\}`, "g"), String(paramValue));
+    resolved = resolved.replaceAll(`{${paramKey}}`, String(paramValue));
   }
   return resolved;
 }
@@ -190,20 +208,22 @@ function isTimestampWithinMinutes(rawState, windowMinutes) {
   return ageMs >= 0 && ageMs < windowMinutes * 60 * 1000;
 }
 
-function formatDurationMinutes(totalMinutes) {
+function formatDurationMinutes(totalMinutes, language = "en") {
   const rounded = Math.round(totalMinutes);
   if (rounded <= 0) {
     return "";
   }
+  const hourUnit = translate("unit.hour_short", language);
+  const minuteUnit = translate("unit.minute_short", language);
   const hours = Math.floor(rounded / 60);
   const minutes = rounded % 60;
   if (hours > 0 && minutes > 0) {
-    return `${hours}h ${minutes}m`;
+    return `${hours}${hourUnit} ${minutes}${minuteUnit}`;
   }
   if (hours > 0) {
-    return `${hours}h`;
+    return `${hours}${hourUnit}`;
   }
-  return `${minutes}m`;
+  return `${minutes}${minuteUnit}`;
 }
 
 class MjVehicleCard extends HTMLElement {
@@ -213,14 +233,25 @@ class MjVehicleCard extends HTMLElement {
     this._config = {};
     this._hass = null;
     this._localPreheatUntilMs = 0;
+    this._preheatExpiryTimerId = null;
     this._holdTimerId = null;
     this._lastRenderSignature = "";
+  }
+
+  connectedCallback() {
+    if (this._hass && this._config) {
+      this._evaluateAndRender(false);
+    }
   }
 
   disconnectedCallback() {
     if (this._holdTimerId !== null) {
       window.clearTimeout(this._holdTimerId);
       this._holdTimerId = null;
+    }
+    if (this._preheatExpiryTimerId !== null) {
+      window.clearTimeout(this._preheatExpiryTimerId);
+      this._preheatExpiryTimerId = null;
     }
   }
 
@@ -260,19 +291,25 @@ class MjVehicleCard extends HTMLElement {
       ...(config || {}),
     };
     this._lastRenderSignature = "";
-    this._render();
+    this._evaluateAndRender(true);
   }
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._config) {
+    if (!this._config || !this.isConnected) {
       return;
     }
-    const nextSignature = this._computeSignature();
-    if (nextSignature !== this._lastRenderSignature) {
-      this._lastRenderSignature = nextSignature;
-      this._render();
+    this._evaluateAndRender(false);
+  }
+
+  _evaluateAndRender(force = false) {
+    const snapshot = this._collectSnapshot();
+    const nextSignature = this._computeSignature(snapshot);
+    if (!force && nextSignature === this._lastRenderSignature) {
+      return;
     }
+    this._lastRenderSignature = nextSignature;
+    this._render(snapshot);
   }
 
   getCardSize() {
@@ -290,7 +327,7 @@ class MjVehicleCard extends HTMLElement {
     const hass = this._hass;
     const cfg = this._config;
     const language = resolveLanguage(cfg, hass);
-    const vehicleName = cfg.name || "Vehicle";
+    const vehicleName = cfg.name || translate("default.vehicle_name", language);
     const cooldownMinutes = Number(cfg.preheat_cooldown_minutes ?? 15);
 
     const batteryLevel = readNumericState(hass, cfg.battery_entity);
@@ -374,7 +411,7 @@ class MjVehicleCard extends HTMLElement {
       hass?.states?.[cfg.mileage_entity]?.attributes?.unit_of_measurement || "km";
     const mileageText =
       mileageNumeric !== null
-        ? `${Math.round(mileageNumeric).toLocaleString()} ${mileageUnit}`
+        ? `${Math.round(mileageNumeric).toLocaleString(language === "da" ? "da-DK" : "en-US")} ${mileageUnit}`
         : "";
 
     const detailChips = [];
@@ -445,7 +482,7 @@ class MjVehicleCard extends HTMLElement {
       }
     }
 
-    // Build up to 4 capability-aware quick-action buttons (with hold -> more-info & toast feedback).
+    // Build up to 4 capability-aware quick-action buttons (with native HA confirmation for sensitive actions).
     const actions = [];
     if (cfg.lock_entity && hass?.states?.[cfg.lock_entity]) {
       actions.push({
@@ -456,7 +493,24 @@ class MjVehicleCard extends HTMLElement {
         active: isUnlocked,
         tone: isUnlocked ? "orange" : "neutral",
         run: () => {
-          hass.callService("lock", isUnlocked ? "lock" : "unlock", { entity_id: cfg.lock_entity });
+          if (!isUnlocked) {
+            dispatchNativeHassAction(this, {
+              action: "perform-action",
+              perform_action: "lock.unlock",
+              target: { entity_id: cfg.lock_entity },
+              confirmation: { text: translate("confirm.unlock", language, { name: vehicleName }) },
+            });
+            return;
+          }
+          Promise.resolve(
+            this._hass?.callService("lock", "lock", { entity_id: cfg.lock_entity })
+          ).catch(() => {
+            showHassToast(
+              this,
+              translate("toast.action_failed", language, { name: vehicleName }),
+              3500
+            );
+          });
         },
       });
     }
@@ -470,8 +524,23 @@ class MjVehicleCard extends HTMLElement {
         active: isClimateOn,
         tone: "blue",
         run: () => {
-          hass.callService("climate", isClimateOn ? "turn_off" : "turn_on", {
-            entity_id: cfg.climate_entity,
+          if (!isClimateOn) {
+            dispatchNativeHassAction(this, {
+              action: "perform-action",
+              perform_action: "climate.turn_on",
+              target: { entity_id: cfg.climate_entity },
+              confirmation: { text: translate("confirm.preheat", language, { name: vehicleName }) },
+            });
+            return;
+          }
+          Promise.resolve(
+            this._hass?.callService("climate", "turn_off", { entity_id: cfg.climate_entity })
+          ).catch(() => {
+            showHassToast(
+              this,
+              translate("toast.action_failed", language, { name: vehicleName }),
+              3500
+            );
           });
         },
       });
@@ -494,15 +563,12 @@ class MjVehicleCard extends HTMLElement {
             );
             return;
           }
-          this._localPreheatUntilMs = Date.now() + cooldownMinutes * 60 * 1000;
-          hass.callService("button", "press", { entity_id: cfg.preheat_button_entity });
-          showHassToast(
-            this,
-            translate("toast.preheat_sent", language, { name: vehicleName }),
-            4000
-          );
-          this._lastRenderSignature = "";
-          this._render();
+          dispatchNativeHassAction(this, {
+            action: "perform-action",
+            perform_action: "button.press",
+            target: { entity_id: cfg.preheat_button_entity },
+            confirmation: { text: translate("confirm.preheat", language, { name: vehicleName }) },
+          });
         },
       });
     }
@@ -519,8 +585,16 @@ class MjVehicleCard extends HTMLElement {
         active: isChargeSwitchOn,
         tone: "green",
         run: () => {
-          hass.callService("switch", isChargeSwitchOn ? "turn_off" : "turn_on", {
-            entity_id: cfg.charge_switch_entity,
+          Promise.resolve(
+            this._hass?.callService("switch", isChargeSwitchOn ? "turn_off" : "turn_on", {
+              entity_id: cfg.charge_switch_entity,
+            })
+          ).catch(() => {
+            showHassToast(
+              this,
+              translate("toast.action_failed", language, { name: vehicleName }),
+              3500
+            );
           });
         },
       });
@@ -533,12 +607,23 @@ class MjVehicleCard extends HTMLElement {
         active: isCharging,
         tone: "green",
         run: () => {
-          hass.callService("button", "press", { entity_id: cfg.charge_button_entity });
-          showHassToast(
-            this,
-            translate("toast.charge_sent", language, { name: vehicleName }),
-            3500
-          );
+          Promise.resolve(
+            this._hass?.callService("button", "press", { entity_id: cfg.charge_button_entity })
+          )
+            .then(() => {
+              showHassToast(
+                this,
+                translate("toast.charge_sent", language, { name: vehicleName }),
+                3500
+              );
+            })
+            .catch(() => {
+              showHassToast(
+                this,
+                translate("toast.action_failed", language, { name: vehicleName }),
+                3500
+              );
+            });
         },
       });
     }
@@ -552,8 +637,15 @@ class MjVehicleCard extends HTMLElement {
         active: isTrunkOpen,
         tone: "primary",
         run: () => {
-          hass.callService("cover", isTrunkOpen ? "close_cover" : "open_cover", {
-            entity_id: cfg.trunk_entity,
+          dispatchNativeHassAction(this, {
+            action: "perform-action",
+            perform_action: isTrunkOpen ? "cover.close_cover" : "cover.open_cover",
+            target: { entity_id: cfg.trunk_entity },
+            confirmation: {
+              text: translate(isTrunkOpen ? "confirm.trunk_close" : "confirm.trunk_open", language, {
+                name: vehicleName,
+              }),
+            },
           });
         },
       });
@@ -566,8 +658,23 @@ class MjVehicleCard extends HTMLElement {
         active: false,
         tone: "primary",
         run: () => {
-          hass.callService("button", "press", { entity_id: cfg.wake_button_entity });
-          showHassToast(this, translate("toast.wake_sent", language, { name: vehicleName }), 3000);
+          Promise.resolve(
+            this._hass?.callService("button", "press", { entity_id: cfg.wake_button_entity })
+          )
+            .then(() => {
+              showHassToast(
+                this,
+                translate("toast.wake_sent", language, { name: vehicleName }),
+                3000
+              );
+            })
+            .catch(() => {
+              showHassToast(
+                this,
+                translate("toast.action_failed", language, { name: vehicleName }),
+                3500
+              );
+            });
         },
       });
     }
@@ -591,7 +698,7 @@ class MjVehicleCard extends HTMLElement {
     let rightMetricText = "";
     let rightMetricEntity = null;
     if (isCharging && chargeTimeMinutes !== null && chargeTimeMinutes > 0) {
-      rightMetricText = formatDurationMinutes(chargeTimeMinutes);
+      rightMetricText = formatDurationMinutes(chargeTimeMinutes, language);
       rightMetricEntity = cfg.charge_time_entity;
     } else if (chargeLimitMin !== null && chargeLimit !== null) {
       rightMetricText = translate("status.target_range", language, {
@@ -667,19 +774,23 @@ class MjVehicleCard extends HTMLElement {
     };
   }
 
-  _computeSignature() {
-    const snap = this._collectSnapshot();
+  _computeSignature(precomputedSnap = null) {
+    const snap = precomputedSnap || this._collectSnapshot();
     const actionSig = snap.actions.map((a) => `${a.id}:${a.label}:${a.active ? 1 : 0}`).join(",");
     const detailSig = snap.detailChips.map((c) => `${c.text}:${c.tone}`).join(",");
     return `${snap.language}|${snap.name}|${snap.subtitle}|${snap.etaText}|${snap.clampedBattery}|${snap.rangeText}|${snap.chargeLimitMin}|${snap.chargeLimit}|${snap.rightMetricText}|${snap.isLocked}|${snap.isUnlocked}|${detailSig}|${actionSig}`;
   }
 
-  _render() {
+  _render(precomputedSnap = null) {
     if (!this.shadowRoot) {
       return;
     }
+    if (this._holdTimerId !== null) {
+      window.clearTimeout(this._holdTimerId);
+      this._holdTimerId = null;
+    }
 
-    const snap = this._collectSnapshot();
+    const snap = precomputedSnap || this._collectSnapshot();
     const isDetailView = !snap.navigationPath;
 
     let statusPillHtml = "";
@@ -887,8 +998,8 @@ class MjVehicleCard extends HTMLElement {
           color: var(--success-color, #4caf50);
         }
         .status-pill.indigo {
-          background: rgba(63, 81, 181, 0.2);
-          color: #7986cb;
+          background: rgba(63, 81, 181, 0.16);
+          color: var(--indigo-color, #3f51b5);
         }
         .status-pill.orange {
           background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.18);
@@ -1071,7 +1182,11 @@ class MjVehicleCard extends HTMLElement {
         }
       </style>
       <ha-card>
-        <div class="header-row ${snap.navigationPath ? "clickable" : ""}" id="vehicle-header">
+        <div
+          class="header-row ${snap.navigationPath ? "clickable" : ""}"
+          id="vehicle-header"
+          ${snap.navigationPath ? 'role="button" tabindex="0"' : ""}
+        >
           <div class="identity">
             <span class="vehicle-badge" style="background: ${snap.batteryAccentBg}; color: ${snap.batteryColor};">
               <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>
@@ -1117,6 +1232,15 @@ class MjVehicleCard extends HTMLElement {
       };
       if (headerEl) {
         headerEl.addEventListener("click", openVehicle);
+        headerEl.addEventListener("keydown", (keyEvent) => {
+          if (keyEvent.target?.closest?.("button")) {
+            return;
+          }
+          if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+            keyEvent.preventDefault();
+            openVehicle();
+          }
+        });
       }
       if (batteryEl) {
         batteryEl.addEventListener("click", openVehicle);
@@ -1132,6 +1256,8 @@ class MjVehicleCard extends HTMLElement {
       }
 
       let holdTriggered = false;
+      let startX = 0;
+      let startY = 0;
       const cancelHold = () => {
         if (this._holdTimerId !== null) {
           window.clearTimeout(this._holdTimerId);
@@ -1144,6 +1270,8 @@ class MjVehicleCard extends HTMLElement {
           return;
         }
         holdTriggered = false;
+        startX = event.clientX;
+        startY = event.clientY;
         cancelHold();
         this._holdTimerId = window.setTimeout(() => {
           this._holdTimerId = null;
@@ -1151,6 +1279,14 @@ class MjVehicleCard extends HTMLElement {
           triggerHaptic("medium");
           openMoreInfo(this, actionItem.entityId);
         }, 520);
+      });
+      btnElement.addEventListener("pointermove", (event) => {
+        if (this._holdTimerId === null) {
+          return;
+        }
+        if (Math.abs(event.clientX - startX) > 10 || Math.abs(event.clientY - startY) > 10) {
+          cancelHold();
+        }
       });
       btnElement.addEventListener("pointerup", cancelHold);
       btnElement.addEventListener("pointercancel", cancelHold);

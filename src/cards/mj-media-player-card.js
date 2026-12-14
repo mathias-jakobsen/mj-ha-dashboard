@@ -9,6 +9,7 @@
  */
 
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
+import { openTopLayerDropdownMenu } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   en: {
@@ -86,7 +87,30 @@ const FEATURE_PLAY = 16384;
 const TV_PASSTHROUGH_PATTERN =
   /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
 
-const FAILED_ARTWORK_URLS = new Set();
+const FAILED_ARTWORK_URLS = new Map();
+const FAILED_ARTWORK_TTL_MS = 5 * 60 * 1000;
+
+function isArtworkUrlFailed(artworkUrl) {
+  const failedAt = FAILED_ARTWORK_URLS.get(artworkUrl);
+  if (!failedAt) {
+    return false;
+  }
+  if (Date.now() - failedAt > FAILED_ARTWORK_TTL_MS) {
+    FAILED_ARTWORK_URLS.delete(artworkUrl);
+    return false;
+  }
+  return true;
+}
+
+function markArtworkUrlFailed(artworkUrl) {
+  if (!artworkUrl) {
+    return;
+  }
+  if (FAILED_ARTWORK_URLS.size > 100) {
+    FAILED_ARTWORK_URLS.clear();
+  }
+  FAILED_ARTWORK_URLS.set(artworkUrl, Date.now());
+}
 
 function resolveLanguage(config, hass) {
   const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
@@ -322,6 +346,11 @@ function bindAxisLockedSlider(trackElement, options = {}) {
   trackElement.addEventListener("pointercancel", (pointerEvent) =>
     endInteraction(pointerEvent, true)
   );
+  trackElement.addEventListener("lostpointercapture", (pointerEvent) => {
+    if (interactionMode === "dragging" && pointerEvent.pointerId === activePointerId) {
+      endInteraction(pointerEvent, true);
+    }
+  });
   trackElement.addEventListener("click", (clickEvent) => clickEvent.stopPropagation());
   trackElement.addEventListener("keydown", (keyEvent) => {
     if (disabled) {
@@ -353,13 +382,8 @@ class MjMediaPlayerCard extends HTMLElement {
     this._isDraggingVolume = false;
     this._hasPendingRender = false;
     this._volumeCommitTimer = null;
-    this._sourceMenuPortal = null;
-    this._boundMenuKeyDown = (keyEvent) => {
-      if (keyEvent.key === "Escape") {
-        this._closeSourceMenu();
-      }
-    };
-    this._boundMenuResize = () => this._closeSourceMenu();
+    this._hassThrottleTimer = null;
+    this._closeDropdownMenu = null;
   }
 
   static getConfigForm() {
@@ -392,23 +416,34 @@ class MjMediaPlayerCard extends HTMLElement {
     if (!config || !config.entity) {
       throw new Error("entity is required for mj-media-player-card");
     }
+    this._closeSourceMenu();
+    if (this._volumeCommitTimer !== null) {
+      window.clearTimeout(this._volumeCommitTimer);
+      this._volumeCommitTimer = null;
+    }
     this._config = {
       name: "",
       show_source_picker: true,
       ...config,
     };
     this._lastRenderSignature = "";
-    this._render();
+    if (this._hass) {
+      this._evaluateAndRender(true);
+    }
   }
 
   connectedCallback() {
     if (this._config?.entity && this._hass) {
-      this._render();
+      this._evaluateAndRender(true);
     }
   }
 
   disconnectedCallback() {
     this._closeSourceMenu();
+    if (this._hassThrottleTimer !== null) {
+      window.clearTimeout(this._hassThrottleTimer);
+      this._hassThrottleTimer = null;
+    }
     if (this._volumeCommitTimer !== null) {
       window.clearTimeout(this._volumeCommitTimer);
       this._volumeCommitTimer = null;
@@ -419,18 +454,36 @@ class MjMediaPlayerCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._config?.entity) {
+    if (!this._config?.entity || !this.isConnected) {
       return;
     }
     if (this._isDraggingVolume) {
       this._hasPendingRender = true;
       return;
     }
-    const nextSignature = this._computeSignature();
-    if (nextSignature !== this._lastRenderSignature) {
-      this._lastRenderSignature = nextSignature;
-      this._render();
+    if (!this._lastRenderSignature) {
+      this._evaluateAndRender(true);
+      return;
     }
+    if (this._hassThrottleTimer !== null) {
+      return;
+    }
+    this._hassThrottleTimer = window.setTimeout(() => {
+      this._hassThrottleTimer = null;
+      if (this.isConnected && !this._isDraggingVolume) {
+        this._evaluateAndRender(false);
+      }
+    }, 150);
+  }
+
+  _evaluateAndRender(force = false) {
+    const snap = this._collectSnapshot();
+    const nextSignature = this._computeSignature(snap);
+    if (!force && nextSignature === this._lastRenderSignature) {
+      return;
+    }
+    this._lastRenderSignature = nextSignature;
+    this._render(snap);
   }
 
   getCardSize() {
@@ -524,7 +577,7 @@ class MjMediaPlayerCard extends HTMLElement {
       (isTv ? titlePresentation.pictureUrl || appPresentation.pictureUrl || sourcePresentation.pictureUrl || "" : "");
     const cleanPicture = String(rawPicture || "").trim();
     const pictureUrl =
-      cleanPicture && cleanPicture.toLowerCase() !== "none" && !FAILED_ARTWORK_URLS.has(cleanPicture)
+      cleanPicture && cleanPicture.toLowerCase() !== "none" && !isArtworkUrlFailed(cleanPicture)
         ? cleanPicture
         : "";
 
@@ -636,8 +689,8 @@ class MjMediaPlayerCard extends HTMLElement {
     };
   }
 
-  _computeSignature() {
-    const snap = this._collectSnapshot();
+  _computeSignature(precomputedSnap = null) {
+    const snap = precomputedSnap || this._collectSnapshot();
     return [
       snap.language,
       snap.displayName,
@@ -665,14 +718,10 @@ class MjMediaPlayerCard extends HTMLElement {
   }
 
   _closeSourceMenu() {
-    window.removeEventListener("keydown", this._boundMenuKeyDown);
-    window.removeEventListener("resize", this._boundMenuResize);
-    window.removeEventListener("location-changed", this._boundMenuResize);
-    if (this._sourceMenuPortal) {
-      if (this._sourceMenuPortal.parentNode) {
-        this._sourceMenuPortal.parentNode.removeChild(this._sourceMenuPortal);
-      }
-      this._sourceMenuPortal = null;
+    if (typeof this._closeDropdownMenu === "function") {
+      const closeFn = this._closeDropdownMenu;
+      this._closeDropdownMenu = null;
+      closeFn();
     }
     const triggerButton = this.shadowRoot?.getElementById("source-trigger-btn");
     if (triggerButton) {
@@ -687,166 +736,24 @@ class MjMediaPlayerCard extends HTMLElement {
       return;
     }
 
-    triggerElement.classList.add("is-open");
-    triggerElement.setAttribute("aria-expanded", "true");
-
-    const portalElement = document.createElement("div");
-    portalElement.style.cssText = "position:fixed;inset:0;z-index:20;pointer-events:auto;";
-
-    try {
-      const hostComputed = window.getComputedStyle(this);
-      const haRoot = document.querySelector("home-assistant");
-      const haComputed = haRoot ? window.getComputedStyle(haRoot) : null;
-      const rootComputed = document.documentElement
-        ? window.getComputedStyle(document.documentElement)
-        : null;
-      for (const cssVar of THEME_CSS_VARS) {
-        const resolvedValue =
-          hostComputed?.getPropertyValue(cssVar)?.trim() ||
-          haComputed?.getPropertyValue(cssVar)?.trim() ||
-          rootComputed?.getPropertyValue(cssVar)?.trim() ||
-          "";
-        if (resolvedValue) {
-          portalElement.style.setProperty(cssVar, resolvedValue);
-        }
-      }
-    } catch {
-      // Ignore computed style errors.
-    }
-
-    const triggerRect = triggerElement.getBoundingClientRect();
-    const menuWidth = Math.max(200, Math.min(270, Math.round(triggerRect.width + 48)));
-    const estimatedHeight = Math.min(288, snap.sourceList.length * 42 + 16);
-    const spaceBelow = window.innerHeight - triggerRect.bottom - 16;
-    const spaceAbove = triggerRect.top - 16;
-    const shouldOpenUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
-    const clampedLeft = Math.max(
-      12,
-      Math.min(window.innerWidth - menuWidth - 12, Math.round(triggerRect.right - menuWidth))
-    );
-    const positionCss = shouldOpenUpward
-      ? `left:${clampedLeft}px;bottom:${Math.max(12, Math.round(window.innerHeight - triggerRect.top + 6))}px;width:${menuWidth}px;`
-      : `left:${clampedLeft}px;top:${Math.max(12, Math.round(triggerRect.bottom + 6))}px;width:${menuWidth}px;`;
-
-    const shadow = portalElement.attachShadow({ mode: "open" });
-    shadow.innerHTML = `
-      <style>
-        :host {
-          all: initial;
-          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
-        }
-        .menu-backdrop {
-          position: fixed;
-          inset: 0;
-          background: transparent;
-          -webkit-tap-highlight-color: transparent;
-          touch-action: manipulation;
-        }
-        .source-menu {
-          position: fixed;
-          box-sizing: border-box;
-          max-height: 288px;
-          overflow-y: auto;
-          padding: 6px;
-          border-radius: 16px;
-          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 96%, transparent);
-          -webkit-backdrop-filter: blur(20px);
-          backdrop-filter: blur(20px);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
-          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
-          display: flex;
-          flex-direction: column;
-          gap: 3px;
-          transform-origin: ${shouldOpenUpward ? "bottom right" : "top right"};
-          animation: mjSourceMenuIn 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
-        }
-        @keyframes mjSourceMenuIn {
-          from {
-            opacity: 0;
-            transform: scale(0.94) translateY(${shouldOpenUpward ? "6px" : "-6px"});
-          }
-          to {
-            opacity: 1;
-            transform: scale(1) translateY(0);
-          }
-        }
-        .source-option {
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--primary-text-color);
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 500;
-          line-height: 1.25;
-          text-align: left;
-          width: 100%;
-          min-height: 38px;
-          padding: 8px 10px;
-          border-radius: 10px;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px;
-          cursor: pointer;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 120ms ease;
-        }
-        .source-option:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
-        }
-        .source-option.is-selected {
-          background: rgba(76, 175, 80, 0.15);
-          color: var(--green-color, #4caf50);
-          font-weight: 600;
-        }
-        .source-option-label {
-          min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-        .source-option ha-icon {
-          --mdc-icon-size: 18px;
-          flex-shrink: 0;
-        }
-      </style>
-      <div class="menu-backdrop" id="menu-backdrop" aria-hidden="true"></div>
-      <div class="source-menu" role="listbox" style="${positionCss}" aria-label="${escapeHtml(translate("action.source", snap.language))}">
-        ${snap.sourceList
-          .map((sourceName) => {
-            const isSelected = sourceName === snap.currentSource;
-            const mapped = snap.isTv
-              ? resolveTvAppPresentation(this._hass, snap.entityId, sourceName)
-              : { name: sourceName, icon: null };
-            const optionLabel = mapped.name || sourceName;
-            return `
-              <button
-                type="button"
-                role="option"
-                aria-selected="${isSelected ? "true" : "false"}"
-                class="source-option ${isSelected ? "is-selected" : ""}"
-                data-source="${escapeHtml(sourceName)}"
-              >
-                <span class="source-option-label">${escapeHtml(optionLabel)}</span>
-                ${isSelected ? `<ha-icon icon="mdi:check"></ha-icon>` : ""}
-              </button>
-            `;
-          })
-          .join("")}
-      </div>
-    `;
-
-    shadow.getElementById("menu-backdrop")?.addEventListener("click", (clickEvent) => {
-      clickEvent.stopPropagation();
-      this._closeSourceMenu();
+    const menuItems = snap.sourceList.map((sourceName) => {
+      const mapped = snap.isTv
+        ? resolveTvAppPresentation(this._hass, snap.entityId, sourceName)
+        : { name: sourceName, icon: null };
+      return {
+        value: sourceName,
+        label: mapped.name || sourceName,
+        icon: mapped.icon || "",
+      };
     });
 
-    shadow.querySelectorAll(".source-option").forEach((optionButton) => {
-      optionButton.addEventListener("click", (clickEvent) => {
-        clickEvent.stopPropagation();
-        const selectedSource = optionButton.getAttribute("data-source");
-        this._closeSourceMenu();
+    this._closeDropdownMenu = openTopLayerDropdownMenu({
+      hostElement: this,
+      triggerElement,
+      items: menuItems,
+      selectedValue: snap.currentSource,
+      ariaLabel: translate("action.source", snap.language),
+      onSelect: (selectedSource) => {
         if (!selectedSource || selectedSource === snap.currentSource) {
           return;
         }
@@ -855,14 +762,11 @@ class MjMediaPlayerCard extends HTMLElement {
           entity_id: snap.entityId,
           source: selectedSource,
         });
-      });
+      },
+      onClose: () => {
+        this._closeDropdownMenu = null;
+      },
     });
-
-    document.body.appendChild(portalElement);
-    this._sourceMenuPortal = portalElement;
-    window.addEventListener("keydown", this._boundMenuKeyDown);
-    window.addEventListener("resize", this._boundMenuResize);
-    window.addEventListener("location-changed", this._boundMenuResize);
   }
 
   _openMoreInfo() {
@@ -875,12 +779,15 @@ class MjMediaPlayerCard extends HTMLElement {
     );
   }
 
-  _render() {
+  _render(precomputedSnap = null) {
     if (!this.shadowRoot || !this._config?.entity) {
       return;
     }
 
-    const snap = this._collectSnapshot();
+    const snap = precomputedSnap || this._collectSnapshot();
+    if (!snap.isActive || !snap.showSourcePicker) {
+      this._closeSourceMenu();
+    }
     const volumeIcon = snap.isMuted
       ? "mdi:volume-off"
       : snap.volumePercent > 50
@@ -1483,10 +1390,7 @@ class MjMediaPlayerCard extends HTMLElement {
     const artImgElement = this.shadowRoot.getElementById("art-img");
     if (artImgElement && snap.pictureUrl) {
       artImgElement.addEventListener("error", () => {
-        if (FAILED_ARTWORK_URLS.size > 100) {
-          FAILED_ARTWORK_URLS.clear();
-        }
-        FAILED_ARTWORK_URLS.add(snap.pictureUrl);
+        markArtworkUrlFailed(snap.pictureUrl);
         const artSlot = this.shadowRoot?.getElementById("art-slot");
         if (artSlot) {
           artSlot.innerHTML = `<span class="active-icon"><ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon></span>`;

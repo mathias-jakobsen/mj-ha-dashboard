@@ -51,6 +51,8 @@ const INACTIVE_SENSOR_STATES = new Set([
   "off",
   "no",
   "clear",
+  "cleared",
+  "expired",
   "ok",
   "normal",
   "green",
@@ -272,28 +274,20 @@ export function normalizeAlertLevel(rawLevel) {
     return "none";
   }
   if (
-    text.includes("red") ||
-    text.includes("extreme") ||
-    text.startsWith("4") ||
-    text === "4"
+    /\b(red|rød|extreme)\b/.test(text) ||
+    /^4(?:\b|;)/.test(text)
   ) {
     return "red";
   }
   if (
-    text.includes("orange") ||
-    text.includes("severe") ||
-    text.startsWith("3") ||
-    text === "3"
+    /\b(orange|severe)\b/.test(text) ||
+    /^3(?:\b|;)/.test(text)
   ) {
     return "orange";
   }
   if (
-    text.includes("yellow") ||
-    text.includes("moderate") ||
-    text.includes("minor") ||
-    text.includes("advisory") ||
-    text.startsWith("2") ||
-    text === "2"
+    /\b(yellow|gul|moderate|minor|advisory)\b/.test(text) ||
+    /^2(?:\b|;)/.test(text)
   ) {
     return "yellow";
   }
@@ -345,7 +339,14 @@ export function normalizeAlertType(rawType) {
   if (text.includes("thunder") || text.includes("lightning") || text.includes("torden")) {
     return "thunderstorm";
   }
-  if (text.includes("snow") || text.includes("ice") || text.includes("sleet") || text.includes("sne") || text.includes("is")) {
+  if (
+    text.includes("snow") ||
+    text.includes("sleet") ||
+    text.includes("sne") ||
+    text.includes("isglat") ||
+    text.includes("isslag") ||
+    /(?:^|[\s_-])(ice|is)(?:$|[\s_-])/.test(text)
+  ) {
     return "snow-ice";
   }
   if (text.includes("wind") || text.includes("gale") || text.includes("storm") || text.includes("blæst") || text.includes("vind")) {
@@ -439,9 +440,10 @@ function isWeatherAlertCandidate(
 
   const platformLower = String(entityEntry?.platform || "").toLowerCase();
   const idLower = entityId.toLowerCase();
+  const idSlugTokens = new Set(idLower.split(/[._-]+/).filter(Boolean));
   if (
     VEHICLE_BRAND_TOKENS.some(
-      (brand) => platformLower.includes(brand) || idLower.includes(brand)
+      (brand) => platformLower === brand || platformLower.startsWith(`${brand}_`) || idSlugTokens.has(brand)
     )
   ) {
     return false;

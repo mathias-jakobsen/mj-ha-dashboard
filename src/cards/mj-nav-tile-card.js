@@ -6,6 +6,13 @@
  */
 
 import {
+  ATTENTION_SEEN_EVENT_NAME,
+  buildWeatherAlertFingerprint,
+  isAttentionSeen,
+  markAttentionSeen,
+  registerActiveAttention,
+} from "../strategy/helpers/attention_seen.js";
+import {
   createUnavailableFilterContext,
   evaluateUnavailableCooldown,
   resolveUnavailableMinMs,
@@ -154,9 +161,14 @@ const WEATHER_ICON_MAP = {
   "windy-variant": "mdi:weather-windy-variant",
 };
 
-function resolveLanguage(hass) {
-  const rawLanguage = String(hass?.language || document?.documentElement?.lang || "en").toLowerCase();
-  return rawLanguage.startsWith("da") ? "da" : "en";
+function resolveLanguage(config, hass) {
+  const rawLanguage =
+    config?.language ||
+    hass?.locale?.language ||
+    hass?.language ||
+    document?.documentElement?.lang ||
+    "en";
+  return String(rawLanguage).split("-")[0].toLowerCase().startsWith("da") ? "da" : "en";
 }
 
 function translate(translationKey, language = "en", replacements = {}) {
@@ -366,6 +378,13 @@ class MjNavTileCard extends HTMLElement {
     this._throttleTimer = null;
     this._unavailableExpiryTimer = null;
     this._unavailableExpiryTargetAt = 0;
+    this._currentAttentionKey = "";
+    this._currentAttentionFingerprint = "";
+    this._onAttentionSeen = () => {
+      if (this.isConnected && this._config?.live_metric && this._hass) {
+        this._render(false);
+      }
+    };
   }
 
   static getConfigForm() {
@@ -383,7 +402,18 @@ class MjNavTileCard extends HTMLElement {
               selector: {
                 select: {
                   mode: "dropdown",
-                  options: ["neutral", "primary", "green", "amber", "orange", "red", "blue", "purple"],
+                  options: [
+                    "neutral",
+                    "primary",
+                    "green",
+                    "yellow",
+                    "amber",
+                    "orange",
+                    "red",
+                    "blue",
+                    "purple",
+                    "teal",
+                  ],
                 },
               },
             },
@@ -451,12 +481,14 @@ class MjNavTileCard extends HTMLElement {
   }
 
   connectedCallback() {
+    window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     if (this._config?.live_metric && this._hass) {
       this._render(true);
     }
   }
 
   disconnectedCallback() {
+    window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     if (this._throttleTimer !== null) {
       window.clearTimeout(this._throttleTimer);
       this._throttleTimer = null;
@@ -529,10 +561,14 @@ class MjNavTileCard extends HTMLElement {
 
     const liveMetric = this._config.live_metric;
     let soonestUnavailableExpiryMs = 0;
+    let attentionKey = "";
+    let attentionFingerprint = "";
+
     if (liveMetric && this._hass) {
-      const language = resolveLanguage(this._hass);
-      const metrics = computeLiveSystemMetrics(this._hass, this._config);
-      if (liveMetric === "system_summary" || liveMetric === "unavailable") {
+      const language = resolveLanguage(this._config, this._hass);
+      const metrics =
+        liveMetric === "weather" ? null : computeLiveSystemMetrics(this._hass, this._config);
+      if (metrics && (liveMetric === "system_summary" || liveMetric === "unavailable")) {
         soonestUnavailableExpiryMs = metrics.soonestUnavailableExpiryMs || 0;
       }
 
@@ -570,12 +606,18 @@ class MjNavTileCard extends HTMLElement {
           showBadge = true;
           badgeColor = color;
           badgeCount = totalIssues;
+          if (metrics.lowBatteryCount > 0 || metrics.hasBackupError || metrics.unavailableCount > 0) {
+            attentionKey = "system_attention";
+            attentionFingerprint = `bat:${metrics.lowBatteryCount}|unavail:${metrics.unavailableCount}|bak:${metrics.hasBackupError ? 1 : 0}`;
+            registerActiveAttention(attentionKey, attentionFingerprint);
+          }
         } else {
           subtitle = translate("live.all_healthy", language);
           color = "green";
           showBadge = false;
           badgeColor = "";
           badgeCount = 0;
+          registerActiveAttention("system_attention", "");
         }
       } else if (liveMetric === "low_batteries") {
         if (metrics.lowBatteryCount > 0) {
@@ -630,13 +672,15 @@ class MjNavTileCard extends HTMLElement {
           badgeCount = 0;
         }
       } else if (liveMetric === "weather") {
-        const discovery = discoverWeatherLocations(this._hass, {
+        const weatherConfig = {
           home_weather_entity: this._config.home_weather_entity || null,
           locations: this._config.locations || [],
+          home_alert_min_level: this._config.home_alert_min_level || "yellow",
           excluded_entities: this._config.excluded_entities || [],
           excluded_labels: this._config.excluded_labels || [],
           vehicle_label: this._config.vehicle_label || "vehicle",
-        });
+        };
+        const discovery = discoverWeatherLocations(this._hass, weatherConfig);
         const weatherEntityId =
           discovery.defaultLocation?.entityId ||
           (this._config.weather_entity && this._hass.states?.[this._config.weather_entity]
@@ -657,14 +701,7 @@ class MjNavTileCard extends HTMLElement {
           icon = WEATHER_ICON_MAP[cond] || "mdi:weather-partly-cloudy";
           color = cond === "sunny" ? "amber" : cond === "clear-night" ? "purple" : "blue";
 
-          const alertSummary = collectHomeRelevantWeatherAlerts(this._hass, {
-            home_weather_entity: this._config.home_weather_entity || null,
-            locations: this._config.locations || [],
-            home_alert_min_level: this._config.home_alert_min_level || "yellow",
-            excluded_entities: this._config.excluded_entities || [],
-            excluded_labels: this._config.excluded_labels || [],
-            vehicle_label: this._config.vehicle_label || "vehicle",
-          });
+          const alertSummary = collectHomeRelevantWeatherAlerts(this._hass, weatherConfig);
           if (alertSummary.warnings.length > 0) {
             const highestLevel = alertSummary.highestLevel || "yellow";
             showBadge = true;
@@ -676,11 +713,15 @@ class MjNavTileCard extends HTMLElement {
                   : "yellow";
             badgeIcon = "mdi:exclamation";
             badgeCount = 0;
+            attentionKey = "weather_alerts";
+            attentionFingerprint = buildWeatherAlertFingerprint(alertSummary);
+            registerActiveAttention(attentionKey, attentionFingerprint);
           } else {
             showBadge = false;
             badgeColor = "";
             badgeIcon = "";
             badgeCount = 0;
+            registerActiveAttention("weather_alerts", "");
           }
         }
       } else if (liveMetric === "backup") {
@@ -710,8 +751,22 @@ class MjNavTileCard extends HTMLElement {
       }
     }
 
+    const hasUnseenAttention = Boolean(
+      attentionKey && attentionFingerprint && !isAttentionSeen(attentionKey, attentionFingerprint)
+    );
+    this._currentAttentionKey = attentionKey;
+    this._currentAttentionFingerprint = attentionFingerprint;
     this._syncUnavailableExpiryTimer(soonestUnavailableExpiryMs);
-    return { subtitle, icon, color, showBadge, badgeColor, badgeIcon, badgeCount };
+    return {
+      subtitle,
+      icon,
+      color,
+      showBadge,
+      badgeColor,
+      badgeIcon,
+      badgeCount,
+      hasUnseenAttention,
+    };
   }
 
   getCardSize() {
@@ -732,8 +787,16 @@ class MjNavTileCard extends HTMLElement {
       return;
     }
 
-    const { subtitle, icon, color, showBadge, badgeColor, badgeIcon, badgeCount } =
-      this._resolvePresentation();
+    const {
+      subtitle,
+      icon,
+      color,
+      showBadge,
+      badgeColor,
+      badgeIcon,
+      badgeCount,
+      hasUnseenAttention,
+    } = this._resolvePresentation();
     const signature = [
       this._config.title,
       subtitle,
@@ -743,6 +806,7 @@ class MjNavTileCard extends HTMLElement {
       badgeColor,
       badgeIcon,
       badgeCount,
+      hasUnseenAttention ? 1 : 0,
       this._config.navigation_path,
       this._config.show_chevron !== false ? 1 : 0,
     ].join("|");
@@ -806,6 +870,34 @@ class MjNavTileCard extends HTMLElement {
           background: ${colorSpec.bg};
           color: ${colorSpec.fg};
           --mdc-icon-size: 20px;
+        }
+        .icon-circle.has-attention::after {
+          content: "";
+          position: absolute;
+          inset: -2px;
+          border-radius: 50%;
+          border: 2px solid ${badgeToken.fg};
+          pointer-events: none;
+          animation: mjNavAttentionPulse 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+        @keyframes mjNavAttentionPulse {
+          0%, 100% {
+            opacity: 0.15;
+            transform: scale(1);
+          }
+          45% {
+            opacity: 0.72;
+            transform: scale(1.16);
+          }
+          75% {
+            opacity: 0;
+            transform: scale(1.24);
+          }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .icon-circle.has-attention::after {
+            animation: none;
+          }
         }
         .icon-badge {
           position: absolute;
@@ -875,7 +967,7 @@ class MjNavTileCard extends HTMLElement {
         role="${isClickable ? "button" : "region"}"
         aria-label="${escapeHtml(this._config.title)}"
       >
-        <div class="icon-circle">
+        <div class="icon-circle ${hasUnseenAttention ? "has-attention" : ""}">
           <ha-icon icon="${escapeHtml(icon)}"></ha-icon>
           ${badgeHtml}
         </div>
@@ -889,13 +981,17 @@ class MjNavTileCard extends HTMLElement {
 
     if (isClickable) {
       const cardElement = this.shadowRoot.querySelector("ha-card");
-      cardElement?.addEventListener("click", () => {
+      const handleNavigate = () => {
+        if (this._currentAttentionKey && this._currentAttentionFingerprint) {
+          markAttentionSeen(this._currentAttentionKey, this._currentAttentionFingerprint);
+        }
         navigateToTarget(this._config.navigation_path);
-      });
+      };
+      cardElement?.addEventListener("click", handleNavigate);
       cardElement?.addEventListener("keydown", (event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          navigateToTarget(this._config.navigation_path);
+          handleNavigate();
         }
       });
     }

@@ -34,13 +34,19 @@ import {
   getHouseLightEntities,
   getHouseMediaEntities,
   hasEnergyView,
+  resolveEntityAreaId,
   resolveFloorIcon,
   resolveWeatherEntity,
 } from "../helpers/registries.js";
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
 import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
-import { resolveHomeStaticWeatherEntity } from "../helpers/weather.js";
+import {
+  discoverWeatherLocations,
+  resolveHomeStaticWeatherEntity,
+} from "../helpers/weather.js";
+
+const ACCESS_COVER_DEVICE_CLASSES = new Set(["garage", "gate", "door"]);
 
 function collectCameraDetectionEntities(hass, options, cameraEntities, vehicleEntityIdSet) {
   if (!cameraEntities.length) {
@@ -226,10 +232,29 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
     });
   }
 
-  // Contextual indoor air quality / high humidity alert (surfaces ONLY when PM2.5, CO2, AQI, or humidity exceeds threshold).
+  // Contextual indoor air quality / high humidity alert (surfaces ONLY when indoor PM2.5, CO2, AQI, or humidity exceeds threshold).
+  const outdoorEntitySet = new Set(options?.weather?.outdoor_entities || []);
+  const outdoorAreaIdSet = new Set(options?.weather?.outdoor_area_ids || []);
+  const weatherDiscovery = discoverWeatherLocations(hass, options);
+  const weatherDeviceIdSet = new Set(
+    (weatherDiscovery?.locations || [])
+      .map((locationRecord) => getEntityRegistryEntry(hass, locationRecord.entityId)?.device_id)
+      .filter(Boolean)
+  );
   const indoorAirSensors = getEntitiesByDomain(hass, "sensor", options, {
     excludedVehicleEntitySet: context.vehicleEntityIdSet,
   }).filter((entityId) => {
+    if (outdoorEntitySet.has(entityId)) {
+      return false;
+    }
+    const entityEntry = getEntityRegistryEntry(hass, entityId);
+    if (entityEntry?.device_id && weatherDeviceIdSet.has(entityEntry.device_id)) {
+      return false;
+    }
+    const areaId = resolveEntityAreaId(hass, entityId);
+    if (areaId && outdoorAreaIdSet.has(areaId)) {
+      return false;
+    }
     const deviceClass = String(hass?.states?.[entityId]?.attributes?.device_class || "").toLowerCase();
     return ["pm25", "aqi", "carbon_dioxide", "humidity"].includes(deviceClass);
   });
@@ -362,7 +387,12 @@ export function generateHomeView(options, hass) {
 
   const houseLightEntities = getHouseLightEntities(hass, options, vehicleEntityIdSet);
   const houseMediaEntities = getHouseMediaEntities(hass, options, vehicleEntityIdSet);
-  const houseCoverEntities = getEntitiesByDomain(hass, "cover", options, filterOptions);
+  const houseCoverEntities = getEntitiesByDomain(hass, "cover", options, filterOptions).filter(
+    (coverId) => {
+      const deviceClass = String(hass?.states?.[coverId]?.attributes?.device_class || "").toLowerCase();
+      return !ACCESS_COVER_DEVICE_CLASSES.has(deviceClass);
+    }
+  );
   const houseClimateEntities = getEntitiesByDomain(hass, "climate", options, filterOptions);
   const houseCameraEntities = getEntitiesByDomain(hass, "camera", options, filterOptions);
   const cameraDetectionEntities = collectCameraDetectionEntities(

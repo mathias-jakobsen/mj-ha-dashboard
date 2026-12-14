@@ -11,12 +11,14 @@
  * - Full Home Assistant visual UI editor (getConfigForm) and multilingual en / da i18n.
  */
 
+import { pruneStaleAreaFilterKeys } from "../strategy/helpers/storage.js";
 import {
   createUnavailableFilterContext,
   evaluateUnavailableCooldown,
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
+import { attachStripOverflowFade } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   en: {
@@ -173,9 +175,22 @@ class MjDevicesCard extends HTMLElement {
     this._hassThrottleTimer = null;
     this._unavailableExpiryTimer = null;
     this._unavailableExpiryTargetAt = 0;
+    this._stripOverflowCleanup = null;
+    this._hasPrunedAreaStorage = false;
+  }
+
+  connectedCallback() {
+    if (this._hass && this._config) {
+      this._lastRenderSignature = "";
+      this._render();
+    }
   }
 
   disconnectedCallback() {
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
@@ -237,6 +252,7 @@ class MjDevicesCard extends HTMLElement {
             { name: "show_filters", selector: { boolean: {} } },
             { name: "show_manufacturer", selector: { boolean: {} } },
             { name: "show_unassigned", selector: { boolean: {} } },
+            { name: "compact", selector: { boolean: {} } },
           ],
         },
       ],
@@ -394,14 +410,18 @@ class MjDevicesCard extends HTMLElement {
       }
       return null;
     };
-    const resolveEffectiveDeviceId = (deviceId) => {
+    const resolveEffectiveDeviceId = (deviceId, visitedIds = new Set(), depth = 0) => {
+      if (!deviceId || visitedIds.has(deviceId) || depth >= 6) {
+        return deviceId;
+      }
+      visitedIds.add(deviceId);
       const dev = devices[deviceId];
       if (!dev?.parent_device_id) {
         return deviceId;
       }
       const parentArea = resolveDeviceArea(dev.parent_device_id);
       if (!dev.area_id || dev.area_id === parentArea) {
-        return resolveEffectiveDeviceId(dev.parent_device_id);
+        return resolveEffectiveDeviceId(dev.parent_device_id, visitedIds, depth + 1);
       }
       return deviceId;
     };
@@ -507,10 +527,14 @@ class MjDevicesCard extends HTMLElement {
 
         if (domain === "sensor" && deviceClass === "battery") {
           hasBattery = true;
-          const parsedNumber = Number(stateValue);
+          const trimmedVal = String(stateValue ?? "").trim();
+          const parsedNumber = trimmedVal !== "" ? Number(trimmedVal) : Number.NaN;
           if (!Number.isNaN(parsedNumber)) {
-            batteryPercentage = Math.round(parsedNumber);
-            batteryText = `${batteryPercentage}%`;
+            const roundedPercent = Math.round(parsedNumber);
+            if (batteryPercentage === null || roundedPercent < batteryPercentage) {
+              batteryPercentage = roundedPercent;
+              batteryText = `${batteryPercentage}%`;
+            }
             if (parsedNumber <= lowThreshold) {
               isLowBattery = true;
             }
@@ -714,7 +738,7 @@ class MjDevicesCard extends HTMLElement {
 
     if (record.hasBattery) {
       const batteryIcon = getBatteryIcon(record.batteryPercentage, record.isLowBattery);
-      const batteryLabel = record.batteryText || translate("status.low_battery", language);
+      const batteryLabel = record.batteryText || (record.isLowBattery ? translate("status.low_battery", language) : "OK");
       const pillClass = record.isLowBattery ? "pill pill-danger" : "pill pill-neutral";
       badgesHtml.push(
         `<span class="${pillClass}"><ha-icon icon="${batteryIcon}"></ha-icon>${escapeHtml(batteryLabel)}</span>`
@@ -832,12 +856,24 @@ class MjDevicesCard extends HTMLElement {
     const selectionStart = previousInput?.selectionStart ?? null;
     const selectionEnd = previousInput?.selectionEnd ?? null;
 
+    if (!this._hasPrunedAreaStorage && this._hass?.areas) {
+      this._hasPrunedAreaStorage = true;
+      pruneStaleAreaFilterKeys(this._hass);
+    }
+
     const language = resolveLanguage(this._config, this._hass);
     const allRecords = this._collectDeviceRecords();
     const batteryCount = allRecords.filter((record) => record.hasBattery).length;
     const attentionCount = allRecords.filter((record) => record.needsAttention).length;
 
     const showFilters = this._config.show_filters !== false && allRecords.length > 3;
+    if (
+      !showFilters ||
+      (this._activeFilter === "battery" && batteryCount === 0) ||
+      (this._activeFilter === "attention" && attentionCount === 0)
+    ) {
+      this._activeFilter = "all";
+    }
     const titleText = this._config.title || "";
     const bodyHtml = this._buildResultsHtml(allRecords, language);
 
@@ -1224,28 +1260,21 @@ class MjDevicesCard extends HTMLElement {
       </div>
     `;
 
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
     const filterBarEl = this.shadowRoot.querySelector(".filter-bar");
     if (filterBarEl) {
       if (prevFilterScrollLeft > 0) {
         filterBarEl.scrollLeft = prevFilterScrollLeft;
       }
-      const syncOverflowFade = () => {
-        const hasMoreLeft = filterBarEl.scrollLeft > 4;
-        const hasMoreRight =
-          filterBarEl.scrollLeft + filterBarEl.clientWidth < filterBarEl.scrollWidth - 4;
-        filterBarEl.classList.toggle("has-more-left", hasMoreLeft);
-        filterBarEl.classList.toggle("has-more-right", hasMoreRight);
-      };
-      filterBarEl.addEventListener("scroll", syncOverflowFade, { passive: true });
-      if (typeof ResizeObserver === "function") {
-        new ResizeObserver(syncOverflowFade).observe(filterBarEl);
-      }
-      window.requestAnimationFrame(() => {
-        if (prevFilterScrollLeft > 0) {
+      this._stripOverflowCleanup = attachStripOverflowFade(filterBarEl);
+      if (prevFilterScrollLeft > 0) {
+        window.requestAnimationFrame(() => {
           filterBarEl.scrollLeft = prevFilterScrollLeft;
-        }
-        syncOverflowFade();
-      });
+        });
+      }
     }
 
     this.shadowRoot.querySelectorAll(".filter-chip").forEach((chipElement) => {

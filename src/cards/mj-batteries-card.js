@@ -14,6 +14,11 @@
 const FILTER_STORAGE_KEY = "mj_batteries_card_filter";
 const SORT_STORAGE_KEY = "mj_batteries_card_sort";
 
+import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
+
+const VALID_BATTERY_FILTERS = new Set(["all", "low", "medium", "good"]);
+const VALID_BATTERY_SORTS = new Set(["lowest", "area"]);
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Batteries card",
@@ -148,8 +153,8 @@ class MjBatteriesCard extends HTMLElement {
     this._config = {};
     this._hass = null;
     this._hassThrottleTimer = null;
-    this._activeFilter = this._readStorage(FILTER_STORAGE_KEY, "all");
-    this._sortMode = this._readStorage(SORT_STORAGE_KEY, "lowest");
+    this._activeFilter = readValidatedStorageString(FILTER_STORAGE_KEY, VALID_BATTERY_FILTERS, "all");
+    this._sortMode = readValidatedStorageString(SORT_STORAGE_KEY, VALID_BATTERY_SORTS, "lowest");
     this._searchOpen = false;
     this._searchQuery = "";
     this._lastSignature = "";
@@ -158,6 +163,13 @@ class MjBatteriesCard extends HTMLElement {
   }
 
   connectedCallback() {
+    if (this._shellMounted && !this._stripResizeObserver) {
+      const stripEl = this.shadowRoot?.getElementById("batt-filter-strip");
+      if (stripEl && typeof ResizeObserver === "function") {
+        this._stripResizeObserver = new ResizeObserver(() => this._syncStripOverflowFade());
+        this._stripResizeObserver.observe(stripEl);
+      }
+    }
     if (this._hass) {
       this._render();
     }
@@ -174,20 +186,8 @@ class MjBatteriesCard extends HTMLElement {
     }
   }
 
-  _readStorage(key, fallback) {
-    try {
-      return window.localStorage.getItem(key) || fallback;
-    } catch {
-      return fallback;
-    }
-  }
-
   _writeStorage(key, value) {
-    try {
-      window.localStorage.setItem(key, value);
-    } catch {
-      // Ignore storage errors.
-    }
+    writeStorageString(key, value);
   }
 
   static getConfigForm() {
@@ -272,9 +272,7 @@ class MjBatteriesCard extends HTMLElement {
       Object.values(floors).map((floor, idx) => [floor.floor_id, idx])
     );
     const areaOrder = new Map(
-      Object.values(areas)
-        .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))
-        .map((area, idx) => [area.area_id, idx])
+      Object.values(areas).map((area, idx) => [area.area_id, idx])
     );
 
     const records = [];

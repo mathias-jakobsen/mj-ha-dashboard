@@ -9,7 +9,9 @@
 
 import {
   createUnavailableFilterContext,
+  createVehicleUnavailableMatcher,
   evaluateUnavailableCooldown,
+  isVehicleEntityForUnavailable,
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
@@ -79,9 +81,14 @@ const TRANSLATIONS = {
   },
 };
 
-function resolveLanguage(hass) {
-  const rawLanguage = String(hass?.language || document?.documentElement?.lang || "en").toLowerCase();
-  return rawLanguage.startsWith("da") ? "da" : "en";
+function resolveLanguage(config, hass) {
+  const rawLanguage =
+    config?.language ||
+    hass?.locale?.language ||
+    hass?.language ||
+    document?.documentElement?.lang ||
+    "en";
+  return String(rawLanguage).split("-")[0].toLowerCase().startsWith("da") ? "da" : "en";
 }
 
 function translate(translationKey, language = "en", replacements = {}) {
@@ -444,12 +451,19 @@ class MjSystemHealthCard extends HTMLElement {
   _collectHealthData() {
     const hass = this._hass;
     const config = this._config;
+    const mode = config.mode || "attention";
+    const needUpdates = mode === "attention" || mode === "updates";
+    const needBatteries = mode === "attention";
+    const needUnavailable = mode === "attention" || mode === "unavailable";
     const lowThreshold = Number(config.low_battery_threshold ?? 20);
-    const checkUpdates = config.show_updates !== false;
-    const checkUnavailable = config.show_unavailable !== false;
+    const checkUpdates = needUpdates && config.show_updates !== false;
+    const checkUnavailable = needUnavailable && config.show_unavailable !== false;
     const minUnavailableMs = resolveUnavailableMinMs(config);
     const nowMs = Date.now();
-    const unavailableContext = createUnavailableFilterContext(hass, config);
+    const unavailableContext = checkUnavailable
+      ? createUnavailableFilterContext(hass, config)
+      : null;
+    const vehicleMatcher = needBatteries ? createVehicleUnavailableMatcher(config) : null;
 
     const excludedEntities = new Set(config.excluded_entities || []);
     const excludedDevices = new Set(config.excluded_devices || []);
@@ -466,6 +480,29 @@ class MjSystemHealthCard extends HTMLElement {
       if (excludedEntities.has(entityId)) {
         continue;
       }
+      const currentState = stateObject?.state;
+      const deviceClass = stateObject?.attributes?.device_class;
+      const isCandidateUpdate = checkUpdates && entityId.startsWith("update.") && currentState === "on";
+      const isCandidateBattery =
+        needBatteries &&
+        deviceClass === "battery" &&
+        (entityId.startsWith("sensor.") || entityId.startsWith("binary_sensor."));
+      const isCandidateUnavailable = checkUnavailable && currentState === "unavailable";
+      const isCandidateBackup =
+        mode === "attention" &&
+        entityId.startsWith("sensor.") &&
+        entityId.includes("backup") &&
+        entityId.includes("manager_state") &&
+        currentState === "error";
+      if (
+        !isCandidateUpdate &&
+        !isCandidateBattery &&
+        !isCandidateUnavailable &&
+        !isCandidateBackup
+      ) {
+        continue;
+      }
+
       const entityEntry = hass.entities?.[entityId];
       if (
         entityEntry &&
@@ -479,7 +516,8 @@ class MjSystemHealthCard extends HTMLElement {
       if (deviceChain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
         continue;
       }
-      const areaId = resolveEntityAreaId(hass, entityId);
+      const areaId =
+        entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
       if (areaId && excludedAreas.has(areaId)) {
         continue;
       }
@@ -493,17 +531,14 @@ class MjSystemHealthCard extends HTMLElement {
         }
       }
 
-      const currentState = stateObject?.state;
-      const deviceClass = stateObject?.attributes?.device_class;
       const areaName = areaId && hass?.areas?.[areaId]?.name ? hass.areas[areaId].name : "";
       const areaIcon = areaId && hass?.areas?.[areaId]?.icon ? hass.areas[areaId].icon : "";
       const displayName = resolveEntityDisplayName(hass, entityId, areaName, deviceChain);
-      const batteryDisplayName =
-        deviceClass === "battery"
-          ? resolveBatteryDisplayName(hass, entityId, areaName, deviceChain)
-          : displayName;
+      const batteryDisplayName = isCandidateBattery
+        ? resolveBatteryDisplayName(hass, entityId, areaName, deviceChain)
+        : displayName;
 
-      if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
+      if (isCandidateUpdate) {
         const installedVersion = stateObject?.attributes?.installed_version || "";
         const latestVersion = stateObject?.attributes?.latest_version || "";
         const inProgress = Boolean(stateObject?.attributes?.in_progress);
@@ -519,36 +554,37 @@ class MjSystemHealthCard extends HTMLElement {
         });
       }
 
-      if (entityId.startsWith("sensor.") && deviceClass === "battery") {
-        const numericLevel = Number(currentState);
-        if (!Number.isNaN(numericLevel) && numericLevel <= lowThreshold) {
+      if (
+        isCandidateBattery &&
+        !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
+      ) {
+        if (entityId.startsWith("sensor.")) {
+          const trimmedVal = String(currentState ?? "").trim();
+          const numericLevel = trimmedVal !== "" ? Number(trimmedVal) : Number.NaN;
+          if (!Number.isNaN(numericLevel) && numericLevel <= lowThreshold) {
+            lowBatteries.push({
+              entityId,
+              displayName: batteryDisplayName,
+              areaId,
+              areaName,
+              level: Math.round(numericLevel),
+              icon: resolveBatteryIcon(numericLevel, false),
+            });
+          }
+        } else if (entityId.startsWith("binary_sensor.") && currentState === "on") {
           lowBatteries.push({
             entityId,
             displayName: batteryDisplayName,
             areaId,
             areaName,
-            level: Math.round(numericLevel),
-            icon: resolveBatteryIcon(numericLevel, false),
+            level: null,
+            icon: "mdi:battery-alert",
           });
         }
-      } else if (
-        entityId.startsWith("binary_sensor.") &&
-        deviceClass === "battery" &&
-        currentState === "on"
-      ) {
-        lowBatteries.push({
-          entityId,
-          displayName: batteryDisplayName,
-          areaId,
-          areaName,
-          level: null,
-          icon: "mdi:battery-alert",
-        });
       }
 
       if (
-        checkUnavailable &&
-        currentState === "unavailable" &&
+        isCandidateUnavailable &&
         !shouldIgnoreUnavailableEntity(
           entityId,
           entityEntry,
@@ -627,7 +663,7 @@ class MjSystemHealthCard extends HTMLElement {
       return;
     }
 
-    const language = resolveLanguage(this._hass);
+    const language = resolveLanguage(this._config, this._hass);
     const mode = this._config.mode || "attention";
     const maxPerGroup = Math.max(2, Number(this._config.max_items_per_group ?? 6));
     const showHeading = this._config.show_heading !== false;

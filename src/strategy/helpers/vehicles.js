@@ -5,8 +5,10 @@
 
 import {
   getDeviceDisplayName,
+  getDeviceHierarchyChain,
   getEntityDomain,
   getEntityFriendlyName,
+  isDeviceDisabled,
   isEntityHidden,
 } from "./registries.js";
 
@@ -107,8 +109,9 @@ function classifyVehicleEntities(hass, entityIds, entityOverrides = {}) {
     // Primary overview slots (auto-matched when not overridden).
     if (domain === "device_tracker") {
       if (
-        !slots.location ||
-        (lowerId.includes("location") && !slots.location.toLowerCase().includes("location"))
+        !entityOverrides.location &&
+        (!slots.location ||
+          (lowerId.includes("location") && !slots.location.toLowerCase().includes("location")))
       ) {
         slots.location = entityId;
       }
@@ -363,6 +366,24 @@ export function discoverVehicles(hass, options) {
   const vehicleLabel = vehicleOptions.label || null;
   const configuredItems = Array.isArray(vehicleOptions.items) ? vehicleOptions.items : [];
 
+  const excludedDeviceSet = new Set(options?.exclusions?.devices || []);
+  const excludedLabelSet = new Set(options?.exclusions?.labels || []);
+  const usedSlugs = new Set();
+  const makeUniqueSlug = (rawSlug) => {
+    const baseSlug = slugifyName(rawSlug);
+    if (!usedSlugs.has(baseSlug)) {
+      usedSlugs.add(baseSlug);
+      return baseSlug;
+    }
+    let suffix = 2;
+    while (usedSlugs.has(`${baseSlug}_${suffix}`)) {
+      suffix += 1;
+    }
+    const uniqueSlug = `${baseSlug}_${suffix}`;
+    usedSlugs.add(uniqueSlug);
+    return uniqueSlug;
+  };
+
   const matchedVehiclesByDeviceId = new Map();
   const orderedVehicles = [];
 
@@ -370,13 +391,16 @@ export function discoverVehicles(hass, options) {
   for (const configuredItem of configuredItems) {
     const matchedDevice = findConfiguredVehicleDevice(hass, configuredItem);
     const deviceId = matchedDevice?.id || configuredItem.device_id || null;
+    if (deviceId && (excludedDeviceSet.has(deviceId) || isDeviceDisabled(hass, deviceId))) {
+      continue;
+    }
     const displayName =
       configuredItem.name ||
       (matchedDevice ? getDeviceDisplayName(matchedDevice) : configuredItem.device_name) ||
       "Vehicle";
 
     const vehicleRecord = {
-      slug: configuredItem.slug || slugifyName(displayName),
+      slug: makeUniqueSlug(configuredItem.slug || displayName),
       name: displayName,
       icon: configuredItem.icon || "mdi:car-electric",
       deviceId,
@@ -393,14 +417,21 @@ export function discoverVehicles(hass, options) {
   // 2. Discover additional devices tagged with options.vehicles.label (zero-config sharing).
   if (vehicleLabel) {
     for (const deviceEntry of Object.values(hass?.devices || {})) {
-      if (!deviceEntry || deviceEntry.disabled_by != null) {
+      if (!deviceEntry || isDeviceDisabled(hass, deviceEntry.id) || excludedDeviceSet.has(deviceEntry.id)) {
+        continue;
+      }
+      if (
+        excludedLabelSet.size > 0 &&
+        Array.isArray(deviceEntry.labels) &&
+        deviceEntry.labels.some((labelId) => excludedLabelSet.has(labelId))
+      ) {
         continue;
       }
       if (Array.isArray(deviceEntry.labels) && deviceEntry.labels.includes(vehicleLabel)) {
         if (!matchedVehiclesByDeviceId.has(deviceEntry.id)) {
           const displayName = getDeviceDisplayName(deviceEntry);
           const discoveredRecord = {
-            slug: slugifyName(displayName),
+            slug: makeUniqueSlug(displayName),
             name: displayName,
             icon: "mdi:car-electric",
             deviceId: deviceEntry.id,
@@ -414,7 +445,7 @@ export function discoverVehicles(hass, options) {
     }
   }
 
-  // 3. Collect ALL entity IDs belonging to matched vehicle devices (including diagnostic/media/locks/climate)
+  // 3. Collect ALL entity IDs belonging to matched vehicle devices (including sub-devices via parent_device_id)
   // so house domains never mix vehicle entities into rooms or house summaries.
   const vehicleDeviceIdSet = new Set(
     orderedVehicles.map((vehicleRecord) => vehicleRecord.deviceId).filter(Boolean)
@@ -423,8 +454,15 @@ export function discoverVehicles(hass, options) {
   const entitiesByDeviceId = new Map();
 
   for (const [entityId, entityEntry] of Object.entries(hass?.entities || {})) {
-    const parentDeviceId = entityEntry?.device_id;
-    if (!parentDeviceId || !vehicleDeviceIdSet.has(parentDeviceId)) {
+    if (!entityEntry?.device_id) {
+      continue;
+    }
+    const deviceChain = getDeviceHierarchyChain(hass, entityEntry.device_id);
+    const matchedVehicleDevice = deviceChain.find((deviceNode) =>
+      vehicleDeviceIdSet.has(deviceNode.id)
+    );
+    const parentDeviceId = matchedVehicleDevice?.id || null;
+    if (!parentDeviceId) {
       continue;
     }
 

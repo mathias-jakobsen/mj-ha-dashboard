@@ -126,7 +126,8 @@ export function isTvAudioPassthrough(player) {
     return true;
   }
   if (!player.mediaArtist && !(player.mediaDuration > 0)) {
-    if (!titleText || TV_PASSTHROUGH_KEYWORD_RE.test(`${sourceText} ${titleText}`)) {
+    const combinedText = `${sourceText} ${titleText}`.trim();
+    if (combinedText && TV_PASSTHROUGH_KEYWORD_RE.test(combinedText)) {
       return true;
     }
   }
@@ -231,7 +232,10 @@ export function evaluatePausedOrIdlePlayer({
   const validLastChangedMs =
     Number.isFinite(parsedLastChanged) && parsedLastChanged > 0 ? parsedLastChanged : 0;
   const mediaKey = `${mediaTitle}|${mediaArtist}|${Math.round(Number(attributes.media_position || 0))}|${attributes.media_position_updated_at || ""}`;
-  let pausedSinceMs = existingPauseRecord?.pausedSinceMs || 0;
+  let pausedSinceMs =
+    existingPauseRecord && (!existingPauseRecord.mediaKey || existingPauseRecord.mediaKey === mediaKey)
+      ? existingPauseRecord.pausedSinceMs
+      : 0;
 
   if (!pausedSinceMs) {
     if (cachedSnapshot) {

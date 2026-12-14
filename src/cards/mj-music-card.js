@@ -15,6 +15,11 @@
  * - Native HA light/dark theme variables, full en / da i18n, and getConfigForm().
  */
 
+import {
+  attachStripOverflowFade,
+  openTopLayerDropdownMenu,
+} from "./shared/ui_helpers.js";
+
 const FEATURE_PAUSE = 1;
 const FEATURE_SEEK = 2;
 const FEATURE_VOLUME_SET = 4;
@@ -22,6 +27,7 @@ const FEATURE_VOLUME_MUTE = 8;
 const FEATURE_PREVIOUS_TRACK = 16;
 const FEATURE_NEXT_TRACK = 32;
 const FEATURE_TURN_OFF = 256;
+const FEATURE_SELECT_SOURCE = 2048;
 const FEATURE_SHUFFLE_SET = 32768;
 const FEATURE_REPEAT_SET = 262144;
 const FEATURE_GROUPING = 524288;
@@ -64,6 +70,8 @@ const TRANSLATIONS = {
     "player.open_ma": "Open Music Assistant",
     "player.more_info": "Open player details",
     "player.manage_group": "Manage speaker group",
+    "player.source": "Source",
+    "player.select_source": "Select source",
     "search.placeholder": "Search songs, artists, albums, radio, podcasts...",
     "search.clear": "Clear search",
     "search.button": "Search",
@@ -87,6 +95,7 @@ const TRANSLATIONS = {
     "badge.playlist": "Playlist",
     "badge.radio": "Radio",
     "badge.podcast": "Podcast",
+    "badge.audiobook": "Audiobook",
     "action.play_now": "Play now",
     "action.play_next": "Play next",
     "action.add_queue": "Add to queue",
@@ -153,6 +162,8 @@ const TRANSLATIONS = {
     "player.open_ma": "Åbn Music Assistant",
     "player.more_info": "Åbn afspillerdetaljer",
     "player.manage_group": "Administrer højttalergruppe",
+    "player.source": "Kilde",
+    "player.select_source": "Vælg kilde",
     "search.placeholder": "Søg efter sange, kunstnere, album, radio, podcasts...",
     "search.clear": "Ryd søgning",
     "search.button": "Søg",
@@ -176,6 +187,7 @@ const TRANSLATIONS = {
     "badge.playlist": "Playliste",
     "badge.radio": "Radio",
     "badge.podcast": "Podcast",
+    "badge.audiobook": "Lydbog",
     "action.play_now": "Afspil nu",
     "action.play_next": "Afspil næste",
     "action.add_queue": "Tilføj til kø",
@@ -678,6 +690,11 @@ class MjMusicCard extends HTMLElement {
     this._lastQueueKey = "";
     this._queueRequestSeq = 0;
     this._queueRetryTimer = null;
+    this._queueRefreshTimer = null;
+    this._speakerVolumeTimers = new Set();
+    this._stripOverflowCleanups = new WeakMap();
+    this._activeStripCleanups = new Set();
+    this._closeSourceDropdown = null;
 
     this._lastRoomsSig = "";
     this._lastHeroSig = "";
@@ -740,6 +757,20 @@ class MjMusicCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._closeSourceMenu();
+    this._isDraggingSlider = false;
+    for (const cleanupFn of this._activeStripCleanups) {
+      cleanupFn();
+    }
+    this._activeStripCleanups.clear();
+    for (const timerId of this._speakerVolumeTimers) {
+      window.clearTimeout(timerId);
+    }
+    this._speakerVolumeTimers.clear();
+    if (this._queueRefreshTimer !== null) {
+      window.clearTimeout(this._queueRefreshTimer);
+      this._queueRefreshTimer = null;
+    }
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
@@ -915,6 +946,10 @@ class MjMusicCard extends HTMLElement {
         rawPictureUrl && !FAILED_ARTWORK_URLS.has(rawPictureUrl) ? rawPictureUrl : "";
       const rawVolume =
         typeof attributes.volume_level === "number" ? attributes.volume_level : null;
+      const currentSource = String(attributes.source || "").trim();
+      const sourceList = Array.isArray(attributes.source_list)
+        ? attributes.source_list.filter((item) => typeof item === "string" && item.trim())
+        : [];
       const groupMembers = Array.isArray(attributes.group_members)
         ? attributes.group_members.filter((id) => typeof id === "string")
         : [];
@@ -964,6 +999,9 @@ class MjMusicCard extends HTMLElement {
         supportsPrev: (supportedFeatures & FEATURE_PREVIOUS_TRACK) !== 0,
         supportsNext: (supportedFeatures & FEATURE_NEXT_TRACK) !== 0,
         supportsTurnOff: (supportedFeatures & FEATURE_TURN_OFF) !== 0,
+        supportsSelectSource: (supportedFeatures & FEATURE_SELECT_SOURCE) !== 0,
+        currentSource,
+        sourceList,
         supportsShuffle: (supportedFeatures & FEATURE_SHUFFLE_SET) !== 0,
         supportsRepeat: (supportedFeatures & FEATURE_REPEAT_SET) !== 0,
         supportsGrouping: (supportedFeatures & FEATURE_GROUPING) !== 0,
@@ -1143,15 +1181,93 @@ class MjMusicCard extends HTMLElement {
         })
       );
       if (this._activeTab === "queue") {
-        window.setTimeout(() => this._loadQueue(true), 800);
+        this._scheduleQueueRefresh(800);
       }
     } catch {
-      this._clearPendingPlayback();
-      this._renderHero(activeSpeaker, speakers, language, true);
+      if (!this.isConnected) {
+        return;
+      }
+      if (this._pendingPlayback?.uri === item.uri) {
+        this._clearPendingPlayback();
+      }
+      this._renderAll(true);
       this._showToast(
         translate("toast.play_error", language, { player: activeSpeaker.friendlyName })
       );
     }
+  }
+
+  _scheduleQueueRefresh(delayMs = 700) {
+    if (this._queueRefreshTimer !== null) {
+      window.clearTimeout(this._queueRefreshTimer);
+    }
+    this._queueRefreshTimer = window.setTimeout(() => {
+      this._queueRefreshTimer = null;
+      if (this.isConnected && this._activeTab === "queue") {
+        this._loadQueue(true);
+      }
+    }, delayMs);
+  }
+
+  _closeSourceMenu() {
+    if (typeof this._closeSourceDropdown === "function") {
+      const closeFn = this._closeSourceDropdown;
+      this._closeSourceDropdown = null;
+      closeFn();
+    }
+  }
+
+  _resolveSourceIcon(sourceName) {
+    const normalized = String(sourceName || "").toLowerCase();
+    if (normalized.includes("music assistant") || normalized.includes("queue")) {
+      return "mdi:playlist-music";
+    }
+    if (/\b(tv|hdmi|e?arc|optical|spdif)\b/.test(normalized)) {
+      return "mdi:television";
+    }
+    if (normalized.includes("airplay") || normalized.includes("cast") || normalized.includes("spotify")) {
+      return "mdi:cast-audio";
+    }
+    if (normalized.includes("bluetooth")) {
+      return "mdi:bluetooth-audio";
+    }
+    if (normalized.includes("line") || normalized.includes("aux")) {
+      return "mdi:audio-input-stereo-minijack";
+    }
+    return "mdi:import";
+  }
+
+  _openSpeakerSourceMenu(triggerElement, speaker, language) {
+    this._closeSourceMenu();
+    if (!triggerElement || !speaker || !Array.isArray(speaker.sourceList) || speaker.sourceList.length === 0) {
+      return;
+    }
+    const items = speaker.sourceList.map((sourceName) => ({
+      value: sourceName,
+      label: sourceName,
+      icon: this._resolveSourceIcon(sourceName),
+    }));
+    this._closeSourceDropdown = openTopLayerDropdownMenu({
+      hostElement: this,
+      triggerElement,
+      items,
+      selectedValue: speaker.currentSource,
+      ariaLabel: translate("player.select_source", language),
+      onSelect: (selectedSource) => {
+        if (!selectedSource || selectedSource === speaker.currentSource) {
+          return;
+        }
+        triggerHaptic("selection");
+        this._hass?.callService("media_player", "select_source", {
+          entity_id: speaker.entityId,
+          source: selectedSource,
+        });
+        this._scheduleQueueRefresh(800);
+      },
+      onClose: () => {
+        this._closeSourceDropdown = null;
+      },
+    });
   }
 
   async _runSearch(explicitQuery = null) {
@@ -1327,7 +1443,9 @@ class MjMusicCard extends HTMLElement {
       this._libraryError = translate("library.error", language);
       this._libraryErrorMissingEntry = false;
     }
-    this._renderActivePanel();
+    if (this.isConnected && this._activeTab === "library") {
+      this._renderActivePanel();
+    }
   }
 
   async _loadQueue(force = false, isRetry = false) {
@@ -1431,7 +1549,9 @@ class MjMusicCard extends HTMLElement {
       this._queueLoading = false;
       this._queueError = translate("queue.error", language);
     }
-    this._renderActivePanel();
+    if (this.isConnected && this._activeTab === "queue") {
+      this._renderActivePanel();
+    }
   }
 
   _syncProgressTicker(activeSpeaker) {
@@ -1483,18 +1603,14 @@ class MjMusicCard extends HTMLElement {
     if (!scrollElement) {
       return;
     }
-    const syncOverflowFade = () => {
-      const hasMoreLeft = scrollElement.scrollLeft > 4;
-      const hasMoreRight =
-        scrollElement.scrollLeft + scrollElement.clientWidth < scrollElement.scrollWidth - 4;
-      scrollElement.classList.toggle("has-more-left", hasMoreLeft);
-      scrollElement.classList.toggle("has-more-right", hasMoreRight);
-    };
-    scrollElement.addEventListener("scroll", syncOverflowFade, { passive: true });
-    if (typeof ResizeObserver === "function") {
-      new ResizeObserver(syncOverflowFade).observe(scrollElement);
+    const existingCleanup = this._stripOverflowCleanups.get(scrollElement);
+    if (existingCleanup) {
+      existingCleanup();
+      this._activeStripCleanups.delete(existingCleanup);
     }
-    window.requestAnimationFrame(syncOverflowFade);
+    const cleanupFn = attachStripOverflowFade(scrollElement);
+    this._stripOverflowCleanups.set(scrollElement, cleanupFn);
+    this._activeStripCleanups.add(cleanupFn);
   }
 
   _jumpToSpeakersTab() {
@@ -1753,8 +1869,8 @@ class MjMusicCard extends HTMLElement {
           font-weight: 600;
           padding: 2px 8px;
           border-radius: 999px;
-          background: rgba(76, 175, 80, 0.16);
-          color: #4caf50;
+          background: rgba(var(--rgb-success-color, 76, 175, 80), 0.16);
+          color: var(--success-color, var(--green-color, #4caf50));
           display: inline-flex;
           align-items: center;
           gap: 4px;
@@ -1763,7 +1879,7 @@ class MjMusicCard extends HTMLElement {
         }
         .hero-pill-btn {
           appearance: none;
-          border: 1px solid rgba(76, 175, 80, 0.34);
+          border: 1px solid rgba(var(--rgb-success-color, 76, 175, 80), 0.34);
           cursor: pointer;
           font-family: inherit;
           white-space: nowrap;
@@ -1771,7 +1887,21 @@ class MjMusicCard extends HTMLElement {
           text-overflow: ellipsis;
         }
         .hero-pill-btn:hover {
-          background: rgba(76, 175, 80, 0.25);
+          background: rgba(var(--rgb-success-color, 76, 175, 80), 0.25);
+        }
+        .hero-pill-source {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
+          border-color: var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.28)));
+          color: var(--primary-text-color);
+        }
+        .hero-pill-source:hover {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.16);
+        }
+        .hero-pill-source.is-open .source-chevron {
+          transform: rotate(180deg);
+        }
+        .hero-pill-source .source-chevron {
+          transition: transform 140ms ease;
         }
         .hero-pill-muted {
           background: rgba(127, 127, 127, 0.16);
@@ -2694,6 +2824,7 @@ class MjMusicCard extends HTMLElement {
     if (
       force ||
       this._activeTab === "speakers" ||
+      this._activeTab === "queue" ||
       (this._activeTab === "library" && this._libraryError && this._libraryErrorMissingEntry)
     ) {
       if (this._activeTab === "library") {
@@ -2868,9 +2999,10 @@ class MjMusicCard extends HTMLElement {
       speaker.isMuted ? 1 : 0,
       speaker.shuffle ? 1 : 0,
       speaker.repeat,
+      speaker.supportsSelectSource ? speaker.currentSource : "",
+      speaker.supportsSelectSource ? speaker.sourceList.join(",") : "",
       groupedNames.join("+"),
       Math.round(speaker.mediaDuration),
-      Math.floor(currentPos / 5),
       isPendingHere ? this._pendingPlayback.uri : "",
       isPendingTransportHere ? this._pendingTransport.targetState : "",
       language,
@@ -2931,6 +3063,24 @@ class MjMusicCard extends HTMLElement {
               <div class="hero-subtitle">${escapeHtml(subtitle)}</div>
               <div class="hero-status-row">
                 <span class="hero-pill ${speaker.isPlaying || isLoadingTrack ? "" : "hero-pill-muted"}">${escapeHtml(stateLabel)}</span>
+                ${
+                  speaker.supportsSelectSource && speaker.sourceList.length > 0
+                    ? `
+                      <button
+                        type="button"
+                        class="hero-pill hero-pill-btn hero-pill-source"
+                        id="hero-source-pill"
+                        aria-haspopup="listbox"
+                        aria-expanded="false"
+                        aria-label="${escapeHtml(translate("player.select_source", language))}"
+                      >
+                        <ha-icon icon="${escapeHtml(this._resolveSourceIcon(speaker.currentSource))}"></ha-icon>
+                        <span>${escapeHtml(speaker.currentSource || translate("player.source", language))}</span>
+                        <ha-icon class="source-chevron" icon="mdi:chevron-down"></ha-icon>
+                      </button>
+                    `
+                    : ""
+                }
                 ${
                   groupedNames.length > 1
                     ? `
@@ -3088,6 +3238,12 @@ class MjMusicCard extends HTMLElement {
       window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
     });
 
+    slot.querySelector("#hero-source-pill")?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      triggerHaptic("selection");
+      this._openSpeakerSourceMenu(event.currentTarget, speaker, language);
+    });
+
     slot.querySelector("#hero-group-pill")?.addEventListener("click", (event) => {
       event.stopPropagation();
       triggerHaptic("selection");
@@ -3148,11 +3304,7 @@ class MjMusicCard extends HTMLElement {
 
     const scheduleQueueRefreshIfOpen = () => {
       if (this._activeTab === "queue") {
-        window.setTimeout(() => {
-          if (this.isConnected && this._activeTab === "queue") {
-            this._loadQueue(true);
-          }
-        }, 700);
+        this._scheduleQueueRefresh(700);
       }
     };
 
@@ -3879,12 +4031,18 @@ class MjMusicCard extends HTMLElement {
   }
 
   _renderSpeakersTab(slot, language) {
+    const previousScrollTop = slot.querySelector(".panel-scroll")?.scrollTop || 0;
     const speakers = this._discoverSpeakers();
     const activeSpeaker = this._pickSelectedSpeaker(speakers);
     if (!activeSpeaker) {
       slot.innerHTML = "";
       return;
     }
+
+    for (const timerId of this._speakerVolumeTimers) {
+      window.clearTimeout(timerId);
+    }
+    this._speakerVolumeTimers.clear();
 
     const leaderId = activeSpeaker.groupLeaderId || activeSpeaker.entityId;
     const memberSet = new Set(
@@ -4094,12 +4252,18 @@ class MjMusicCard extends HTMLElement {
         }
         triggerHaptic("medium");
         try {
+          const originSpeakerId = activeSpeaker.entityId;
           await this._hass.callService("music_assistant", "transfer_queue", {
             entity_id: targetId,
-            source_player: activeSpeaker.entityId,
+            source_player: originSpeakerId,
             auto_play: true,
           });
-          this._selectedEntityId = targetId;
+          if (!this.isConnected) {
+            return;
+          }
+          if (!this._selectedEntityId || this._selectedEntityId === originSpeakerId) {
+            this._selectedEntityId = targetId;
+          }
           try {
             window.localStorage.setItem(SELECTED_PLAYER_STORAGE_KEY, targetId);
           } catch {
@@ -4108,7 +4272,9 @@ class MjMusicCard extends HTMLElement {
           this._showToast(translate("speakers.transfer_ok", language, { name: targetName }));
           this._renderAll(true);
         } catch {
-          this._showToast(translate("speakers.transfer_error", language, { name: targetName }));
+          if (this.isConnected) {
+            this._showToast(translate("speakers.transfer_error", language, { name: targetName }));
+          }
         }
       });
     });
@@ -4118,6 +4284,9 @@ class MjMusicCard extends HTMLElement {
       const pctEl = slider.parentElement?.querySelector(".volume-pct");
       let commitTimer = null;
       const sendVol = (pct) => {
+        if (!this.isConnected) {
+          return;
+        }
         const normalized = Math.max(0, Math.min(1, Number(pct) / 100));
         this._hass?.callService("media_player", "volume_set", {
           entity_id: entityId,
@@ -4136,14 +4305,17 @@ class MjMusicCard extends HTMLElement {
           }
           if (commitTimer === null) {
             commitTimer = window.setTimeout(() => {
+              this._speakerVolumeTimers.delete(commitTimer);
               commitTimer = null;
               sendVol(Number(slider.getAttribute("data-value") ?? pct));
             }, 120);
+            this._speakerVolumeTimers.add(commitTimer);
           }
         },
         onCommit: (pct) => {
           if (commitTimer !== null) {
             window.clearTimeout(commitTimer);
+            this._speakerVolumeTimers.delete(commitTimer);
             commitTimer = null;
           }
           sendVol(pct);
@@ -4153,6 +4325,13 @@ class MjMusicCard extends HTMLElement {
         },
       });
     });
+
+    if (previousScrollTop > 0) {
+      const nextScrollEl = slot.querySelector(".panel-scroll");
+      if (nextScrollEl) {
+        nextScrollEl.scrollTop = previousScrollTop;
+      }
+    }
   }
 
   _renderQueueTab(slot, language) {

@@ -12,6 +12,11 @@
  */
 
 import {
+  buildWeatherAlertFingerprint,
+  markAttentionSeen,
+} from "../strategy/helpers/attention_seen.js";
+import {
+  collectHomeRelevantWeatherAlerts,
   consumeWeatherLocationHandoff,
   discoverWeatherLocations,
   expireWeatherLocationHandoffSoon,
@@ -300,10 +305,17 @@ const WEATHER_ONLY_DEVICE_CLASSES = new Set([
 const SYNODIC_MONTH_DAYS = 29.530588861;
 const FORECAST_CACHE = new Map();
 const FORECAST_TTL_MS = 10 * 60 * 1000;
+const FORECAST_EMPTY_RETRY_TTL_MS = 45 * 1000;
+const FORECAST_CACHE_MAX_ENTRIES = 20;
 
-function resolveLanguage(hass) {
-  const rawLanguage = String(hass?.language || document?.documentElement?.lang || "en").toLowerCase();
-  return rawLanguage.startsWith("da") ? "da" : "en";
+function resolveLanguage(config, hass) {
+  const rawLanguage =
+    config?.language ||
+    hass?.locale?.language ||
+    hass?.language ||
+    document?.documentElement?.lang ||
+    "en";
+  return String(rawLanguage).split("-")[0].toLowerCase().startsWith("da") ? "da" : "en";
 }
 
 function translate(translationKey, language = "en", replacements = {}) {
@@ -1612,8 +1624,8 @@ class MjWeatherCard extends HTMLElement {
     if (!this.isConnected) {
       return;
     }
-    this._ensureForecasts();
     if (!this._lastSignature) {
+      this._ensureForecasts();
       this._render(true);
       return;
     }
@@ -1623,6 +1635,7 @@ class MjWeatherCard extends HTMLElement {
     this._throttleTimer = window.setTimeout(() => {
       this._throttleTimer = null;
       if (this.isConnected) {
+        this._ensureForecasts();
         this._render(false);
       }
     }, 350);
@@ -1730,7 +1743,11 @@ class MjWeatherCard extends HTMLElement {
 
     const nowMs = Date.now();
     const cached = FORECAST_CACHE.get(cacheKey);
-    if (cached && nowMs - cached.fetchedAt < FORECAST_TTL_MS) {
+    const cacheTtlMs =
+      cached && (cached.hourly.length > 0 || cached.daily.length > 0)
+        ? FORECAST_TTL_MS
+        : FORECAST_EMPTY_RETRY_TTL_MS;
+    if (cached && nowMs - cached.fetchedAt < cacheTtlMs) {
       if (
         cached.hourly !== this._hourlyForecast ||
         cached.daily !== this._dailyForecast ||
@@ -1778,6 +1795,12 @@ class MjWeatherCard extends HTMLElement {
     const resolvedHourly = hourly.length > 0 ? hourly : [];
     const resolvedDaily = daily.length > 0 ? daily : legacyForecast;
 
+    if (FORECAST_CACHE.size >= FORECAST_CACHE_MAX_ENTRIES && !FORECAST_CACHE.has(cacheKey)) {
+      const oldestKey = FORECAST_CACHE.keys().next().value;
+      if (oldestKey !== undefined) {
+        FORECAST_CACHE.delete(oldestKey);
+      }
+    }
     FORECAST_CACHE.set(cacheKey, {
       hourly: resolvedHourly,
       daily: resolvedDaily,
@@ -2419,10 +2442,17 @@ class MjWeatherCard extends HTMLElement {
       return;
     }
 
-    const language = resolveLanguage(this._hass);
+    const language = resolveLanguage(this._config, this._hass);
     const { locations, activeLocation } = this._resolveLocationsModel();
     const weatherEntityId = activeLocation?.entityId || null;
     const stateObj = weatherEntityId ? this._hass.states?.[weatherEntityId] : null;
+
+    if (this.isConnected && !document.hidden) {
+      const homeAlertSummary = collectHomeRelevantWeatherAlerts(this._hass, this._config);
+      if (homeAlertSummary.warnings.length > 0) {
+        markAttentionSeen("weather_alerts", buildWeatherAlertFingerprint(homeAlertSummary));
+      }
+    }
 
     if (!stateObj || !activeLocation) {
       this.shadowRoot.innerHTML = `
@@ -2649,7 +2679,7 @@ class MjWeatherCard extends HTMLElement {
         metricTiles.push({
           label: translate("weather.wind", language),
           value: `${Number(attrs.wind_speed).toFixed(1)} ${windUnit}`,
-          sub: windSubParts[0] || "",
+          sub: windSubParts.join(" · "),
           icon: windBearing !== null ? "mdi:navigation" : "mdi:weather-windy",
           iconRotate: windBearing !== null ? arrowRotation : null,
           color: "#26a69a",

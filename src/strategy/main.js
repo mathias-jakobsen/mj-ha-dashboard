@@ -1,6 +1,6 @@
 /**
  * MJ Home Dashboard Strategy entrypoint (< 100 lines).
- * Loads first-party cards (mj-area-card, mj-devices-card, mj-nav-tile-card) and registers
+ * Loads all first-party custom cards, runs startup storage/attention helpers, and registers
  * ll-strategy-dashboard-mj-home, lazy view strategies, and window.customStrategies metadata.
  */
 
@@ -22,7 +22,9 @@ import "../cards/mj-system-health-card.js";
 import "../cards/mj-vehicle-card.js";
 import "../cards/mj-weather-card.js";
 import { resolveStrategyOptions } from "./config/defaults.js";
+import { installAttentionAutoSeen } from "./helpers/attention_seen.js";
 import { installScrollMemory } from "./helpers/scroll_memory.js";
+import { runStorageMaintenance } from "./helpers/storage.js";
 import { generateDashboardConfig } from "./views/dashboard.js";
 import { generateEnergyView } from "./views/energy.js";
 import { generateHomeView } from "./views/home.js";
@@ -77,6 +79,8 @@ for (const [tagName, generateCallback] of STRATEGY_REGISTRATIONS) {
   defineStrategyElement(tagName, generateCallback);
 }
 
+runStorageMaintenance();
+installAttentionAutoSeen();
 installScrollMemory();
 
 window.customStrategies = window.customStrategies || [];

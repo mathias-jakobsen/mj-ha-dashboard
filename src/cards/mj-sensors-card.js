@@ -135,15 +135,22 @@ const CATEGORY_META = {
   },
 };
 
+import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
+import { attachStripOverflowFade } from "./shared/ui_helpers.js";
+
 const FILTER_STORAGE_KEY = "mj_sensors_filter_v1";
 const SORT_STORAGE_KEY = "mj_sensors_sort_v1";
+const VALID_SORT_MODES = new Set(["area", "value"]);
 
 let sharedCardHelpersPromise = null;
 
 function loadSharedCardHelpers() {
   if (!sharedCardHelpersPromise) {
     if (typeof window.loadCardHelpers === "function") {
-      sharedCardHelpersPromise = window.loadCardHelpers().catch(() => null);
+      sharedCardHelpersPromise = window.loadCardHelpers().catch(() => {
+        sharedCardHelpersPromise = null;
+        return null;
+      });
     } else {
       return Promise.resolve(null);
     }
@@ -346,12 +353,16 @@ class MjSensorsCard extends HTMLElement {
     this._hass = null;
     this._cardHelpers = null;
     this._tileCache = new Map();
-    this._activeFilter = this._readStorage(FILTER_STORAGE_KEY, "all");
-    this._sortMode = this._readStorage(SORT_STORAGE_KEY, "area");
+    this._activeFilter = readValidatedStorageString(FILTER_STORAGE_KEY, FILTER_ORDER, "all");
+    this._sortMode = readValidatedStorageString(SORT_STORAGE_KEY, VALID_SORT_MODES, "area");
     this._searchOpen = false;
     this._searchQuery = "";
     this._lastLayoutSignature = "";
     this._hassThrottleTimer = null;
+    this._stripOverflowCleanup = null;
+    this._cachedSiblingsEntitiesRef = null;
+    this._cachedSiblingsDevicesRef = null;
+    this._cachedSiblingsByDeviceId = new Map();
   }
 
   connectedCallback() {
@@ -369,26 +380,19 @@ class MjSensorsCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
     }
-  }
-
-  _readStorage(key, fallback) {
-    try {
-      return window.localStorage.getItem(key) || fallback;
-    } catch {
-      return fallback;
-    }
+    this._tileCache.clear();
   }
 
   _writeStorage(key, value) {
-    try {
-      window.localStorage.setItem(key, value);
-    } catch {
-      // Ignore storage errors.
-    }
+    writeStorageString(key, value);
   }
 
   static getConfigForm() {
@@ -650,6 +654,36 @@ class MjSensorsCard extends HTMLElement {
     return primaryLabel;
   }
 
+  _getDeviceSiblingsIndex(hass) {
+    const entitiesRegistry = hass?.entities || null;
+    const devicesRegistry = hass?.devices || null;
+    if (
+      this._cachedSiblingsEntitiesRef === entitiesRegistry &&
+      this._cachedSiblingsDevicesRef === devicesRegistry
+    ) {
+      return this._cachedSiblingsByDeviceId;
+    }
+    const index = new Map();
+    if (entitiesRegistry) {
+      for (const [sibEntityId, sibEntry] of Object.entries(entitiesRegistry)) {
+        if (!sibEntry || sibEntry.disabled_by != null || !sibEntry.device_id) {
+          continue;
+        }
+        const sibChain = getDeviceChain(hass, sibEntry.device_id);
+        for (const dev of sibChain) {
+          if (!index.has(dev.id)) {
+            index.set(dev.id, []);
+          }
+          index.get(dev.id).push({ entityId: sibEntityId, entry: sibEntry });
+        }
+      }
+    }
+    this._cachedSiblingsEntitiesRef = entitiesRegistry;
+    this._cachedSiblingsDevicesRef = devicesRegistry;
+    this._cachedSiblingsByDeviceId = index;
+    return index;
+  }
+
   _resolveDeviceHeaderAppearance(deviceId, deviceName, orderedSensors) {
     const hass = this._hass;
     const lowerName = String(deviceName || "").toLowerCase();
@@ -658,20 +692,14 @@ class MjSensorsCard extends HTMLElement {
       : null;
     const platformLower = String(firstEntityEntry?.platform || "").toLowerCase();
 
-    // 1. Inspect primary sibling entities belonging to the same device (100% generic across HA integrations).
+    // 1. Inspect primary sibling entities belonging to the same device via O(1) pre-indexed lookup.
     if (deviceId && hass?.entities) {
       const siblingDomains = new Set();
       const siblingBinaryClasses = new Set();
       let fanEntityIcon = "";
 
-      for (const [sibEntityId, sibEntry] of Object.entries(hass.entities)) {
-        if (!sibEntry || sibEntry.disabled_by != null) {
-          continue;
-        }
-        const sibChain = getDeviceChain(hass, sibEntry.device_id);
-        if (!sibChain.some((dev) => dev.id === deviceId)) {
-          continue;
-        }
+      const deviceSiblings = this._getDeviceSiblingsIndex(hass).get(deviceId) || [];
+      for (const { entityId: sibEntityId, entry: sibEntry } of deviceSiblings) {
         const sibDomain = sibEntityId.split(".")[0];
         siblingDomains.add(sibDomain);
         const sibState = hass.states?.[sibEntityId];
@@ -1113,7 +1141,7 @@ class MjSensorsCard extends HTMLElement {
     const availableFilters = FILTER_ORDER.filter(
       (key) => key === "all" || (categoryCounts.get(key) || 0) > 0
     );
-    if (!availableFilters.includes(this._activeFilter)) {
+    if (this._hass?.states && !availableFilters.includes(this._activeFilter)) {
       this._activeFilter = "all";
     }
 
@@ -1563,28 +1591,21 @@ class MjSensorsCard extends HTMLElement {
       this._renderResultsInto(resultsContainer, allRecords, language);
     }
 
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
     const filterStrip = this.shadowRoot.querySelector(".filter-strip");
     if (filterStrip) {
       if (previousScrollLeft > 0) {
         filterStrip.scrollLeft = previousScrollLeft;
       }
-      const syncOverflowFade = () => {
-        const hasMoreLeft = filterStrip.scrollLeft > 4;
-        const hasMoreRight =
-          filterStrip.scrollLeft + filterStrip.clientWidth < filterStrip.scrollWidth - 4;
-        filterStrip.classList.toggle("has-more-left", hasMoreLeft);
-        filterStrip.classList.toggle("has-more-right", hasMoreRight);
-      };
-      filterStrip.addEventListener("scroll", syncOverflowFade, { passive: true });
-      if (typeof ResizeObserver === "function") {
-        new ResizeObserver(syncOverflowFade).observe(filterStrip);
-      }
-      window.requestAnimationFrame(() => {
-        if (previousScrollLeft > 0) {
+      this._stripOverflowCleanup = attachStripOverflowFade(filterStrip);
+      if (previousScrollLeft > 0) {
+        window.requestAnimationFrame(() => {
           filterStrip.scrollLeft = previousScrollLeft;
-        }
-        syncOverflowFade();
-      });
+        });
+      }
     }
 
     this.shadowRoot.querySelectorAll(".filter-chip").forEach((chipEl) => {

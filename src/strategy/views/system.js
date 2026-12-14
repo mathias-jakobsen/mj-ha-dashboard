@@ -176,11 +176,19 @@ export function generateSystemView(options, hass) {
   if (backupLastEntityId || backupManagerEntityId) {
     const lastState = backupLastEntityId ? hass.states[backupLastEntityId]?.state : null;
     const managerState = backupManagerEntityId ? hass.states[backupManagerEntityId]?.state : null;
-    const isHealthyBackup =
-      lastState &&
-      lastState !== "unknown" &&
-      lastState !== "unavailable" &&
-      managerState !== "error";
+    const isHealthyBackup = backupLastEntityId
+      ? Boolean(
+          lastState &&
+            lastState !== "unknown" &&
+            lastState !== "unavailable" &&
+            managerState !== "error"
+        )
+      : Boolean(
+          managerState &&
+            managerState !== "unknown" &&
+            managerState !== "unavailable" &&
+            managerState !== "error"
+        );
 
     let backupSubtitle = isHealthyBackup
       ? t("system.backup_ok", language)
@@ -230,7 +238,7 @@ export function generateSystemView(options, hass) {
   const navbarSection = buildNavbarSection(
     options,
     language,
-    getNavbarFlags(hass, options, vehicles),
+    getNavbarFlags(hass, options, vehicles, vehicleDiscovery.vehicleEntityIdSet),
     2
   );
   if (navbarSection) {
@@ -254,14 +262,9 @@ export function generateSystemView(options, hass) {
 export function generateSystemDetailView(options, hass, detailMode) {
   const language = resolveLanguage(options, hass);
   const vehicleDiscovery = discoverVehicles(hass, options);
-  const { vehicles } = vehicleDiscovery;
+  const { vehicles, vehicleEntityIdSet } = vehicleDiscovery;
   const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
-  const navbarSection = buildNavbarSection(
-    options,
-    language,
-    getNavbarFlags(hass, options, vehicles),
-    3
-  );
+  const navbarFlags = getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet);
   const sections = [];
 
   if (detailMode === "devices") {
@@ -284,8 +287,9 @@ export function generateSystemDetailView(options, hass, detailMode) {
       ],
     });
 
-    if (navbarSection) {
-      sections.push(navbarSection);
+    const devicesNavbar = buildNavbarSection(options, language, navbarFlags, 3);
+    if (devicesNavbar) {
+      sections.push(devicesNavbar);
     }
 
     return {
@@ -316,8 +320,9 @@ export function generateSystemDetailView(options, hass, detailMode) {
       ],
     });
 
-    if (navbarSection) {
-      sections.push(navbarSection);
+    const batteriesNavbar = buildNavbarSection(options, language, navbarFlags, 3);
+    if (batteriesNavbar) {
+      sections.push(batteriesNavbar);
     }
 
     return {
@@ -346,12 +351,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
         },
       ],
     });
-    const updatesNavbar = buildNavbarSection(
-      options,
-      language,
-      getNavbarFlags(hass, options, vehicles),
-      2
-    );
+    const updatesNavbar = buildNavbarSection(options, language, navbarFlags, 2);
     if (updatesNavbar) {
       sections.push(updatesNavbar);
     }
@@ -380,12 +380,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
       },
     ],
   });
-  const unavailableNavbar = buildNavbarSection(
-    options,
-    language,
-    getNavbarFlags(hass, options, vehicles),
-    2
-  );
+  const unavailableNavbar = buildNavbarSection(options, language, navbarFlags, 2);
   if (unavailableNavbar) {
     sections.push(unavailableNavbar);
   }

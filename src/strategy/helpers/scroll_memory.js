@@ -36,7 +36,12 @@ function isBackToParentNavigation(previousPath, nextPath, triggeredByPopstate) {
   if (isDetailSubviewPath(previousPath) && !isDetailSubviewPath(nextPath)) {
     return true;
   }
-  if (/\/(climate|security|calendar|system)$/.test(previousPath) && /\/more$/.test(nextPath)) {
+  if (
+    /\/(lights|climate|media|security|sensors|calendar|weather|automations|system)$/.test(
+      previousPath
+    ) &&
+    /\/more$/.test(nextPath)
+  ) {
     return true;
   }
   return false;
@@ -270,14 +275,22 @@ export function installScrollMemory() {
     }, 100);
   };
 
-  // Capture phase catches scroll events inside Shadow DOM view containers as well as window.
-  window.addEventListener("scroll", handleThrottledScroll, { passive: true, capture: true });
-
-  // Capture current scroll immediately on pointerdown before HA triggers navigation on click.
+  // Capture phase catches scroll events from document/view containers (ignore small inner horizontal strips).
   window.addEventListener(
-    "pointerdown",
-    () => {
-      saveScrollPosition(window.location.pathname);
+    "scroll",
+    (scrollEvent) => {
+      const targetEl = scrollEvent?.target;
+      if (
+        targetEl &&
+        targetEl !== document &&
+        targetEl !== window &&
+        targetEl !== document.documentElement &&
+        targetEl.id !== "view" &&
+        targetEl.tagName !== "HUI-VIEW-CONTAINER"
+      ) {
+        return;
+      }
+      handleThrottledScroll();
     },
     { passive: true, capture: true }
   );

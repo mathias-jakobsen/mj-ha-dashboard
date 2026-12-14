@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "src"
 
 EMOJI_RE = re.compile(
-    "[\U0001F300-\U0001F6FF\U0001F900-\U0001FAFF\u2600-\u27BF]",
+    "[\U0001F300-\U0001F6FF\U0001F900-\U0001FAFF\u2600-\u27BF\u2B50\u2B55\uFE0F]",
     flags=re.UNICODE,
 )
 HACS_DEP_RE = re.compile(
@@ -19,6 +19,30 @@ HACS_DEP_RE = re.compile(
 )
 QUERY_IMPORT_RE = re.compile(r"\.js\?v=\d+")
 IMPORT_RE = re.compile(r'import\s+(?:[\s\S]*?\s+from\s+)?["\'](\.[^"\']+)["\']')
+STRATEGY_VERSION_RE = re.compile(r'STRATEGY_VERSION\s*=\s*["\']([^"\']+)["\']')
+TRANSLATION_KEY_RE = re.compile(r'^\s*"([^"]+)":', re.MULTILINE)
+
+
+def check_en_da_parity(src: str):
+    """Verifies matching en/da keys inside any const TRANSLATIONS = { en: {...}, da: {...} } block."""
+    match = re.search(
+        r"(?:export\s+)?const\s+TRANSLATIONS\s*=\s*\{\s*en:\s*\{([\s\S]*?)\n\s*\},\s*da:\s*\{([\s\S]*?)\n\s*\},?\s*\};",
+        src,
+    )
+    if not match:
+        return None
+    en_keys = set(TRANSLATION_KEY_RE.findall(match.group(1)))
+    da_keys = set(TRANSLATION_KEY_RE.findall(match.group(2)))
+    missing_da = sorted(en_keys - da_keys)
+    missing_en = sorted(da_keys - en_keys)
+    if missing_da or missing_en:
+        parts = []
+        if missing_da:
+            parts.append(f"missing in da: {', '.join(missing_da[:5])}")
+        if missing_en:
+            parts.append(f"missing in en: {', '.join(missing_en[:5])}")
+        return "; ".join(parts)
+    return None
 
 
 def check_js_balance(src: str):
@@ -57,7 +81,13 @@ def check_js_balance(src: str):
             if ch == "/":
                 prev = src[:i].rstrip()
                 prev_ch = prev[-1] if prev else ""
-                if not prev_ch or prev_ch in "(=,:[!&|?{};\n+-*~^%<>":
+                prev_word_match = re.search(r"([a-zA-Z_$][\w$]*)$", prev)
+                prev_word = prev_word_match.group(1) if prev_word_match else ""
+                if (
+                    not prev_ch
+                    or prev_ch in "(=,:[!&|?{};\n+-*~^%<>"
+                    or prev_word in ("return", "case", "throw", "typeof", "void", "delete", "in", "of")
+                ):
                     j = i + 1
                     in_class = False
                     found = False
@@ -142,6 +172,13 @@ def main() -> int:
     pkg_json = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     if not pkg_json.get("version"):
         errors.append("package.json missing version")
+    defaults_js = (SRC_DIR / "strategy" / "config" / "defaults.js").read_text(encoding="utf-8")
+    version_match = STRATEGY_VERSION_RE.search(defaults_js)
+    if not version_match or version_match.group(1) != pkg_json.get("version"):
+        errors.append(
+            f"STRATEGY_VERSION ({version_match.group(1) if version_match else 'missing'}) "
+            f"does not match package.json version ({pkg_json.get('version')})"
+        )
 
     # 2. Validate JS modules
     js_files = sorted(SRC_DIR.rglob("*.js"))
@@ -160,6 +197,9 @@ def main() -> int:
             errors.append(f"{rel}: Third-party HACS reference detected: {HACS_DEP_RE.findall(text)}")
         if QUERY_IMPORT_RE.search(text):
             errors.append(f"{rel}: Legacy ?v= query string found in source")
+        parity_err = check_en_da_parity(text)
+        if parity_err:
+            errors.append(f"{rel}: Translation parity error: {parity_err}")
         for match in IMPORT_RE.finditer(text):
             target = (js_file.parent / match.group(1)).resolve()
             if not target.exists():

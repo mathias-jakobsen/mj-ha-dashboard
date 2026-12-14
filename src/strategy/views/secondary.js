@@ -13,11 +13,13 @@ import {
   buildMediaPlayerCard,
 } from "../builders/cards.js";
 import { buildAreaNavigationHeading, buildSectionHeading } from "../builders/headings.js";
-import { buildNavbarSection } from "../builders/navbar.js";
+import { buildNavbarCard, buildNavbarSection } from "../builders/navbar.js";
 import {
   buildActiveLightsPopup,
+  buildOverlayFooterSection,
   buildSecurityActivityPopup,
   buildSecurityPerimeterPopup,
+  isPopupsEnabled,
 } from "../builders/popups.js";
 import {
   getEntitiesByDomain,
@@ -153,14 +155,14 @@ export function generateLightsView(options, hass) {
         {
           type: "custom:mj-quick-launcher-card",
           layout: "grid",
-          wrap_desktop: true,
-          show_card_surface: false,
+          card_surface: false,
+          excluded_entities: options?.exclusions?.entities || [],
           items: [
             {
               kind: "active_lights",
               entities: houseLightEntities,
               master_entity: masterLightEntity || "",
-              navigation_path: "#active-lights",
+              navigation_path: isPopupsEnabled(options) ? "#active-lights" : "lights",
             },
           ],
           grid_options: { columns: "full" },
@@ -282,18 +284,15 @@ export function generateLightsView(options, hass) {
     houseLightEntities,
     { includeFullViewButton: false }
   );
-  if (activeLightsPopup) {
-    sections.push(activeLightsPopup);
-  }
-
-  const navbarSection = buildNavbarSection(
-    options,
-    language,
-    getNavbarFlags(hass, options, vehicles),
+  const overlayFooterSection = buildOverlayFooterSection(
+    [
+      buildNavbarCard(options, language, getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet)),
+      activeLightsPopup,
+    ],
     3
   );
-  if (navbarSection) {
-    sections.push(navbarSection);
+  if (overlayFooterSection) {
+    sections.push(overlayFooterSection);
   }
 
   return {
@@ -355,7 +354,7 @@ export function generateClimateView(options, hass) {
   const navbarSection = buildNavbarSection(
     options,
     language,
-    getNavbarFlags(hass, options, vehicles),
+    getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
     3
   );
   if (navbarSection) {
@@ -513,7 +512,7 @@ export function generateMediaView(options, hass) {
   const navbarSection = buildNavbarSection(
     options,
     language,
-    getNavbarFlags(hass, options, vehicles),
+    getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
     3
   );
   if (navbarSection) {
@@ -670,13 +669,14 @@ export function generateSecurityView(options, hass) {
   const allCameraDetectionIds = Array.from(cameraAssignedSensorSet);
   const sections = [];
 
-  // 1. Live Security overview status strip (tapping opens native activity popups).
+  // 1. Live Security overview status strip (tapping opens native activity popups when enabled).
+  const usePopups = isPopupsEnabled(options);
   const overviewItems = [];
   if (perimeterSafetyIds.length > 0) {
     overviewItems.push({
       kind: "security_perimeter",
       entities: perimeterSafetyIds,
-      navigation_path: "#security-perimeter",
+      ...(usePopups ? { navigation_path: "#security-perimeter" } : {}),
     });
   }
   const allActivitySensorIds = Array.from(new Set([...indoorPresenceIds, ...allCameraDetectionIds]));
@@ -684,7 +684,7 @@ export function generateSecurityView(options, hass) {
     overviewItems.push({
       kind: "security_presence",
       entities: allActivitySensorIds,
-      navigation_path: "#security-activity",
+      ...(usePopups ? { navigation_path: "#security-activity" } : {}),
     });
   }
 
@@ -733,14 +733,19 @@ export function generateSecurityView(options, hass) {
 
     const sirenButtonId = deviceId ? cameraDeviceToSirenButton.get(deviceId) : null;
     if (sirenButtonId) {
+      const sirenLabel =
+        hass?.states?.[sirenButtonId]?.attributes?.friendly_name || t("security.siren", language);
       headingBadges.push({
         type: "button",
         icon: "mdi:bullhorn-outline",
-        text: hass?.states?.[sirenButtonId]?.attributes?.friendly_name || "Siren",
+        text: sirenLabel,
         tap_action: {
           action: "perform-action",
           perform_action: "button.press",
           target: { entity_id: sirenButtonId },
+          confirmation: {
+            text: t("confirm.siren", language, { name: sirenLabel }),
+          },
         },
       });
     }
@@ -824,7 +829,7 @@ export function generateSecurityView(options, hass) {
   const navbarSection = buildNavbarSection(
     options,
     language,
-    getNavbarFlags(hass, options, vehicles),
+    getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
     2
   );
   if (navbarSection) {
@@ -847,7 +852,7 @@ export function generateSecurityView(options, hass) {
  */
 export function generateCalendarView(options, hass) {
   const language = resolveLanguage(options, hass);
-  const { vehicles } = discoverVehicles(hass, options);
+  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
   const calendarEntities = getEntitiesByDomain(hass, "calendar", options);
   const todoEntities = getEntitiesByDomain(hass, "todo", options);
 
@@ -897,7 +902,7 @@ export function generateCalendarView(options, hass) {
   const navbarSection = buildNavbarSection(
     options,
     language,
-    getNavbarFlags(hass, options, vehicles),
+    getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
     2
   );
   if (navbarSection) {
@@ -946,7 +951,7 @@ export function generateSensorsView(options, hass) {
   const navbarSection = buildNavbarSection(
     options,
     language,
-    getNavbarFlags(hass, options, vehicles),
+    getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
     3
   );
   if (navbarSection) {
@@ -968,7 +973,7 @@ export function generateSensorsView(options, hass) {
  */
 export function generateAutomationsView(options, hass) {
   const language = resolveLanguage(options, hass);
-  const { vehicles } = discoverVehicles(hass, options);
+  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
 
   const sections = [
     {
@@ -988,7 +993,7 @@ export function generateAutomationsView(options, hass) {
   const navbarSection = buildNavbarSection(
     options,
     language,
-    getNavbarFlags(hass, options, vehicles),
+    getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
     3
   );
   if (navbarSection) {

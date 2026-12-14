@@ -36,6 +36,7 @@ const SAFETY_MOTION_DEVICE_CLASSES = new Set([
   "tamper",
   "vibration",
   "sound",
+  "problem",
 ]);
 
 const DOOR_WINDOW_DEVICE_CLASSES = new Set([
@@ -876,6 +877,8 @@ export function getDevicesByArea(hass, areaId, options) {
 export function getAllActiveDevices(hass, options) {
   const excludedDevices = toLookupSet(options?.exclusions?.devices);
   const excludedLabels = toLookupSet(options?.exclusions?.labels);
+  const excludedAreas = toLookupSet(options?.exclusions?.areas);
+  const excludedFloors = toLookupSet(options?.exclusions?.floors);
 
   return Object.values(hass?.devices || {})
     .filter((deviceEntry) => {
@@ -887,6 +890,18 @@ export function getAllActiveDevices(hass, options) {
       }
       if (isDeviceExcluded(hass, deviceEntry.id, excludedDevices)) {
         return false;
+      }
+      if (excludedAreas.size > 0 || excludedFloors.size > 0) {
+        const deviceAreaId = resolveDeviceAreaId(hass, deviceEntry.id);
+        if (deviceAreaId) {
+          if (excludedAreas.has(deviceAreaId)) {
+            return false;
+          }
+          const areaFloorId = hass?.areas?.[deviceAreaId]?.floor_id;
+          if (areaFloorId && excludedFloors.has(areaFloorId)) {
+            return false;
+          }
+        }
       }
       if (excludedLabels.size > 0) {
         const labels = getDeviceInheritedLabels(hass, deviceEntry.id);
@@ -1098,7 +1113,8 @@ export function getSystemMaintenanceCollections(hass, options, vehicleDiscovery 
 
     if (domain === "sensor" && deviceClass === "battery") {
       batteryEntities.push(entityId);
-      const numericBattery = Number(currentState);
+      const trimmedState = String(currentState ?? "").trim();
+      const numericBattery = trimmedState !== "" ? Number(trimmedState) : Number.NaN;
       if (!Number.isNaN(numericBattery) && numericBattery <= lowBatteryThreshold) {
         lowBatteryEntities.push(entityId);
       }

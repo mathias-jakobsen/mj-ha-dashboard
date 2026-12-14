@@ -15,6 +15,13 @@
  */
 
 import {
+  ATTENTION_SEEN_EVENT_NAME,
+  buildWeatherAlertFingerprint,
+  isAttentionSeen,
+  markAttentionSeen,
+  registerActiveAttention,
+} from "../strategy/helpers/attention_seen.js";
+import {
   deletePlayingSnapshot,
   evaluatePausedOrIdlePlayer,
   getPlayingSnapshot,
@@ -37,6 +44,10 @@ import {
   getAlertLevelStyle,
   setWeatherLocationHandoff,
 } from "../strategy/helpers/weather.js";
+import {
+  attachStripOverflowFade,
+  dispatchNativeHassAction,
+} from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   en: {
@@ -126,6 +137,7 @@ const TRANSLATIONS = {
     "toast.preheat_sent": "Preheat sent to {name}",
     "toast.turned_on": "Started: {name}",
     "toast.turned_off": "Stopped: {name}",
+    "confirm.preheat_vehicle": "Start preheating {name}?",
   },
   da: {
     "card.name": "MJ Hurtigstarter",
@@ -214,6 +226,7 @@ const TRANSLATIONS = {
     "toast.preheat_sent": "Forvarmning sendt til {name}",
     "toast.turned_on": "Startet: {name}",
     "toast.turned_off": "Stoppet: {name}",
+    "confirm.preheat_vehicle": "Start forvarmning af {name}?",
   },
 };
 
@@ -267,10 +280,10 @@ const ACCENT_STYLES = {
     fg: "var(--purple-color, #ab47bc)",
   },
   indigo: {
-    iconBg: "rgba(63, 81, 181, 0.18)",
-    activeBg: "rgba(63, 81, 181, 0.16)",
+    iconBg: "rgba(63, 81, 181, 0.16)",
+    activeBg: "rgba(63, 81, 181, 0.14)",
     activeBorder: "rgba(92, 107, 192, 0.42)",
-    fg: "#7986cb",
+    fg: "var(--indigo-color, #3f51b5)",
   },
   teal: {
     iconBg: "rgba(38, 166, 154, 0.18)",
@@ -479,6 +492,8 @@ class MjQuickLauncherCard extends HTMLElement {
     this._hass = null;
     this._lastRenderSignature = "";
     this._holdTimerId = null;
+    this._hassThrottleTimerId = null;
+    this._stripOverflowCleanup = null;
     this._heightAnimTimerId = null;
     this._prevItemKeys = new Set();
     this._connectedAtMs = 0;
@@ -491,11 +506,12 @@ class MjQuickLauncherCard extends HTMLElement {
     this._unavailableExpiryTargetAt = 0;
     this._onAppForeground = () => {
       if (!document.hidden && this.isConnected && this._hass) {
-        const nextSignature = this._computeSignature();
-        if (nextSignature !== this._lastRenderSignature) {
-          this._lastRenderSignature = nextSignature;
-          this._render();
-        }
+        this._evaluateAndRender(false);
+      }
+    };
+    this._onAttentionSeen = () => {
+      if (this.isConnected && this._hass) {
+        this._evaluateAndRender(false);
       }
     };
   }
@@ -505,6 +521,10 @@ class MjQuickLauncherCard extends HTMLElement {
     this._prevItemKeys = new Set();
     window.addEventListener("focus", this._onAppForeground);
     document.addEventListener("visibilitychange", this._onAppForeground);
+    window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
+    if (this._hass && this._config) {
+      this._evaluateAndRender(false);
+    }
   }
 
   disconnectedCallback() {
@@ -512,6 +532,15 @@ class MjQuickLauncherCard extends HTMLElement {
     this._connectedAtMs = 0;
     window.removeEventListener("focus", this._onAppForeground);
     document.removeEventListener("visibilitychange", this._onAppForeground);
+    window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
+    if (this._hassThrottleTimerId !== null) {
+      window.clearTimeout(this._hassThrottleTimerId);
+      this._hassThrottleTimerId = null;
+    }
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
     if (this._holdTimerId !== null) {
       window.clearTimeout(this._holdTimerId);
       this._holdTimerId = null;
@@ -566,11 +595,7 @@ class MjQuickLauncherCard extends HTMLElement {
       if (!this.isConnected || !this._hass) {
         return;
       }
-      const nextSignature = this._computeSignature();
-      if (nextSignature !== this._lastRenderSignature) {
-        this._lastRenderSignature = nextSignature;
-        this._render();
-      }
+      this._evaluateAndRender(false);
     }, delayMs);
   }
 
@@ -601,11 +626,7 @@ class MjQuickLauncherCard extends HTMLElement {
       if (!this.isConnected || !this._hass) {
         return;
       }
-      const nextSignature = this._computeSignature();
-      if (nextSignature !== this._lastRenderSignature) {
-        this._lastRenderSignature = nextSignature;
-        this._render();
-      }
+      this._evaluateAndRender(false);
     }, delayMs);
   }
 
@@ -663,19 +684,37 @@ class MjQuickLauncherCard extends HTMLElement {
       ...(config || {}),
     };
     this._lastRenderSignature = "";
-    this._render();
+    this._evaluateAndRender(true);
   }
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._config) {
+    if (!this._config || !this.isConnected) {
       return;
     }
-    const nextSignature = this._computeSignature();
-    if (nextSignature !== this._lastRenderSignature) {
-      this._lastRenderSignature = nextSignature;
-      this._render();
+    if (!this._lastRenderSignature) {
+      this._evaluateAndRender(true);
+      return;
     }
+    if (this._hassThrottleTimerId !== null) {
+      return;
+    }
+    this._hassThrottleTimerId = window.setTimeout(() => {
+      this._hassThrottleTimerId = null;
+      if (this.isConnected && this._hass) {
+        this._evaluateAndRender(false);
+      }
+    }, 200);
+  }
+
+  _evaluateAndRender(force = false) {
+    const resolvedItems = this._resolveItems();
+    const nextSignature = this._computeSignature(resolvedItems);
+    if (!force && nextSignature === this._lastRenderSignature) {
+      return;
+    }
+    this._lastRenderSignature = nextSignature;
+    this._render(resolvedItems);
   }
 
   getCardSize() {
@@ -732,6 +771,14 @@ class MjQuickLauncherCard extends HTMLElement {
       this._calendarEventsCache &&
       this._calendarEventsCache.stateDigest === stateDigest &&
       nowMs - this._calendarEventsCache.fetchedAtMs < 300000;
+
+    if (this._calendarRefreshTimerId === null) {
+      this._calendarRefreshTimerId = window.setInterval(() => {
+        if (this.isConnected && this._hass && !document.hidden) {
+          this._evaluateAndRender(false);
+        }
+      }, 60000);
+    }
 
     if (isCacheFresh || this._calendarFetchInFlight) {
       return;
@@ -802,8 +849,7 @@ class MjQuickLauncherCard extends HTMLElement {
           events: normalizedEvents,
         };
         if (this.isConnected) {
-          this._lastRenderSignature = "";
-          this._render();
+          this._evaluateAndRender(true);
         }
       })
       .catch(() => {
@@ -817,15 +863,6 @@ class MjQuickLauncherCard extends HTMLElement {
       .finally(() => {
         this._calendarFetchInFlight = false;
       });
-
-    if (this._calendarRefreshTimerId === null) {
-      this._calendarRefreshTimerId = window.setInterval(() => {
-        if (this.isConnected && this._hass) {
-          this._lastRenderSignature = "";
-          this._render();
-        }
-      }, 60000);
-    }
   }
 
   _resolveDynamicItem(rawItem, language, excludedSet) {
@@ -1246,9 +1283,12 @@ class MjQuickLauncherCard extends HTMLElement {
       const detectionIds = (rawItem.detection_entities || []).filter((entityId) =>
         isEntityVisible(hass, entityId, excludedSet)
       );
-      const hasDetection = detectionIds.some(
+      const activeDetectionIds = detectionIds.filter(
         (entityId) => hass.states[entityId]?.state === "on"
       );
+      const hasDetection = activeDetectionIds.length > 0;
+      const detectionFingerprint = hasDetection ? activeDetectionIds.slice().sort().join(",") : "";
+      registerActiveAttention("cameras", detectionFingerprint);
       const resolvedNavPath =
         rawItem.navigation_path !== undefined ? rawItem.navigation_path : "#cameras";
       const resolvedHoldPath =
@@ -1261,6 +1301,8 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: "mdi:cctv",
         color: hasDetection ? "red" : "indigo",
         isActive: hasDetection,
+        attentionKey: hasDetection ? "cameras" : "",
+        attentionFingerprint: detectionFingerprint,
         tapAction: resolvedNavPath
           ? {
               type: "navigate",
@@ -1420,8 +1462,16 @@ class MjQuickLauncherCard extends HTMLElement {
       }
 
       if (attentionMatches.length === 0) {
+        registerActiveAttention("vehicles_attention", "");
         return null;
       }
+
+      const urgentVehicleTokens = attentionMatches
+        .filter((entry) => entry.color === "red" || entry.color === "orange")
+        .map((entry) => `${entry.vehicleSpec.slug}:${entry.color}:${entry.reason}`)
+        .sort();
+      const vehicleAttentionFingerprint = urgentVehicleTokens.join("|");
+      registerActiveAttention("vehicles_attention", vehicleAttentionFingerprint);
 
       const firstMatch = attentionMatches[0];
       const isSingle = attentionMatches.length === 1;
@@ -1437,6 +1487,8 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: firstMatch.vehicleSpec.icon || "mdi:car-electric",
         color: firstMatch.color,
         isActive: true,
+        attentionKey: vehicleAttentionFingerprint ? "vehicles_attention" : "",
+        attentionFingerprint: vehicleAttentionFingerprint,
         tapAction: {
           type: "navigate",
           navigationPath: isSingle ? `vehicle_${firstMatch.vehicleSpec.slug}` : "vehicles",
@@ -1552,11 +1604,15 @@ class MjQuickLauncherCard extends HTMLElement {
       let tapAction;
       if (eligibleVehicles.length === 1) {
         const onlyVehicle = eligibleVehicles[0];
+        const confirmText = translate("confirm.preheat_vehicle", language, {
+          name: onlyVehicle.name,
+        });
         if (onlyVehicle.preheat_button && hass.states[onlyVehicle.preheat_button]) {
           tapAction = {
             type: "service",
             performAction: "button.press",
             target: { entity_id: onlyVehicle.preheat_button },
+            confirmationText: confirmText,
             toastMessage: translate("toast.preheat_sent", language, { name: onlyVehicle.name }),
           };
         } else {
@@ -1564,6 +1620,7 @@ class MjQuickLauncherCard extends HTMLElement {
             type: "service",
             performAction: "climate.turn_on",
             target: { entity_id: onlyVehicle.climate },
+            confirmationText: confirmText,
             toastMessage: translate("toast.preheat_sent", language, { name: onlyVehicle.name }),
           };
         }
@@ -1909,7 +1966,18 @@ class MjQuickLauncherCard extends HTMLElement {
       }
 
       if (!worstIssue) {
+        registerActiveAttention("indoor_air", "");
         return null;
+      }
+
+      const isUrgentIndoorAir = worstIssue.color === "red" || worstIssue.color === "orange";
+      const indoorAirFingerprint = isUrgentIndoorAir
+        ? `${worstIssue.sensorId}:${worstIssue.color}`
+        : "";
+      const indoorAirKey = worstIssue.areaId ? `indoor_air:${worstIssue.areaId}` : "indoor_air";
+      registerActiveAttention("indoor_air", indoorAirFingerprint);
+      if (worstIssue.areaId) {
+        registerActiveAttention(indoorAirKey, indoorAirFingerprint);
       }
 
       // If the affected room has an inactive air purifier/fan, long-press starts it directly.
@@ -1928,6 +1996,8 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: worstIssue.icon,
         color: worstIssue.color,
         isActive: true,
+        attentionKey: isUrgentIndoorAir ? indoorAirKey : "",
+        attentionFingerprint: indoorAirFingerprint,
         tapAction: worstIssue.areaId
           ? { type: "navigate", navigationPath: `room_${worstIssue.areaId}` }
           : { type: "more-info", entityId: worstIssue.sensorId },
@@ -2137,8 +2207,16 @@ class MjQuickLauncherCard extends HTMLElement {
         (hasBackupError ? 1 : 0);
 
       if (activeCategories === 0) {
+        registerActiveAttention("system_attention", "");
         return null;
       }
+
+      const hasUrgentSystemIssue =
+        lowBatteryCount > 0 || hasBackupError || unavailableCount > 0;
+      const systemAttentionFingerprint = hasUrgentSystemIssue
+        ? `bat:${lowBatteryCount}|unavail:${unavailableCount}|bak:${hasBackupError ? 1 : 0}`
+        : "";
+      registerActiveAttention("system_attention", systemAttentionFingerprint);
 
       if (activeCategories === 1) {
         if (lowBatteryCount > 0) {
@@ -2154,6 +2232,8 @@ class MjQuickLauncherCard extends HTMLElement {
             icon: "mdi:battery-alert",
             color: "red",
             isActive: true,
+            attentionKey: "system_attention",
+            attentionFingerprint: systemAttentionFingerprint,
             tapAction: { type: "navigate", navigationPath: "system_batteries" },
             holdAction: { type: "navigate", navigationPath: "system" },
           };
@@ -2176,6 +2256,8 @@ class MjQuickLauncherCard extends HTMLElement {
             icon: "mdi:cloud-off-outline",
             color: "orange",
             isActive: true,
+            attentionKey: "system_attention",
+            attentionFingerprint: systemAttentionFingerprint,
             tapAction: { type: "navigate", navigationPath: "system_unavailable" },
             holdAction: { type: "navigate", navigationPath: "system" },
           };
@@ -2186,6 +2268,8 @@ class MjQuickLauncherCard extends HTMLElement {
           icon: "mdi:cloud-alert-outline",
           color: "red",
           isActive: true,
+          attentionKey: "system_attention",
+          attentionFingerprint: systemAttentionFingerprint,
           tapAction: { type: "navigate", navigationPath: "/config/backup" },
         };
       }
@@ -2199,6 +2283,8 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: "mdi:alert-circle-outline",
         color: lowBatteryCount > 0 || hasBackupError ? "red" : "orange",
         isActive: true,
+        attentionKey: hasUrgentSystemIssue ? "system_attention" : "",
+        attentionFingerprint: systemAttentionFingerprint,
         tapAction: { type: "navigate", navigationPath: "system" },
       };
     }
@@ -2209,8 +2295,11 @@ class MjQuickLauncherCard extends HTMLElement {
       );
       const activeAlerts = alertIds.filter((entityId) => hass.states[entityId]?.state === "on");
       if (activeAlerts.length === 0) {
+        registerActiveAttention("alerts", "");
         return null;
       }
+      const alertsFingerprint = activeAlerts.slice().sort().join(",");
+      registerActiveAttention("alerts", alertsFingerprint);
       const singleAlert = activeAlerts.length === 1 ? activeAlerts[0] : null;
       let alertName = translate("live.alert", language);
       let alertSubtitle = translate("live.alerts_count", language, { count: activeAlerts.length });
@@ -2233,6 +2322,8 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: "mdi:alert-circle",
         color: "red",
         isActive: true,
+        attentionKey: "alerts",
+        attentionFingerprint: alertsFingerprint,
         tapAction: singleAlert
           ? { type: "more-info", entityId: singleAlert }
           : { type: "navigate", navigationPath: rawItem.navigation_path || "security" },
@@ -2249,8 +2340,12 @@ class MjQuickLauncherCard extends HTMLElement {
         vehicle_label: rawItem.vehicle_label || "vehicle",
       });
       if (alertSummary.warnings.length === 0) {
+        registerActiveAttention("weather_alerts", "");
         return null;
       }
+
+      const weatherFingerprint = buildWeatherAlertFingerprint(alertSummary);
+      registerActiveAttention("weather_alerts", weatherFingerprint);
 
       const topWarning = alertSummary.warnings[0];
       const levelStyle = getAlertLevelStyle(alertSummary.highestLevel);
@@ -2275,6 +2370,8 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: getAlertIcon(topWarning.type, alertSummary.highestLevel),
         color: levelStyle.launcherColor,
         isActive: true,
+        attentionKey: "weather_alerts",
+        attentionFingerprint: weatherFingerprint,
         tapAction: {
           type: "navigate_weather",
           navigationPath: rawItem.navigation_path || "#weather",
@@ -2403,16 +2500,45 @@ class MjQuickLauncherCard extends HTMLElement {
     }, 0);
     this._syncMediaPausedExpiryTimer(soonestPausedExpiry);
 
+    for (const item of resolvedItems) {
+      if (item.attentionKey && item.attentionFingerprint) {
+        item.hasUnseenAttention = !isAttentionSeen(item.attentionKey, item.attentionFingerprint);
+      } else {
+        item.hasUnseenAttention = false;
+      }
+    }
+
     return resolvedItems;
   }
 
-  _computeSignature() {
+  _serializeActionDigest(actionSpec) {
+    if (!actionSpec) {
+      return "";
+    }
+    const targetIds = actionSpec.target?.entity_id
+      ? Array.isArray(actionSpec.target.entity_id)
+        ? actionSpec.target.entity_id.join(",")
+        : String(actionSpec.target.entity_id)
+      : "";
+    const entityIds = Array.isArray(actionSpec.entityIds) ? actionSpec.entityIds.join(",") : "";
+    return [
+      actionSpec.type || "",
+      actionSpec.navigationPath || "",
+      actionSpec.weatherEntityId || "",
+      actionSpec.entityId || "",
+      actionSpec.performAction || "",
+      targetIds,
+      entityIds,
+    ].join("~");
+  }
+
+  _computeSignature(items = null) {
     const language = resolveLanguage(this._config, this._hass);
-    const items = this._resolveItems();
-    const stateDigest = items
+    const resolvedItems = Array.isArray(items) ? items : this._resolveItems();
+    const stateDigest = resolvedItems
       .map(
         (item) =>
-          `${item.index}:${item.name}:${item.subtitle || ""}:${item.color}:${item.icon}:${item.isActive ? 1 : 0}`
+          `${item.index}:${item.name}:${item.subtitle || ""}:${item.color}:${item.icon}:${item.isActive ? 1 : 0}:${item.hasUnseenAttention ? 1 : 0}:${this._serializeActionDigest(item.tapAction)}:${this._serializeActionDigest(item.holdAction)}`
       )
       .join("|");
     return `${language}#${this._config.layout}#${this._config.card_surface ? 1 : 0}#${stateDigest}`;
@@ -2476,6 +2602,16 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     if (actionSpec.type === "service" && actionSpec.performAction) {
+      if (actionSpec.confirmationText) {
+        dispatchNativeHassAction(this, {
+          action: "perform-action",
+          perform_action: actionSpec.performAction,
+          ...(actionSpec.target ? { target: actionSpec.target } : {}),
+          ...(actionSpec.data ? { data: actionSpec.data } : {}),
+          confirmation: { text: actionSpec.confirmationText },
+        });
+        return;
+      }
       const [serviceDomain, serviceName] = String(actionSpec.performAction).split(".");
       if (serviceDomain && serviceName) {
         this._hass.callService(serviceDomain, serviceName, {
@@ -2519,7 +2655,6 @@ class MjQuickLauncherCard extends HTMLElement {
         return;
       }
 
-      let holdTimerId = null;
       let holdTriggered = false;
       let startX = 0;
       let startY = 0;
@@ -2542,6 +2677,9 @@ class MjQuickLauncherCard extends HTMLElement {
         this._holdTimerId = window.setTimeout(() => {
           this._holdTimerId = null;
           holdTriggered = true;
+          if (targetItem.attentionKey && targetItem.attentionFingerprint) {
+            markAttentionSeen(targetItem.attentionKey, targetItem.attentionFingerprint);
+          }
           this._runAction(targetItem.holdAction, "medium");
         }, 520);
       });
@@ -2574,19 +2712,31 @@ class MjQuickLauncherCard extends HTMLElement {
           holdTriggered = false;
           return;
         }
+        if (targetItem.attentionKey && targetItem.attentionFingerprint) {
+          markAttentionSeen(targetItem.attentionKey, targetItem.attentionFingerprint);
+        }
         this._runAction(targetItem.tapAction, "light");
       });
     });
   }
 
-  _render() {
+  _render(precomputedItems = null) {
     if (!this.shadowRoot) {
       return;
     }
 
+    if (this._holdTimerId !== null) {
+      window.clearTimeout(this._holdTimerId);
+      this._holdTimerId = null;
+    }
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
+
     const prevHeight = this.isConnected ? this.getBoundingClientRect().height : 0;
     const prevKeys = this._prevItemKeys;
-    const items = this._resolveItems();
+    const items = Array.isArray(precomputedItems) ? precomputedItems : this._resolveItems();
     const isGridLayout = this._config.layout === "grid";
     const useCardSurface = this._config.card_surface === true;
 
@@ -2618,6 +2768,10 @@ class MjQuickLauncherCard extends HTMLElement {
         const isEntering =
           isPostOpenSettled && prevKeys.size > 0 && item.itemKey && !prevKeys.has(item.itemKey);
         const enterClass = isEntering ? "tile-enter" : "";
+        const attentionClass = item.hasUnseenAttention ? "tile-attention" : "";
+        const attentionRingStyle = item.hasUnseenAttention
+          ? `--mj-attention-ring: ${accent.activeBorder};`
+          : "";
 
         if (isGridLayout) {
           const iconBadgeStyle = `background: ${accent.iconBg}; color: ${accent.fg};`;
@@ -2627,9 +2781,9 @@ class MjQuickLauncherCard extends HTMLElement {
           return `
             <button
               type="button"
-              class="launcher-tile ${item.isActive ? "active" : ""} ${enterClass}"
+              class="launcher-tile ${item.isActive ? "active" : ""} ${enterClass} ${attentionClass}"
               data-item-index="${item.index}"
-              style="${activeStyle}"
+              style="${activeStyle}${attentionRingStyle}"
               aria-pressed="${item.isActive ? "true" : "false"}"
             >
               <span class="tile-icon-badge" style="${iconBadgeStyle}">
@@ -2749,10 +2903,12 @@ class MjQuickLauncherCard extends HTMLElement {
           transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
-        .launcher-pill:hover,
+        .launcher-pill:hover {
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 92%, var(--primary-text-color) 8%);
+        }
         .launcher-pill:focus-visible {
-          filter: brightness(1.08);
-          outline: none;
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
         }
         .launcher-pill:active {
           transform: scale(0.96);
@@ -2794,16 +2950,18 @@ class MjQuickLauncherCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           min-width: 0;
         }
-        .launcher-tile:hover,
+        .launcher-tile:hover {
+          filter: brightness(1.04);
+        }
         .launcher-tile:focus-visible {
-          filter: brightness(1.07);
-          outline: none;
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
         }
         .launcher-tile:active {
           transform: scale(0.97);
         }
         .tile-enter {
-          animation: mjLauncherTileEnter 220ms cubic-bezier(0.2, 0, 0, 1) both;
+          animation: mjLauncherTileEnter 220ms cubic-bezier(0.2, 0, 0, 1) backwards;
         }
         @keyframes mjLauncherTileEnter {
           from {
@@ -2813,6 +2971,38 @@ class MjQuickLauncherCard extends HTMLElement {
           to {
             opacity: 1;
             transform: scale(1);
+          }
+        }
+        .tile-attention .tile-icon-badge {
+          position: relative;
+        }
+        .tile-attention .tile-icon-badge::after {
+          content: "";
+          position: absolute;
+          inset: -2px;
+          border-radius: 50%;
+          border: 2px solid var(--mj-attention-ring, rgba(255, 152, 0, 0.55));
+          pointer-events: none;
+          animation: mjAttentionPulse 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+        @keyframes mjAttentionPulse {
+          0%, 100% {
+            opacity: 0.15;
+            transform: scale(1);
+          }
+          45% {
+            opacity: 0.78;
+            transform: scale(1.16);
+          }
+          75% {
+            opacity: 0;
+            transform: scale(1.24);
+          }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .tile-attention .tile-icon-badge::after,
+          .tile-enter {
+            animation: none;
           }
         }
         .tile-icon-badge {
@@ -2857,18 +3047,7 @@ class MjQuickLauncherCard extends HTMLElement {
 
     const pillStrip = this.shadowRoot.querySelector(".pill-strip");
     if (pillStrip) {
-      const syncOverflowFade = () => {
-        const hasMoreLeft = pillStrip.scrollLeft > 4;
-        const hasMoreRight =
-          pillStrip.scrollLeft + pillStrip.clientWidth < pillStrip.scrollWidth - 4;
-        pillStrip.classList.toggle("has-more-left", hasMoreLeft);
-        pillStrip.classList.toggle("has-more-right", hasMoreRight);
-      };
-      pillStrip.addEventListener("scroll", syncOverflowFade, { passive: true });
-      if (typeof ResizeObserver === "function") {
-        new ResizeObserver(syncOverflowFade).observe(pillStrip);
-      }
-      window.requestAnimationFrame(syncOverflowFade);
+      this._stripOverflowCleanup = attachStripOverflowFade(pillStrip);
     }
 
     this._bindInteractionHandlers(items);

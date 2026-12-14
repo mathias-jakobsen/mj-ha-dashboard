@@ -122,6 +122,11 @@ export const TRANSLATIONS = {
     "security.all_secured": "All doors, locks & safety sensors are clear",
     "security.all_quiet": "No active motion or presence right now",
     "security.no_devices": "No security devices found",
+    "security.siren": "Siren",
+    "confirm.siren": "Trigger {name}?",
+    "confirm.open_all_blinds": "Open all blinds?",
+    "confirm.close_all_blinds": "Close all blinds?",
+    "confirm.preheat_vehicle": "Start preheating {name}?",
     "calendar.schedule": "Schedule",
     "calendar.todo_lists": "To-do lists",
     "calendar.no_calendars": "No calendars or to-do lists found",
@@ -288,6 +293,11 @@ export const TRANSLATIONS = {
     "security.all_secured": "Alle døre, låse og sikkerhedssensorer er sikrede",
     "security.all_quiet": "Ingen aktiv bevægelse eller tilstedeværelse lige nu",
     "security.no_devices": "Ingen sikkerhedsenheder fundet",
+    "security.siren": "Sirene",
+    "confirm.siren": "Udløs {name}?",
+    "confirm.open_all_blinds": "Åbn alle gardiner?",
+    "confirm.close_all_blinds": "Luk alle gardiner?",
+    "confirm.preheat_vehicle": "Start forvarmning af {name}?",
     "calendar.schedule": "Kalender",
     "calendar.todo_lists": "Opgavelister",
     "calendar.no_calendars": "Ingen kalendere eller opgavelister fundet",
@@ -375,7 +385,7 @@ export function t(translationKey, language = "en", parameters = {}) {
   for (const [parameterKey, parameterValue] of Object.entries(parameters)) {
     resolvedText = resolvedText.replace(
       new RegExp(`\\{${parameterKey}\\}`, "g"),
-      String(parameterValue)
+      () => String(parameterValue)
     );
   }
 

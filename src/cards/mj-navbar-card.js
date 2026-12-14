@@ -1367,13 +1367,14 @@ const NavbarPortalManager = {
         this.colorSchemeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
         this.colorSchemeMediaQuery?.addEventListener?.("change", onThemeEnvironmentChange);
       }
-      if (typeof MutationObserver === "function" && document.documentElement) {
-        this.themeMutationObserver = new MutationObserver(onThemeEnvironmentChange);
-        this.themeMutationObserver.observe(document.documentElement, {
-          attributes: true,
-          attributeFilter: ["style", "class"],
-        });
-      }
+      this._onThemeEnvironmentChange = onThemeEnvironmentChange;
+    }
+    if (!this.themeMutationObserver && typeof MutationObserver === "function" && document.documentElement) {
+      this.themeMutationObserver = new MutationObserver(this._onThemeEnvironmentChange || (() => {}));
+      this.themeMutationObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["style", "class"],
+      });
     }
     this.observePanel();
   },
@@ -1451,6 +1452,15 @@ const NavbarPortalManager = {
           this.wasGroupDrawerOpen = false;
           this.clearExitLayer();
           this.clearMediaTimers();
+          if (this.resizeObserver) {
+            this.resizeObserver.disconnect();
+            this.resizeObserver = null;
+            this.observedPanel = null;
+          }
+          if (this.themeMutationObserver) {
+            this.themeMutationObserver.disconnect();
+            this.themeMutationObserver = null;
+          }
         }
       }, 140);
     } else {
@@ -1498,6 +1508,14 @@ const NavbarPortalManager = {
       this.activeSwipeCleanup = null;
       cleanup();
       this.isSwipingMedia = false;
+    }
+    if (force && typeof this.activeVolumeCleanup === "function") {
+      const volCleanup = this.activeVolumeCleanup;
+      this.activeVolumeCleanup = null;
+      volCleanup();
+      this.isDraggingVolume = false;
+    } else if (force) {
+      this.isDraggingVolume = false;
     }
     this.pendingDeferredRender = false;
 
@@ -1650,7 +1668,6 @@ const NavbarPortalManager = {
           this.groupOpen ? 1 : 0,
           groupPeerSig,
           pendingGroupSig,
-          roundedProgress,
         ].join("|")
       : "";
 
@@ -2319,7 +2336,7 @@ const NavbarPortalManager = {
           height: 16px;
           border-radius: 50%;
           border: 2px solid rgba(76, 175, 80, 0.28);
-          border-top-color: #66bb6a;
+          border-top-color: var(--success-color, var(--green-color, #4caf50));
           box-sizing: border-box;
           animation: mjSpin 750ms linear infinite;
         }
@@ -2328,7 +2345,7 @@ const NavbarPortalManager = {
           height: 13px;
           border-radius: 50%;
           border: 2px solid rgba(76, 175, 80, 0.28);
-          border-top-color: #66bb6a;
+          border-top-color: var(--success-color, var(--green-color, #4caf50));
           box-sizing: border-box;
           animation: mjSpin 720ms linear infinite;
         }
@@ -2534,7 +2551,7 @@ const NavbarPortalManager = {
         .media-switcher {
           border: 1px solid rgba(76, 175, 80, 0.34);
           background: rgba(76, 175, 80, 0.16);
-          color: #66bb6a;
+          color: var(--success-color, var(--green-color, #4caf50));
           font-family: inherit;
           font-size: 11px;
           font-weight: 700;
@@ -2585,12 +2602,12 @@ const NavbarPortalManager = {
           width: 44px;
           height: 44px;
           background: rgba(76, 175, 80, 0.22);
-          color: #66bb6a;
+          color: var(--success-color, var(--green-color, #4caf50));
           --mdc-icon-size: 24px;
         }
         .media-btn-active {
           background: rgba(76, 175, 80, 0.24);
-          color: #66bb6a;
+          color: var(--success-color, var(--green-color, #4caf50));
         }
         .media-btn-muted {
           background: rgba(244, 67, 54, 0.2);
@@ -2637,7 +2654,7 @@ const NavbarPortalManager = {
             color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, transparent);
           -webkit-backdrop-filter: blur(18px);
           backdrop-filter: blur(18px);
-          color: #66bb6a;
+          color: var(--success-color, var(--green-color, #4caf50));
           box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
           display: inline-flex;
           align-items: center;
@@ -2724,7 +2741,7 @@ const NavbarPortalManager = {
           --mdc-icon-size: 18px;
         }
         .group-drawer-title ha-icon {
-          color: #66bb6a;
+          color: var(--success-color, var(--green-color, #4caf50));
         }
         .group-count-pill {
           font-size: 10.5px;
@@ -2732,7 +2749,7 @@ const NavbarPortalManager = {
           padding: 2px 7px;
           border-radius: 999px;
           background: rgba(76, 175, 80, 0.16);
-          color: #66bb6a;
+          color: var(--success-color, var(--green-color, #4caf50));
         }
         .group-peer-list {
           display: flex;
@@ -2812,7 +2829,7 @@ const NavbarPortalManager = {
           padding: 2px 6px;
           border-radius: 999px;
           background: rgba(76, 175, 80, 0.2);
-          color: #66bb6a;
+          color: var(--success-color, var(--green-color, #4caf50));
           flex-shrink: 0;
         }
         .group-peer-vol {
@@ -3267,6 +3284,15 @@ const NavbarPortalManager = {
             const engageVolumeDrag = (pointerId, clientX) => {
               isDragEngaged = true;
               this.isDraggingVolume = true;
+              this.activeVolumeCleanup = () => {
+                if (volRafId !== null) {
+                  window.cancelAnimationFrame(volRafId);
+                  volRafId = null;
+                }
+                activeVolPointerId = null;
+                isDragEngaged = false;
+                this.isDraggingVolume = false;
+              };
               volumePillEl.classList.add("is-dragging-volume");
               try {
                 volumePillEl.setPointerCapture(pointerId);
@@ -3840,6 +3866,9 @@ const NavbarPortalManager = {
           });
 
           mediaPillEl?.addEventListener("keydown", (keyEvent) => {
+            if (keyEvent.target?.closest?.("button")) {
+              return;
+            }
             if (keyEvent.key === "Enter" || keyEvent.key === " ") {
               keyEvent.preventDefault();
               triggerHaptic("selection");

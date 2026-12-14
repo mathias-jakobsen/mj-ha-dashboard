@@ -10,6 +10,8 @@
  * - Native getConfigForm(), getStubConfig(), getGridOptions(), and en / da i18n.
  */
 
+import { readStorageJson, writeStorageJson } from "../strategy/helpers/storage.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Scene card",
@@ -35,8 +37,11 @@ const TRANSLATIONS = {
   },
 };
 
+const PALETTE_STORAGE_KEY = "mj_scene_palettes_v2";
+const PALETTE_MAX_STORED_SCENES = 100;
 const PALETTE_MEMORY_CACHE = new Map();
 const PALETTE_IN_FLIGHT = new Map();
+let cachedStoredPalettes = null;
 const DEFAULT_FALLBACK_PALETTE = [
   [156, 39, 176],
   [92, 107, 192],
@@ -200,32 +205,47 @@ function buildAmbientBackground(palette) {
   ].join(", ");
 }
 
-function readCachedPalette(cacheKey) {
-  if (PALETTE_MEMORY_CACHE.has(cacheKey)) {
-    return PALETTE_MEMORY_CACHE.get(cacheKey);
+function loadStoredPaletteMap() {
+  if (cachedStoredPalettes !== null) {
+    return cachedStoredPalettes;
   }
-  try {
-    const raw = window.localStorage.getItem(`mj_scene_palette_v1:${cacheKey}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.colors)) {
-        PALETTE_MEMORY_CACHE.set(cacheKey, parsed);
-        return parsed;
-      }
-    }
-  } catch {
-    // Ignore storage quota or privacy-mode errors.
+  const raw = readStorageJson(PALETTE_STORAGE_KEY, {});
+  cachedStoredPalettes = raw && typeof raw === "object" ? { ...raw } : {};
+  return cachedStoredPalettes;
+}
+
+function readCachedPalette(sceneId) {
+  if (PALETTE_MEMORY_CACHE.has(sceneId)) {
+    return PALETTE_MEMORY_CACHE.get(sceneId);
+  }
+  const storedMap = loadStoredPaletteMap();
+  const entry = storedMap[sceneId];
+  if (entry && Array.isArray(entry.colors)) {
+    PALETTE_MEMORY_CACHE.set(sceneId, entry);
+    return entry;
   }
   return null;
 }
 
-function writeCachedPalette(cacheKey, payload) {
-  PALETTE_MEMORY_CACHE.set(cacheKey, payload);
-  try {
-    window.localStorage.setItem(`mj_scene_palette_v1:${cacheKey}`, JSON.stringify(payload));
-  } catch {
-    // Ignore storage errors.
+function writeCachedPalette(sceneId, payload) {
+  const stampedPayload = {
+    colors: payload.colors,
+    onCount: payload.onCount,
+    savedAt: Date.now(),
+  };
+  PALETTE_MEMORY_CACHE.set(sceneId, stampedPayload);
+  const storedMap = loadStoredPaletteMap();
+  storedMap[sceneId] = stampedPayload;
+  const keys = Object.keys(storedMap);
+  if (keys.length > PALETTE_MAX_STORED_SCENES) {
+    const sortedKeys = keys.sort(
+      (keyA, keyB) => (storedMap[keyB]?.savedAt || 0) - (storedMap[keyA]?.savedAt || 0)
+    );
+    for (const staleKey of sortedKeys.slice(PALETTE_MAX_STORED_SCENES)) {
+      delete storedMap[staleKey];
+    }
   }
+  writeStorageJson(PALETTE_STORAGE_KEY, storedMap);
 }
 
 class MjSceneCard extends HTMLElement {
@@ -240,6 +260,7 @@ class MjSceneCard extends HTMLElement {
     this._flashTimer = null;
     this._holdTimerId = null;
     this._lastRenderSignature = "";
+    this._loadedSceneId = "";
   }
 
   disconnectedCallback() {
@@ -293,6 +314,7 @@ class MjSceneCard extends HTMLElement {
     };
     this._palette = null;
     this._onLightsCount = null;
+    this._loadedSceneId = "";
     this._lastRenderSignature = "";
     this._render();
   }
@@ -302,7 +324,11 @@ class MjSceneCard extends HTMLElement {
     if (!this._config?.entity) {
       return;
     }
-    this._ensurePaletteLoaded();
+    const stateObj = hass?.states?.[this._config.entity];
+    const sceneId = stateObj?.attributes?.id || "";
+    if (sceneId && sceneId !== this._loadedSceneId) {
+      this._ensurePaletteLoaded();
+    }
     const nextSignature = this._computeSignature();
     if (nextSignature !== this._lastRenderSignature) {
       this._lastRenderSignature = nextSignature;
@@ -339,10 +365,10 @@ class MjSceneCard extends HTMLElement {
       return;
     }
 
-    const versionStamp = stateObj.last_updated || stateObj.state || "0";
-    const cacheKey = `${sceneId}:${versionStamp}`;
+    const cacheKey = String(sceneId);
     const cached = readCachedPalette(cacheKey);
     if (cached) {
+      this._loadedSceneId = cacheKey;
       if (this._palette !== cached.colors || this._onLightsCount !== cached.onCount) {
         this._palette = cached.colors;
         this._onLightsCount = cached.onCount;
@@ -354,7 +380,8 @@ class MjSceneCard extends HTMLElement {
 
     if (PALETTE_IN_FLIGHT.has(cacheKey)) {
       const sharedResult = await PALETTE_IN_FLIGHT.get(cacheKey);
-      if (sharedResult) {
+      if (sharedResult && this.isConnected && this._config.entity === entityId) {
+        this._loadedSceneId = cacheKey;
         this._palette = sharedResult.colors;
         this._onLightsCount = sharedResult.onCount;
         this._lastRenderSignature = "";
@@ -405,7 +432,8 @@ class MjSceneCard extends HTMLElement {
 
     PALETTE_IN_FLIGHT.set(cacheKey, fetchPromise);
     const resolved = await fetchPromise;
-    if (resolved) {
+    if (resolved && this.isConnected && this._config.entity === entityId) {
+      this._loadedSceneId = cacheKey;
       this._palette = resolved.colors;
       this._onLightsCount = resolved.onCount;
       this._lastRenderSignature = "";
@@ -506,6 +534,10 @@ class MjSceneCard extends HTMLElement {
     if (!this.shadowRoot) {
       return;
     }
+    if (this._holdTimerId !== null) {
+      window.clearTimeout(this._holdTimerId);
+      this._holdTimerId = null;
+    }
 
     const language = resolveLanguage(this._config, this._hass);
     const stateObj = this._hass?.states?.[this._config.entity] || null;
@@ -559,7 +591,11 @@ class MjSceneCard extends HTMLElement {
           transition: transform 110ms ease, border-color 180ms ease, filter 140ms ease;
         }
         ha-card:hover {
-          filter: brightness(1.06);
+          filter: brightness(1.04);
+        }
+        ha-card:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
         }
         ha-card:active {
           transform: scale(0.97);
@@ -643,7 +679,6 @@ class MjSceneCard extends HTMLElement {
       return;
     }
 
-    let holdTimerId = null;
     let holdFired = false;
     let startX = 0;
     let startY = 0;
@@ -671,7 +706,7 @@ class MjSceneCard extends HTMLElement {
     });
 
     surfaceEl.addEventListener("pointermove", (event) => {
-      if (holdTimerId !== null) {
+      if (this._holdTimerId !== null) {
         if (Math.abs(event.clientX - startX) > 10 || Math.abs(event.clientY - startY) > 10) {
           cancelHold();
         }
@@ -682,6 +717,13 @@ class MjSceneCard extends HTMLElement {
     surfaceEl.addEventListener("pointercancel", cancelHold);
     surfaceEl.addEventListener("pointerleave", cancelHold);
     surfaceEl.addEventListener("contextmenu", (event) => event.preventDefault());
+
+    surfaceEl.addEventListener("keydown", (keyEvent) => {
+      if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+        keyEvent.preventDefault();
+        this._activateScene();
+      }
+    });
 
     surfaceEl.addEventListener("click", (event) => {
       if (holdFired) {

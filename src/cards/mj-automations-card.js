@@ -7,6 +7,11 @@
  * - 1-tap toggle with native HA toast feedback and 1-tap more-info / traces.
  */
 
+import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
+import { attachStripOverflowFade } from "./shared/ui_helpers.js";
+
+const VALID_AUTOMATION_FILTERS = new Set(["by_area", "recent", "enabled", "disabled"]);
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Automations card",
@@ -97,7 +102,7 @@ function translate(translationKey, language = "en", parameters = {}) {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   let resolved = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
   for (const [paramKey, paramValue] of Object.entries(parameters)) {
-    resolved = resolved.replace(new RegExp(`\\{${paramKey}\\}`, "g"), String(paramValue));
+    resolved = resolved.replaceAll(`{${paramKey}}`, String(paramValue));
   }
   return resolved;
 }
@@ -157,18 +162,23 @@ class MjAutomationsCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._config = {};
     this._hass = null;
-    this._activeFilter = this._readStorage(FILTER_STORAGE_KEY, "by_area");
+    this._activeFilter = readValidatedStorageString(
+      FILTER_STORAGE_KEY,
+      VALID_AUTOMATION_FILTERS,
+      "by_area"
+    );
     this._searchOpen = false;
     this._searchQuery = "";
     this._lastRenderSignature = "";
     this._hassThrottleTimer = null;
     this._clockTimer = null;
+    this._stripOverflowCleanup = null;
   }
 
   connectedCallback() {
     if (this._clockTimer === null) {
       this._clockTimer = window.setInterval(() => {
-        if (this._hass && this.isConnected) {
+        if (this._hass && this.isConnected && !document.hidden) {
           this._renderResultsOnly();
         }
       }, 30000);
@@ -176,6 +186,10 @@ class MjAutomationsCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
@@ -186,20 +200,8 @@ class MjAutomationsCard extends HTMLElement {
     }
   }
 
-  _readStorage(key, fallback) {
-    try {
-      return window.localStorage.getItem(key) || fallback;
-    } catch {
-      return fallback;
-    }
-  }
-
   _writeStorage(key, value) {
-    try {
-      window.localStorage.setItem(key, value);
-    } catch {
-      // Ignore storage errors.
-    }
+    writeStorageString(key, value);
   }
 
   static getConfigForm() {
@@ -827,7 +829,7 @@ class MjAutomationsCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
         }
         .auto-row:hover {
-          filter: brightness(1.06);
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, var(--primary-text-color) 6%);
         }
         .auto-row.is-off {
           opacity: 0.72;
@@ -983,28 +985,21 @@ class MjAutomationsCard extends HTMLElement {
       </div>
     `;
 
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
     const filterStrip = this.shadowRoot.querySelector(".filter-strip");
     if (filterStrip) {
       if (previousScrollLeft > 0) {
         filterStrip.scrollLeft = previousScrollLeft;
       }
-      const syncOverflowFade = () => {
-        const hasMoreLeft = filterStrip.scrollLeft > 4;
-        const hasMoreRight =
-          filterStrip.scrollLeft + filterStrip.clientWidth < filterStrip.scrollWidth - 4;
-        filterStrip.classList.toggle("has-more-left", hasMoreLeft);
-        filterStrip.classList.toggle("has-more-right", hasMoreRight);
-      };
-      filterStrip.addEventListener("scroll", syncOverflowFade, { passive: true });
-      if (typeof ResizeObserver === "function") {
-        new ResizeObserver(syncOverflowFade).observe(filterStrip);
-      }
-      window.requestAnimationFrame(() => {
-        if (previousScrollLeft > 0) {
+      this._stripOverflowCleanup = attachStripOverflowFade(filterStrip);
+      if (previousScrollLeft > 0) {
+        window.requestAnimationFrame(() => {
           filterStrip.scrollLeft = previousScrollLeft;
-        }
-        syncOverflowFade();
-      });
+        });
+      }
     }
 
     this.shadowRoot.querySelectorAll(".filter-chip").forEach((chipEl) => {

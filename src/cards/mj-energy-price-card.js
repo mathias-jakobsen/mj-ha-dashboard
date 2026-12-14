@@ -224,20 +224,39 @@ class MjEnergyPriceCard extends HTMLElement {
     this._renderContext = null;
     this._chartGeometry = null;
     this._refreshTimerId = null;
+    this._hassThrottleTimerId = null;
+    this._isScrubbing = false;
+    this._hasDeferredRender = false;
+    this._cachedSiblingsEntitiesRef = null;
+    this._cachedSiblingsEntityId = "";
+    this._cachedSiblingsResult = null;
   }
 
   connectedCallback() {
     this._startMinuteRefreshTimer();
+    if (this._hass && this._config) {
+      const signature = this._computeStateSignature();
+      if (signature !== this._lastStateSignature) {
+        this._lastStateSignature = signature;
+        this._render();
+      }
+    }
   }
 
   disconnectedCallback() {
     this._stopMinuteRefreshTimer();
+    if (this._hassThrottleTimerId !== null) {
+      window.clearTimeout(this._hassThrottleTimerId);
+      this._hassThrottleTimerId = null;
+    }
+    this._isScrubbing = false;
+    this._hasDeferredRender = false;
   }
 
   _startMinuteRefreshTimer() {
     this._stopMinuteRefreshTimer();
     this._refreshTimerId = window.setInterval(() => {
-      if (!this._hass) {
+      if (!this._hass || !this.isConnected || document.hidden || this._isScrubbing) {
         return;
       }
       const signature = this._computeStateSignature();
@@ -642,11 +661,33 @@ class MjEnergyPriceCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    const signature = this._computeStateSignature();
-    if (signature !== this._lastStateSignature) {
+    if (!this.isConnected) {
+      return;
+    }
+    if (this._isScrubbing) {
+      this._hasDeferredRender = true;
+      return;
+    }
+    if (this._lastStateSignature === null) {
+      const signature = this._computeStateSignature();
       this._lastStateSignature = signature;
       this._render();
+      return;
     }
+    if (this._hassThrottleTimerId !== null) {
+      return;
+    }
+    this._hassThrottleTimerId = window.setTimeout(() => {
+      this._hassThrottleTimerId = null;
+      if (!this.isConnected || this._isScrubbing) {
+        return;
+      }
+      const signature = this._computeStateSignature();
+      if (signature !== this._lastStateSignature) {
+        this._lastStateSignature = signature;
+        this._render();
+      }
+    }, 250);
   }
 
   getCardSize() {
@@ -662,7 +703,19 @@ class MjEnergyPriceCard extends HTMLElement {
 
   _resolveLinkedEntities() {
     const states = this._hass?.states || {};
-    const siblings = discoverEnergyPriceSiblings(this._hass, this._config?.entity);
+    const entitiesRegistry = this._hass?.entities || null;
+    const entityId = this._config?.entity || "";
+    let siblings = this._cachedSiblingsResult;
+    if (
+      !siblings ||
+      this._cachedSiblingsEntitiesRef !== entitiesRegistry ||
+      this._cachedSiblingsEntityId !== entityId
+    ) {
+      siblings = discoverEnergyPriceSiblings(this._hass, entityId);
+      this._cachedSiblingsEntitiesRef = entitiesRegistry;
+      this._cachedSiblingsEntityId = entityId;
+      this._cachedSiblingsResult = siblings;
+    }
     const pickExisting = (configuredId, siblingId) => {
       if (configuredId && states[configuredId]) {
         return configuredId;
@@ -3221,6 +3274,7 @@ class MjEnergyPriceCard extends HTMLElement {
         return;
       }
       isDragging = true;
+      this._isScrubbing = true;
       isHorizontalScrub = false;
       didMoveAcrossSlots = false;
       previousLockedKey = this._lockedSlotKey;
@@ -3232,14 +3286,22 @@ class MjEnergyPriceCard extends HTMLElement {
       startY = event.clientY;
       activePointerId = event.pointerId;
 
-      // For mouse click, preview immediately; for touch, wait for scrub or tap so vertical scroll never misfires
+      // For mouse click, preview and capture pointer immediately; for touch, wait for horizontal scrub
       if (event.pointerType === "mouse") {
+        try {
+          container.setPointerCapture(event.pointerId);
+        } catch (_err) {
+          // Pointer capture may not be supported
+        }
         this._updateSelectionDom(initialKey, { lock: true });
       }
     });
 
     container.addEventListener("pointermove", (event) => {
       if (isDragging) {
+        if (activePointerId !== null && event.pointerId !== activePointerId) {
+          return;
+        }
         const deltaX = Math.abs(event.clientX - startX);
         const deltaY = Math.abs(event.clientY - startY);
 
@@ -3289,7 +3351,7 @@ class MjEnergyPriceCard extends HTMLElement {
     });
 
     const finishDrag = (event) => {
-      if (!isDragging) {
+      if (!isDragging || (activePointerId !== null && event.pointerId !== activePointerId)) {
         return;
       }
       if (activePointerId !== null) {
@@ -3323,13 +3385,23 @@ class MjEnergyPriceCard extends HTMLElement {
       }
 
       isDragging = false;
+      this._isScrubbing = false;
       isHorizontalScrub = false;
       pendingKey = null;
       activePointerId = null;
+      if (this._hasDeferredRender) {
+        this._hasDeferredRender = false;
+        const signature = this._computeStateSignature();
+        if (signature !== this._lastStateSignature) {
+          this._lastStateSignature = signature;
+          this._render();
+        }
+      }
     };
 
     container.addEventListener("pointerup", finishDrag);
     container.addEventListener("pointercancel", finishDrag);
+    container.addEventListener("lostpointercapture", finishDrag);
   }
 
   _bindEvents() {

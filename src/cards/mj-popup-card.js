@@ -13,6 +13,9 @@
  * - Lazy child card creation via `window.loadCardHelpers()` with live HA visibility evaluation.
  */
 
+import { markAttentionSeenForDestination } from "../strategy/helpers/attention_seen.js";
+import { dispatchNativeHassAction } from "./shared/ui_helpers.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Popup card",
@@ -457,8 +460,8 @@ class MjPopupCard extends HTMLElement {
   }
 
   _ensureContentContainer() {
+    const language = resolveLanguage(this._config, this._hass);
     if (!this._contentWrapper) {
-      const language = resolveLanguage(this._config, this._hass);
       this._contentWrapper = document.createElement("div");
       this._contentWrapper.className = "popup-content-root";
 
@@ -468,10 +471,12 @@ class MjPopupCard extends HTMLElement {
       this._emptyStateEl = document.createElement("div");
       this._emptyStateEl.className = "empty-state";
       this._emptyStateEl.hidden = true;
-      this._emptyStateEl.textContent = translate("empty.all_clear", language);
 
       this._contentWrapper.appendChild(this._cardsGridEl);
       this._contentWrapper.appendChild(this._emptyStateEl);
+    }
+    if (this._emptyStateEl) {
+      this._emptyStateEl.textContent = translate("empty.all_clear", language);
     }
   }
 
@@ -498,6 +503,7 @@ class MjPopupCard extends HTMLElement {
     this._destroyActiveDialogOnly();
     this._isOpen = true;
     const currentToken = ++this._openToken;
+    markAttentionSeenForDestination(window.location.pathname, this._config?.hash || "");
 
     this._ensureContentContainer();
     if (!this._cardsBuilt) {
@@ -593,7 +599,9 @@ class MjPopupCard extends HTMLElement {
     this._previousBodyOverflow = document.body.style.overflow || "";
     document.body.style.overflow = "hidden";
     const language = resolveLanguage(this._config, this._hass);
-    const widthDesktop = this._config.width_desktop || "580px";
+    const widthMap = { small: "440px", medium: "580px", large: "760px", full: "96vw" };
+    const rawWidth = String(this._config.width_desktop || "580px").trim().toLowerCase();
+    const widthDesktop = widthMap[rawWidth] || rawWidth;
 
     this._fallbackPortal = document.createElement("div");
     this._fallbackPortal.style.cssText = "position:fixed;inset:0;z-index:7;";
@@ -614,27 +622,60 @@ class MjPopupCard extends HTMLElement {
         :host { all: initial; font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, sans-serif); }
         .backdrop { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.5); }
         .sheet { width: 100%; max-height: 92dvh; display: flex; flex-direction: column; background: var(--primary-background-color, #141414); color: var(--primary-text-color, #ffffff); border-radius: 22px 22px 0 0; overflow: hidden; padding-bottom: max(20px, env(safe-area-inset-bottom, 0px)); }
-        .header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
-        .header-title { font-size: 18px; font-weight: 500; }
-        .close-btn { appearance: none; border: none; width: 36px; height: 36px; border-radius: 50%; background: transparent; color: var(--primary-text-color, #ffffff); cursor: pointer; }
+        .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
+        .header-title { font-size: 18px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .header-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+        .header-text-btn, .header-icon-btn, .close-btn { appearance: none; border: none; border-radius: 999px; background: transparent; color: var(--primary-text-color, #ffffff); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; font-size: 13px; font-weight: 500; min-height: 36px; padding: 0 10px; }
+        .close-btn, .header-icon-btn { width: 36px; padding: 0; }
         .body { overflow-y: auto; padding: 12px 16px; }
+        .popup-content-root { display: block; width: 100%; box-sizing: border-box; }
+        .cards-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; align-items: start; }
+        .card-slot, .nested-slot { min-width: 0; }
+        .card-slot[hidden], .nested-slot[hidden] { display: none !important; }
+        .nested-grid { display: grid; grid-template-columns: repeat(var(--popup-cols-sm, 2), minmax(0, 1fr)); gap: 8px; align-items: start; }
+        .nested-stack { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+        .empty-state { text-align: center; padding: 28px 12px; font-size: 14px; color: var(--secondary-text-color); }
         @media (min-width: 640px) {
           .backdrop { align-items: center; padding: 24px; }
           .sheet { width: min(${escapeHtml(widthDesktop)}, calc(100vw - 48px)); max-height: 85vh; border-radius: 20px; }
+          .nested-grid { grid-template-columns: repeat(var(--popup-cols-md, var(--popup-cols-sm, 2)), minmax(0, 1fr)); }
         }
       </style>
       <div class="backdrop">
         <div class="sheet">
           <div class="header">
             <span class="header-title">${escapeHtml(this._config.name || "")}</span>
-            <button type="button" class="close-btn" id="close-btn" aria-label="${escapeHtml(translate("action.close", language))}">
-              <ha-icon icon="mdi:close"></ha-icon>
-            </button>
+            <div class="header-right" id="fallback-actions">
+              <button type="button" class="close-btn" id="close-btn" aria-label="${escapeHtml(translate("action.close", language))}">
+                <ha-icon icon="mdi:close"></ha-icon>
+              </button>
+            </div>
           </div>
           <div class="body" id="fallback-body"></div>
         </div>
       </div>
     `;
+
+    const actionsContainer = this._fallbackRoot.getElementById("fallback-actions");
+    const closeButton = this._fallbackRoot.getElementById("close-btn");
+    const subButtons = Array.isArray(this._config.sub_buttons) ? this._config.sub_buttons : [];
+    for (const subButton of subButtons) {
+      const showName = subButton.show_name !== false && Boolean(subButton.name);
+      const showIcon = subButton.show_icon !== false && Boolean(subButton.icon);
+      const btnEl = document.createElement("button");
+      btnEl.type = "button";
+      btnEl.className = showName ? "header-text-btn" : "header-icon-btn";
+      btnEl.setAttribute("aria-label", subButton.name || "");
+      btnEl.innerHTML = `${showIcon ? `<ha-icon icon="${escapeHtml(subButton.icon)}"></ha-icon>` : ""}${
+        showName ? `<span>${escapeHtml(subButton.name)}</span>` : ""
+      }`;
+      btnEl.addEventListener("click", () => {
+        if (subButton.tap_action) {
+          this._runSubButtonAction(subButton.tap_action, subButton.name || "", language);
+        }
+      });
+      actionsContainer?.insertBefore(btnEl, closeButton);
+    }
 
     this._fallbackRoot.getElementById("fallback-body")?.appendChild(this._contentWrapper);
     const backdropEl = this._fallbackRoot.querySelector(".backdrop");
@@ -719,6 +760,11 @@ class MjPopupCard extends HTMLElement {
     }
 
     if (actionType === "perform-action" && tapAction.perform_action && this._hass) {
+      if (tapAction.confirmation) {
+        triggerHaptic("medium");
+        dispatchNativeHassAction(this, tapAction);
+        return;
+      }
       const [domain, service] = String(tapAction.perform_action).split(".");
       if (domain && service) {
         triggerHaptic("medium");
@@ -862,7 +908,7 @@ class MjPopupCard extends HTMLElement {
     }
 
     entry.slot.hidden = !entryVisible;
-    if (entryVisible && "hass" in entry.element) {
+    if (entryVisible) {
       entry.element.hass = this._hass;
     }
     return entryVisible;

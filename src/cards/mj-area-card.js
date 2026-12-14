@@ -284,13 +284,29 @@ class MjAreaCard extends HTMLElement {
     this._hass = null;
     this._lastRenderSignature = "";
     this._holdTimerId = null;
+    this._hassThrottleTimerId = null;
     this._isDraggingBrightness = false;
     this._dragThrottleTimerId = null;
     this._dragPostSettleTimerId = null;
     this._suppressNextClick = false;
+    this._cachedEntitiesRef = null;
+    this._cachedDevicesRef = null;
+    this._cachedExcludedKey = "";
+    this._cachedAreaId = "";
+    this._cachedAreaEntityIds = [];
+  }
+
+  connectedCallback() {
+    if (this._config?.area_id && this._hass) {
+      this._evaluateAndRender(false);
+    }
   }
 
   disconnectedCallback() {
+    if (this._hassThrottleTimerId !== null) {
+      window.clearTimeout(this._hassThrottleTimerId);
+      this._hassThrottleTimerId = null;
+    }
     if (this._holdTimerId !== null) {
       window.clearTimeout(this._holdTimerId);
       this._holdTimerId = null;
@@ -352,6 +368,7 @@ class MjAreaCard extends HTMLElement {
     }
     const resolvedAreaId = config.area_id || config.area;
     this._config = {
+      ...(config || {}),
       area_id: resolvedAreaId,
       navigation_path: config.navigation_path || `room_${resolvedAreaId}`,
       show_light_toggle: config.show_light_toggle !== false,
@@ -361,22 +378,119 @@ class MjAreaCard extends HTMLElement {
       enable_brightness_slide: config.enable_brightness_slide !== false,
       enable_hold_action: config.enable_hold_action !== false,
       excluded_entities: config.excluded_entities || [],
-      ...(config || {}),
     };
+    this._cachedAreaId = "";
     this._lastRenderSignature = "";
-    this._render();
+    this._evaluateAndRender(true);
   }
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._config?.area_id || this._isDraggingBrightness) {
+    if (!this._config?.area_id || this._isDraggingBrightness || !this.isConnected) {
       return;
     }
-    const nextSignature = this._computeSnapshot().signature;
-    if (nextSignature !== this._lastRenderSignature) {
-      this._lastRenderSignature = nextSignature;
-      this._render();
+    if (!this._lastRenderSignature) {
+      this._evaluateAndRender(true);
+      return;
     }
+    if (this._hassThrottleTimerId !== null) {
+      return;
+    }
+    this._hassThrottleTimerId = window.setTimeout(() => {
+      this._hassThrottleTimerId = null;
+      if (this.isConnected && !this._isDraggingBrightness) {
+        this._evaluateAndRender(false);
+      }
+    }, 150);
+  }
+
+  _evaluateAndRender(force = false) {
+    const snapshot = this._computeSnapshot();
+    if (!force && snapshot.signature === this._lastRenderSignature) {
+      return;
+    }
+    this._lastRenderSignature = snapshot.signature;
+    this._render(snapshot);
+  }
+
+  _getAreaCandidateEntityIds(hass, areaId) {
+    const entitiesRegistry = hass?.entities || null;
+    const devicesRegistry = hass?.devices || null;
+    const excludedList = this._config.excluded_entities || [];
+    const excludedKey = excludedList.join(",");
+    if (
+      this._cachedEntitiesRef === entitiesRegistry &&
+      this._cachedDevicesRef === devicesRegistry &&
+      this._cachedAreaId === areaId &&
+      this._cachedExcludedKey === excludedKey
+    ) {
+      return this._cachedAreaEntityIds;
+    }
+
+    const excludedSet = new Set(excludedList);
+    const devices = devicesRegistry || {};
+    const resolveDeviceHierarchy = (startDeviceId) => {
+      let area = null;
+      let disabled = false;
+      let currentId = startDeviceId || null;
+      let depth = 0;
+      const seen = new Set();
+      while (currentId && !seen.has(currentId) && depth < 6) {
+        seen.add(currentId);
+        const dev = devices[currentId];
+        if (!dev) {
+          break;
+        }
+        if (dev.disabled_by != null) {
+          disabled = true;
+        }
+        if (!area && dev.area_id) {
+          area = dev.area_id;
+        }
+        currentId = dev.parent_device_id || null;
+        depth += 1;
+      }
+      return { area, disabled };
+    };
+
+    const matchedIds = [];
+    if (entitiesRegistry) {
+      for (const [entityId, entityEntry] of Object.entries(entitiesRegistry)) {
+        if (excludedSet.has(entityId)) {
+          continue;
+        }
+        if (
+          entityEntry?.hidden === true ||
+          entityEntry?.hidden_by != null ||
+          entityEntry?.disabled_by != null
+        ) {
+          continue;
+        }
+        if (
+          entityEntry?.entity_category === "diagnostic" ||
+          entityEntry?.entity_category === "config"
+        ) {
+          continue;
+        }
+        const deviceInfo = entityEntry?.device_id
+          ? resolveDeviceHierarchy(entityEntry.device_id)
+          : { area: null, disabled: false };
+        if (deviceInfo.disabled) {
+          continue;
+        }
+        const resolvedArea = entityEntry?.area_id || deviceInfo.area || null;
+        if (resolvedArea === areaId) {
+          matchedIds.push(entityId);
+        }
+      }
+    }
+
+    this._cachedEntitiesRef = entitiesRegistry;
+    this._cachedDevicesRef = devicesRegistry;
+    this._cachedAreaId = areaId;
+    this._cachedExcludedKey = excludedKey;
+    this._cachedAreaEntityIds = matchedIds;
+    return matchedIds;
   }
 
   getCardSize() {
@@ -417,53 +531,9 @@ class MjAreaCard extends HTMLElement {
     let isFanActive = false;
     const matchedAlertKeys = new Set();
 
-    const devices = hass?.devices || {};
-    const resolveDeviceHierarchy = (startDeviceId) => {
-      let area = null;
-      let disabled = false;
-      let currentId = startDeviceId || null;
-      let depth = 0;
-      const seen = new Set();
-      while (currentId && !seen.has(currentId) && depth < 6) {
-        seen.add(currentId);
-        const dev = devices[currentId];
-        if (!dev) {
-          break;
-        }
-        if (dev.disabled_by != null) {
-          disabled = true;
-        }
-        if (!area && dev.area_id) {
-          area = dev.area_id;
-        }
-        currentId = dev.parent_device_id || null;
-        depth += 1;
-      }
-      return { area, disabled };
-    };
-
     if (hass?.entities && hass?.states) {
-      for (const [entityId, entityEntry] of Object.entries(hass.entities)) {
-        if (excludedSet.has(entityId)) {
-          continue;
-        }
-        if (entityEntry?.hidden === true || entityEntry?.hidden_by != null || entityEntry?.disabled_by != null) {
-          continue;
-        }
-        const deviceInfo = entityEntry?.device_id
-          ? resolveDeviceHierarchy(entityEntry.device_id)
-          : { area: null, disabled: false };
-        if (deviceInfo.disabled) {
-          continue;
-        }
-        const resolvedArea = entityEntry?.area_id || deviceInfo.area || null;
-        if (resolvedArea !== areaId) {
-          continue;
-        }
-        if (entityEntry?.entity_category === "diagnostic" || entityEntry?.entity_category === "config") {
-          continue;
-        }
-
+      const areaEntityIds = this._getAreaCandidateEntityIds(hass, areaId);
+      for (const entityId of areaEntityIds) {
         const stateObject = hass.states[entityId];
         if (!stateObject) {
           continue;
@@ -737,12 +807,16 @@ class MjAreaCard extends HTMLElement {
     });
   }
 
-  _render() {
+  _render(precomputedSnapshot = null) {
     if (!this.shadowRoot || !this._config?.area_id) {
       return;
     }
+    if (this._holdTimerId !== null) {
+      window.clearTimeout(this._holdTimerId);
+      this._holdTimerId = null;
+    }
 
-    const snapshot = this._computeSnapshot();
+    const snapshot = precomputedSnapshot || this._computeSnapshot();
     const {
       areaEntry,
       isAnyLightOn,
@@ -1309,6 +1383,9 @@ class MjAreaCard extends HTMLElement {
       });
 
       cardElement.addEventListener("keydown", (event) => {
+        if (event.target?.closest?.(".action-circle")) {
+          return;
+        }
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           triggerHaptic("selection");

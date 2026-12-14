@@ -1,0 +1,397 @@
+/**
+ * Shared first-party card UI utilities:
+ * - Native Home Assistant action & confirmation dispatch (`hass-action`)
+ * - Top-layer dropdown menu using the native HTML Popover API (renders above ha-adaptive-dialog)
+ * - Horizontal scroll-strip overflow fade with clean ResizeObserver lifecycle management
+ * - Safe HTML escaping, language resolution, haptic feedback, and parent_device_id traversal
+ */
+
+export const THEME_CSS_VARS = [
+  "--ha-card-background",
+  "--card-background-color",
+  "--primary-background-color",
+  "--secondary-background-color",
+  "--primary-text-color",
+  "--secondary-text-color",
+  "--primary-color",
+  "--accent-color",
+  "--divider-color",
+  "--ha-card-border-color",
+  "--ha-card-border-radius",
+  "--green-color",
+  "--success-color",
+  "--warning-color",
+  "--error-color",
+  "--info-color",
+  "--rgb-primary-text-color",
+  "--rgb-primary-color",
+  "--paper-font-body1_-_font-family",
+];
+
+export function resolveCardLanguage(config, hass) {
+  const rawLanguage =
+    config?.language ||
+    hass?.locale?.language ||
+    hass?.language ||
+    document?.documentElement?.lang ||
+    "en";
+  return String(rawLanguage).split("-")[0].toLowerCase();
+}
+
+export function escapeHtml(rawText) {
+  return String(rawText ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function triggerHaptic(hapticType = "selection") {
+  try {
+    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
+  } catch {
+    // Ignore when haptic bridge is unavailable.
+  }
+}
+
+/**
+ * Walks parent_device_id chains safely with cycle and depth protection.
+ */
+export function getDeviceHierarchy(hass, startDeviceId, maxDepth = 6) {
+  const chain = [];
+  const visitedIds = new Set();
+  let currentDeviceId = startDeviceId || null;
+  let depth = 0;
+  while (currentDeviceId && !visitedIds.has(currentDeviceId) && depth < maxDepth) {
+    visitedIds.add(currentDeviceId);
+    const deviceEntry = hass?.devices?.[currentDeviceId];
+    if (!deviceEntry) {
+      break;
+    }
+    chain.push(deviceEntry);
+    currentDeviceId = deviceEntry.parent_device_id || null;
+    depth += 1;
+  }
+  return chain;
+}
+
+/**
+ * Dispatches Home Assistant's native `hass-action` event so built-in Lovelace
+ * action handling (including native `confirmation: { text }` dialogs) runs cleanly.
+ */
+export function dispatchNativeHassAction(hostElement, tapAction, entityId = undefined) {
+  if (!hostElement || !tapAction) {
+    return false;
+  }
+  const actionConfig = {
+    ...(entityId ? { entity: entityId } : {}),
+    tap_action: tapAction,
+  };
+  const actionEvent = new Event("hass-action", {
+    bubbles: true,
+    composed: true,
+  });
+  actionEvent.detail = {
+    config: actionConfig,
+    action: "tap",
+  };
+  return hostElement.dispatchEvent(actionEvent);
+}
+
+/**
+ * Opens a native-styled dropdown menu in the browser Top Layer (via the HTML Popover API
+ * `popover="manual"` + `showPopover()`), guaranteeing it renders ABOVE `<ha-adaptive-dialog>`,
+ * `<ha-dialog>`, and `<ha-bottom-sheet>` popups such as `#active-media`.
+ *
+ * Returns a `close()` cleanup function that removes all listeners and tears down the portal.
+ */
+export function openTopLayerDropdownMenu({
+  hostElement,
+  triggerElement,
+  items = [],
+  selectedValue = "",
+  ariaLabel = "Select option",
+  onSelect,
+  onClose,
+}) {
+  if (!triggerElement || !Array.isArray(items) || items.length === 0) {
+    return () => {};
+  }
+
+  triggerElement.classList.add("is-open");
+  triggerElement.setAttribute("aria-expanded", "true");
+
+  const portalElement = document.createElement("div");
+  const supportsPopoverApi = typeof portalElement.showPopover === "function";
+  if (supportsPopoverApi) {
+    portalElement.setAttribute("popover", "manual");
+    portalElement.style.cssText =
+      "position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:none;background:transparent;overflow:visible;pointer-events:auto;";
+  } else {
+    portalElement.style.cssText =
+      "position:fixed;inset:0;z-index:10000;margin:0;padding:0;pointer-events:auto;";
+  }
+
+  try {
+    const hostComputed = hostElement ? window.getComputedStyle(hostElement) : null;
+    const haRoot = document.querySelector("home-assistant");
+    const haComputed = haRoot ? window.getComputedStyle(haRoot) : null;
+    const rootComputed = document.documentElement
+      ? window.getComputedStyle(document.documentElement)
+      : null;
+    for (const cssVar of THEME_CSS_VARS) {
+      const resolvedValue =
+        hostComputed?.getPropertyValue(cssVar)?.trim() ||
+        haComputed?.getPropertyValue(cssVar)?.trim() ||
+        rootComputed?.getPropertyValue(cssVar)?.trim() ||
+        "";
+      if (resolvedValue) {
+        portalElement.style.setProperty(cssVar, resolvedValue);
+      }
+    }
+  } catch {
+    // Ignore computed style errors.
+  }
+
+  const triggerRect = triggerElement.getBoundingClientRect();
+  const menuWidth = Math.max(200, Math.min(280, Math.round(triggerRect.width + 56)));
+  const estimatedHeight = Math.min(300, items.length * 42 + 16);
+  const spaceBelow = window.innerHeight - triggerRect.bottom - 16;
+  const spaceAbove = triggerRect.top - 16;
+  const shouldOpenUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+  const clampedLeft = Math.max(
+    12,
+    Math.min(window.innerWidth - menuWidth - 12, Math.round(triggerRect.right - menuWidth))
+  );
+  const positionCss = shouldOpenUpward
+    ? `left:${clampedLeft}px;bottom:${Math.max(12, Math.round(window.innerHeight - triggerRect.top + 6))}px;width:${menuWidth}px;`
+    : `left:${clampedLeft}px;top:${Math.max(12, Math.round(triggerRect.bottom + 6))}px;width:${menuWidth}px;`;
+
+  const shadow = portalElement.attachShadow({ mode: "open" });
+  shadow.innerHTML = `
+    <style>
+      :host {
+        all: initial;
+        font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+      }
+      .menu-backdrop {
+        position: fixed;
+        inset: 0;
+        background: transparent;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+      .dropdown-menu {
+        position: fixed;
+        box-sizing: border-box;
+        max-height: 300px;
+        overflow-y: auto;
+        padding: 6px;
+        border-radius: 16px;
+        background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 96%, transparent);
+        -webkit-backdrop-filter: blur(20px);
+        backdrop-filter: blur(20px);
+        border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        transform-origin: ${shouldOpenUpward ? "bottom right" : "top right"};
+        animation: mjDropdownMenuIn 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
+      }
+      @keyframes mjDropdownMenuIn {
+        from {
+          opacity: 0;
+          transform: scale(0.94) translateY(${shouldOpenUpward ? "6px" : "-6px"});
+        }
+        to {
+          opacity: 1;
+          transform: scale(1) translateY(0);
+        }
+      }
+      .dropdown-option {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--primary-text-color);
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.25;
+        text-align: left;
+        width: 100%;
+        min-height: 38px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        transition: background-color 120ms ease;
+      }
+      .dropdown-option:hover,
+      .dropdown-option:focus-visible {
+        background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
+        outline: none;
+      }
+      .dropdown-option.is-selected {
+        background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+        color: var(--primary-color, #03a9f4);
+        font-weight: 600;
+      }
+      .dropdown-option-main {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1;
+      }
+      .dropdown-option-label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dropdown-option ha-icon {
+        --mdc-icon-size: 18px;
+        flex-shrink: 0;
+      }
+    </style>
+    <div class="menu-backdrop" id="menu-backdrop" aria-hidden="true"></div>
+    <div class="dropdown-menu" id="dropdown-menu" role="listbox" style="${positionCss}" aria-label="${escapeHtml(ariaLabel)}">
+      ${items
+        .map((item, itemIndex) => {
+          const isSelected = item.value === selectedValue;
+          const iconHtml = item.icon ? `<ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>` : "";
+          return `
+            <button
+              type="button"
+              role="option"
+              aria-selected="${isSelected ? "true" : "false"}"
+              class="dropdown-option ${isSelected ? "is-selected" : ""}"
+              data-option-index="${itemIndex}"
+            >
+              <span class="dropdown-option-main">
+                ${iconHtml}
+                <span class="dropdown-option-label">${escapeHtml(item.label)}</span>
+              </span>
+              ${isSelected ? `<ha-icon icon="mdi:check"></ha-icon>` : ""}
+            </button>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+
+  let isClosed = false;
+  const closeMenu = () => {
+    if (isClosed) {
+      return;
+    }
+    isClosed = true;
+    window.removeEventListener("keydown", handleKeyDown, true);
+    window.removeEventListener("resize", closeMenu);
+    window.removeEventListener("location-changed", closeMenu);
+    window.removeEventListener("scroll", handleWindowScroll, true);
+    if (supportsPopoverApi) {
+      try {
+        portalElement.hidePopover();
+      } catch {
+        // Ignore if already hidden.
+      }
+    }
+    if (portalElement.parentNode) {
+      portalElement.parentNode.removeChild(portalElement);
+    }
+    triggerElement.classList.remove("is-open");
+    triggerElement.setAttribute("aria-expanded", "false");
+    if (typeof onClose === "function") {
+      onClose();
+    }
+  };
+
+  const handleKeyDown = (keyEvent) => {
+    if (keyEvent.key === "Escape") {
+      keyEvent.preventDefault();
+      keyEvent.stopPropagation();
+      closeMenu();
+    }
+  };
+
+  const handleWindowScroll = (scrollEvent) => {
+    const menuEl = shadow.getElementById("dropdown-menu");
+    if (menuEl && scrollEvent.composedPath && scrollEvent.composedPath().includes(menuEl)) {
+      return;
+    }
+    closeMenu();
+  };
+
+  shadow.getElementById("menu-backdrop")?.addEventListener("click", (clickEvent) => {
+    clickEvent.stopPropagation();
+    closeMenu();
+  });
+
+  shadow.querySelectorAll(".dropdown-option").forEach((optionButton) => {
+    optionButton.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
+      const optionIndex = Number(optionButton.getAttribute("data-option-index"));
+      const chosenItem = items[optionIndex];
+      closeMenu();
+      if (chosenItem && typeof onSelect === "function") {
+        onSelect(chosenItem.value, chosenItem);
+      }
+    });
+  });
+
+  document.body.appendChild(portalElement);
+  if (supportsPopoverApi) {
+    try {
+      portalElement.showPopover();
+    } catch {
+      portalElement.removeAttribute("popover");
+      portalElement.style.zIndex = "10000";
+    }
+  }
+
+  window.addEventListener("keydown", handleKeyDown, true);
+  window.addEventListener("resize", closeMenu);
+  window.addEventListener("location-changed", closeMenu);
+  window.addEventListener("scroll", handleWindowScroll, { passive: true, capture: true });
+
+  return closeMenu;
+}
+
+/**
+ * Attaches dynamic horizontal edge-overflow fades (`.has-more-left` / `.has-more-right`)
+ * to a scrollable strip and returns a cleanup function that disconnects its ResizeObserver.
+ */
+export function attachStripOverflowFade(stripElement) {
+  if (!stripElement) {
+    return () => {};
+  }
+  const syncOverflowFade = () => {
+    const hasMoreLeft = stripElement.scrollLeft > 4;
+    const hasMoreRight =
+      stripElement.scrollLeft + stripElement.clientWidth < stripElement.scrollWidth - 4;
+    stripElement.classList.toggle("has-more-left", hasMoreLeft);
+    stripElement.classList.toggle("has-more-right", hasMoreRight);
+  };
+  stripElement.addEventListener("scroll", syncOverflowFade, { passive: true });
+  let resizeObserver = null;
+  if (typeof ResizeObserver === "function") {
+    resizeObserver = new ResizeObserver(syncOverflowFade);
+    resizeObserver.observe(stripElement);
+  }
+  const frameId = window.requestAnimationFrame(syncOverflowFade);
+  return () => {
+    window.cancelAnimationFrame(frameId);
+    stripElement.removeEventListener("scroll", syncOverflowFade);
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+      resizeObserver = null;
+    }
+  };
+}

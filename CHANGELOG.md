@@ -4,6 +4,26 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.0-rc21] - 2026-12-14
+
+### Added
+- **Home overview attention animations with seen tracking:** Added a subtle, motion-safe breathing pulse around the icon badge on important unseen alerts (weather warnings, safety/problem alerts, active camera detections, open or unlocked vehicles, critical indoor air quality, and system health issues). Alerts are automatically marked as seen when tapping the tile or visiting the destination popup or view, re-animate if a warning escalates or changes, and clean up automatically once resolved.
+- **Native confirmation dialogs for sensitive actions:** Added native Home Assistant confirmation popups before preheating a vehicle from the Home overview or vehicle card, unlocking a vehicle or operating its trunk, triggering a camera siren, and running bulk "Open all" or "Close all" blind actions.
+- **Music card source selector:** Added a clickable source pill in the Music card hero bar for speakers that support source selection (such as switching a soundbar between TV and Music Assistant Queue).
+
+### Improved
+- **Dashboard runtime performance:** Cached room entity discovery per registry snapshot in area cards, added throttling and single-pass rendering across Home quick launcher, media player, weather, and energy price cards, pre-indexed device siblings in the sensors directory, stopped 2–5 second full DOM rebuilds during playback in the mini player and music card, and scoped global scroll memory listeners to view containers.
+- **Automatic browser storage hygiene:** Added centralized storage maintenance that cleans up legacy per-activation scene palette keys, consolidates scene palettes into one bounded entry, validates stored filter preferences, caps scroll history, and prunes stale per-area device filters.
+- **Light mode contrast and keyboard accessibility:** Replaced dark-only green and indigo accent colors and brightness-based hovers with theme-aware styles, and added keyboard support and focus indicators across scene, cover, area, navbar, and vehicle cards.
+
+### Fixed
+- **Active media popup source dropdown:** Rendered media player and music source dropdowns in the browser Top Layer using the native Popover API so menus always appear above Home Assistant dialogs such as the Active media popup.
+- **Blinds bulk actions safety:** Excluded garage doors, gates, and door covers from Home Blinds quick-launcher and popup bulk open/close actions.
+- **Weather warnings and forecast reliability:** Fixed substring misclassifications in weather warning icons and levels (preventing words like "risk", "advisory", "cleared", or city names containing brand substrings from misbehaving), stopped caching transient forecast fetch failures for 10 minutes, capped the forecast cache, and displayed wind gusts on the wind metric tile.
+- **Home indoor air quality filtering:** Excluded outdoor sensors, outdoor areas, and weather-device sensors from triggering false Home indoor air alerts.
+- **Music card queue and search stability:** Fixed automatic queue refreshes when tracks change, prevented background library/queue requests from clearing active search input focus, preserved scroll position on the Speakers tab, and added missing Audiobook translations.
+- **Strategy and card bug fixes:** Wrapped the Lights view popup inside a proper section, fixed missing vehicle exclusions on navbar Energy detection across secondary and system views, excluded vehicle batteries from System health low-battery alerts, stopped healthy binary battery sensors from showing "Low battery" on Devices, fixed persisted Sensors filter resets on initial load, fixed energy price empty-array discovery and multi-touch scrubbing, fixed stuck volume drag state on forced renders, and fixed `ResizeObserver` leaks across filter strips.
+
 ## [v1.0.0-rc20] - 2026-12-14
 
 ### Added

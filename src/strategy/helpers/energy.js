@@ -195,17 +195,21 @@ export function hasPriceSeriesAttributes(stateObject) {
     return false;
   }
 
-  if (Array.isArray(attributes.raw_today)) {
-    return attributes.raw_today.length === 0 || looksLikePriceSlotArray(attributes.raw_today);
+  if (looksLikePriceSlotArray(attributes.raw_today)) {
+    return true;
   }
-  if (Array.isArray(attributes.today)) {
-    return attributes.today.length === 0 || looksLikeFlatPriceArray(attributes.today);
+  if (looksLikeFlatPriceArray(attributes.today)) {
+    return true;
   }
   if (looksLikePriceSlotArray(attributes.prices)) {
     return true;
   }
   if (looksLikePriceSlotArray(attributes.data)) {
     return true;
+  }
+  if (Array.isArray(attributes.raw_today) || Array.isArray(attributes.today)) {
+    const unitLower = String(attributes.unit_of_measurement || "").toLowerCase();
+    return unitLower.includes("/kwh") || unitLower.includes("/mwh");
   }
   return false;
 }
@@ -255,7 +259,12 @@ function scorePrimaryPriceCandidate(hass, entityId) {
     score += 45;
   } else if (looksLikePriceSlotArray(attributes.prices) || looksLikePriceSlotArray(attributes.data)) {
     score += 40;
-  } else if (Array.isArray(attributes.raw_today) || Array.isArray(attributes.today)) {
+  } else if (
+    (Array.isArray(attributes.raw_today) || Array.isArray(attributes.today)) &&
+    (KNOWN_ENERGY_PRICE_PLATFORMS.has(platformLower) ||
+      unitLower.includes("/kwh") ||
+      unitLower.includes("/mwh"))
+  ) {
     // Valid empty array (e.g. awaiting initial fetch right after HA startup).
     score += 25;
   }
@@ -441,8 +450,8 @@ export function discoverEnergyPriceSiblings(hass, priceEntityId, options = {}) {
     const hasRemaining = /(remaining|rest|tilbage)/.test(semanticText);
     const hasTomorrow = /(tomorrow|i_morgen|imorgen)/.test(semanticText);
     const hasToday = /(today|i_dag|idag)/.test(semanticText);
-    const hasLowest = /(lowest|min|lavest|billigst)/.test(semanticText);
-    const hasHighest = /(highest|max|højest|dyrest)/.test(semanticText);
+    const hasLowest = /(?:^|[\s_-])(lowest|min|lavest|billigst)(?:$|[\s_-])/.test(semanticText);
+    const hasHighest = /(?:^|[\s_-])(highest|max|højest|dyrest)(?:$|[\s_-])/.test(semanticText);
 
     if (hasRemaining && hasLowest && !hasTomorrow && !result.remainingLowestEntity) {
       result.remainingLowestEntity = entityId;
@@ -627,6 +636,17 @@ export function discoverEnergyPriceSetup(hass, options = {}) {
     }
   }
 
+  const resolvedThresholds = { ...siblings.thresholds };
+  if (configuredThresholdItems.length > 0) {
+    for (const item of configuredThresholdItems) {
+      if (item && typeof item === "object" && item.entity) {
+        if (item.tier === "low") resolvedThresholds.low = item.entity;
+        else if (item.tier === "medium") resolvedThresholds.medium = item.entity;
+        else if (item.tier === "high") resolvedThresholds.high = item.entity;
+      }
+    }
+  }
+
   return {
     priceEntity,
     deviceId: siblings.deviceId,
@@ -639,7 +659,7 @@ export function discoverEnergyPriceSetup(hass, options = {}) {
     tomorrowHighestEntity,
     cheapestWindowEntity,
     inCheapestWindowEntity,
-    thresholds: siblings.thresholds,
+    thresholds: resolvedThresholds,
     thresholdItems,
     relatedEntities,
   };

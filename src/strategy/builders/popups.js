@@ -456,6 +456,7 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
             action: "perform-action",
             perform_action: "cover.open_cover",
             target: { entity_id: houseCoverEntities },
+            confirmation: { text: t("confirm.open_all_blinds", language) },
           },
         },
         {
@@ -468,6 +469,7 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
             action: "perform-action",
             perform_action: "cover.close_cover",
             target: { entity_id: houseCoverEntities },
+            confirmation: { text: t("confirm.close_all_blinds", language) },
           },
         },
       ],
@@ -536,14 +538,19 @@ export function buildCamerasPopup(hass, options, language, houseCameraEntities) 
 
     const sirenButtonId = deviceId ? cameraDeviceToSirenButton.get(deviceId) : null;
     if (sirenButtonId) {
+      const sirenLabel =
+        hass?.states?.[sirenButtonId]?.attributes?.friendly_name || t("security.siren", language);
       headingBadges.push({
         type: "button",
         icon: "mdi:bullhorn-outline",
-        text: hass?.states?.[sirenButtonId]?.attributes?.friendly_name || "Siren",
+        text: sirenLabel,
         tap_action: {
           action: "perform-action",
           perform_action: "button.press",
           target: { entity_id: sirenButtonId },
+          confirmation: {
+            text: t("confirm.siren", language, { name: sirenLabel }),
+          },
         },
       });
     }
@@ -640,12 +647,27 @@ export function buildVehiclePreheatPopup(hass, options, language, vehicles) {
         (entityId) => entityId.startsWith("button.") && hass?.states?.[entityId]
       );
       if (preheatButton) {
-        contentCards.push(
-          buildEntityTileCard(hass, preheatButton, {
+        const preheatConfirmText = t("confirm.preheat_vehicle", language, {
+          name: vehicleRecord.name,
+        });
+        contentCards.push({
+          ...buildEntityTileCard(hass, preheatButton, {
             useEntityNameOnly: true,
             compact: true,
-          })
-        );
+          }),
+          tap_action: {
+            action: "perform-action",
+            perform_action: "button.press",
+            target: { entity_id: preheatButton },
+            confirmation: { text: preheatConfirmText },
+          },
+          icon_tap_action: {
+            action: "perform-action",
+            perform_action: "button.press",
+            target: { entity_id: preheatButton },
+            confirmation: { text: preheatConfirmText },
+          },
+        });
       }
     }
   }

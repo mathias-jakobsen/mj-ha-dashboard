@@ -20,6 +20,8 @@ const TRANSLATIONS = {
     "state.closed": "Closed",
     "state.opening": "Opening",
     "state.closing": "Closing",
+    "state.unavailable": "Unavailable",
+    "state.unknown": "Unknown",
     "editor.entity": "Cover entity",
     "editor.name": "Name (optional)",
     "editor.my_position_entity": "Favorite position button (optional)",
@@ -35,6 +37,8 @@ const TRANSLATIONS = {
     "state.closed": "Lukket",
     "state.opening": "Åbner",
     "state.closing": "Lukker",
+    "state.unavailable": "Utilgængelig",
+    "state.unknown": "Ukendt",
     "editor.entity": "Gardin-entitet",
     "editor.name": "Navn (valgfrit)",
     "editor.my_position_entity": "Favoritposition-knap (valgfrit)",
@@ -121,10 +125,11 @@ class MjCoverCard extends HTMLElement {
     if (!this._config?.entity) {
       return;
     }
-    const nextSignature = this._computeSignature();
+    const snap = this._collectSnapshot();
+    const nextSignature = this._computeSignature(snap);
     if (nextSignature !== this._lastRenderSignature) {
       this._lastRenderSignature = nextSignature;
-      this._render();
+      this._render(snap);
     }
   }
 
@@ -186,17 +191,17 @@ class MjCoverCard extends HTMLElement {
     };
   }
 
-  _computeSignature() {
-    const snap = this._collectSnapshot();
-    return `${snap.language}|${snap.displayName}|${snap.subtitle}|${snap.isAssumedState}|${snap.isVisuallyOpen}|${snap.supportsStop}|${snap.hasMyButton}`;
+  _computeSignature(precomputedSnap = null) {
+    const snap = precomputedSnap || this._collectSnapshot();
+    return `${snap.language}|${snap.displayName}|${snap.icon}|${snap.subtitle}|${snap.isAssumedState}|${snap.isVisuallyOpen}|${snap.supportsStop}|${snap.hasMyButton}`;
   }
 
-  _render() {
+  _render(precomputedSnap = null) {
     if (!this.shadowRoot) {
       return;
     }
 
-    const snap = this._collectSnapshot();
+    const snap = precomputedSnap || this._collectSnapshot();
     const controls = [
       {
         action: "open",
@@ -364,7 +369,7 @@ class MjCoverCard extends HTMLElement {
         }
       </style>
       <ha-card>
-        <div class="top-row" id="cover-header">
+        <div class="top-row" id="cover-header" role="button" tabindex="0">
           <span class="icon-badge" style="background: ${iconBg}; color: ${iconColor};">
             <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>
           </span>
@@ -390,7 +395,7 @@ class MjCoverCard extends HTMLElement {
 
     const headerEl = this.shadowRoot.getElementById("cover-header");
     if (headerEl) {
-      headerEl.addEventListener("click", () => {
+      const openDetails = () => {
         this.dispatchEvent(
           new CustomEvent("hass-more-info", {
             detail: { entityId: this._config.entity },
@@ -398,6 +403,13 @@ class MjCoverCard extends HTMLElement {
             composed: true,
           })
         );
+      };
+      headerEl.addEventListener("click", openDetails);
+      headerEl.addEventListener("keydown", (keyEvent) => {
+        if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+          keyEvent.preventDefault();
+          openDetails();
+        }
       });
     }
 
