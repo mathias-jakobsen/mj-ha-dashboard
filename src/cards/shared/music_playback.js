@@ -1,0 +1,339 @@
+/**
+ * Shared first-party Music Assistant smart playback helpers:
+ * - Persists per-speaker and global last-played media references cleanly in localStorage.
+ * - Executes silent-catch `media_player.media_play` via WebSocket so an empty queue never
+ *   triggers Home Assistant's raw red error toast.
+ * - Automatically resumes the speaker's last played item (or queries Music Assistant's native
+ *   `music_assistant.get_library` with `order_by: "last_played_desc"`) when the queue is empty.
+ * - Plays tapped tracks directly from the Queue without clearing upcoming items (`enqueue: "play"`).
+ */
+
+const LAST_PLAYED_STORAGE_KEY = "mj_music_last_played_v1";
+const MAX_STORED_SPEAKERS = 24;
+
+function readLastPlayedMap() {
+  try {
+    const raw = window.localStorage.getItem(LAST_PLAYED_STORAGE_KEY);
+    if (!raw) {
+      return {};
+    }
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLastPlayedMap(mapObject) {
+  try {
+    const entries = Object.entries(mapObject || {}).filter(
+      ([, record]) => record && typeof record.uri === "string" && record.uri.trim()
+    );
+    entries.sort((entryA, entryB) => Number(entryB[1].updatedAt || 0) - Number(entryA[1].updatedAt || 0));
+    const bounded = {};
+    for (const [key, record] of entries.slice(0, MAX_STORED_SPEAKERS + 1)) {
+      bounded[key] = record;
+    }
+    window.localStorage.setItem(LAST_PLAYED_STORAGE_KEY, JSON.stringify(bounded));
+  } catch {
+    // Ignore storage write errors.
+  }
+}
+
+export function extractPlayableQueueItem(rawItem) {
+  if (!rawItem || typeof rawItem !== "object") {
+    return null;
+  }
+  const mediaItem = rawItem.media_item && typeof rawItem.media_item === "object" ? rawItem.media_item : rawItem;
+  const uri = String(mediaItem.uri || rawItem.uri || "").trim();
+  if (!uri) {
+    return null;
+  }
+  const mediaType = String(mediaItem.media_type || rawItem.media_type || "track").toLowerCase();
+  const title = String(mediaItem.name || rawItem.name || "").trim();
+  return { uri, mediaType, title };
+}
+
+export function recordLastPlayedMusic(entityId, item) {
+  const uri = String(item?.uri || "").trim();
+  if (!uri) {
+    return;
+  }
+  const mediaType = String(item?.mediaType || item?.media_type || "track").toLowerCase();
+  const title = String(item?.title || item?.name || "").trim();
+  const record = {
+    uri,
+    mediaType,
+    title,
+    updatedAt: Date.now(),
+  };
+  const map = readLastPlayedMap();
+  if (entityId) {
+    map[entityId] = record;
+  }
+  map.__global = record;
+  writeLastPlayedMap(map);
+}
+
+export function getStoredLastPlayed(entityId) {
+  const map = readLastPlayedMap();
+  const record = entityId ? map[entityId] : null;
+  return record && typeof record.uri === "string" && record.uri.trim() ? record : null;
+}
+
+export function getGlobalLastPlayed() {
+  const map = readLastPlayedMap();
+  const record = map.__global || null;
+  return record && typeof record.uri === "string" && record.uri.trim() ? record : null;
+}
+
+async function callServiceViaWs(hass, domain, service, serviceData = {}, target = null, returnResponse = false) {
+  if (!hass?.callWS) {
+    throw new Error("Home Assistant WebSocket unavailable");
+  }
+  const payload = {
+    type: "call_service",
+    domain,
+    service,
+    service_data: serviceData,
+  };
+  if (target) {
+    payload.target = target;
+  }
+  if (returnResponse) {
+    payload.return_response = true;
+  }
+  const result = await hass.callWS(payload);
+  return returnResponse ? result?.response ?? result : result;
+}
+
+export async function resolveMusicAssistantConfigEntryId(hass, preferredEntityId = null) {
+  const entities = hass?.entities || {};
+  const devices = hass?.devices || {};
+
+  const inspectEntity = (candidateId) => {
+    const entityEntry = candidateId ? entities[candidateId] : null;
+    if (!entityEntry) {
+      return null;
+    }
+    if (entityEntry.config_entry_id) {
+      return entityEntry.config_entry_id;
+    }
+    const deviceEntry = entityEntry.device_id ? devices[entityEntry.device_id] : null;
+    return (
+      deviceEntry?.primary_config_entry ||
+      (Array.isArray(deviceEntry?.config_entries) ? deviceEntry.config_entries[0] : null) ||
+      null
+    );
+  };
+
+  const direct = inspectEntity(preferredEntityId);
+  if (direct) {
+    return direct;
+  }
+
+  for (const [candidateId, entityEntry] of Object.entries(entities)) {
+    if (entityEntry?.platform !== "music_assistant") {
+      continue;
+    }
+    const resolved = inspectEntity(candidateId);
+    if (resolved) {
+      return resolved;
+    }
+  }
+
+  if (hass?.callWS) {
+    try {
+      const entries = await hass.callWS({
+        type: "config_entries/get",
+        domain: "music_assistant",
+      });
+      if (Array.isArray(entries) && entries.length > 0 && entries[0]?.entry_id) {
+        return entries[0].entry_id;
+      }
+    } catch {
+      // Ignore config entry lookup errors.
+    }
+  }
+  return null;
+}
+
+export async function fetchLastPlayedFromLibrary(hass, preferredEntityId = null, explicitConfigEntryId = null) {
+  if (!hass?.callWS || !hass?.services?.music_assistant?.get_library) {
+    return null;
+  }
+  const configEntryId =
+    explicitConfigEntryId || (await resolveMusicAssistantConfigEntryId(hass, preferredEntityId));
+  if (!configEntryId) {
+    return null;
+  }
+
+  const getLibraryFields = hass.services.music_assistant.get_library?.fields || {};
+  const supportsOrderBy = Boolean(getLibraryFields.order_by);
+  const mediaTypes = ["playlist", "album", "radio", "track"];
+
+  const queries = mediaTypes.map(async (mediaType) => {
+    const params = {
+      config_entry_id: configEntryId,
+      media_type: mediaType,
+      limit: 1,
+    };
+    if (supportsOrderBy) {
+      params.order_by = "last_played_desc";
+    }
+    const response = await callServiceViaWs(hass, "music_assistant", "get_library", params, null, true);
+    const items = Array.isArray(response?.items)
+      ? response.items
+      : Array.isArray(response)
+        ? response
+        : [];
+    const first = items[0];
+    if (!first || typeof first !== "object") {
+      return null;
+    }
+    const uri = String(first.uri || "").trim();
+    if (!uri) {
+      return null;
+    }
+    const timestamp = Number(
+      first.last_played || first.timestamp_modified || first.timestamp_added || 0
+    );
+    return {
+      uri,
+      mediaType: String(first.media_type || mediaType).toLowerCase(),
+      title: String(first.name || "").trim(),
+      timestamp: Number.isFinite(timestamp) ? timestamp : 0,
+    };
+  });
+
+  const settled = await Promise.allSettled(queries);
+  const candidates = settled
+    .filter((entry) => entry.status === "fulfilled" && entry.value)
+    .map((entry) => entry.value);
+
+  if (candidates.length === 0) {
+    return null;
+  }
+  candidates.sort((itemA, itemB) => itemB.timestamp - itemA.timestamp);
+  return candidates[0];
+}
+
+export async function playQueueTrack(hass, entityId, rawQueueItem) {
+  const playable = extractPlayableQueueItem(rawQueueItem);
+  if (!hass || !entityId || !playable) {
+    return { ok: false, title: "" };
+  }
+  try {
+    await callServiceViaWs(
+      hass,
+      "music_assistant",
+      "play_media",
+      {
+        media_id: playable.uri,
+        media_type: playable.mediaType,
+        enqueue: "play",
+      },
+      { entity_id: entityId },
+      false
+    );
+    recordLastPlayedMusic(entityId, playable);
+    return { ok: true, title: playable.title };
+  } catch {
+    return { ok: false, title: playable.title };
+  }
+}
+
+export async function smartPlayOrPauseSpeaker(
+  hass,
+  entityId,
+  {
+    isPlaying = false,
+    supportsPause = true,
+    supportsStop = false,
+    isMusicAssistant = false,
+    configEntryId = null,
+    queueData = null,
+  } = {}
+) {
+  if (!hass || !entityId) {
+    return { action: "error" };
+  }
+
+  if (isPlaying) {
+    const pauseService = supportsPause ? "media_pause" : supportsStop ? "media_stop" : "media_play_pause";
+    try {
+      await callServiceViaWs(hass, "media_player", pauseService, {}, { entity_id: entityId }, false);
+      return { action: "paused" };
+    } catch {
+      return { action: "error" };
+    }
+  }
+
+  // Try native resume silently via WS so an empty queue never triggers a red HA error toast.
+  try {
+    await callServiceViaWs(hass, "media_player", "media_play", {}, { entity_id: entityId }, false);
+    return { action: "resumed" };
+  } catch {
+    if (!isMusicAssistant) {
+      return { action: "empty" };
+    }
+  }
+
+  // Fallback for idle Music Assistant speakers with an empty queue:
+  // 1) Any track present in queueData, 2) speaker's last played, 3) MA library last_played_desc, 4) global last played.
+  const queueCandidates = [
+    queueData?.current_item,
+    queueData?.next_item,
+    Array.isArray(queueData?.queue_items) ? queueData.queue_items[0] : null,
+  ];
+  const fallbackCandidates = [];
+  for (const rawCandidate of queueCandidates) {
+    const parsed = extractPlayableQueueItem(rawCandidate);
+    if (parsed) {
+      fallbackCandidates.push({ ...parsed, enqueue: "play" });
+    }
+  }
+
+  const speakerStored = getStoredLastPlayed(entityId);
+  if (speakerStored) {
+    fallbackCandidates.push({ ...speakerStored, enqueue: "replace" });
+  }
+
+  const libraryLastPlayed = await fetchLastPlayedFromLibrary(hass, entityId, configEntryId);
+  if (libraryLastPlayed) {
+    fallbackCandidates.push({ ...libraryLastPlayed, enqueue: "replace" });
+  }
+
+  const globalStored = getGlobalLastPlayed();
+  if (globalStored) {
+    fallbackCandidates.push({ ...globalStored, enqueue: "replace" });
+  }
+
+  const triedUris = new Set();
+  for (const candidate of fallbackCandidates) {
+    if (!candidate?.uri || triedUris.has(candidate.uri)) {
+      continue;
+    }
+    triedUris.add(candidate.uri);
+    try {
+      await callServiceViaWs(
+        hass,
+        "music_assistant",
+        "play_media",
+        {
+          media_id: candidate.uri,
+          media_type: candidate.mediaType || "track",
+          enqueue: candidate.enqueue || "replace",
+        },
+        { entity_id: entityId },
+        false
+      );
+      recordLastPlayedMusic(entityId, candidate);
+      return { action: "started_fallback", title: candidate.title || "" };
+    } catch {
+      // Try next fallback candidate.
+    }
+  }
+
+  return { action: "empty" };
+}

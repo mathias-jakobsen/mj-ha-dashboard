@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.0.1-beta01] - 2026-12-14
+
+### Added
+- **Smart resume on empty Music Assistant queues:** Tapping Play on an idle Music Assistant speaker in either the Music card or the media player popup now silently attempts native resume and, if the queue is empty, automatically resumes the speaker's last played music (falling back to Music Assistant's native `last_played_desc` library history or global last played) instead of showing a "The queue is empty" error.
+- **Clickable Queue tracks:** Every track in the Queue tab of both the Music card and the media player popup can now be tapped (with an inline Play button and keyboard support) to start playing immediately via `enqueue: "play"` without clearing upcoming tracks.
+
 ## [v1.0.0] - 2026-12-14
 
 ### Added

@@ -18,6 +18,12 @@
 import { clearPlayerActivityHistory } from "../strategy/helpers/media_activity.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
+  extractPlayableQueueItem,
+  playQueueTrack,
+  recordLastPlayedMusic,
+  smartPlayOrPauseSpeaker,
+} from "./shared/music_playback.js";
+import {
   attachStripOverflowFade,
   openTopLayerDropdownMenu,
 } from "./shared/ui_helpers.js";
@@ -132,6 +138,8 @@ const TRANSLATIONS = {
     "queue.items_count": "{count} tracks in queue",
     "queue.error": "Could not load queue details.",
     "toast.playing": "Starting {title} on {player}...",
+    "toast.resuming": "Resuming {title} on {player}...",
+    "toast.no_recent_music": "No recent music found to resume.",
     "toast.queued_next": "Playing {title} next on {player}.",
     "toast.queued_add": "Added {title} to queue on {player}.",
     "toast.play_error": "Could not start playback on {player}.",
@@ -227,6 +235,8 @@ const TRANSLATIONS = {
     "queue.items_count": "{count} numre i køen",
     "queue.error": "Kunne ikke hente kødetaljer.",
     "toast.playing": "Starter {title} på {player}...",
+    "toast.resuming": "Genoptager {title} på {player}...",
+    "toast.no_recent_music": "Ingen nylig musik fundet at genoptage.",
     "toast.queued_next": "Afspiller {title} som næste på {player}.",
     "toast.queued_add": "Tilføjede {title} til køen på {player}.",
     "toast.play_error": "Kunne ikke starte afspilning på {player}.",
@@ -1248,6 +1258,13 @@ class MjMusicCard extends HTMLElement {
     }
     try {
       await this._hass.callService("music_assistant", "play_media", serviceData);
+      if (enqueueMode === "replace" || enqueueMode === "play") {
+        recordLastPlayedMusic(activeSpeaker.entityId, {
+          uri: item.uri,
+          mediaType: item.mediaType,
+          title: item.name,
+        });
+      }
       const toastKey =
         enqueueMode === "next"
           ? "toast.queued_next"
@@ -1575,6 +1592,10 @@ class MjMusicCard extends HTMLElement {
       const isAligned = doesQueueMatchSpeaker(queueData, activeSpeaker);
 
       if (queueData && isAligned) {
+        const playableCurrent = extractPlayableQueueItem(queueData.current_item);
+        if (playableCurrent) {
+          recordLastPlayedMusic(queueEntityId, playableCurrent);
+        }
         const getQueueFields = this._hass?.services?.music_assistant?.get_queue?.fields || {};
         const totalCount = Number(queueData.items || 0);
         if (getQueueFields.limit && totalCount > 0) {
@@ -3496,7 +3517,7 @@ class MjMusicCard extends HTMLElement {
       });
     });
 
-    slot.querySelector("#hero-play-btn")?.addEventListener("click", () => {
+    slot.querySelector("#hero-play-btn")?.addEventListener("click", async () => {
       if (isLoadingTrack) {
         return;
       }
@@ -3516,12 +3537,34 @@ class MjMusicCard extends HTMLElement {
         this._renderAll(true);
       }, 9000);
       this._renderHero(speaker, speakers, language, true);
-      Promise.resolve(
-        this._hass?.callService("media_player", "media_play_pause", { entity_id: speaker.entityId })
-      ).catch(() => {
+      const queueEntityId = speaker.groupLeaderId || speaker.entityId;
+      const result = await smartPlayOrPauseSpeaker(this._hass, speaker.entityId, {
+        isPlaying: speaker.isPlaying,
+        supportsPause: true,
+        isMusicAssistant: true,
+        configEntryId: this._resolvedConfigEntryId,
+        queueData: this._queueEntityId === queueEntityId ? this._queueData : null,
+      });
+      if (result.action === "started_fallback") {
+        if (result.title) {
+          this._showToast(
+            translate("toast.resuming", language, {
+              title: result.title,
+              player: speaker.friendlyName,
+            })
+          );
+        }
+        if (this._activeTab === "queue") {
+          this._scheduleQueueRefresh(900);
+        }
+      } else if (result.action === "empty") {
+        this._clearPendingTransport();
+        this._showToast(translate("toast.no_recent_music", language));
+        this._renderAll(true);
+      } else if (result.action === "error") {
         this._clearPendingTransport();
         this._renderAll(true);
-      });
+      }
     });
 
     const scheduleQueueRefreshIfOpen = () => {
@@ -4669,9 +4712,19 @@ class MjMusicCard extends HTMLElement {
         ? totalItems - loadedEnd
         : 0;
 
-    const renderTrackRow = ({ image, title, subtitle, duration, rowClass = "" }) => `
+    const clickableQueueItems = [];
+    const renderTrackRow = ({ image, title, subtitle, duration, rowClass = "", queueIdx = -1 }) => {
+      const isClickable = queueIdx >= 0;
+      return `
       <div class="result-row ${rowClass}">
-        <div class="result-main" style="cursor:default;">
+        <div
+          class="result-main"
+          ${
+            isClickable
+              ? `data-queue-play-idx="${queueIdx}" role="button" tabindex="0" aria-label="${escapeHtml(translate("action.play_now", language))}: ${escapeHtml(title)}"`
+              : `style="cursor:default;"`
+          }
+        >
           ${
             image
               ? `<img class="item-thumb" src="${escapeHtml(image)}" alt="" data-fallback-icon="mdi:music-note" data-fallback-class="item-thumb-icon" />`
@@ -4682,12 +4735,29 @@ class MjMusicCard extends HTMLElement {
             <div class="item-sub">${escapeHtml([subtitle, duration > 0 ? formatDuration(duration) : ""].filter(Boolean).join(" · "))}</div>
           </div>
         </div>
+        ${
+          isClickable
+            ? `
+              <div class="row-actions">
+                <button type="button" class="mini-action-btn play" data-queue-play-idx="${queueIdx}" aria-label="${escapeHtml(translate("action.play_now", language))}">
+                  <ha-icon icon="mdi:play"></ha-icon>
+                </button>
+              </div>
+            `
+            : ""
+        }
       </div>
     `;
+    };
 
-    const renderQueueItem = (rawItem, rowClass = "") => {
+    const renderQueueItem = (rawItem, rowClass = "", allowClick = true) => {
       if (!rawItem) {
         return "";
+      }
+      let queueIdx = -1;
+      if (allowClick && extractPlayableQueueItem(rawItem)) {
+        queueIdx = clickableQueueItems.length;
+        clickableQueueItems.push(rawItem);
       }
       return renderTrackRow({
         image: extractItemImage(rawItem),
@@ -4695,6 +4765,7 @@ class MjMusicCard extends HTMLElement {
         subtitle: extractItemSubtitle(rawItem),
         duration: Number(rawItem.duration || rawItem.media_item?.duration || 0),
         rowClass,
+        queueIdx,
       });
     };
 
@@ -4763,7 +4834,7 @@ class MjMusicCard extends HTMLElement {
         ? `
             <div class="queue-section-label">${escapeHtml(translate("queue.now_playing", language))}</div>
             <div class="results-list queue-list">
-              ${renderQueueItem(currentItem, "queue-now-row")}
+              ${renderQueueItem(currentItem, "queue-now-row", !activeSpeaker?.isPlaying)}
             </div>
           `
         : "";
@@ -4826,6 +4897,44 @@ class MjMusicCard extends HTMLElement {
     slot.querySelector("#queue-load-more-btn")?.addEventListener("click", () => {
       triggerHaptic("selection");
       this._loadMoreQueueItems();
+    });
+    const handleQueuePlay = async (rawIndex) => {
+      const targetItem = clickableQueueItems[Number(rawIndex)];
+      if (!targetItem || !activeSpeaker || !this._hass) {
+        return;
+      }
+      triggerHaptic("light");
+      const targetEntityId = activeSpeaker.groupLeaderId || activeSpeaker.entityId;
+      const playResult = await playQueueTrack(this._hass, targetEntityId, targetItem);
+      if (playResult.ok) {
+        if (playResult.title) {
+          this._showToast(
+            translate("toast.playing", language, {
+              title: playResult.title,
+              player: activeSpeaker.friendlyName,
+            })
+          );
+        }
+        this._scheduleQueueRefresh(900);
+      } else {
+        this._showToast(
+          translate("toast.play_error", language, { player: activeSpeaker.friendlyName })
+        );
+      }
+    };
+    slot.querySelectorAll("[data-queue-play-idx]").forEach((playEl) => {
+      playEl.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
+        handleQueuePlay(playEl.getAttribute("data-queue-play-idx"));
+      });
+      if (playEl.getAttribute("role") === "button") {
+        playEl.addEventListener("keydown", (keyEvent) => {
+          if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+            keyEvent.preventDefault();
+            handleQueuePlay(playEl.getAttribute("data-queue-play-idx"));
+          }
+        });
+      }
     });
 
     if (previousScrollTop > 0) {
