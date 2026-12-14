@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.1.0-beta06] - 2026-12-14
+
+### Fixed
+- **Dropdown menus reopening when dismissed:** Swallowed the trailing synthetic `click` after outside `pointerdown` dismissal in shared Top-Layer dropdown menus (Music card hero source selector, media player card source selector, and media player popup menus), preventing menus from immediately reopening or triggering buttons underneath when tapped away while still closing instantly on bottom-sheet drag-down gestures.
+
 ## [v1.1.0-beta05] - 2026-12-14
 
 ### Fixed

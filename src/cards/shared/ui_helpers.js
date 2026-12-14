@@ -344,7 +344,41 @@ export function openTopLayerDropdownMenu({
     (supportsPopoverApi && hostElement?.shadowRoot ? hostElement.shadowRoot : document.body);
 
   let isClosed = false;
-  const closeMenu = () => {
+  const armTrailingClickSuppressor = (originPointerEvent) => {
+    let isDisarmed = false;
+    let disarmTimer = null;
+    const disarm = () => {
+      if (isDisarmed) {
+        return;
+      }
+      isDisarmed = true;
+      if (disarmTimer !== null) {
+        window.clearTimeout(disarmTimer);
+        disarmTimer = null;
+      }
+      window.removeEventListener("click", handleTrailingClick, true);
+      window.removeEventListener("pointerdown", handleNextPointerDown, true);
+    };
+    const handleTrailingClick = (clickEvent) => {
+      clickEvent.preventDefault();
+      clickEvent.stopPropagation();
+      if (typeof clickEvent.stopImmediatePropagation === "function") {
+        clickEvent.stopImmediatePropagation();
+      }
+      disarm();
+    };
+    const handleNextPointerDown = (nextPointerEvent) => {
+      if (nextPointerEvent === originPointerEvent) {
+        return;
+      }
+      disarm();
+    };
+    window.addEventListener("click", handleTrailingClick, true);
+    window.addEventListener("pointerdown", handleNextPointerDown, true);
+    disarmTimer = window.setTimeout(disarm, 450);
+  };
+
+  const closeMenu = ({ suppressTrailingClick = false, originPointerEvent = null } = {}) => {
     if (isClosed) {
       return;
     }
@@ -356,6 +390,9 @@ export function openTopLayerDropdownMenu({
     window.removeEventListener("scroll", handleWindowScroll, true);
     window.removeEventListener("touchmove", handleOutsideGesture, true);
     window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
+    if (suppressTrailingClick) {
+      armTrailingClickSuppressor(originPointerEvent);
+    }
     if (supportsPopoverApi) {
       try {
         portalElement.hidePopover();
@@ -403,12 +440,12 @@ export function openTopLayerDropdownMenu({
     if ((menuEl && path.includes(menuEl)) || path.includes(triggerElement)) {
       return;
     }
-    closeMenu();
+    closeMenu({ suppressTrailingClick: true, originPointerEvent: pointerEvent });
   };
 
   const backdropEl = shadow.getElementById("menu-backdrop");
-  backdropEl?.addEventListener("pointerdown", () => {
-    closeMenu();
+  backdropEl?.addEventListener("pointerdown", (pointerEvent) => {
+    closeMenu({ suppressTrailingClick: true, originPointerEvent: pointerEvent });
   });
   backdropEl?.addEventListener("click", (clickEvent) => {
     clickEvent.stopPropagation();

@@ -85,6 +85,7 @@ const {
   getDeviceHierarchy,
   guardHorizontalTouchGesture,
   installBottomSheetHorizontalGuard,
+  openTopLayerDropdownMenu,
   resolveCardLanguage,
   resolveFloorIcon,
 } = await import("../src/cards/shared/ui_helpers.js");
@@ -600,6 +601,182 @@ test("ui_helpers bottom-sheet gesture guards: isolate horizontal drags while pre
   popupBody.emit("touchend");
 
   cleanupPopupGuard();
+});
+
+test("ui_helpers openTopLayerDropdownMenu: dismisses on outside pointerdown and swallows trailing ghost click", () => {
+  const prevDocument = globalThis.document;
+  const prevWindowListeners = {
+    add: globalThis.window.addEventListener,
+    remove: globalThis.window.removeEventListener,
+    setTimeout: globalThis.window.setTimeout,
+    clearTimeout: globalThis.window.clearTimeout,
+    innerWidth: globalThis.window.innerWidth,
+    innerHeight: globalThis.window.innerHeight,
+  };
+
+  const winListeners = new Map();
+  const addWin = (type, fn) => {
+    if (!winListeners.has(type)) {
+      winListeners.set(type, new Set());
+    }
+    winListeners.get(type).add(fn);
+  };
+  const removeWin = (type, fn) => {
+    winListeners.get(type)?.delete(fn);
+  };
+  const emitWin = (type, payload = {}) => {
+    const event = {
+      defaultPrevented: false,
+      propagationStopped: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      stopPropagation() {
+        this.propagationStopped = true;
+      },
+      stopImmediatePropagation() {
+        this.propagationStopped = true;
+      },
+      composedPath() {
+        return payload.path || [];
+      },
+      ...payload,
+    };
+    for (const fn of [...(winListeners.get(type) || [])]) {
+      fn(event);
+    }
+    return event;
+  };
+
+  const createMockEl = () => {
+    const elListeners = new Map();
+    const attrs = new Map();
+    const classes = new Set();
+    return {
+      parentNode: null,
+      style: { cssText: "", setProperty() {} },
+      classList: {
+        add(name) {
+          classes.add(name);
+        },
+        remove(name) {
+          classes.delete(name);
+        },
+        contains(name) {
+          return classes.has(name);
+        },
+      },
+      setAttribute(k, v) {
+        attrs.set(k, v);
+      },
+      getAttribute(k) {
+        return attrs.get(k);
+      },
+      removeAttribute(k) {
+        attrs.delete(k);
+      },
+      getBoundingClientRect() {
+        return { left: 20, right: 160, top: 80, bottom: 112, width: 140, height: 32 };
+      },
+      addEventListener(type, fn) {
+        if (!elListeners.has(type)) {
+          elListeners.set(type, new Set());
+        }
+        elListeners.get(type).add(fn);
+      },
+      appendChild(child) {
+        child.parentNode = this;
+      },
+      removeChild(child) {
+        if (child.parentNode === this) {
+          child.parentNode = null;
+        }
+      },
+      attachShadow() {
+        const backdrop = createMockEl();
+        const menu = createMockEl();
+        return {
+          innerHTML: "",
+          getElementById(id) {
+            if (id === "menu-backdrop") return backdrop;
+            if (id === "dropdown-menu") return menu;
+            return null;
+          },
+          querySelectorAll() {
+            return [];
+          },
+        };
+      },
+    };
+  };
+
+  try {
+    globalThis.window.addEventListener = addWin;
+    globalThis.window.removeEventListener = removeWin;
+    globalThis.window.setTimeout = setTimeout;
+    globalThis.window.clearTimeout = clearTimeout;
+    globalThis.window.innerWidth = 400;
+    globalThis.window.innerHeight = 800;
+    globalThis.document = {
+      documentElement: null,
+      body: createMockEl(),
+      querySelector() {
+        return null;
+      },
+      createElement() {
+        return createMockEl();
+      },
+    };
+
+    const triggerEl = createMockEl();
+    let closeCount = 0;
+    openTopLayerDropdownMenu({
+      triggerElement: triggerEl,
+      items: [
+        { value: "ma", label: "Music Assistant" },
+        { value: "tv", label: "TV" },
+      ],
+      selectedValue: "ma",
+      onClose: () => {
+        closeCount += 1;
+      },
+    });
+    assert.equal(triggerEl.classList.contains("is-open"), true);
+
+    // 1. Outside pointerdown (e.g. tapping the backdrop over the trigger button) closes immediately...
+    const dismissDown = emitWin("pointerdown", { path: [] });
+    assert.equal(closeCount, 1);
+    assert.equal(triggerEl.classList.contains("is-open"), false);
+
+    // 2. ...and swallows the trailing synthetic click from the same tap so the trigger does not reopen!
+    const trailingClick = emitWin("click", { path: [triggerEl] });
+    assert.equal(trailingClick.propagationStopped, true);
+    assert.equal(trailingClick.defaultPrevented, true);
+
+    // 3. A subsequent tap's click is NOT swallowed.
+    const nextClick = emitWin("click", { path: [triggerEl] });
+    assert.equal(nextClick.propagationStopped, false);
+
+    // 4. If a dismiss pointerdown is followed by a drag (no click), a later pointerdown disarms cleanly.
+    openTopLayerDropdownMenu({
+      triggerElement: triggerEl,
+      items: [{ value: "ma", label: "Music Assistant" }],
+      selectedValue: "ma",
+    });
+    emitWin("pointerdown", { path: [] });
+    emitWin("pointerdown", { path: [triggerEl] });
+    const clickAfterNewTap = emitWin("click", { path: [triggerEl] });
+    assert.equal(clickAfterNewTap.propagationStopped, false);
+    assert.ok(dismissDown);
+  } finally {
+    globalThis.document = prevDocument;
+    globalThis.window.addEventListener = prevWindowListeners.add;
+    globalThis.window.removeEventListener = prevWindowListeners.remove;
+    globalThis.window.setTimeout = prevWindowListeners.setTimeout;
+    globalThis.window.clearTimeout = prevWindowListeners.clearTimeout;
+    globalThis.window.innerWidth = prevWindowListeners.innerWidth;
+    globalThis.window.innerHeight = prevWindowListeners.innerHeight;
+  }
 });
 
 test("music_playback shared media helpers: cleans names, resolves icons/areas, finds TV passthrough target, and discovers groupable peers", () => {
