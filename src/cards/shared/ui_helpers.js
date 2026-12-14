@@ -322,6 +322,8 @@ export function openTopLayerDropdownMenu({
     window.removeEventListener("location-changed", closeMenu);
     window.removeEventListener("hashchange", closeMenu);
     window.removeEventListener("scroll", handleWindowScroll, true);
+    window.removeEventListener("touchmove", handleOutsideGesture, true);
+    window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
     if (supportsPopoverApi) {
       try {
         portalElement.hidePopover();
@@ -355,7 +357,28 @@ export function openTopLayerDropdownMenu({
     closeMenu();
   };
 
-  shadow.getElementById("menu-backdrop")?.addEventListener("click", (clickEvent) => {
+  const handleOutsideGesture = (gestureEvent) => {
+    const menuEl = shadow.getElementById("dropdown-menu");
+    if (menuEl && gestureEvent.composedPath && gestureEvent.composedPath().includes(menuEl)) {
+      return;
+    }
+    closeMenu();
+  };
+
+  const handleOutsidePointerDown = (pointerEvent) => {
+    const path = typeof pointerEvent.composedPath === "function" ? pointerEvent.composedPath() : [];
+    const menuEl = shadow.getElementById("dropdown-menu");
+    if ((menuEl && path.includes(menuEl)) || path.includes(triggerElement)) {
+      return;
+    }
+    closeMenu();
+  };
+
+  const backdropEl = shadow.getElementById("menu-backdrop");
+  backdropEl?.addEventListener("pointerdown", () => {
+    closeMenu();
+  });
+  backdropEl?.addEventListener("click", (clickEvent) => {
     clickEvent.stopPropagation();
     closeMenu();
   });
@@ -387,6 +410,8 @@ export function openTopLayerDropdownMenu({
   window.addEventListener("location-changed", closeMenu);
   window.addEventListener("hashchange", closeMenu);
   window.addEventListener("scroll", handleWindowScroll, { passive: true, capture: true });
+  window.addEventListener("touchmove", handleOutsideGesture, { passive: true, capture: true });
+  window.addEventListener("pointerdown", handleOutsidePointerDown, { passive: true, capture: true });
 
   return closeMenu;
 }

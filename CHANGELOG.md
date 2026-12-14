@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.1.0-beta01] - 2026-12-14
+
+### Improved
+- **Unified optimistic loading animations across media controls:** Replaced noisy start/resume toast notifications with consistent in-place visual feedback across the Music card and the media player popup—displaying the top indeterminate progress bar, Play button spinner, optimistic loading title, and highlighted row spinner immediately when tapping any Queue track or resuming playback.
+
+### Fixed
+- **Media player popup mobile box overflow:** Fixed flex sizing on mobile screens so the Speakers and Queue card container always expands cleanly around its contents instead of overflowing past its bottom border.
+- **Queue scroll jump on track selection:** Refreshed the Queue tab silently in-place after selecting a track (and preserved side-panel scroll position in the media player popup) so the list no longer collapses or jumps back to the top.
+- **Popup header dropdown lingering on slide-down:** Dismissed Top-Layer dropdown menus immediately on outside pointer-down and swipe/drag gestures so the header overflow menu disappears as soon as you start sliding a bottom sheet down.
+
 ## [v1.0.1-beta01] - 2026-12-14
 
 ### Added

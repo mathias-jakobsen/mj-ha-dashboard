@@ -1265,18 +1265,15 @@ class MjMusicCard extends HTMLElement {
           title: item.name,
         });
       }
-      const toastKey =
-        enqueueMode === "next"
-          ? "toast.queued_next"
-          : enqueueMode === "add"
-            ? "toast.queued_add"
-            : "toast.playing";
-      this._showToast(
-        translate(toastKey, language, {
-          title: item.name,
-          player: activeSpeaker.friendlyName,
-        })
-      );
+      if (enqueueMode === "next" || enqueueMode === "add") {
+        const toastKey = enqueueMode === "next" ? "toast.queued_next" : "toast.queued_add";
+        this._showToast(
+          translate(toastKey, language, {
+            title: item.name,
+            player: activeSpeaker.friendlyName,
+          })
+        );
+      }
       if (this._activeTab === "queue") {
         this._scheduleQueueRefresh(800);
       }
@@ -1301,7 +1298,7 @@ class MjMusicCard extends HTMLElement {
     this._queueRefreshTimer = window.setTimeout(() => {
       this._queueRefreshTimer = null;
       if (this.isConnected && this._activeTab === "queue") {
-        this._loadQueue(true);
+        this._loadQueue(true, false, true);
       }
     }, delayMs);
   }
@@ -1545,7 +1542,7 @@ class MjMusicCard extends HTMLElement {
     }
   }
 
-  async _loadQueue(force = false, isRetry = false) {
+  async _loadQueue(force = false, isRetry = false, silent = false) {
     const speakers = this._discoverSpeakers();
     const activeSpeaker = this._pickSelectedSpeaker(speakers);
     if (!activeSpeaker || !this._hass) {
@@ -1572,7 +1569,7 @@ class MjMusicCard extends HTMLElement {
     const requestSeq = ++this._queueRequestSeq;
     const language = resolveLanguage(this._config, this._hass);
     const shouldShowLoadingState =
-      !this._queueData || this._queueEntityId !== queueEntityId || (force && !isRetry);
+      !silent && (!this._queueData || this._queueEntityId !== queueEntityId || (force && !isRetry));
     if (shouldShowLoadingState) {
       this._queueLoading = true;
       this._queueError = "";
@@ -3547,12 +3544,23 @@ class MjMusicCard extends HTMLElement {
       });
       if (result.action === "started_fallback") {
         if (result.title) {
-          this._showToast(
-            translate("toast.resuming", language, {
-              title: result.title,
-              player: speaker.friendlyName,
-            })
-          );
+          if (this._pendingClearTimer !== null) {
+            window.clearTimeout(this._pendingClearTimer);
+          }
+          this._pendingPlayback = {
+            uri: "",
+            title: result.title,
+            image: "",
+            speakerId: speaker.entityId,
+            previousTitle: speaker.title || "",
+            startedAt: Date.now(),
+          };
+          this._pendingClearTimer = window.setTimeout(() => {
+            this._pendingClearTimer = null;
+            this._clearPendingPlayback();
+            this._renderAll(true);
+          }, 9000);
+          this._renderHero(speaker, speakers, language, true);
         }
         if (this._activeTab === "queue") {
           this._scheduleQueueRefresh(900);
@@ -4713,10 +4721,24 @@ class MjMusicCard extends HTMLElement {
         : 0;
 
     const clickableQueueItems = [];
-    const renderTrackRow = ({ image, title, subtitle, duration, rowClass = "", queueIdx = -1 }) => {
+    const pendingUri =
+      this._pendingPlayback &&
+      activeSpeaker &&
+      this._pendingPlayback.speakerId === activeSpeaker.entityId
+        ? this._pendingPlayback.uri
+        : "";
+    const renderTrackRow = ({
+      image,
+      title,
+      subtitle,
+      duration,
+      rowClass = "",
+      queueIdx = -1,
+      isLoadingRow = false,
+    }) => {
       const isClickable = queueIdx >= 0;
       return `
-      <div class="result-row ${rowClass}">
+      <div class="result-row ${rowClass} ${isLoadingRow ? "is-loading" : ""}">
         <div
           class="result-main"
           ${
@@ -4739,8 +4761,8 @@ class MjMusicCard extends HTMLElement {
           isClickable
             ? `
               <div class="row-actions">
-                <button type="button" class="mini-action-btn play" data-queue-play-idx="${queueIdx}" aria-label="${escapeHtml(translate("action.play_now", language))}">
-                  <ha-icon icon="mdi:play"></ha-icon>
+                <button type="button" class="mini-action-btn play" data-queue-play-idx="${queueIdx}" aria-label="${escapeHtml(translate("action.play_now", language))}" ${isLoadingRow ? "disabled" : ""}>
+                  ${isLoadingRow ? `<span class="mj-spin-sm"></span>` : `<ha-icon icon="mdi:play"></ha-icon>`}
                 </button>
               </div>
             `
@@ -4755,10 +4777,12 @@ class MjMusicCard extends HTMLElement {
         return "";
       }
       let queueIdx = -1;
-      if (allowClick && extractPlayableQueueItem(rawItem)) {
+      const playable = allowClick ? extractPlayableQueueItem(rawItem) : null;
+      if (playable) {
         queueIdx = clickableQueueItems.length;
         clickableQueueItems.push(rawItem);
       }
+      const isLoadingRow = Boolean(pendingUri && playable && playable.uri === pendingUri);
       return renderTrackRow({
         image: extractItemImage(rawItem),
         title: extractQueueItemTitle(rawItem),
@@ -4766,6 +4790,7 @@ class MjMusicCard extends HTMLElement {
         duration: Number(rawItem.duration || rawItem.media_item?.duration || 0),
         rowClass,
         queueIdx,
+        isLoadingRow,
       });
     };
 
@@ -4900,25 +4925,46 @@ class MjMusicCard extends HTMLElement {
     });
     const handleQueuePlay = async (rawIndex) => {
       const targetItem = clickableQueueItems[Number(rawIndex)];
-      if (!targetItem || !activeSpeaker || !this._hass) {
+      const speakers = this._discoverSpeakers();
+      const latestSpeaker = this._pickSelectedSpeaker(speakers);
+      if (!targetItem || !latestSpeaker || !this._hass) {
+        return;
+      }
+      const playable = extractPlayableQueueItem(targetItem);
+      if (!playable) {
         return;
       }
       triggerHaptic("light");
-      const targetEntityId = activeSpeaker.groupLeaderId || activeSpeaker.entityId;
+      if (this._pendingClearTimer !== null) {
+        window.clearTimeout(this._pendingClearTimer);
+      }
+      this._pendingPlayback = {
+        uri: playable.uri,
+        title: playable.title || extractQueueItemTitle(targetItem),
+        image: extractItemImage(targetItem),
+        speakerId: latestSpeaker.entityId,
+        previousTitle: latestSpeaker.title || "",
+        startedAt: Date.now(),
+      };
+      this._pendingClearTimer = window.setTimeout(() => {
+        this._pendingClearTimer = null;
+        this._clearPendingPlayback();
+        this._renderAll(true);
+      }, 10000);
+      this._renderHero(latestSpeaker, speakers, language, true);
+      this._renderQueueTab(slot, language);
+
+      const targetEntityId = latestSpeaker.groupLeaderId || latestSpeaker.entityId;
       const playResult = await playQueueTrack(this._hass, targetEntityId, targetItem);
       if (playResult.ok) {
-        if (playResult.title) {
-          this._showToast(
-            translate("toast.playing", language, {
-              title: playResult.title,
-              player: activeSpeaker.friendlyName,
-            })
-          );
-        }
         this._scheduleQueueRefresh(900);
       } else {
+        if (this._pendingPlayback?.uri === playable.uri) {
+          this._clearPendingPlayback();
+        }
+        this._renderAll(true);
         this._showToast(
-          translate("toast.play_error", language, { player: activeSpeaker.friendlyName })
+          translate("toast.play_error", language, { player: latestSpeaker.friendlyName })
         );
       }
     };
