@@ -52,7 +52,17 @@ All AI interactions, JavaScript modules, custom cards, workflows, and documentat
   - Source modules live cleanly in `src/cards/` and `src/strategy/` (no `?v=` query suffixes on ES imports).
   - Always keep `src/strategy/config/defaults.js` (`STRATEGY_VERSION`), `package.json` (`version`), and `dist/mj-ha-dashboard.js` aligned with the release tag.
   - GitHub Actions builds and verifies `dist/mj-ha-dashboard.js` via `esbuild` and publishes the GitHub release asset automatically on every `v*` tag (pre-release for any `*-*` tag such as `-beta01` or `-rc01`, stable release otherwise).
-  - **HACS-safe pre-release numbering**: Pre-releases use 2-digit alphanumeric suffixes (`-beta01`..`-beta99`, `-rc01`..`-rc99`) managed automatically by `scripts/release.py` so every pre-release sorts strictly newest in both SemVer (`AwesomeVersion`) and GitHub's REST `/releases` API.
+  - **HACS-safe pre-release numbering**: Pre-releases use 2-digit alphanumeric suffixes (`-beta01`..`-beta99`) managed automatically by `scripts/release.py` so every pre-release sorts strictly newest in both SemVer (`AwesomeVersion`) and GitHub's REST `/releases` API. Use `-betaNN` as the single default pre-release track (only use `-rcNN` when the user explicitly requests a release candidate).
+- **Semantic versioning policy (SemVer `MAJOR.MINOR.PATCH`)**:
+  - The agent MUST evaluate the scope of changes since the last stable release and select the appropriate SemVer bump automatically:
+    - **`PATCH` (`X.Y.Z`)**: Bug fixes, minor UI/layout polish, copy/translation adjustments, and performance improvements with no new features or YAML options.
+    - **`MINOR` (`X.Y.0`)**: New user-facing features, new cards or popups, new integrations, new optional YAML options, or significant UX additions that remain 100% backwards-compatible.
+    - **`MAJOR` (`X.0.0`)**: Breaking changes requiring manual user YAML updates or fundamental behavior/architecture shifts. Always obtain explicit user approval before starting or tagging a `MAJOR` bump.
+  - **Starting and escalating a beta cycle**:
+    - For the first beta after a stable release, run `python3 scripts/release.py patch --beta`, `minor --beta`, or `major --beta` based on the criteria above.
+    - For subsequent betas in the same cycle, run `python3 scripts/release.py beta` (`-beta02`, `-beta03`, ...).
+    - If a cycle began as a `PATCH` beta (e.g. `1.0.1-beta01`) and later adds a genuinely new feature, escalate cleanly to `minor --beta` (e.g. `1.1.0-beta01`), which sorts strictly newer in both SemVer and HACS.
+  - **Graduating to stable**: On explicit user request, review all accumulated changes since the previous stable tag to confirm the final target (`stable` to graduate the active beta base, or `minor`/`major` if escalation is needed), write one cohesive summary entry in `CHANGELOG.md`, and publish via `scripts/release.py`.
 - **Changelog & HACS release notes standard (mandatory for every beta & stable release)**:
   - Maintain `CHANGELOG.md` in the repository root as the single source of truth; `.github/workflows/release.yml` automatically extracts the matching version section via `scripts/extract_release_notes.py` and publishes it as the GitHub / HACS release notes (including a compare link to the previous tag).
   - `scripts/release.py` enforces that `## [vX.Y.Z...] - YYYY-MM-DD` exists at the top of `CHANGELOG.md` before tagging or pushing.
