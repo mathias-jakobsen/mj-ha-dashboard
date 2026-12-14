@@ -11,6 +11,8 @@ export const THEME_CSS_VARS = [
   "--card-background-color",
   "--primary-background-color",
   "--secondary-background-color",
+  "--mdc-theme-surface",
+  "--rgb-card-background-color",
   "--primary-text-color",
   "--secondary-text-color",
   "--primary-color",
@@ -23,17 +25,20 @@ export const THEME_CSS_VARS = [
   "--warning-color",
   "--error-color",
   "--info-color",
+  "--app-header-background-color",
   "--rgb-primary-text-color",
   "--rgb-primary-color",
   "--paper-font-body1_-_font-family",
 ];
 
 export function resolveCardLanguage(config, hass) {
+  const documentLanguage =
+    typeof document !== "undefined" ? document.documentElement?.lang : "";
   const rawLanguage =
     config?.language ||
     hass?.locale?.language ||
     hass?.language ||
-    document?.documentElement?.lang ||
+    documentLanguage ||
     "en";
   return String(rawLanguage).split("-")[0].toLowerCase();
 }
@@ -74,6 +79,33 @@ export function getDeviceHierarchy(hass, startDeviceId, maxDepth = 6) {
     depth += 1;
   }
   return chain;
+}
+
+/**
+ * Resolves a Material Design icon for a Home Assistant floor registry entry.
+ */
+export function resolveFloorIcon(floorEntry) {
+  if (floorEntry?.icon) {
+    return floorEntry.icon;
+  }
+  const level = floorEntry?.level;
+  if (level === null || level === undefined) {
+    return "mdi:home-floor-a";
+  }
+  const numericLevel = Number(level);
+  if (Number.isNaN(numericLevel)) {
+    return "mdi:home-floor-a";
+  }
+  if (numericLevel === -1) {
+    return "mdi:home-floor-negative-1";
+  }
+  if (numericLevel < -1) {
+    return "mdi:home-floor-b";
+  }
+  if (numericLevel >= 0 && numericLevel <= 3) {
+    return `mdi:home-floor-${numericLevel}`;
+  }
+  return "mdi:home-floor-a";
 }
 
 /**
@@ -446,4 +478,172 @@ export function attachStripOverflowFade(stripElement) {
       resizeObserver = null;
     }
   };
+}
+
+/**
+ * Formats a media duration in seconds into `M:SS` or `H:MM:SS`.
+ */
+export function formatMediaDuration(totalSeconds) {
+  if (!Number.isFinite(totalSeconds) || totalSeconds < 0) {
+    return "0:00";
+  }
+  const rounded = Math.floor(totalSeconds);
+  const hours = Math.floor(rounded / 3600);
+  const minutes = Math.floor((rounded % 3600) / 60);
+  const seconds = rounded % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  }
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+/**
+ * Binds touch axis-locked (vertical scroll safe), mouse, and keyboard interaction
+ * onto a native-matched `.mj-slider-track` volume or seek bar.
+ */
+export function bindAxisLockedSlider(trackElement, options = {}) {
+  if (!trackElement) {
+    return;
+  }
+  const min = Number(options.min ?? 0);
+  const max = Number(options.max ?? 100);
+  const disabled = Boolean(options.disabled);
+  const isSeekSlider = Boolean(
+    options.isSeekSlider ?? trackElement.classList.contains("mj-seek-slider")
+  );
+  let interactionMode = "idle";
+  let activePointerId = null;
+  let startX = 0;
+  let startY = 0;
+
+  const valueFromClientX = (clientX) => {
+    const rect = trackElement.getBoundingClientRect();
+    if (rect.width <= 0) {
+      return min;
+    }
+    const ratio = isSeekSlider
+      ? Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+      : Math.max(0, Math.min(1, (clientX - (rect.left + 9)) / Math.max(1, rect.width - 18)));
+    return Math.round(min + ratio * (max - min));
+  };
+
+  const applyVisual = (rawValue) => {
+    const clamped = Math.max(min, Math.min(max, Number(rawValue)));
+    const ratio = max > min ? (clamped - min) / (max - min) : 0;
+    const percent = ratio * 100;
+    trackElement.style.setProperty("--slider-pct", `${percent.toFixed(1)}%`);
+    trackElement.style.setProperty("--slider-ratio", ratio.toFixed(4));
+    trackElement.setAttribute("aria-valuenow", String(clamped));
+    trackElement.setAttribute("data-value", String(clamped));
+    return clamped;
+  };
+
+  trackElement.addEventListener("pointerdown", (pointerEvent) => {
+    if (disabled || pointerEvent.button > 0) {
+      return;
+    }
+    pointerEvent.stopPropagation();
+    activePointerId = pointerEvent.pointerId;
+    startX = pointerEvent.clientX;
+    startY = pointerEvent.clientY;
+    if (pointerEvent.pointerType === "mouse") {
+      interactionMode = "dragging";
+      trackElement.classList.add("dragging");
+      try {
+        trackElement.setPointerCapture(pointerEvent.pointerId);
+      } catch {
+        // Ignore capture failures.
+      }
+      options.onDragStart?.();
+      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+      options.onInput?.(nextValue);
+    } else {
+      interactionMode = "pending";
+    }
+  });
+
+  trackElement.addEventListener("pointermove", (pointerEvent) => {
+    if (
+      pointerEvent.pointerId !== activePointerId ||
+      interactionMode === "idle" ||
+      interactionMode === "cancelled"
+    ) {
+      return;
+    }
+    const deltaX = pointerEvent.clientX - startX;
+    const deltaY = pointerEvent.clientY - startY;
+    if (interactionMode === "pending") {
+      if (Math.abs(deltaY) >= 8 && Math.abs(deltaY) > Math.abs(deltaX)) {
+        interactionMode = "cancelled";
+        return;
+      }
+      if (Math.abs(deltaX) >= 8 && Math.abs(deltaX) >= Math.abs(deltaY)) {
+        interactionMode = "dragging";
+        trackElement.classList.add("dragging");
+        try {
+          trackElement.setPointerCapture(pointerEvent.pointerId);
+        } catch {
+          // Ignore capture failures.
+        }
+        options.onDragStart?.();
+      } else {
+        return;
+      }
+    }
+    if (interactionMode === "dragging") {
+      pointerEvent.stopPropagation();
+      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+      options.onInput?.(nextValue);
+    }
+  });
+
+  const endInteraction = (pointerEvent, isCancelled) => {
+    if (pointerEvent.pointerId !== activePointerId) {
+      return;
+    }
+    const previousMode = interactionMode;
+    interactionMode = "idle";
+    activePointerId = null;
+    trackElement.classList.remove("dragging");
+    if (previousMode === "dragging") {
+      if (!isCancelled) {
+        const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+        options.onCommit?.(nextValue);
+      }
+      options.onDragEnd?.();
+    } else if (previousMode === "pending" && !isCancelled) {
+      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+      options.onInput?.(nextValue);
+      options.onCommit?.(nextValue);
+    }
+  };
+
+  trackElement.addEventListener("pointerup", (pointerEvent) => endInteraction(pointerEvent, false));
+  trackElement.addEventListener("pointercancel", (pointerEvent) =>
+    endInteraction(pointerEvent, true)
+  );
+  trackElement.addEventListener("lostpointercapture", (pointerEvent) => {
+    if (interactionMode === "dragging" && pointerEvent.pointerId === activePointerId) {
+      endInteraction(pointerEvent, true);
+    }
+  });
+  trackElement.addEventListener("click", (clickEvent) => clickEvent.stopPropagation());
+  trackElement.addEventListener("keydown", (keyEvent) => {
+    if (disabled) {
+      return;
+    }
+    const current = Number(trackElement.getAttribute("data-value") ?? min);
+    const step = Math.max(1, Math.round((max - min) / 20));
+    if (keyEvent.key === "ArrowRight" || keyEvent.key === "ArrowUp") {
+      keyEvent.preventDefault();
+      const next = applyVisual(current + step);
+      options.onInput?.(next);
+      options.onCommit?.(next);
+    } else if (keyEvent.key === "ArrowLeft" || keyEvent.key === "ArrowDown") {
+      keyEvent.preventDefault();
+      const next = applyVisual(current - step);
+      options.onInput?.(next);
+      options.onCommit?.(next);
+    }
+  });
 }

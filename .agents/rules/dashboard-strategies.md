@@ -32,7 +32,8 @@ Strategies and live cards MUST derive layout, grouping, metadata, and behavior d
 ## 2. Repository structure & bundling protocol
 
 - **`src/strategy/`**: Modular ES modules split cleanly by responsibility (`main.js` < 100 lines, `config/`, `helpers/`, `builders/`, `views/`). Never use legacy `?v=NN` query suffixes on relative imports.
-- **`src/cards/mj-*-card.js`**: Self-contained first-party custom cards imported by `src/strategy/main.js` so all cards are bundled into one single HACS file.
+- **`src/cards/mj-*-card.js` & `src/cards/shared/`**: Self-contained first-party custom cards imported by `src/strategy/main.js` so all cards are bundled into one single HACS file. Shared UI, dialog, and media helpers live in `src/cards/shared/` (`ui_helpers.js`, `music_playback.js`, `media_player_popup.js`) and MUST be imported rather than duplicated across cards.
+- **Soft file-size guideline**: When a card or view module exceeds roughly 1,500–2,000 lines, prefer extracting pure helpers, state snapshots, or sub-renderers into dedicated modules under `src/cards/shared/` or `src/strategy/helpers/`.
 - **`dist/mj-ha-dashboard.js`**: Compiled, minified ES module bundle built by `esbuild` and distributed via GitHub Releases (`hacs.json` -> `"filename": "mj-ha-dashboard.js"`).
 - **Idempotent registration**: Guard every `customElements.define(...)`, `window.customCards.push(...)`, and `window.customStrategies.push(...)` against duplicates.
 
@@ -76,8 +77,15 @@ Every first-party custom card MUST adhere to these standards:
 4. **Sections grid compatibility**: Implement both `getCardSize()` and `getGridOptions()`.
 5. **Multilingual i18n**: Maintain complete `"en"` and `"da"` translation tables with Sentence case and zero emojis.
 6. **Safe `localStorage` persistence**: Wrap all `window.localStorage` reads/writes in `try/catch` with scoped keys.
-7. **Performance, lifecycle & accessibility**:
+7. **Adaptive dialogs & Top-Layer popovers (`<ha-adaptive-dialog>`)**:
+   - Use Home Assistant's native `<ha-adaptive-dialog>` for modal popups and bottom sheets; mount a fresh dialog instance on open when reusing cached content containers so Lit's `.open` state never goes stale.
+   - Mount Top-Layer dropdown menus (`openTopLayerDropdownMenu`) inside a slotted container of `<ha-adaptive-dialog>` (rather than `document.body`) so native modal `inert` behavior never blocks clicks inside the menu.
+   - Dismiss open dropdown menus immediately on outside `pointerdown` and `touchmove` so menus never remain floating while dragging a bottom sheet closed.
+   - Wait for native `closed` / `after-hide` completion (with a bounded timeout fallback) before removing a closing dialog from the DOM so native slide-down animations play smoothly.
+   - For non-hash dialogs, push a scoped `window.history.pushState` entry on open and handle `popstate` so Android edge back-swipe and browser Back close the dialog cleanly with native animation instead of navigating the underlying page.
+8. **Performance, lifecycle & accessibility**:
    - Implement `connectedCallback()` and `disconnectedCallback()` cleanly (always clear timers, observers, and `window` listeners).
    - Throttle `set hass(hass)` updates and diff render signatures so unchanged state ticks do zero DOM work.
    - Keep toolbars/scroll containers persistent or update selections in-place so scroll positions never jump.
    - Support touch, mouse, and keyboard interaction (`Enter`/`Space`, `role`, `aria-label`).
+   - Run `npm run check` (including `npm test` card-contract and helper unit tests) before every commit.

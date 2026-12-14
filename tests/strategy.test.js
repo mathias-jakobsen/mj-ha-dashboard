@@ -1,0 +1,184 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+globalThis.window = globalThis.window || {
+  location: { pathname: "/mj-home/home", hash: "" },
+  localStorage: {
+    getItem: () => null,
+    setItem: () => {},
+    removeItem: () => {},
+    clear: () => {},
+  },
+  dispatchEvent: () => true,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+};
+
+const { resolveStrategyOptions } = await import("../src/strategy/config/defaults.js");
+const { generateDashboardConfig } = await import("../src/strategy/views/dashboard.js");
+const { generateHomeView } = await import("../src/strategy/views/home.js");
+const { generateRoomView } = await import("../src/strategy/views/room.js");
+const { generateMediaView } = await import("../src/strategy/views/secondary.js");
+const { generateSystemView } = await import("../src/strategy/views/system.js");
+const { generateMoreView } = await import("../src/strategy/views/more.js");
+
+function createMockHass() {
+  return {
+    locale: { language: "en" },
+    language: "en",
+    user: { name: "Test User" },
+    floors: {
+      ground: { floor_id: "ground", name: "Ground floor", level: 0, icon: "mdi:home-floor-0" },
+    },
+    areas: {
+      living_room: {
+        area_id: "living_room",
+        name: "Living room",
+        floor_id: "ground",
+        icon: "mdi:sofa",
+        temperature_entity_id: "sensor.living_room_temp",
+      },
+      kitchen: {
+        area_id: "kitchen",
+        name: "Kitchen",
+        floor_id: "ground",
+        icon: "mdi:silverware-fork-knife",
+      },
+    },
+    devices: {
+      dev_speaker: {
+        id: "dev_speaker",
+        name: "Kitchen speaker",
+        area_id: "kitchen",
+        primary_config_entry: "ma_cfg_1",
+        disabled_by: null,
+      },
+      dev_tv: {
+        id: "dev_tv",
+        name: "Living room TV",
+        area_id: "living_room",
+        disabled_by: null,
+      },
+      dev_lamp: {
+        id: "dev_lamp",
+        name: "Sofa lamp",
+        area_id: "living_room",
+        disabled_by: null,
+      },
+    },
+    entities: {
+      "light.sofa_lamp": { entity_id: "light.sofa_lamp", device_id: "dev_lamp", area_id: "living_room" },
+      "sensor.living_room_temp": {
+        entity_id: "sensor.living_room_temp",
+        device_id: "dev_lamp",
+        area_id: "living_room",
+      },
+      "media_player.kitchen_speaker": {
+        entity_id: "media_player.kitchen_speaker",
+        device_id: "dev_speaker",
+        area_id: "kitchen",
+        platform: "music_assistant",
+        config_entry_id: "ma_cfg_1",
+      },
+      "button.kitchen_speaker_favorite_current_song": {
+        entity_id: "button.kitchen_speaker_favorite_current_song",
+        device_id: "dev_speaker",
+        area_id: "kitchen",
+        platform: "music_assistant",
+        translation_key: "favorite_now_playing",
+      },
+      "media_player.living_room_tv": {
+        entity_id: "media_player.living_room_tv",
+        device_id: "dev_tv",
+        area_id: "living_room",
+        platform: "androidtv",
+      },
+      "weather.home": { entity_id: "weather.home", platform: "met" },
+      "person.test_user": { entity_id: "person.test_user", platform: "person" },
+      "update.core": { entity_id: "update.core", platform: "hassio" },
+    },
+    states: {
+      "light.sofa_lamp": {
+        state: "on",
+        attributes: { friendly_name: "Sofa lamp", supported_color_modes: ["brightness"] },
+      },
+      "sensor.living_room_temp": {
+        state: "21.5",
+        attributes: {
+          friendly_name: "Living room temperature",
+          device_class: "temperature",
+          unit_of_measurement: "°C",
+        },
+      },
+      "media_player.kitchen_speaker": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Kitchen speaker",
+          media_title: "Test Track",
+          supported_features: 524288 | 16384 | 4 | 1,
+          volume_level: 0.35,
+        },
+      },
+      "button.kitchen_speaker_favorite_current_song": {
+        state: "unknown",
+        attributes: { friendly_name: "Kitchen speaker favorite current song" },
+      },
+      "media_player.living_room_tv": {
+        state: "off",
+        attributes: { friendly_name: "Living room TV", device_class: "tv", supported_features: 384 },
+      },
+      "weather.home": {
+        state: "partlycloudy",
+        attributes: { friendly_name: "Home", temperature: 12 },
+      },
+      "person.test_user": {
+        state: "home",
+        attributes: { friendly_name: "Test User" },
+      },
+      "update.core": {
+        state: "off",
+        attributes: { friendly_name: "Home Assistant Core" },
+      },
+    },
+  };
+}
+
+test("strategy smoke tests: builds dashboard, home, room, media, system, and more views cleanly", () => {
+  const hass = createMockHass();
+  const options = resolveStrategyOptions({});
+
+  const dashboard = generateDashboardConfig(options, hass);
+  assert.ok(Array.isArray(dashboard.views));
+  assert.ok(dashboard.views.some((view) => view.path === "home"));
+  assert.ok(dashboard.views.some((view) => view.path === "media"));
+  assert.ok(dashboard.views.some((view) => view.path === "room_kitchen"));
+
+  const homeView = generateHomeView(options, hass);
+  assert.equal(homeView.type, "sections");
+  assert.ok(Array.isArray(homeView.sections) && homeView.sections.length > 0);
+
+  const mediaView = generateMediaView(options, hass);
+  assert.equal(mediaView.type, "sections");
+  const allMediaCards = mediaView.sections.flatMap((section) => section.cards || []);
+  assert.ok(allMediaCards.some((card) => card.type === "custom:mj-music-card"));
+  assert.ok(
+    allMediaCards.some(
+      (card) => card.type === "custom:mj-media-player-card" && card.entity === "media_player.living_room_tv"
+    )
+  );
+
+  // Room view must deduplicate Music Assistant "Favorite current song" button entities.
+  const kitchenView = generateRoomView(options, hass, "kitchen");
+  assert.equal(kitchenView.type, "sections");
+  const kitchenCardsJson = JSON.stringify(kitchenView.sections);
+  assert.equal(kitchenCardsJson.includes("button.kitchen_speaker_favorite_current_song"), false);
+  assert.equal(kitchenCardsJson.includes("media_player.kitchen_speaker"), true);
+
+  const systemView = generateSystemView(options, hass);
+  assert.equal(systemView.type, "sections");
+  assert.ok(systemView.sections.length > 0);
+
+  const moreView = generateMoreView(options, hass);
+  assert.equal(moreView.type, "sections");
+  assert.ok(moreView.sections.length > 0);
+});

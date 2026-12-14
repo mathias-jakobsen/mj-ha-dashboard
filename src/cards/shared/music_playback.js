@@ -8,9 +8,139 @@
  * - Plays tapped tracks directly from the Queue without clearing upcoming items (`enqueue: "play"`).
  */
 
+import { getDeviceHierarchy } from "./ui_helpers.js";
+
 const LAST_PLAYED_STORAGE_KEY = "mj_music_last_played_v1";
 const MAX_STORED_SPEAKERS = 24;
 const FAVORITED_TRACK_KEYS = new Set();
+
+const MEDIA_FEATURE_VOLUME_SET = 4;
+const MEDIA_FEATURE_VOLUME_MUTE = 8;
+const MEDIA_FEATURE_GROUPING = 524288;
+const TV_PASSTHROUGH_PATTERN =
+  /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
+
+export function cleanSpeakerName(rawName) {
+  return String(rawName || "")
+    .replace(/\s*\(Music Assistant\)\s*$/i, "")
+    .replace(/\s+Music Assistant\s*$/i, "")
+    .trim();
+}
+
+export function resolveMediaEntityAreaId(hass, entityId) {
+  const entityEntry = hass?.entities?.[entityId];
+  if (entityEntry?.area_id) {
+    return entityEntry.area_id;
+  }
+  const deviceChain = getDeviceHierarchy(hass, entityEntry?.device_id);
+  return deviceChain.find((deviceEntry) => deviceEntry.area_id)?.area_id || null;
+}
+
+export function resolveMediaPlayerIcon(stateObject, entityEntry, isActive) {
+  const attributes = stateObject?.attributes || {};
+  if (attributes.icon) {
+    return attributes.icon;
+  }
+  const deviceClass = String(attributes.device_class || "").toLowerCase();
+  if (deviceClass === "tv") {
+    return isActive ? "mdi:television" : "mdi:television-off";
+  }
+  if (deviceClass === "receiver") {
+    return "mdi:audio-video";
+  }
+  if (entityEntry?.platform === "cast") {
+    return isActive ? "mdi:cast-connected" : "mdi:cast";
+  }
+  return isActive ? "mdi:speaker" : "mdi:speaker-off";
+}
+
+export function findSameAreaPassthroughVolumeTarget(hass, tvEntityId) {
+  const tvAreaId = resolveMediaEntityAreaId(hass, tvEntityId);
+  if (!tvAreaId || !hass?.states) {
+    return null;
+  }
+  for (const [candidateId, candidateState] of Object.entries(hass.states)) {
+    if (!candidateId.startsWith("media_player.") || candidateId === tvEntityId || !candidateState) {
+      continue;
+    }
+    const candidateAttrs = candidateState.attributes || {};
+    if (candidateAttrs.device_class === "tv") {
+      continue;
+    }
+    if (resolveMediaEntityAreaId(hass, candidateId) !== tvAreaId) {
+      continue;
+    }
+    const features = Number(candidateAttrs.supported_features || 0);
+    if ((features & MEDIA_FEATURE_VOLUME_SET) === 0) {
+      continue;
+    }
+    const sourceText = String(candidateAttrs.source || "").trim();
+    const titleText = String(candidateAttrs.media_title || candidateAttrs.app_name || "").trim();
+    if (
+      (sourceText && TV_PASSTHROUGH_PATTERN.test(sourceText)) ||
+      (titleText && TV_PASSTHROUGH_PATTERN.test(titleText))
+    ) {
+      return candidateId;
+    }
+  }
+  return null;
+}
+
+export function discoverGroupablePeers(hass, targetPlatform, { isExcluded = null, stripMaSuffix = true } = {}) {
+  if (!hass?.states || !targetPlatform) {
+    return [];
+  }
+  const entities = hass.entities || {};
+  const peers = [];
+  for (const [candidateId, stateObject] of Object.entries(hass.states)) {
+    if (!candidateId.startsWith("media_player.") || !stateObject) {
+      continue;
+    }
+    if (stateObject.state === "unavailable") {
+      continue;
+    }
+    if (typeof isExcluded === "function" && isExcluded(candidateId)) {
+      continue;
+    }
+    const entityEntry = entities[candidateId];
+    if (
+      entityEntry &&
+      (entityEntry.hidden === true ||
+        entityEntry.hidden_by != null ||
+        entityEntry.disabled_by != null)
+    ) {
+      continue;
+    }
+    const deviceChain = getDeviceHierarchy(hass, entityEntry?.device_id);
+    if (deviceChain.some((deviceEntry) => deviceEntry.disabled_by != null)) {
+      continue;
+    }
+    if (entityEntry?.platform !== targetPlatform) {
+      continue;
+    }
+    const attributes = stateObject.attributes || {};
+    const features = Number(attributes.supported_features || 0);
+    if ((features & MEDIA_FEATURE_GROUPING) === 0) {
+      continue;
+    }
+    const rawVolume = typeof attributes.volume_level === "number" ? attributes.volume_level : null;
+    const rawName = attributes.friendly_name || candidateId;
+    peers.push({
+      entityId: candidateId,
+      friendlyName:
+        stripMaSuffix && targetPlatform === "music_assistant"
+          ? cleanSpeakerName(rawName) || rawName
+          : rawName,
+      supportsVolume: (features & MEDIA_FEATURE_VOLUME_SET) !== 0,
+      supportsMute: (features & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
+      volumePercent:
+        rawVolume !== null ? Math.round(Math.max(0, Math.min(1, rawVolume)) * 100) : 50,
+      isMuted: attributes.is_volume_muted === true,
+      state: stateObject.state,
+    });
+  }
+  return peers.sort((peerA, peerB) => peerA.friendlyName.localeCompare(peerB.friendlyName));
+}
 
 export function buildTrackFavoriteKey(title, artist = "") {
   const cleanTitle = String(title || "").trim().toLowerCase();

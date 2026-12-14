@@ -18,7 +18,13 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
-import { attachStripOverflowFade } from "./shared/ui_helpers.js";
+import {
+  attachStripOverflowFade,
+  escapeHtml,
+  resolveCardLanguage as resolveLanguage,
+  resolveFloorIcon,
+  triggerHaptic,
+} from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   en: {
@@ -89,48 +95,9 @@ const DOMAIN_ICON_PRIORITY = [
   ["update", "mdi:package-up"],
 ];
 
-function resolveFloorIcon(floorEntry) {
-  if (floorEntry?.icon) {
-    return floorEntry.icon;
-  }
-  const level = floorEntry?.level;
-  if (level === null || level === undefined) {
-    return "mdi:home-floor-a";
-  }
-  const numericLevel = Number(level);
-  if (Number.isNaN(numericLevel)) {
-    return "mdi:home-floor-a";
-  }
-  if (numericLevel === -1) {
-    return "mdi:home-floor-negative-1";
-  }
-  if (numericLevel < -1) {
-    return "mdi:home-floor-b";
-  }
-  if (numericLevel >= 0 && numericLevel <= 3) {
-    return `mdi:home-floor-${numericLevel}`;
-  }
-  return "mdi:home-floor-a";
-}
-
-function resolveLanguage(config, hass) {
-  const rawLanguage =
-    config?.language || hass?.locale?.language || hass?.language || "en";
-  return String(rawLanguage).split("-")[0].toLowerCase();
-}
-
 function translate(translationKey, language = "en") {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function getBatteryIcon(percentage, isLow) {
@@ -142,14 +109,6 @@ function getBatteryIcon(percentage, isLow) {
   }
   const roundedStep = Math.min(100, Math.max(10, Math.round(percentage / 10) * 10));
   return roundedStep === 100 ? "mdi:battery" : `mdi:battery-${roundedStep}`;
-}
-
-function triggerHaptic(hapticType = "selection") {
-  try {
-    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
-  } catch {
-    // Ignore when haptic bridge is unavailable.
-  }
 }
 
 function navigateToPath(navigationPath) {

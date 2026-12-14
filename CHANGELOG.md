@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.1.0-beta04] - 2026-12-14
+
+### Fixed
+- **Media player card editor and grid layout:** Fixed an accidental stray code injection introduced in `v1.1.0-beta02` inside `getConfigForm()`, `getStubConfig()`, and `getGridOptions()` on the media player card that could throw a reference error when opening the visual card editor or placing the card in a Sections grid.
+- **Media player popup source picker:** Fixed a matching stray reference error inside the Source dropdown menu handler of the media player popup so switching sources works reliably for TVs and speakers.
+
+### Improved
+- **Smaller bundle and shared card helpers:** Consolidated duplicated UI and media helpers (axis-locked volume and seek sliders, duration formatting, speaker discovery, TV-passthrough soundbar lookup, floor icons, HTML escaping, language resolution, haptic feedback, and device hierarchy traversal) across all 17 custom cards into shared modules, reducing the compiled bundle by ~16.6 KB (~4.8 KB gzipped).
+- **Automated unit tests and CI checks:** Added a zero-dependency Node.js and Python unit test suite covering strategy view generation, registry/activity/health/weather/playback helpers, all 17 custom card contracts (`getConfigForm`, `getStubConfig`, `getGridOptions`), and release scripts, running automatically on every `npm run check` and CI build.
+
 ## [v1.1.0-beta03] - 2026-12-14
 
 ### Fixed

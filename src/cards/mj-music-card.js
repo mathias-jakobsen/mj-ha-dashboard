@@ -19,6 +19,7 @@ import { clearPlayerActivityHistory } from "../strategy/helpers/media_activity.j
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
   buildTrackFavoriteKey,
+  cleanSpeakerName,
   extractPlayableQueueItem,
   findFavoriteCurrentSongButton,
   isTrackLocallyFavorited,
@@ -29,7 +30,12 @@ import {
 } from "./shared/music_playback.js";
 import {
   attachStripOverflowFade,
+  bindAxisLockedSlider,
+  escapeHtml,
+  formatMediaDuration as formatDuration,
   openTopLayerDropdownMenu,
+  resolveCardLanguage as resolveLanguage,
+  triggerHaptic,
 } from "./shared/ui_helpers.js";
 
 const FEATURE_PAUSE = 1;
@@ -253,11 +259,6 @@ const TRANSLATIONS = {
   },
 };
 
-function resolveLanguage(config, hass) {
-  const raw = config?.language || hass?.locale?.language || hass?.language || "en";
-  return String(raw).split("-")[0].toLowerCase();
-}
-
 function translate(key, language = "en", params = {}) {
   const dict = TRANSLATIONS[language] || TRANSLATIONS.en;
   let text = dict[key] ?? TRANSLATIONS.en[key] ?? key;
@@ -265,23 +266,6 @@ function translate(key, language = "en", params = {}) {
     text = text.replace(new RegExp(`\\{${paramKey}\\}`, "g"), String(paramValue));
   }
   return text;
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function triggerHaptic(hapticType = "selection") {
-  try {
-    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
-  } catch {
-    // Ignore when haptic bridge is unavailable.
-  }
 }
 
 function resolveMusicAssistantPanelPath(hass, config) {
@@ -303,141 +287,6 @@ function resolveMusicAssistantPanelPath(hass, config) {
   return null;
 }
 
-function bindAxisLockedSlider(trackEl, options = {}) {
-  if (!trackEl) {
-    return;
-  }
-  const min = Number(options.min ?? 0);
-  const max = Number(options.max ?? 100);
-  const disabled = Boolean(options.disabled);
-  let mode = "idle";
-  let activePointerId = null;
-  let startX = 0;
-  let startY = 0;
-
-  const isSeekSlider = trackEl.classList.contains("mj-seek-slider");
-
-  const valueFromClientX = (clientX) => {
-    const rect = trackEl.getBoundingClientRect();
-    if (rect.width <= 0) {
-      return min;
-    }
-    const ratio = isSeekSlider
-      ? Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-      : Math.max(0, Math.min(1, (clientX - (rect.left + 9)) / Math.max(1, rect.width - 18)));
-    return Math.round(min + ratio * (max - min));
-  };
-
-  const applyVisual = (val) => {
-    const clamped = Math.max(min, Math.min(max, Number(val)));
-    const ratio = max > min ? (clamped - min) / (max - min) : 0;
-    const pct = ratio * 100;
-    trackEl.style.setProperty("--slider-pct", `${pct.toFixed(1)}%`);
-    trackEl.style.setProperty("--slider-ratio", ratio.toFixed(4));
-    trackEl.setAttribute("aria-valuenow", String(clamped));
-    trackEl.setAttribute("data-value", String(clamped));
-    return clamped;
-  };
-
-  trackEl.addEventListener("pointerdown", (event) => {
-    if (disabled || event.button > 0) {
-      return;
-    }
-    event.stopPropagation();
-    activePointerId = event.pointerId;
-    startX = event.clientX;
-    startY = event.clientY;
-    if (event.pointerType === "mouse") {
-      mode = "dragging";
-      trackEl.classList.add("dragging");
-      try {
-        trackEl.setPointerCapture(event.pointerId);
-      } catch {
-        // Ignore capture failures.
-      }
-      options.onDragStart?.();
-      const val = applyVisual(valueFromClientX(event.clientX));
-      options.onInput?.(val);
-    } else {
-      mode = "pending";
-    }
-  });
-
-  trackEl.addEventListener("pointermove", (event) => {
-    if (event.pointerId !== activePointerId || mode === "idle" || mode === "cancelled") {
-      return;
-    }
-    const dx = event.clientX - startX;
-    const dy = event.clientY - startY;
-    if (mode === "pending") {
-      if (Math.abs(dy) >= 8 && Math.abs(dy) > Math.abs(dx)) {
-        mode = "cancelled";
-        return;
-      }
-      if (Math.abs(dx) >= 8 && Math.abs(dx) >= Math.abs(dy)) {
-        mode = "dragging";
-        trackEl.classList.add("dragging");
-        try {
-          trackEl.setPointerCapture(event.pointerId);
-        } catch {
-          // Ignore capture failures.
-        }
-        options.onDragStart?.();
-      } else {
-        return;
-      }
-    }
-    if (mode === "dragging") {
-      event.stopPropagation();
-      const val = applyVisual(valueFromClientX(event.clientX));
-      options.onInput?.(val);
-    }
-  });
-
-  const endInteraction = (event, cancelled) => {
-    if (event.pointerId !== activePointerId) {
-      return;
-    }
-    const prevMode = mode;
-    mode = "idle";
-    activePointerId = null;
-    trackEl.classList.remove("dragging");
-    if (prevMode === "dragging") {
-      if (!cancelled) {
-        const val = applyVisual(valueFromClientX(event.clientX));
-        options.onCommit?.(val);
-      }
-      options.onDragEnd?.();
-    } else if (prevMode === "pending" && !cancelled) {
-      const val = applyVisual(valueFromClientX(event.clientX));
-      options.onInput?.(val);
-      options.onCommit?.(val);
-    }
-  };
-
-  trackEl.addEventListener("pointerup", (event) => endInteraction(event, false));
-  trackEl.addEventListener("pointercancel", (event) => endInteraction(event, true));
-  trackEl.addEventListener("click", (event) => event.stopPropagation());
-  trackEl.addEventListener("keydown", (event) => {
-    if (disabled) {
-      return;
-    }
-    const current = Number(trackEl.getAttribute("data-value") ?? min);
-    const step = Math.max(1, Math.round((max - min) / 20));
-    if (event.key === "ArrowRight" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const next = applyVisual(current + step);
-      options.onInput?.(next);
-      options.onCommit?.(next);
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
-      event.preventDefault();
-      const next = applyVisual(current - step);
-      options.onInput?.(next);
-      options.onCommit?.(next);
-    }
-  });
-}
-
 function readJsonStorage(key, fallbackValue) {
   try {
     const raw = window.localStorage.getItem(key);
@@ -457,27 +306,6 @@ function writeJsonStorage(key, value) {
   } catch {
     // Ignore storage write errors.
   }
-}
-
-function formatDuration(totalSeconds) {
-  if (!Number.isFinite(totalSeconds) || totalSeconds < 0) {
-    return "0:00";
-  }
-  const rounded = Math.floor(totalSeconds);
-  const hours = Math.floor(rounded / 3600);
-  const minutes = Math.floor((rounded % 3600) / 60);
-  const seconds = rounded % 60;
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  }
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
-
-function cleanSpeakerName(rawName) {
-  return String(rawName || "")
-    .replace(/\s*\(Music Assistant\)\s*$/i, "")
-    .replace(/\s+Music Assistant\s*$/i, "")
-    .trim();
 }
 
 function extractItemImage(item) {

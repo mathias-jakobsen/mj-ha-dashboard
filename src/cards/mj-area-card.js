@@ -11,6 +11,12 @@
  *   native Companion App haptic feedback, scroll-memory hook, full getConfigForm(), and en / da i18n.
  */
 
+import {
+  escapeHtml,
+  resolveCardLanguage as resolveLanguage,
+  triggerHaptic,
+} from "./shared/ui_helpers.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Area card",
@@ -87,11 +93,6 @@ const ALERT_CLASS_GROUPS = [
   },
 ];
 
-function resolveLanguage(config, hass) {
-  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
-  return String(rawLanguage).split("-")[0].toLowerCase();
-}
-
 function translate(translationKey, language = "en", parameters = {}) {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   let resolvedText = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
@@ -102,23 +103,6 @@ function translate(translationKey, language = "en", parameters = {}) {
     );
   }
   return resolvedText;
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function triggerHaptic(hapticType = "selection") {
-  try {
-    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
-  } catch {
-    // Ignore on platforms without haptic bridge.
-  }
 }
 
 function clampByte(numericValue) {

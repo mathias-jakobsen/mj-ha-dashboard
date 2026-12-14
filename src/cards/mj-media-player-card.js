@@ -18,10 +18,18 @@ import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
   buildTrackFavoriteKey,
   findFavoriteCurrentSongButton,
+  findSameAreaPassthroughVolumeTarget,
   isTrackLocallyFavorited,
   pressFavoriteCurrentSong,
+  resolveMediaPlayerIcon as resolvePlayerIcon,
 } from "./shared/music_playback.js";
-import { openTopLayerDropdownMenu } from "./shared/ui_helpers.js";
+import {
+  bindAxisLockedSlider,
+  escapeHtml,
+  openTopLayerDropdownMenu,
+  resolveCardLanguage as resolveLanguage,
+  triggerHaptic,
+} from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   en: {
@@ -100,9 +108,6 @@ const FEATURE_SELECT_SOURCE = 2048;
 const FEATURE_STOP = 4096;
 const FEATURE_PLAY = 16384;
 
-const TV_PASSTHROUGH_PATTERN =
-  /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
-
 const FAILED_ARTWORK_URLS = new Map();
 const FAILED_ARTWORK_TTL_MS = 5 * 60 * 1000;
 
@@ -128,264 +133,15 @@ function markArtworkUrlFailed(artworkUrl) {
   FAILED_ARTWORK_URLS.set(artworkUrl, Date.now());
 }
 
-function resolveLanguage(config, hass) {
-  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
-  return String(rawLanguage).split("-")[0].toLowerCase();
-}
-
 function translate(translationKey, language = "en") {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
 }
 
-const THEME_CSS_VARS = [
-  "--ha-card-background",
-  "--card-background-color",
-  "--primary-background-color",
-  "--secondary-background-color",
-  "--primary-text-color",
-  "--secondary-text-color",
-  "--primary-color",
-  "--divider-color",
-  "--ha-card-border-color",
-  "--green-color",
-  "--rgb-primary-text-color",
-];
-
 function normalizeComparableText(rawText) {
   return String(rawText ?? "")
     .toLowerCase()
     .replace(/[^a-z0-9æøå]+/g, "");
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function triggerHaptic(hapticType = "light") {
-  try {
-    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
-  } catch {
-    // Ignore when haptic bridge is unavailable.
-  }
-}
-
-function resolveEntityAreaId(hass, entityId) {
-  const entityEntry = hass?.entities?.[entityId];
-  if (entityEntry?.area_id) {
-    return entityEntry.area_id;
-  }
-  let currentDeviceId = entityEntry?.device_id || null;
-  const visitedDeviceIds = new Set();
-  while (currentDeviceId && !visitedDeviceIds.has(currentDeviceId)) {
-    visitedDeviceIds.add(currentDeviceId);
-    const deviceEntry = hass?.devices?.[currentDeviceId];
-    if (!deviceEntry) {
-      break;
-    }
-    if (deviceEntry.area_id) {
-      return deviceEntry.area_id;
-    }
-    currentDeviceId = deviceEntry.parent_device_id || deviceEntry.via_device_id || null;
-  }
-  return null;
-}
-
-function resolvePlayerIcon(stateObject, entityEntry, isActive) {
-  const attributes = stateObject?.attributes || {};
-  if (attributes.icon) {
-    return attributes.icon;
-  }
-  const deviceClass = String(attributes.device_class || "").toLowerCase();
-  if (deviceClass === "tv") {
-    return isActive ? "mdi:television" : "mdi:television-off";
-  }
-  if (deviceClass === "receiver") {
-    return "mdi:audio-video";
-  }
-  if (entityEntry?.platform === "cast") {
-    return isActive ? "mdi:cast-connected" : "mdi:cast";
-  }
-  return isActive ? "mdi:speaker" : "mdi:speaker-off";
-}
-
-function findSameAreaPassthroughVolumeTarget(hass, tvEntityId) {
-  const tvAreaId = resolveEntityAreaId(hass, tvEntityId);
-  if (!tvAreaId || !hass?.states) {
-    return null;
-  }
-  for (const [candidateId, candidateState] of Object.entries(hass.states)) {
-    if (!candidateId.startsWith("media_player.") || candidateId === tvEntityId || !candidateState) {
-      continue;
-    }
-    const candidateAttrs = candidateState.attributes || {};
-    if (candidateAttrs.device_class === "tv") {
-      continue;
-    }
-    if (resolveEntityAreaId(hass, candidateId) !== tvAreaId) {
-      continue;
-    }
-    const features = Number(candidateAttrs.supported_features || 0);
-    if ((features & FEATURE_VOLUME_SET) === 0) {
-      continue;
-    }
-    const sourceText = String(candidateAttrs.source || "").trim();
-    const titleText = String(candidateAttrs.media_title || candidateAttrs.app_name || "").trim();
-    if (
-      (sourceText && TV_PASSTHROUGH_PATTERN.test(sourceText)) ||
-      (titleText && TV_PASSTHROUGH_PATTERN.test(titleText))
-    ) {
-      return candidateId;
-    }
-  }
-  return null;
-}
-
-function bindAxisLockedSlider(trackElement, options = {}) {
-  if (!trackElement) {
-    return;
-  }
-  const min = Number(options.min ?? 0);
-  const max = Number(options.max ?? 100);
-  const disabled = Boolean(options.disabled);
-  let interactionMode = "idle";
-  let activePointerId = null;
-  let startX = 0;
-  let startY = 0;
-
-  const valueFromClientX = (clientX) => {
-    const rect = trackElement.getBoundingClientRect();
-    const ratio =
-      rect.width > 0
-        ? Math.max(0, Math.min(1, (clientX - (rect.left + 9)) / Math.max(1, rect.width - 18)))
-        : 0;
-    return Math.round(min + ratio * (max - min));
-  };
-
-  const applyVisual = (rawValue) => {
-    const clamped = Math.max(min, Math.min(max, Number(rawValue)));
-    const ratio = max > min ? (clamped - min) / (max - min) : 0;
-    const percent = ratio * 100;
-    trackElement.style.setProperty("--slider-pct", `${percent.toFixed(1)}%`);
-    trackElement.style.setProperty("--slider-ratio", ratio.toFixed(4));
-    trackElement.setAttribute("aria-valuenow", String(clamped));
-    trackElement.setAttribute("data-value", String(clamped));
-    return clamped;
-  };
-
-  trackElement.addEventListener("pointerdown", (pointerEvent) => {
-    if (disabled || pointerEvent.button > 0) {
-      return;
-    }
-    pointerEvent.stopPropagation();
-    activePointerId = pointerEvent.pointerId;
-    startX = pointerEvent.clientX;
-    startY = pointerEvent.clientY;
-    if (pointerEvent.pointerType === "mouse") {
-      interactionMode = "dragging";
-      trackElement.classList.add("dragging");
-      try {
-        trackElement.setPointerCapture(pointerEvent.pointerId);
-      } catch {
-        // Ignore capture failures.
-      }
-      options.onDragStart?.();
-      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
-      options.onInput?.(nextValue);
-    } else {
-      interactionMode = "pending";
-    }
-  });
-
-  trackElement.addEventListener("pointermove", (pointerEvent) => {
-    if (
-      pointerEvent.pointerId !== activePointerId ||
-      interactionMode === "idle" ||
-      interactionMode === "cancelled"
-    ) {
-      return;
-    }
-    const deltaX = pointerEvent.clientX - startX;
-    const deltaY = pointerEvent.clientY - startY;
-    if (interactionMode === "pending") {
-      if (Math.abs(deltaY) >= 8 && Math.abs(deltaY) > Math.abs(deltaX)) {
-        interactionMode = "cancelled";
-        return;
-      }
-      if (Math.abs(deltaX) >= 8 && Math.abs(deltaX) >= Math.abs(deltaY)) {
-        interactionMode = "dragging";
-        trackElement.classList.add("dragging");
-        try {
-          trackElement.setPointerCapture(pointerEvent.pointerId);
-        } catch {
-          // Ignore capture failures.
-        }
-        options.onDragStart?.();
-      } else {
-        return;
-      }
-    }
-    if (interactionMode === "dragging") {
-      pointerEvent.stopPropagation();
-      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
-      options.onInput?.(nextValue);
-    }
-  });
-
-  const endInteraction = (pointerEvent, isCancelled) => {
-    if (pointerEvent.pointerId !== activePointerId) {
-      return;
-    }
-    const previousMode = interactionMode;
-    interactionMode = "idle";
-    activePointerId = null;
-    trackElement.classList.remove("dragging");
-    if (previousMode === "dragging") {
-      if (!isCancelled) {
-        const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
-        options.onCommit?.(nextValue);
-      }
-      options.onDragEnd?.();
-    } else if (previousMode === "pending" && !isCancelled) {
-      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
-      options.onInput?.(nextValue);
-      options.onCommit?.(nextValue);
-    }
-  };
-
-  trackElement.addEventListener("pointerup", (pointerEvent) => endInteraction(pointerEvent, false));
-  trackElement.addEventListener("pointercancel", (pointerEvent) =>
-    endInteraction(pointerEvent, true)
-  );
-  trackElement.addEventListener("lostpointercapture", (pointerEvent) => {
-    if (interactionMode === "dragging" && pointerEvent.pointerId === activePointerId) {
-      endInteraction(pointerEvent, true);
-    }
-  });
-  trackElement.addEventListener("click", (clickEvent) => clickEvent.stopPropagation());
-  trackElement.addEventListener("keydown", (keyEvent) => {
-    if (disabled) {
-      return;
-    }
-    const current = Number(trackElement.getAttribute("data-value") ?? min);
-    const step = Math.max(1, Math.round((max - min) / 20));
-    if (keyEvent.key === "ArrowRight" || keyEvent.key === "ArrowUp") {
-      keyEvent.preventDefault();
-      const next = applyVisual(current + step);
-      options.onInput?.(next);
-      options.onCommit?.(next);
-    } else if (keyEvent.key === "ArrowLeft" || keyEvent.key === "ArrowDown") {
-      keyEvent.preventDefault();
-      const next = applyVisual(current - step);
-      options.onInput?.(next);
-      options.onCommit?.(next);
-    }
-  });
 }
 
 class MjMediaPlayerCard extends HTMLElement {
@@ -403,20 +159,6 @@ class MjMediaPlayerCard extends HTMLElement {
   }
 
   static getConfigForm() {
-    const groupMembers = Array.isArray(attributes.group_members)
-      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
-      : [];
-    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
-    const rawFavButtonId = !isTv
-      ? findFavoriteCurrentSongButton(hass, groupLeaderId, entityId)
-      : null;
-    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
-    const favoriteButtonId =
-      isActive && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
-        ? rawFavButtonId
-        : null;
-    const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));
-
     return {
       schema: [
         { name: "entity", required: true, selector: { entity: { domain: "media_player" } } },
@@ -435,20 +177,6 @@ class MjMediaPlayerCard extends HTMLElement {
 
   static getStubConfig(hass, entities = []) {
     const samplePlayer = entities.find((entityId) => entityId.startsWith("media_player.")) || "";
-    const groupMembers = Array.isArray(attributes.group_members)
-      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
-      : [];
-    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
-    const rawFavButtonId = !isTv
-      ? findFavoriteCurrentSongButton(hass, groupLeaderId, entityId)
-      : null;
-    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
-    const favoriteButtonId =
-      isActive && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
-        ? rawFavButtonId
-        : null;
-    const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));
-
     return {
       entity: samplePlayer,
       name: "",
@@ -536,20 +264,6 @@ class MjMediaPlayerCard extends HTMLElement {
   }
 
   getGridOptions() {
-    const groupMembers = Array.isArray(attributes.group_members)
-      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
-      : [];
-    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
-    const rawFavButtonId = !isTv
-      ? findFavoriteCurrentSongButton(hass, groupLeaderId, entityId)
-      : null;
-    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
-    const favoriteButtonId =
-      isActive && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
-        ? rawFavButtonId
-        : null;
-    const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));
-
     return {
       columns: 6,
       min_columns: 6,

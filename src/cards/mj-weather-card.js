@@ -26,6 +26,11 @@ import {
   resolveLocationContextLabel,
   setWeatherLocationHandoff,
 } from "../strategy/helpers/weather.js";
+import {
+  escapeHtml,
+  resolveCardLanguage as resolveLanguage,
+  triggerHaptic,
+} from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   en: {
@@ -308,16 +313,6 @@ const FORECAST_TTL_MS = 10 * 60 * 1000;
 const FORECAST_EMPTY_RETRY_TTL_MS = 45 * 1000;
 const FORECAST_CACHE_MAX_ENTRIES = 20;
 
-function resolveLanguage(config, hass) {
-  const rawLanguage =
-    config?.language ||
-    hass?.locale?.language ||
-    hass?.language ||
-    document?.documentElement?.lang ||
-    "en";
-  return String(rawLanguage).split("-")[0].toLowerCase().startsWith("da") ? "da" : "en";
-}
-
 function translate(translationKey, language = "en", replacements = {}) {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   let result = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
@@ -325,23 +320,6 @@ function translate(translationKey, language = "en", replacements = {}) {
     result = result.replaceAll(`{${tokenKey}}`, String(tokenValue));
   }
   return result;
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function triggerHaptic(hapticType = "selection") {
-  try {
-    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
-  } catch {
-    // Ignore when haptic bridge is unavailable.
-  }
 }
 
 function formatTemp(value, unit = "°C", decimals = 0) {

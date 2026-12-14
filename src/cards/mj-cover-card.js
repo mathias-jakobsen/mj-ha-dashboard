@@ -8,6 +8,12 @@
  * - For stateful covers: displays true state / current_position % alongside native controls.
  */
 
+import {
+  escapeHtml,
+  resolveCardLanguage as resolveLanguage,
+  triggerHaptic,
+} from "./shared/ui_helpers.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Cover card",
@@ -45,31 +51,9 @@ const TRANSLATIONS = {
   },
 };
 
-function resolveLanguage(config, hass) {
-  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
-  return String(rawLanguage).split("-")[0].toLowerCase();
-}
-
 function translate(translationKey, language = "en") {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function triggerHaptic(hapticType = "light") {
-  try {
-    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
-  } catch {
-    // Ignore when haptic bridge is unavailable.
-  }
 }
 
 class MjCoverCard extends HTMLElement {

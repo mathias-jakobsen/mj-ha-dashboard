@@ -1,0 +1,611 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+// Provide a minimal browser-like localStorage and window stub for Node.js test execution.
+const memoryStorage = new Map();
+globalThis.window = {
+  location: { pathname: "/mj-home/home", hash: "" },
+  localStorage: {
+    getItem(key) {
+      return memoryStorage.has(key) ? memoryStorage.get(key) : null;
+    },
+    setItem(key, value) {
+      memoryStorage.set(key, String(value));
+    },
+    removeItem(key) {
+      memoryStorage.delete(key);
+    },
+    clear() {
+      memoryStorage.clear();
+    },
+  },
+  dispatchEvent() {
+    return true;
+  },
+  addEventListener() {},
+  removeEventListener() {},
+};
+
+const {
+  getDeviceHierarchyChain,
+  resolveDeviceAreaId,
+  resolveEntityAreaId,
+  isDeviceDisabled,
+  getDeviceInheritedLabels,
+  isEntityHidden,
+  groupEntitiesByFloorAndArea,
+} = await import("../src/strategy/helpers/registries.js");
+
+const {
+  PAUSED_GRACE_MS,
+  isTvAudioPassthrough,
+  recordActiveMediaPlayer,
+  evaluatePausedOrIdlePlayer,
+  clearPlayerActivityHistory,
+  markTvPassthroughSeen,
+  suppressTransferredIdlePlayers,
+} = await import("../src/strategy/helpers/media_activity.js");
+
+const {
+  evaluateUnavailableCooldown,
+  createUnavailableFilterContext,
+  shouldIgnoreUnavailableEntity,
+} = await import("../src/strategy/helpers/system_health.js");
+
+const {
+  normalizeAlertLevel,
+  normalizeAlertType,
+  getAlertIcon,
+} = await import("../src/strategy/helpers/weather.js");
+
+const {
+  isAndroidPackageId,
+  humanizeAndroidPackageId,
+  resolveTvAppPresentation,
+} = await import("../src/strategy/helpers/tv_apps.js");
+
+const {
+  buildTrackFavoriteKey,
+  cleanSpeakerName,
+  discoverGroupablePeers,
+  findFavoriteCurrentSongButton,
+  findSameAreaPassthroughVolumeTarget,
+  isTrackLocallyFavorited,
+  pressFavoriteCurrentSong,
+  recordLastPlayedMusic,
+  resolveMediaEntityAreaId,
+  resolveMediaPlayerIcon,
+  smartPlayOrPauseSpeaker,
+  playQueueTrack,
+} = await import("../src/cards/shared/music_playback.js");
+
+const {
+  escapeHtml,
+  formatMediaDuration,
+  getDeviceHierarchy,
+  resolveCardLanguage,
+  resolveFloorIcon,
+} = await import("../src/cards/shared/ui_helpers.js");
+
+const {
+  createAttentionSourceId,
+  registerActiveAttention,
+  markAttentionSeen,
+  isAttentionSeen,
+  clearAttentionPrefix,
+} = await import("../src/strategy/helpers/attention_seen.js");
+
+test("registries: walks parent_device_id chains with cycle protection and inherits area, labels, and disabled state", () => {
+  const hass = {
+    floors: {
+      ground: { floor_id: "ground", name: "Ground floor", level: 0 },
+      upper: { floor_id: "upper", name: "First floor", level: 1 },
+    },
+    areas: {
+      living_room: { area_id: "living_room", name: "Living room", floor_id: "ground" },
+      bedroom: { area_id: "bedroom", name: "Bedroom", floor_id: "upper" },
+    },
+    devices: {
+      parent_dev: {
+        id: "parent_dev",
+        name: "Parent hub",
+        area_id: "living_room",
+        labels: ["priority_light"],
+        disabled_by: null,
+      },
+      child_dev: {
+        id: "child_dev",
+        name: "Child dimmer",
+        parent_device_id: "parent_dev",
+        area_id: null,
+        labels: [],
+        disabled_by: null,
+      },
+      disabled_parent: {
+        id: "disabled_parent",
+        name: "Disabled bridge",
+        area_id: "bedroom",
+        disabled_by: "user",
+      },
+      disabled_child: {
+        id: "disabled_child",
+        name: "Orphaned lamp",
+        parent_device_id: "disabled_parent",
+        area_id: null,
+        disabled_by: null,
+      },
+      cycle_a: { id: "cycle_a", parent_device_id: "cycle_b", area_id: null },
+      cycle_b: { id: "cycle_b", parent_device_id: "cycle_a", area_id: null },
+    },
+    entities: {
+      "light.child_lamp": { entity_id: "light.child_lamp", device_id: "child_dev", area_id: null },
+      "light.disabled_lamp": {
+        entity_id: "light.disabled_lamp",
+        device_id: "disabled_child",
+        area_id: null,
+      },
+    },
+    states: {
+      "light.child_lamp": { state: "on", attributes: { friendly_name: "Child lamp" } },
+      "light.disabled_lamp": { state: "off", attributes: { friendly_name: "Disabled lamp" } },
+    },
+  };
+
+  assert.equal(resolveDeviceAreaId(hass, "child_dev"), "living_room");
+  assert.equal(resolveEntityAreaId(hass, "light.child_lamp"), "living_room");
+  assert.deepEqual(getDeviceInheritedLabels(hass, "child_dev"), ["priority_light"]);
+  assert.equal(isDeviceDisabled(hass, "disabled_child"), true);
+  assert.equal(isEntityHidden(hass, "light.disabled_lamp", {}), true);
+  assert.equal(isEntityHidden(hass, "light.child_lamp", {}), false);
+
+  // Cycle protection must terminate cleanly.
+  const cycleChain = getDeviceHierarchyChain(hass, "cycle_a");
+  assert.equal(cycleChain.length, 2);
+
+  const grouped = groupEntitiesByFloorAndArea(hass, ["light.child_lamp"], {});
+  assert.equal(grouped.floorSections.length, 1);
+  assert.equal(grouped.floorSections[0].floor.floor_id, "ground");
+  assert.deepEqual(grouped.floorSections[0].areaGroups[0].entities, ["light.child_lamp"]);
+});
+
+test("media_activity: enforces 3-minute pause grace window, TV passthrough suppression, and transferred idle hiding", () => {
+  memoryStorage.clear();
+  const baseNow = 1_700_000_000_000;
+  const speakerId = "media_player.kitchen_speaker";
+  clearPlayerActivityHistory(speakerId);
+
+  recordActiveMediaPlayer(
+    {
+      entityId: speakerId,
+      isPlaying: true,
+      mediaTitle: "Track One",
+      mediaArtist: "Artist A",
+      pictureUrl: "/art.jpg",
+    },
+    baseNow
+  );
+
+  // Within 3-minute grace window -> active even after flipping to idle.
+  const withinGrace = evaluatePausedOrIdlePlayer({
+    entityId: speakerId,
+    stateObject: {
+      state: "idle",
+      last_changed: new Date(baseNow + 10_000).toISOString(),
+      attributes: { media_title: "Track One", media_artist: "Artist A" },
+    },
+    isTv: false,
+    isIdleState: true,
+    isTvPassthrough: false,
+    mediaTitle: "Track One",
+    mediaArtist: "Artist A",
+    mediaDuration: 200,
+    nowMs: baseNow + 60_000,
+  });
+  assert.equal(withinGrace.isActive, true);
+
+  // Past 3-minute grace window -> hidden.
+  const pastGrace = evaluatePausedOrIdlePlayer({
+    entityId: speakerId,
+    stateObject: {
+      state: "idle",
+      last_changed: new Date(baseNow + 10_000).toISOString(),
+      attributes: { media_title: "Track One", media_artist: "Artist A" },
+    },
+    isTv: false,
+    isIdleState: true,
+    isTvPassthrough: false,
+    mediaTitle: "Track One",
+    mediaArtist: "Artist A",
+    mediaDuration: 200,
+    nowMs: baseNow + PAUSED_GRACE_MS + 30_000,
+  });
+  assert.equal(pastGrace.isActive, false);
+
+  // TV audio passthrough detection and suppression.
+  assert.equal(
+    isTvAudioPassthrough({ isTv: false, source: "TV", mediaTitle: "TV", mediaArtist: "", mediaDuration: 0 }),
+    true
+  );
+  assert.equal(
+    isTvAudioPassthrough({
+      isTv: false,
+      source: "Music Assistant",
+      mediaTitle: "Song",
+      mediaArtist: "Singer",
+      mediaDuration: 180,
+    }),
+    false
+  );
+
+  const soundbarId = "media_player.living_room_soundbar";
+  clearPlayerActivityHistory(soundbarId);
+  markTvPassthroughSeen(soundbarId, baseNow);
+  const ghostAfterTv = evaluatePausedOrIdlePlayer({
+    entityId: soundbarId,
+    stateObject: { state: "idle", last_changed: new Date(baseNow + 5000).toISOString(), attributes: {} },
+    isTv: false,
+    isIdleState: true,
+    isTvPassthrough: false,
+    mediaTitle: "Old Song",
+    mediaArtist: "",
+    mediaDuration: 0,
+    nowMs: baseNow + 10_000,
+  });
+  assert.equal(ghostAfterTv.isActive, false);
+
+  // Transferred track suppression hides idle source speaker when another speaker plays the same track.
+  const hiddenSet = new Set();
+  suppressTransferredIdlePlayers(
+    [
+      {
+        entityId: "media_player.source_speaker",
+        isPlaying: false,
+        isBuffering: false,
+        isTvOn: false,
+        isIdleState: true,
+        isPaused: true,
+        hasOwnMediaTitle: false,
+        mediaTitle: "Same Track",
+      },
+      {
+        entityId: "media_player.target_speaker",
+        isPlaying: true,
+        isBuffering: false,
+        isTvOn: false,
+        isIdleState: false,
+        isPaused: false,
+        hasOwnMediaTitle: true,
+        mediaTitle: "Same Track",
+      },
+    ],
+    hiddenSet
+  );
+  assert.equal(hiddenSet.has("media_player.source_speaker"), true);
+  assert.equal(hiddenSet.has("media_player.target_speaker"), false);
+});
+
+test("system_health: evaluates unavailable cooldown and ignores tomorrow spot-price sensors and labeled entities", () => {
+  const nowMs = 1_700_000_000_000;
+  const fiveMinAgo = new Date(nowMs - 5 * 60 * 1000).toISOString();
+  const twentyMinAgo = new Date(nowMs - 20 * 60 * 1000).toISOString();
+
+  const tooFresh = evaluateUnavailableCooldown({ last_changed: fiveMinAgo }, 15 * 60 * 1000, nowMs);
+  assert.equal(tooFresh.isEligible, false);
+  assert.equal(tooFresh.expiresAtMs, nowMs + 10 * 60 * 1000);
+
+  const eligible = evaluateUnavailableCooldown({ last_changed: twentyMinAgo }, 15 * 60 * 1000, nowMs);
+  assert.equal(eligible.isEligible, true);
+
+  const immediate = evaluateUnavailableCooldown({ last_changed: fiveMinAgo }, 0, nowMs);
+  assert.equal(immediate.isEligible, true);
+
+  const hass = {
+    entities: {
+      "sensor.energi_data_service_tomorrow": {
+        entity_id: "sensor.energi_data_service_tomorrow",
+        platform: "energidataservice",
+        labels: [],
+      },
+      "sensor.ignored_plug": {
+        entity_id: "sensor.ignored_plug",
+        platform: "zigbee",
+        labels: ["ignore_unavailable"],
+      },
+      "sensor.real_broken_sensor": {
+        entity_id: "sensor.real_broken_sensor",
+        platform: "zigbee",
+        labels: [],
+      },
+    },
+    devices: {},
+    states: {
+      "sensor.energi_data_service_tomorrow": {
+        state: "unavailable",
+        attributes: { friendly_name: "Electricity price tomorrow" },
+      },
+      "sensor.ignored_plug": { state: "unavailable", attributes: { friendly_name: "Guest plug" } },
+      "sensor.real_broken_sensor": { state: "unavailable", attributes: { friendly_name: "Motion sensor" } },
+    },
+  };
+  const filterCtx = createUnavailableFilterContext(hass, {
+    ignore_expected_unavailable: true,
+    ignore_unavailable_label: "ignore_unavailable",
+  });
+
+  assert.equal(
+    shouldIgnoreUnavailableEntity(
+      "sensor.energi_data_service_tomorrow",
+      hass.entities["sensor.energi_data_service_tomorrow"],
+      hass.states["sensor.energi_data_service_tomorrow"],
+      [],
+      filterCtx
+    ),
+    true
+  );
+  assert.equal(
+    shouldIgnoreUnavailableEntity(
+      "sensor.ignored_plug",
+      hass.entities["sensor.ignored_plug"],
+      hass.states["sensor.ignored_plug"],
+      [],
+      filterCtx
+    ),
+    true
+  );
+  assert.equal(
+    shouldIgnoreUnavailableEntity(
+      "sensor.real_broken_sensor",
+      hass.entities["sensor.real_broken_sensor"],
+      hass.states["sensor.real_broken_sensor"],
+      [],
+      filterCtx
+    ),
+    false
+  );
+});
+
+test("weather and tv_apps: classifies alert severity without false escalation and humanizes Android TV apps", () => {
+  assert.equal(normalizeAlertLevel("red"), "red");
+  assert.equal(normalizeAlertLevel("orange"), "orange");
+  assert.equal(normalizeAlertLevel("yellow"), "yellow");
+  assert.equal(normalizeAlertLevel("risk"), "yellow");
+  assert.equal(normalizeAlertLevel("advisory"), "yellow");
+  assert.equal(normalizeAlertLevel("none"), "none");
+
+  assert.equal(normalizeAlertType("Kraftig regn og skybrud"), "rain");
+  assert.equal(getAlertIcon("wind", "orange"), "mdi:weather-windy");
+
+  assert.equal(isAndroidPackageId("com.netflix.ninja"), true);
+  assert.equal(isAndroidPackageId("Live TV"), false);
+  assert.equal(humanizeAndroidPackageId("com.netflix.ninja"), "Netflix");
+
+  const tvPres = resolveTvAppPresentation({ states: {} }, "media_player.living_room_tv", "com.netflix.ninja");
+  assert.equal(tvPres.name, "Netflix");
+  assert.equal(tvPres.icon, "mdi:netflix");
+});
+
+test("music_playback: discovers favorite buttons, handles smart empty-queue resume, and plays queue tracks", async () => {
+  memoryStorage.clear();
+  const wsCalls = [];
+  const mockHass = {
+    entities: {
+      "media_player.kitchen": {
+        entity_id: "media_player.kitchen",
+        device_id: "dev_kitchen",
+        platform: "music_assistant",
+        config_entry_id: "ma_entry_1",
+      },
+      "button.kitchen_favorite_current_song": {
+        entity_id: "button.kitchen_favorite_current_song",
+        device_id: "dev_kitchen",
+        platform: "music_assistant",
+        translation_key: "favorite_now_playing",
+        disabled_by: null,
+      },
+    },
+    devices: { dev_kitchen: { id: "dev_kitchen", primary_config_entry: "ma_entry_1" } },
+    states: {
+      "media_player.kitchen": { state: "idle", attributes: {} },
+      "button.kitchen_favorite_current_song": { state: "unknown", attributes: {} },
+    },
+    services: {
+      music_assistant: {
+        get_library: { fields: { order_by: {} } },
+      },
+    },
+    async callWS(payload) {
+      wsCalls.push(payload);
+      if (payload.domain === "media_player" && payload.service === "media_play") {
+        throw new Error("The queue is empty.");
+      }
+      if (payload.domain === "music_assistant" && payload.service === "get_library") {
+        return {
+          response: {
+            items: [
+              {
+                uri: "library://playlist/42",
+                media_type: "playlist",
+                name: "Evening Chill",
+                last_played: 1700000000,
+              },
+            ],
+          },
+        };
+      }
+      return { response: {} };
+    },
+  };
+
+  // Favorite button discovery and press tracking.
+  const favBtnId = findFavoriteCurrentSongButton(mockHass, "media_player.kitchen");
+  assert.equal(favBtnId, "button.kitchen_favorite_current_song");
+  const favKey = buildTrackFavoriteKey("Hello World", "The Band");
+  assert.equal(isTrackLocallyFavorited(favKey), false);
+  const favPressed = await pressFavoriteCurrentSong(mockHass, favBtnId, favKey);
+  assert.equal(favPressed, true);
+  assert.equal(isTrackLocallyFavorited(favKey), true);
+
+  // Smart play when queue is empty falls back to last played without throwing.
+  const smartResult = await smartPlayOrPauseSpeaker(mockHass, "media_player.kitchen", {
+    isPlaying: false,
+    isMusicAssistant: true,
+    configEntryId: "ma_entry_1",
+  });
+  assert.equal(smartResult.action, "started_fallback");
+  assert.equal(smartResult.title, "Evening Chill");
+
+  // Stored per-speaker last played takes precedence on subsequent empty resume.
+  recordLastPlayedMusic("media_player.kitchen", {
+    uri: "library://track/99",
+    mediaType: "track",
+    title: "Saved Track",
+  });
+  const storedResume = await smartPlayOrPauseSpeaker(mockHass, "media_player.kitchen", {
+    isPlaying: false,
+    isMusicAssistant: true,
+    configEntryId: "ma_entry_1",
+  });
+  assert.equal(storedResume.action, "started_fallback");
+  assert.equal(storedResume.title, "Saved Track");
+
+  // Queue track click plays with enqueue: "play".
+  const queuePlay = await playQueueTrack(mockHass, "media_player.kitchen", {
+    media_item: { uri: "spotify://track/abc", media_type: "track", name: "Next Track" },
+  });
+  assert.equal(queuePlay.ok, true);
+  const lastCall = wsCalls[wsCalls.length - 1];
+  assert.equal(lastCall.service, "play_media");
+  assert.equal(lastCall.service_data.enqueue, "play");
+  assert.equal(lastCall.service_data.media_id, "spotify://track/abc");
+});
+
+test("attention_seen: tracks unseen fingerprints and cleans up stale prefixes", () => {
+  memoryStorage.clear();
+  const sourceId = createAttentionSourceId();
+  registerActiveAttention("indoor_air:kitchen", "kitchen:bad", sourceId);
+  assert.equal(isAttentionSeen("indoor_air:kitchen", "kitchen:bad"), false);
+
+  markAttentionSeen("indoor_air:kitchen", "kitchen:bad");
+  assert.equal(isAttentionSeen("indoor_air:kitchen", "kitchen:bad"), true);
+  // Changed fingerprint becomes unseen again.
+  assert.equal(isAttentionSeen("indoor_air:kitchen", "kitchen:critical"), false);
+
+  clearAttentionPrefix("indoor_air:", "indoor_air:bedroom");
+  assert.equal(isAttentionSeen("indoor_air:kitchen", "kitchen:bad"), false);
+});
+
+test("ui_helpers: escapes HTML, resolves language/floor icons, formats media duration, and walks device hierarchy", () => {
+  assert.equal(escapeHtml(`<script>"a" & 'b'</script>`), "&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;");
+  assert.equal(escapeHtml(null), "");
+
+  assert.equal(resolveCardLanguage({ language: "da-DK" }, { language: "en" }), "da");
+  assert.equal(resolveCardLanguage({}, { locale: { language: "da" }, language: "en" }), "da");
+  assert.equal(resolveCardLanguage({}, { language: "en-US" }), "en");
+  assert.equal(resolveCardLanguage({}, {}), "en");
+
+  assert.equal(formatMediaDuration(0), "0:00");
+  assert.equal(formatMediaDuration(65), "1:05");
+  assert.equal(formatMediaDuration(3661), "1:01:01");
+  assert.equal(formatMediaDuration(-5), "0:00");
+  assert.equal(formatMediaDuration(Number.NaN), "0:00");
+
+  assert.equal(resolveFloorIcon({ icon: "mdi:stairs" }), "mdi:stairs");
+  assert.equal(resolveFloorIcon({ level: -2 }), "mdi:home-floor-b");
+  assert.equal(resolveFloorIcon({ level: -1 }), "mdi:home-floor-negative-1");
+  assert.equal(resolveFloorIcon({ level: 0 }), "mdi:home-floor-0");
+  assert.equal(resolveFloorIcon({ level: 2 }), "mdi:home-floor-2");
+  assert.equal(resolveFloorIcon({ level: 5 }), "mdi:home-floor-a");
+  assert.equal(resolveFloorIcon({}), "mdi:home-floor-a");
+
+  const hierarchyHass = {
+    devices: {
+      root: { id: "root", area_id: "living_room" },
+      child: { id: "child", parent_device_id: "root" },
+      loop_a: { id: "loop_a", parent_device_id: "loop_b" },
+      loop_b: { id: "loop_b", parent_device_id: "loop_a" },
+    },
+  };
+  assert.deepEqual(
+    getDeviceHierarchy(hierarchyHass, "child").map((dev) => dev.id),
+    ["child", "root"]
+  );
+  assert.equal(getDeviceHierarchy(hierarchyHass, "loop_a").length, 2);
+});
+
+test("music_playback shared media helpers: cleans names, resolves icons/areas, finds TV passthrough target, and discovers groupable peers", () => {
+  assert.equal(cleanSpeakerName("Kitchen (Music Assistant)"), "Kitchen");
+  assert.equal(cleanSpeakerName("Living Room Music Assistant"), "Living Room");
+  assert.equal(cleanSpeakerName("Office Speaker"), "Office Speaker");
+
+  assert.equal(resolveMediaPlayerIcon({ attributes: { device_class: "tv" } }, null, true), "mdi:television");
+  assert.equal(resolveMediaPlayerIcon({ attributes: { device_class: "tv" } }, null, false), "mdi:television-off");
+  assert.equal(resolveMediaPlayerIcon({ attributes: { device_class: "receiver" } }, null, false), "mdi:audio-video");
+  assert.equal(resolveMediaPlayerIcon({ attributes: {} }, { platform: "cast" }, true), "mdi:cast-connected");
+  assert.equal(resolveMediaPlayerIcon({ attributes: { icon: "mdi:boombox" } }, null, false), "mdi:boombox");
+
+  const hass = {
+    devices: {
+      tv_dev: { id: "tv_dev", area_id: "living_room" },
+      bar_dev: { id: "bar_dev", area_id: "living_room" },
+      kitchen_dev: { id: "kitchen_dev", area_id: "kitchen" },
+      disabled_dev: { id: "disabled_dev", area_id: "bedroom", disabled_by: "user" },
+    },
+    entities: {
+      "media_player.living_tv": { device_id: "tv_dev", platform: "androidtv" },
+      "media_player.soundbar": { device_id: "bar_dev", platform: "music_assistant" },
+      "media_player.kitchen": { device_id: "kitchen_dev", platform: "music_assistant" },
+      "media_player.disabled_speaker": { device_id: "disabled_dev", platform: "music_assistant" },
+    },
+    states: {
+      "media_player.living_tv": {
+        state: "on",
+        attributes: { device_class: "tv", friendly_name: "Living TV", supported_features: 4 },
+      },
+      "media_player.soundbar": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Soundbar (Music Assistant)",
+          source: "HDMI 1",
+          volume_level: 0.35,
+          supported_features: 524288 | 4 | 8,
+        },
+      },
+      "media_player.kitchen": {
+        state: "idle",
+        attributes: {
+          friendly_name: "Kitchen (Music Assistant)",
+          volume_level: 0.2,
+          supported_features: 524288 | 4,
+        },
+      },
+      "media_player.disabled_speaker": {
+        state: "idle",
+        attributes: {
+          friendly_name: "Disabled Speaker",
+          supported_features: 524288 | 4,
+        },
+      },
+    },
+  };
+
+  assert.equal(resolveMediaEntityAreaId(hass, "media_player.living_tv"), "living_room");
+  assert.equal(findSameAreaPassthroughVolumeTarget(hass, "media_player.living_tv"), "media_player.soundbar");
+
+  const maPeers = discoverGroupablePeers(hass, "music_assistant");
+  assert.deepEqual(
+    maPeers.map((peer) => [peer.entityId, peer.friendlyName, peer.volumePercent]),
+    [
+      ["media_player.kitchen", "Kitchen", 20],
+      ["media_player.soundbar", "Soundbar", 35],
+    ]
+  );
+
+  const filteredPeers = discoverGroupablePeers(hass, "music_assistant", {
+    isExcluded: (entityId) => entityId === "media_player.kitchen",
+    stripMaSuffix: false,
+  });
+  assert.deepEqual(
+    filteredPeers.map((peer) => [peer.entityId, peer.friendlyName]),
+    [["media_player.soundbar", "Soundbar (Music Assistant)"]]
+  );
+});

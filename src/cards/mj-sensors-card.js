@@ -136,7 +136,13 @@ const CATEGORY_META = {
 };
 
 import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
-import { attachStripOverflowFade } from "./shared/ui_helpers.js";
+import {
+  attachStripOverflowFade,
+  escapeHtml,
+  getDeviceHierarchy as getDeviceChain,
+  resolveCardLanguage as resolveLanguage,
+  resolveFloorIcon,
+} from "./shared/ui_helpers.js";
 
 const FILTER_STORAGE_KEY = "mj_sensors_filter_v1";
 const SORT_STORAGE_KEY = "mj_sensors_sort_v1";
@@ -158,47 +164,9 @@ function loadSharedCardHelpers() {
   return sharedCardHelpersPromise;
 }
 
-function resolveFloorIcon(floorEntry) {
-  if (floorEntry?.icon) {
-    return floorEntry.icon;
-  }
-  const level = floorEntry?.level;
-  if (level === null || level === undefined) {
-    return "mdi:home-floor-a";
-  }
-  const numericLevel = Number(level);
-  if (Number.isNaN(numericLevel)) {
-    return "mdi:home-floor-a";
-  }
-  if (numericLevel === -1) {
-    return "mdi:home-floor-negative-1";
-  }
-  if (numericLevel < -1) {
-    return "mdi:home-floor-b";
-  }
-  if (numericLevel >= 0 && numericLevel <= 3) {
-    return `mdi:home-floor-${numericLevel}`;
-  }
-  return "mdi:home-floor-a";
-}
-
-function resolveLanguage(config, hass) {
-  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
-  return String(rawLanguage).split("-")[0].toLowerCase();
-}
-
 function translate(translationKey, language = "en") {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function stripAreaPrefix(rawName, areaName) {
@@ -224,22 +192,6 @@ function classifySensorCategory(deviceClass) {
   if (POWER_ENERGY_CLASSES.has(normalizedClass)) return "power_energy";
   if (normalizedClass === "battery") return "battery";
   return "other";
-}
-
-function getDeviceChain(hass, deviceId) {
-  const chain = [];
-  const visited = new Set();
-  let currentId = deviceId;
-  while (currentId && !visited.has(currentId)) {
-    visited.add(currentId);
-    const deviceEntry = hass?.devices?.[currentId];
-    if (!deviceEntry) {
-      break;
-    }
-    chain.push(deviceEntry);
-    currentId = deviceEntry.parent_device_id || deviceEntry.via_device_id_parent || null;
-  }
-  return chain;
 }
 
 function resolveBatteryStyle(numericValue) {

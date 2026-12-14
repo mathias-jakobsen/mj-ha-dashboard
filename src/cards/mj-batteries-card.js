@@ -15,6 +15,11 @@ const FILTER_STORAGE_KEY = "mj_batteries_card_filter";
 const SORT_STORAGE_KEY = "mj_batteries_card_sort";
 
 import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
+import {
+  escapeHtml,
+  resolveCardLanguage as resolveLanguage,
+  resolveFloorIcon,
+} from "./shared/ui_helpers.js";
 
 const VALID_BATTERY_FILTERS = new Set(["all", "low", "medium", "good"]);
 const VALID_BATTERY_SORTS = new Set(["lowest", "area"]);
@@ -60,47 +65,9 @@ const TRANSLATIONS = {
   },
 };
 
-function resolveFloorIcon(floorEntry) {
-  if (floorEntry?.icon) {
-    return floorEntry.icon;
-  }
-  const level = floorEntry?.level;
-  if (level === null || level === undefined) {
-    return "mdi:home-floor-a";
-  }
-  const numericLevel = Number(level);
-  if (Number.isNaN(numericLevel)) {
-    return "mdi:home-floor-a";
-  }
-  if (numericLevel === -1) {
-    return "mdi:home-floor-negative-1";
-  }
-  if (numericLevel < -1) {
-    return "mdi:home-floor-b";
-  }
-  if (numericLevel >= 0 && numericLevel <= 3) {
-    return `mdi:home-floor-${numericLevel}`;
-  }
-  return "mdi:home-floor-a";
-}
-
-function resolveLanguage(config, hass) {
-  const raw = config?.language || hass?.locale?.language || hass?.language || "en";
-  return String(raw).split("-")[0].toLowerCase();
-}
-
 function translate(key, language = "en") {
   const dict = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dict[key] ?? TRANSLATIONS.en[key] ?? key;
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function stripRedundantPrefixes(rawName, areaName) {

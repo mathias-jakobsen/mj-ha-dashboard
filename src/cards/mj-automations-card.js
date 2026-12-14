@@ -8,7 +8,13 @@
  */
 
 import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
-import { attachStripOverflowFade } from "./shared/ui_helpers.js";
+import {
+  attachStripOverflowFade,
+  escapeHtml,
+  resolveCardLanguage as resolveLanguage,
+  resolveFloorIcon,
+  triggerHaptic,
+} from "./shared/ui_helpers.js";
 
 const VALID_AUTOMATION_FILTERS = new Set(["by_area", "recent", "enabled", "disabled"]);
 
@@ -69,35 +75,6 @@ const TRANSLATIONS = {
 
 const FILTER_STORAGE_KEY = "mj_automations_filter_v3";
 
-function resolveFloorIcon(floorEntry) {
-  if (floorEntry?.icon) {
-    return floorEntry.icon;
-  }
-  const level = floorEntry?.level;
-  if (level === null || level === undefined) {
-    return "mdi:home-floor-a";
-  }
-  const numericLevel = Number(level);
-  if (Number.isNaN(numericLevel)) {
-    return "mdi:home-floor-a";
-  }
-  if (numericLevel === -1) {
-    return "mdi:home-floor-negative-1";
-  }
-  if (numericLevel < -1) {
-    return "mdi:home-floor-b";
-  }
-  if (numericLevel >= 0 && numericLevel <= 3) {
-    return `mdi:home-floor-${numericLevel}`;
-  }
-  return "mdi:home-floor-a";
-}
-
-function resolveLanguage(config, hass) {
-  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
-  return String(rawLanguage).split("-")[0].toLowerCase();
-}
-
 function translate(translationKey, language = "en", parameters = {}) {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   let resolved = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
@@ -105,23 +82,6 @@ function translate(translationKey, language = "en", parameters = {}) {
     resolved = resolved.replaceAll(`{${paramKey}}`, String(paramValue));
   }
   return resolved;
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function triggerHaptic(hapticType = "light") {
-  try {
-    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
-  } catch {
-    // Ignore when haptic bridge is unavailable.
-  }
 }
 
 function formatLastTriggered(isoString, language) {

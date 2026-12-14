@@ -15,6 +15,7 @@ import {
   discoverEnergyPriceSetup,
   discoverEnergyPriceSiblings,
 } from "../strategy/helpers/energy.js";
+import { escapeHtml } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   da: {
@@ -131,15 +132,6 @@ const FORM_FIELD_LABELS = {
   show_periods: "Show price period chips",
   show_legend: "Show color legend",
 };
-
-function escapeHtml(rawValue) {
-  return String(rawValue ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function resolveLanguage(config, hass) {
   const configured =

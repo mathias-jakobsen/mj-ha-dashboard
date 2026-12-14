@@ -15,6 +15,12 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
+import {
+  escapeHtml,
+  getDeviceHierarchy as getDeviceChain,
+  resolveCardLanguage as resolveLanguage,
+  triggerHaptic,
+} from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   en: {
@@ -81,16 +87,6 @@ const TRANSLATIONS = {
   },
 };
 
-function resolveLanguage(config, hass) {
-  const rawLanguage =
-    config?.language ||
-    hass?.locale?.language ||
-    hass?.language ||
-    document?.documentElement?.lang ||
-    "en";
-  return String(rawLanguage).split("-")[0].toLowerCase().startsWith("da") ? "da" : "en";
-}
-
 function translate(translationKey, language = "en", replacements = {}) {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   let result = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
@@ -98,23 +94,6 @@ function translate(translationKey, language = "en", replacements = {}) {
     result = result.replaceAll(`{${tokenKey}}`, String(tokenValue));
   }
   return result;
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function triggerHaptic(hapticType = "selection") {
-  try {
-    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
-  } catch {
-    // Ignore when haptic bridge is unavailable.
-  }
 }
 
 function navigateToTarget(navigationPath) {
@@ -133,22 +112,6 @@ function navigateToTarget(navigationPath) {
   }
   window.history.pushState(null, "", targetUrl);
   window.dispatchEvent(new Event("location-changed", { bubbles: true, composed: true }));
-}
-
-function getDeviceChain(hass, deviceId) {
-  const chain = [];
-  const visited = new Set();
-  let currentId = deviceId;
-  while (currentId && !visited.has(currentId)) {
-    visited.add(currentId);
-    const deviceEntry = hass?.devices?.[currentId];
-    if (!deviceEntry) {
-      break;
-    }
-    chain.push(deviceEntry);
-    currentId = deviceEntry.parent_device_id || deviceEntry.via_device_id_parent || null;
-  }
-  return chain;
 }
 
 function resolveEntityAreaId(hass, entityId) {

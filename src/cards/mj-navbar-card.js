@@ -37,6 +37,14 @@ import {
 } from "../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
+import { discoverGroupablePeers as discoverSharedGroupablePeers } from "./shared/music_playback.js";
+import {
+  THEME_CSS_VARS,
+  bindAxisLockedSlider,
+  escapeHtml,
+  resolveCardLanguage as resolveLanguage,
+  triggerHaptic,
+} from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   en: {
@@ -103,29 +111,6 @@ const TRANSLATIONS = {
   },
 };
 
-const THEME_CSS_VARS = [
-  "--ha-card-background",
-  "--card-background-color",
-  "--primary-background-color",
-  "--secondary-background-color",
-  "--mdc-theme-surface",
-  "--rgb-card-background-color",
-  "--primary-color",
-  "--rgb-primary-color",
-  "--primary-text-color",
-  "--secondary-text-color",
-  "--divider-color",
-  "--ha-card-border-color",
-  "--warning-color",
-  "--error-color",
-  "--app-header-background-color",
-];
-
-function resolveLanguage(config, hass) {
-  const rawLanguage = config?.language || hass?.locale?.language || hass?.language || "en";
-  return String(rawLanguage).split("-")[0].toLowerCase();
-}
-
 function translate(translationKey, language = "en", parameters = {}) {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   let resolved = dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
@@ -133,23 +118,6 @@ function translate(translationKey, language = "en", parameters = {}) {
     resolved = resolved.replace(new RegExp(`\\{${paramKey}\\}`, "g"), String(paramValue));
   }
   return resolved;
-}
-
-function escapeHtml(rawText) {
-  return String(rawText ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function triggerHaptic(hapticType = "selection") {
-  try {
-    window.dispatchEvent(new CustomEvent("haptic", { detail: hapticType }));
-  } catch {
-    // Ignore when haptic bridge is unavailable.
-  }
 }
 
 function findLovelacePanelElement() {
@@ -331,137 +299,6 @@ const MEDIA_FEATURE_GROUPING = 524288;
 
 const FAILED_ARTWORK_URLS = new Set();
 
-function bindAxisLockedSlider(trackEl, options = {}) {
-  if (!trackEl) {
-    return;
-  }
-  const min = Number(options.min ?? 0);
-  const max = Number(options.max ?? 100);
-  const disabled = Boolean(options.disabled);
-  let mode = "idle";
-  let activePointerId = null;
-  let startX = 0;
-  let startY = 0;
-
-  const valueFromClientX = (clientX) => {
-    const rect = trackEl.getBoundingClientRect();
-    const ratio =
-      rect.width > 0
-        ? Math.max(0, Math.min(1, (clientX - (rect.left + 9)) / Math.max(1, rect.width - 18)))
-        : 0;
-    return Math.round(min + ratio * (max - min));
-  };
-
-  const applyVisual = (val) => {
-    const clamped = Math.max(min, Math.min(max, Number(val)));
-    const ratio = max > min ? (clamped - min) / (max - min) : 0;
-    const pct = ratio * 100;
-    trackEl.style.setProperty("--slider-pct", `${pct.toFixed(1)}%`);
-    trackEl.style.setProperty("--slider-ratio", ratio.toFixed(4));
-    trackEl.setAttribute("aria-valuenow", String(clamped));
-    trackEl.setAttribute("data-value", String(clamped));
-    return clamped;
-  };
-
-  trackEl.addEventListener("pointerdown", (event) => {
-    if (disabled || event.button > 0) {
-      return;
-    }
-    event.stopPropagation();
-    activePointerId = event.pointerId;
-    startX = event.clientX;
-    startY = event.clientY;
-    if (event.pointerType === "mouse") {
-      mode = "dragging";
-      trackEl.classList.add("dragging");
-      try {
-        trackEl.setPointerCapture(event.pointerId);
-      } catch {
-        // Ignore capture failures.
-      }
-      options.onDragStart?.();
-      const val = applyVisual(valueFromClientX(event.clientX));
-      options.onInput?.(val);
-    } else {
-      mode = "pending";
-    }
-  });
-
-  trackEl.addEventListener("pointermove", (event) => {
-    if (event.pointerId !== activePointerId || mode === "idle" || mode === "cancelled") {
-      return;
-    }
-    const dx = event.clientX - startX;
-    const dy = event.clientY - startY;
-    if (mode === "pending") {
-      if (Math.abs(dy) >= 8 && Math.abs(dy) > Math.abs(dx)) {
-        mode = "cancelled";
-        return;
-      }
-      if (Math.abs(dx) >= 8 && Math.abs(dx) >= Math.abs(dy)) {
-        mode = "dragging";
-        trackEl.classList.add("dragging");
-        try {
-          trackEl.setPointerCapture(event.pointerId);
-        } catch {
-          // Ignore capture failures.
-        }
-        options.onDragStart?.();
-      } else {
-        return;
-      }
-    }
-    if (mode === "dragging") {
-      event.stopPropagation();
-      const val = applyVisual(valueFromClientX(event.clientX));
-      options.onInput?.(val);
-    }
-  });
-
-  const endInteraction = (event, cancelled) => {
-    if (event.pointerId !== activePointerId) {
-      return;
-    }
-    const prevMode = mode;
-    mode = "idle";
-    activePointerId = null;
-    trackEl.classList.remove("dragging");
-    if (prevMode === "dragging") {
-      if (!cancelled) {
-        const val = applyVisual(valueFromClientX(event.clientX));
-        options.onCommit?.(val);
-      }
-      options.onDragEnd?.();
-    } else if (prevMode === "pending" && !cancelled) {
-      const val = applyVisual(valueFromClientX(event.clientX));
-      options.onInput?.(val);
-      options.onCommit?.(val);
-    }
-  };
-
-  trackEl.addEventListener("pointerup", (event) => endInteraction(event, false));
-  trackEl.addEventListener("pointercancel", (event) => endInteraction(event, true));
-  trackEl.addEventListener("click", (event) => event.stopPropagation());
-  trackEl.addEventListener("keydown", (event) => {
-    if (disabled) {
-      return;
-    }
-    const current = Number(trackEl.getAttribute("data-value") ?? min);
-    const step = Math.max(1, Math.round((max - min) / 20));
-    if (event.key === "ArrowRight" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const next = applyVisual(current + step);
-      options.onInput?.(next);
-      options.onCommit?.(next);
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
-      event.preventDefault();
-      const next = applyVisual(current - step);
-      options.onInput?.(next);
-      options.onCommit?.(next);
-    }
-  });
-}
-
 function showHostNotification(host, message) {
   if (!message) {
     return;
@@ -619,47 +456,11 @@ function isMediaEntityExcluded(entityId, exclusionContext) {
 }
 
 function discoverGroupablePeers(hass, config, targetPlatform) {
-  if (!hass?.states || !targetPlatform) {
-    return [];
-  }
   const exclusionContext = buildMediaExclusionContext(hass, config);
-  const entities = exclusionContext.entities;
-  const peers = [];
-
-  for (const [entityId, stateObject] of Object.entries(hass.states)) {
-    if (!entityId.startsWith("media_player.")) {
-      continue;
-    }
-    if (stateObject?.state === "unavailable") {
-      continue;
-    }
-    if (isMediaEntityExcluded(entityId, exclusionContext)) {
-      continue;
-    }
-    const entityEntry = entities[entityId];
-    if (entityEntry?.platform !== targetPlatform) {
-      continue;
-    }
-    const attributes = stateObject.attributes || {};
-    const supportedFeatures = Number(attributes.supported_features || 0);
-    if ((supportedFeatures & MEDIA_FEATURE_GROUPING) === 0) {
-      continue;
-    }
-    const rawVolumeLevel =
-      typeof attributes.volume_level === "number" ? attributes.volume_level : null;
-    peers.push({
-      entityId,
-      friendlyName: attributes.friendly_name || entityId,
-      supportsVolume: (supportedFeatures & MEDIA_FEATURE_VOLUME_SET) !== 0,
-      supportsMute: (supportedFeatures & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
-      volumePercent:
-        rawVolumeLevel !== null ? Math.round(Math.max(0, Math.min(1, rawVolumeLevel)) * 100) : 50,
-      isMuted: attributes.is_volume_muted === true,
-      state: stateObject.state,
-    });
-  }
-
-  return peers.sort((peerA, peerB) => peerA.friendlyName.localeCompare(peerB.friendlyName));
+  return discoverSharedGroupablePeers(hass, targetPlatform, {
+    isExcluded: (entityId) => isMediaEntityExcluded(entityId, exclusionContext),
+    stripMaSuffix: false,
+  });
 }
 
 function computeMediaProgressPercent(mediaPlayer) {

@@ -27,6 +27,8 @@ All AI interactions, JavaScript modules, custom cards, workflows, and documentat
 ### 1.6 Architectural soundness & anti-patch mandate
 - **Zero symptom treatment**: Never apply defensive fallback patches to paper over architectural flaws, CSS cascade conflicts, or timing bugs. Diagnose and fix the root cause cleanly.
 - **Semantic purity**: Every variable, condition, and helper must have one clear, unambiguous responsibility.
+- **Shared-first rule**: Always import existing shared primitives from `src/cards/shared/ui_helpers.js`, `src/cards/shared/music_playback.js`, and `src/strategy/helpers/` instead of copy-pasting helpers (such as HTML escaping, language resolution, haptic dispatch, axis-locked sliders, duration/floor-icon formatting, device-chain traversal, or media speaker discovery).
+- **Modularity & soft file-size guideline**: When a card or strategy module grows past roughly 1,500–2,000 lines, prefer extracting pure data helpers, discovery routines, or sub-renderers into cohesive sibling modules under `src/cards/shared/` or `src/strategy/helpers/` instead of expanding a monolith.
 - **Zero scroll/layout jumps**: Interactive controls (filters, tabs, hour selectors, expandable rows) must update DOM in-place or keep persistent toolbars so scroll positions never jump or reset.
 
 ---
@@ -41,13 +43,14 @@ All AI interactions, JavaScript modules, custom cards, workflows, and documentat
 
 ## 3. Build, validation & HACS release workflow
 
-- **Local validation & bundle check (mandatory before every commit)**:
+- **Local validation, unit tests & bundle check (mandatory before every commit)**:
   - Node.js 22 and `esbuild` are installed locally (`$HOME/.local/bin` + `node_modules/.bin`).
   ```bash
   export PATH="$HOME/.local/bin:$PATH"
   npm run check
   ```
-  - This runs `python3 scripts/validate.py`, builds `dist/mj-ha-dashboard.js` via `esbuild`, and verifies syntax with `node --check dist/mj-ha-dashboard.js`.
+  - This runs `python3 scripts/validate.py`, `npm test` (zero-dependency Node.js `node:test` suites under `tests/*.test.js` + Python `unittest` suites under `tests/test_*.py`), builds `dist/mj-ha-dashboard.js` via `esbuild`, and verifies syntax with `node --check dist/mj-ha-dashboard.js`.
+  - **Regression test discipline**: Whenever modifying pure helper logic (`src/strategy/helpers/`, `src/cards/shared/`), adding a custom card, or fixing a non-trivial bug, add or update a corresponding unit test in `tests/`.
 - **Single-file HACS / Marketplace bundle**:
   - Source modules live cleanly in `src/cards/` and `src/strategy/` (no `?v=` query suffixes on ES imports).
   - Always keep `src/strategy/config/defaults.js` (`STRATEGY_VERSION`), `package.json` (`version`), and `dist/mj-ha-dashboard.js` aligned with the release tag.
