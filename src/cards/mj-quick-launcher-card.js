@@ -4,9 +4,10 @@
  * inspired by Bubble Quick Launcher, rendered 100% with Home Assistant's native visual tokens.
  *
  * Features:
- * - Two native layouts:
+ * - Three native layouts:
  *   - "pills": Frameless floating pill chips directly on the dashboard canvas (ideal for rooms & vehicle commands).
- *   - "grid": Compact responsive launcher tiles with icon badge, title, live subtitle, and active tint (ideal for Home Zone 1).
+ *   - "grid": Compact responsive launcher tiles with icon badge, title, live subtitle, and active tint (ideal for mobile Home top bar).
+ *   - "sidebar": Smart 2-column dense grid inside a framed card where short tiles pair side-by-side and longer-text tiles span full width (ideal for desktop Home right sidebar).
  * - Short-tap and 520 ms long-press (hold) actions with scroll cancellation and native haptic feedback.
  * - Live dynamic tile kinds (active_lights, active_media, energy_price, covers, heating, cameras,
  *   vehicles_attention, vehicle_preheat, calendar, alerts) that appear and disappear reactively in real time.
@@ -661,6 +662,7 @@ class MjQuickLauncherCard extends HTMLElement {
               options: [
                 { value: "pills", label: "Pills" },
                 { value: "grid", label: "Launcher grid" },
+                { value: "sidebar", label: "Sidebar grid" },
               ],
             },
           },
@@ -737,11 +739,11 @@ class MjQuickLauncherCard extends HTMLElement {
   }
 
   getCardSize() {
-    return this._config.layout === "grid" ? 2 : 1;
+    return this._config.layout === "grid" || this._config.layout === "sidebar" ? 2 : 1;
   }
 
   getGridOptions() {
-    if (this._config.layout === "grid") {
+    if (this._config.layout === "grid" || this._config.layout === "sidebar") {
       return {
         columns: "full",
         min_columns: 6,
@@ -2959,7 +2961,8 @@ class MjQuickLauncherCard extends HTMLElement {
     const prevHeight = this.isConnected ? this.getBoundingClientRect().height : 0;
     const prevKeys = this._prevItemKeys;
     const items = Array.isArray(precomputedItems) ? precomputedItems : this._resolveItems();
-    const isGridLayout = this._config.layout === "grid";
+    const isSidebarLayout = this._config.layout === "sidebar";
+    const isGridLayout = this._config.layout === "grid" || isSidebarLayout;
     const useCardSurface = this._config.card_surface === true;
 
     if (this._heightAnimTimerId !== null) {
@@ -3000,10 +3003,13 @@ class MjQuickLauncherCard extends HTMLElement {
           const subtitleHtml = item.subtitle
             ? `<span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>`
             : "";
+          const isWideTile =
+            isSidebarLayout &&
+            (String(item.name || "").length > 12 || String(item.subtitle || "").length > 15);
           return `
             <button
               type="button"
-              class="launcher-tile ${item.isActive ? "active" : ""} ${enterClass} ${attentionClass}"
+              class="launcher-tile ${item.isActive ? "active" : ""} ${isWideTile ? "tile-wide" : ""} ${enterClass} ${attentionClass}"
               data-item-index="${item.index}"
               style="${activeStyle}${attentionRingStyle}"
               aria-pressed="${item.isActive ? "true" : "false"}"
@@ -3039,9 +3045,11 @@ class MjQuickLauncherCard extends HTMLElement {
       ? `<div class="launcher-title">${escapeHtml(this._config.title)}</div>`
       : "";
 
-    const containerClass = isGridLayout
-      ? "launcher-grid"
-      : `pill-strip ${this._config.wrap_on_desktop !== false ? "wrap-desktop" : ""}`;
+    const containerClass = isSidebarLayout
+      ? "launcher-grid sidebar-grid"
+      : isGridLayout
+        ? "launcher-grid"
+        : `pill-strip ${this._config.wrap_on_desktop !== false ? "wrap-desktop" : ""}`;
 
     const bodyHtml = `
       ${titleHtml}
@@ -3057,7 +3065,7 @@ class MjQuickLauncherCard extends HTMLElement {
           container-type: inline-size;
         }
         ha-card {
-          padding: 10px 12px;
+          padding: 12px;
           box-sizing: border-box;
         }
         .frameless-wrapper {
@@ -3150,6 +3158,29 @@ class MjQuickLauncherCard extends HTMLElement {
           .launcher-grid {
             grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
           }
+        }
+        /* Smart 2-column dense sidebar grid: short tiles pair 2-by-2, longer-text tiles span full width */
+        .launcher-grid.sidebar-grid {
+          grid-template-columns: 1fr;
+          gap: 8px;
+        }
+        @container (min-width: 330px) {
+          .launcher-grid.sidebar-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-auto-flow: dense;
+          }
+          .launcher-grid.sidebar-grid .launcher-tile.tile-wide {
+            grid-column: 1 / -1;
+          }
+        }
+        .launcher-grid.sidebar-grid .launcher-tile {
+          padding: 10px;
+          gap: 9px;
+        }
+        ha-card .launcher-tile {
+          background: var(--secondary-background-color, rgba(127, 127, 127, 0.06));
+          border-color: transparent;
+          box-shadow: none;
         }
         .launcher-tile {
           appearance: none;

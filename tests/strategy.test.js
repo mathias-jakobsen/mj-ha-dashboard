@@ -158,7 +158,29 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
 
   const homeView = generateHomeView(options, hass);
   assert.equal(homeView.type, "sections");
-  assert.ok(Array.isArray(homeView.sections) && homeView.sections.length > 0);
+  assert.equal(homeView.max_columns, 3);
+  assert.ok(Array.isArray(homeView.sections) && homeView.sections.length >= 3);
+
+  // Verify responsive Home view layout: mobile top bar (<1024px), consolidated Floors left (2/3),
+  // and framed "Right now" smart 2-col sidebar on desktop (>=1024px).
+  const homeMobileLauncher = homeView.sections[0];
+  assert.equal(homeMobileLauncher.column_span, 3);
+  assert.equal(homeMobileLauncher.visibility?.[0]?.media_query, "(max-width: 1023px)");
+  assert.equal(homeMobileLauncher.cards?.[0]?.type, "custom:mj-quick-launcher-card");
+  assert.equal(homeMobileLauncher.cards?.[0]?.layout, "grid");
+  assert.equal(homeMobileLauncher.cards?.[0]?.card_surface, false);
+
+  const homeFloorsSection = homeView.sections[1];
+  assert.equal(homeFloorsSection.column_span, 2);
+  assert.ok(homeFloorsSection.cards.some((card) => card.type === "custom:mj-area-card"));
+
+  const homeDesktopSidebar = homeView.sections[2];
+  assert.equal(homeDesktopSidebar.column_span, 1);
+  assert.equal(homeDesktopSidebar.visibility?.[0]?.media_query, "(min-width: 1024px)");
+  assert.equal(homeDesktopSidebar.cards?.[0]?.type, "heading");
+  assert.equal(homeDesktopSidebar.cards?.[1]?.type, "custom:mj-quick-launcher-card");
+  assert.equal(homeDesktopSidebar.cards?.[1]?.layout, "sidebar");
+  assert.equal(homeDesktopSidebar.cards?.[1]?.card_surface, true);
 
   const mediaView = generateMediaView(options, hass);
   assert.equal(mediaView.type, "sections");

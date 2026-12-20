@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta05] - 2026-12-20
+
+### Improved
+- **Desktop Home 2 + 1 layout with framed live overview sidebar:** On desktop (`>= 1024px`), Floors & Areas flow continuously in the primary 2/3 left column (4 room cards per row) while the live overview moves into a dedicated framed "Right now" card (`Lige nu`) in the 1/3 right sidebar. Mobile and tablet keep the frameless live overview bar at the top above Floors & Areas.
+- **Smart 2-column dense sidebar grid on Quick launcher:** Added a new `sidebar` layout mode for `mj-quick-launcher-card` that pairs compact status tiles (`Lights`, `Blinds`, `Cameras`, `Electricity`) 2-by-2 side-by-side inside a native card surface while automatically spanning longer-text tiles (now playing media, system alerts, long calendar events) across full width to avoid text truncation.
+- **Responsive 1:1 Energy price chart scaling:** Replaced the fixed `640x244` stretched SVG coordinate system in `mj-energy-price-card` with live `ResizeObserver`-driven 1:1 coordinate scaling and aspect-ratio preservation (`xMidYMid meet`), keeping typography, extreme-price dots, and rounded bar corners crisp and undistorted across phone, foldable, popup, and wide desktop screens.
+
 ## [v1.2.0-beta04] - 2026-12-20
 
 ### Improved

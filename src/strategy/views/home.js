@@ -1,12 +1,13 @@
 /**
- * Unified Home view (v11): Calm, dynamic Home built around a native frameless Quick Launcher grid.
- * - Zone 1 (Dynamic live launcher, column_span: 3): Frameless custom:mj-quick-launcher-card (layout: "grid").
- *   Active items (Lights, Media, Alerts, Vehicles attention, Cold-morning Preheat, Calendar, Heating)
- *   appear reactively in real time and vanish when idle, alongside compact Energy, Blinds, and Cameras tiles.
- *   Short-tap opens focused native popups (#active-lights, #active-media, #energy, #covers, #cameras, #vehicle-preheat);
+ * Unified Home view (v12): Calm, dynamic Home with responsive mobile-top / desktop 2+1 layout.
+ * - Mobile & tablet (< 1024px): Frameless custom:mj-quick-launcher-card (layout: "grid", column_span: 3)
+ *   positioned at the top above Floors & Areas.
+ * - Desktop (>= 1024px): Balanced 2 + 1 layout:
+ *   - Left (column_span: 2): Consolidated Floors & Areas (4 room cards per row) in HA's exact registry order.
+ *   - Right (column_span: 1): Dedicated "Right now" live overview card (layout: "sidebar", card_surface: true)
+ *     using a smart 2-column dense grid where short tiles pair side-by-side and longer tiles span full width.
+ * - Short-tap opens focused native popups (#active-lights, #active-media, #energy, #covers, #cameras, #vehicle-preheat);
  *   long-press executes direct actions (turn off all lights, pause media, close/open blinds, lock vehicle, full view).
- * - Zone 2 (Floors & Areas): Full-width Floor sections (column_span: 3) ALWAYS positioned cleanly
- *   below Zone 1 on mobile, unfolded foldable, tablet, and desktop, in HA's exact registry order.
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
@@ -41,6 +42,7 @@ import {
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
 import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
+import { screenCondition } from "../helpers/visibility.js";
 import {
   discoverWeatherLocations,
   isWeatherRadarCameraEntity,
@@ -86,7 +88,7 @@ function collectCameraDetectionEntities(hass, options, cameraEntities, vehicleEn
   });
 }
 
-function buildDynamicHomeLauncherSection(hass, options, context) {
+function buildDynamicHomeLauncherItems(hass, options, context) {
   const {
     houseLightEntities,
     houseMediaEntities,
@@ -316,70 +318,46 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
     items.push(...userShortcuts);
   }
 
-  if (items.length === 0) {
-    return null;
+  return items;
+}
+
+/**
+ * Builds the consolidated Floors & Areas grid section so all floors flow continuously in the
+ * primary 2/3 left column on desktop (>= 1024px) beside the right live-overview sidebar,
+ * and stack cleanly beneath the top live launcher bar on mobile/tablet (< 1024px).
+ */
+function buildFloorsAreasSection(hass, options, language, hasLauncherSidebar) {
+  const { floorGroups, unassignedAreas } = getAreasByFloor(hass, options);
+  const cards = [];
+
+  for (const floorGroup of floorGroups) {
+    const floorEntry = floorGroup.floor;
+    cards.push(
+      buildSectionHeading(floorEntry.name, resolveFloorIcon(floorEntry)),
+      ...floorGroup.areas.map((areaEntry) => buildAreaCard(areaEntry, options))
+    );
+  }
+
+  if (unassignedAreas.length > 0) {
+    cards.push(
+      buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group"),
+      ...unassignedAreas.map((areaEntry) => buildAreaCard(areaEntry, options))
+    );
+  }
+
+  if (cards.length === 0) {
+    cards.push(buildEmptyStateCard(t("rooms.no_areas", language), "mdi:floor-plan"));
   }
 
   return {
     type: "grid",
-    column_span: 3,
-    cards: [
-      {
-        type: "custom:mj-quick-launcher-card",
-        layout: "grid",
-        card_surface: false,
-        excluded_entities: options?.exclusions?.entities || [],
-        items,
-        grid_options: { columns: "full" },
-      },
-    ],
+    column_span: hasLauncherSidebar ? 2 : 3,
+    cards,
   };
 }
 
 /**
- * Builds Zone 2: full-width Floor bands (column_span: 3) stacked strictly beneath Zone 1
- * across mobile, unfolded foldable, tablet, and desktop layouts.
- */
-function buildFloorAreaSections(hass, options, language) {
-  const { floorGroups, unassignedAreas } = getAreasByFloor(hass, options);
-  const floorSections = [];
-
-  for (const floorGroup of floorGroups) {
-    const floorEntry = floorGroup.floor;
-    floorSections.push({
-      type: "grid",
-      column_span: 3,
-      cards: [
-        buildSectionHeading(floorEntry.name, resolveFloorIcon(floorEntry)),
-        ...floorGroup.areas.map((areaEntry) => buildAreaCard(areaEntry, options)),
-      ],
-    });
-  }
-
-  if (unassignedAreas.length > 0) {
-    floorSections.push({
-      type: "grid",
-      column_span: 3,
-      cards: [
-        buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group"),
-        ...unassignedAreas.map((areaEntry) => buildAreaCard(areaEntry, options)),
-      ],
-    });
-  }
-
-  if (floorSections.length === 0) {
-    floorSections.push({
-      type: "grid",
-      column_span: 3,
-      cards: [buildEmptyStateCard(t("rooms.no_areas", language), "mdi:floor-plan")],
-    });
-  }
-
-  return floorSections;
-}
-
-/**
- * Generates the unified Home view (Zone 1 Dynamic Live Quick Launcher + Zone 2 full-width Floors & Areas).
+ * Generates the unified Home view (mobile top launcher + Floors & Areas; desktop 2+1 Floors left + Right now sidebar).
  */
 export function generateHomeView(options, hass) {
   const language = resolveLanguage(options, hass);
@@ -411,8 +389,8 @@ export function generateHomeView(options, hass) {
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
   const hasVehicles = vehicles.length > 0;
 
-  // Zone 1: Frameless live Quick Launcher grid (reactive tiles + popups on tap + direct actions on hold).
-  const launcherSection = buildDynamicHomeLauncherSection(hass, options, {
+  // Dynamic live overview items shared between mobile top bar and desktop right sidebar.
+  const launcherItems = buildDynamicHomeLauncherItems(hass, options, {
     houseLightEntities,
     houseMediaEntities,
     houseCoverEntities,
@@ -426,8 +404,52 @@ export function generateHomeView(options, hass) {
     vehicleEntityIdSet,
   });
 
-  // Zone 2: Full-width Floors & Areas stacked strictly below Zone 1 on every screen width.
-  const floorAreaSections = buildFloorAreaSections(hass, options, language);
+  const hasLauncherItems = launcherItems.length > 0;
+  const excludedEntities = options?.exclusions?.entities || [];
+
+  const mobileLauncherSection = hasLauncherItems
+    ? {
+        type: "grid",
+        column_span: 3,
+        visibility: [screenCondition("(max-width: 1023px)")],
+        cards: [
+          {
+            type: "custom:mj-quick-launcher-card",
+            layout: "grid",
+            card_surface: false,
+            excluded_entities: excludedEntities,
+            items: launcherItems,
+            grid_options: { columns: "full" },
+          },
+        ],
+      }
+    : null;
+
+  const floorsAreasSection = buildFloorsAreasSection(
+    hass,
+    options,
+    language,
+    hasLauncherItems
+  );
+
+  const desktopLauncherSection = hasLauncherItems
+    ? {
+        type: "grid",
+        column_span: 1,
+        visibility: [screenCondition("(min-width: 1024px)")],
+        cards: [
+          buildSectionHeading(t("sections.right_now", language), "mdi:lightning-bolt-outline"),
+          {
+            type: "custom:mj-quick-launcher-card",
+            layout: "sidebar",
+            card_surface: true,
+            excluded_entities: excludedEntities,
+            items: launcherItems,
+            grid_options: { columns: "full" },
+          },
+        ],
+      }
+    : null;
 
   const overlayFooterSection = buildOverlayFooterSection(
     [
@@ -456,6 +478,11 @@ export function generateHomeView(options, hass) {
       badges_wrap: "scroll",
     },
     badges: buildHomeHeaderBadges(hass, options, language),
-    sections: [launcherSection, ...floorAreaSections, overlayFooterSection].filter(Boolean),
+    sections: [
+      mobileLauncherSection,
+      floorsAreasSection,
+      desktopLauncherSection,
+      overlayFooterSection,
+    ].filter(Boolean),
   };
 }

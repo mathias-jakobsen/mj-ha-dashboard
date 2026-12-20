@@ -31,6 +31,7 @@ export const TRANSLATIONS = {
     // Home view sections & labels
     "sections.electricity_prices": "Electricity prices",
     "sections.active_now": "Active now",
+    "sections.right_now": "Right now",
     "sections.active_lights": "Active lights",
     "sections.playing_now": "Playing now",
     "sections.home_overview": "Overview",
@@ -202,6 +203,7 @@ export const TRANSLATIONS = {
     // Home view sections & labels
     "sections.electricity_prices": "Elpriser",
     "sections.active_now": "Aktivt lige nu",
+    "sections.right_now": "Lige nu",
     "sections.active_lights": "Tændte lys",
     "sections.playing_now": "Spiller nu",
     "sections.home_overview": "Overblik",

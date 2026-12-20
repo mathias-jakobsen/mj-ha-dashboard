@@ -215,6 +215,9 @@ class MjEnergyPriceCard extends HTMLElement {
     this._lastStateSignature = null;
     this._renderContext = null;
     this._chartGeometry = null;
+    this._chartWidthPx = 0;
+    this._resizeObserver = null;
+    this._resizeRafId = null;
     this._refreshTimerId = null;
     this._hassThrottleTimerId = null;
     this._isScrubbing = false;
@@ -226,6 +229,7 @@ class MjEnergyPriceCard extends HTMLElement {
 
   connectedCallback() {
     this._startMinuteRefreshTimer();
+    this._startResizeObserver();
     if (this._hass && this._config) {
       const signature = this._computeStateSignature();
       if (signature !== this._lastStateSignature) {
@@ -237,12 +241,62 @@ class MjEnergyPriceCard extends HTMLElement {
 
   disconnectedCallback() {
     this._stopMinuteRefreshTimer();
+    this._stopResizeObserver();
     if (this._hassThrottleTimerId !== null) {
       window.clearTimeout(this._hassThrottleTimerId);
       this._hassThrottleTimerId = null;
     }
     this._isScrubbing = false;
     this._hasDeferredRender = false;
+  }
+
+  _startResizeObserver() {
+    this._stopResizeObserver();
+    if (typeof ResizeObserver !== "function") {
+      return;
+    }
+    this._resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry || !this.isConnected) {
+        return;
+      }
+      const wrapperRect = this.shadowRoot
+        ?.querySelector(".chart-wrapper")
+        ?.getBoundingClientRect();
+      const rawWidth =
+        wrapperRect && wrapperRect.width > 120
+          ? wrapperRect.width
+          : Math.max(0, (entry.contentRect?.width || 0) - 34);
+      const measuredWidth = Math.round(rawWidth);
+      if (measuredWidth < 200 || Math.abs(measuredWidth - this._chartWidthPx) < 8) {
+        return;
+      }
+      this._chartWidthPx = measuredWidth;
+      if (this._viewMode !== "chart" || this._isScrubbing || !this._hass || !this._config) {
+        return;
+      }
+      if (this._resizeRafId !== null) {
+        window.cancelAnimationFrame(this._resizeRafId);
+      }
+      this._resizeRafId = window.requestAnimationFrame(() => {
+        this._resizeRafId = null;
+        if (this.isConnected && !this._isScrubbing && this._viewMode === "chart") {
+          this._render();
+        }
+      });
+    });
+    this._resizeObserver.observe(this);
+  }
+
+  _stopResizeObserver() {
+    if (this._resizeObserver) {
+      this._resizeObserver.disconnect();
+      this._resizeObserver = null;
+    }
+    if (this._resizeRafId !== null) {
+      window.cancelAnimationFrame(this._resizeRafId);
+      this._resizeRafId = null;
+    }
   }
 
   _startMinuteRefreshTimer() {
@@ -1232,12 +1286,19 @@ class MjEnergyPriceCard extends HTMLElement {
     language,
     currencySuffix
   ) {
-    const svgWidth = 640;
-    const svgHeight = 244;
+    const hostWidth = this.getBoundingClientRect?.().width || 0;
+    const measuredChartWidth =
+      this._chartWidthPx > 0
+        ? this._chartWidthPx
+        : hostWidth > 220
+          ? Math.round(hostWidth - 34)
+          : 640;
+    const svgWidth = Math.max(280, Math.min(1200, Math.round(measuredChartWidth)));
+    const svgHeight = Math.max(216, Math.min(276, Math.round(188 + svgWidth * 0.095)));
     const paddingTop = 42;
-    const paddingRight = 40;
+    const paddingRight = svgWidth < 380 ? 34 : 40;
     const paddingBottom = 28;
-    const paddingLeft = 42;
+    const paddingLeft = svgWidth < 380 ? 36 : 42;
     const plotWidth = svgWidth - paddingLeft - paddingRight;
     const plotHeight = svgHeight - paddingTop - paddingBottom;
 
@@ -1301,16 +1362,10 @@ class MjEnergyPriceCard extends HTMLElement {
 
     const slotCount = visibleSlots.length;
     const slotWidth = plotWidth / Math.max(1, slotCount);
-    const barGap =
-      slotCount > 96
-        ? 0.4
-        : slotCount > 48
-          ? 0.8
-          : slotCount > 36
-            ? 1.5
-            : slotCount > 24
-              ? 2.5
-              : 4;
+    const barGap = Math.max(
+      0.5,
+      Math.min(6, slotWidth * (slotCount > 48 ? 0.14 : 0.18))
+    );
     const barWidth = Math.max(1.2, slotWidth - barGap);
 
     this._chartGeometry = {
@@ -1444,7 +1499,16 @@ class MjEnergyPriceCard extends HTMLElement {
       (sum, slot) => sum + (slot.intervalMinutes || 60) / 60,
       0
     );
-    const labelStep = totalHours > 36 ? 6 : totalHours > 24 ? 4 : 3;
+    const labelStep =
+      totalHours > 36
+        ? svgWidth < 460
+          ? 8
+          : 6
+        : totalHours > 24
+          ? 4
+          : svgWidth < 340
+            ? 4
+            : 3;
     const hasSelectedPeriod = Boolean(
       selectedPeriodKeys && selectedPeriodKeys.size
     );
@@ -1471,7 +1535,7 @@ class MjEnergyPriceCard extends HTMLElement {
       const valueY = priceToY(slot.price);
       const barY = Math.min(valueY, zeroY);
       const barHeight = Math.max(2, Math.abs(zeroY - valueY));
-      const radius = Math.min(4, barWidth / 2, barHeight / 2);
+      const radius = Math.min(svgWidth >= 600 ? 5 : 4, barWidth / 2, barHeight / 2);
 
       barsMarkup.push(`
         <g class="bar-group" data-slot-key="${slot.key}" tabindex="0" role="button" aria-label="${formatTimeRange(slot.start, slot.intervalMinutes)} ${formatPriceValue(slot.price, language, this._hass)}">
@@ -1567,7 +1631,7 @@ class MjEnergyPriceCard extends HTMLElement {
     `;
 
     return `
-      <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="price-svg" preserveAspectRatio="none">
+      <svg viewBox="0 0 ${svgWidth} ${svgHeight}" width="${svgWidth}" height="${svgHeight}" class="price-svg" preserveAspectRatio="xMidYMid meet">
         ${tomorrowShadeMarkup}
         ${yGridLines.join("")}
         ${bestWindowOverlayMarkup}
@@ -2757,7 +2821,7 @@ class MjEnergyPriceCard extends HTMLElement {
         }
         .price-svg {
           width: 100%;
-          height: 244px;
+          height: auto;
           display: block;
           overflow: visible;
           cursor: ew-resize;
