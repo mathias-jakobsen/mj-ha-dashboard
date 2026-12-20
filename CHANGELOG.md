@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.1] - 2026-12-20
+
+### Improved
+- **Zero-scroll mobile 3-tab TV & Media player popups:** Redesigned mobile (`< 600px`) bottom-sheet layouts in both the TV popup (`Player` | `Sources` | `Remote`) and Media player popup (`Player` | `Speakers` | `Queue`) with a top segmented tab bar and a permanently pinned bottom volume slider, eliminating outer scrolling on both Android and iOS while keeping the 2-column tablet/desktop layout (`>= 600px`) unchanged.
+- **2-column Explore grid on mobile More view:** Kept *Explore* tiles in 2 columns on phones matching *Maintenance & tools* right below (with consistent right-hand chevron arrows on every tile and any trailing odd tile spanning full width).
+
+### Fixed
+- **Mobile TV popup empty Sources & Remote panel:** Fixed a flexbox collapse bug that made the TV popup's side panel collapse to 0 px on mobile below the tab bar.
+- **Mobile TV popup default tab:** Ensured opening the TV popup from the TV card, active media popup, or mini media player always opens on the **Player** tab on mobile, while tapping the dedicated Remote icon button opens directly on **Remote**.
+
 ## [v1.4.1-beta04] - 2026-12-20
 
 ### Fixed
