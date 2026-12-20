@@ -252,7 +252,7 @@ export function generateSystemView(options, hass) {
     title: t("views.system", language),
     path: "system",
     icon: "mdi:cog-outline",
-    ...(useNavbar ? { subview: true, back_path: `${basePath}/more` } : {}),
+    ...(useNavbar ? { subview: true } : {}),
     type: "sections",
     max_columns: 3,
     dense_section_placement: true,
@@ -269,8 +269,6 @@ export function generateSystemDetailView(options, hass, detailMode) {
   const { vehicles, vehicleEntityIdSet } = vehicleDiscovery;
   const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
   const navbarFlags = getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet);
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
-  const systemBackPath = `${basePath}/system`;
   const sections = [];
 
   if (detailMode === "devices") {
@@ -303,7 +301,6 @@ export function generateSystemDetailView(options, hass, detailMode) {
       path: "system_devices",
       icon: "mdi:devices",
       subview: true,
-      back_path: systemBackPath,
       type: "sections",
       max_columns: 3,
       sections,

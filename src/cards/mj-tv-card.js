@@ -29,7 +29,6 @@ import {
   getReducedMotionCss,
   renderNativeSliderHtml,
 } from "./shared/card_styles.js";
-import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import { findSameAreaPassthroughVolumeTarget } from "./shared/music_playback.js";
 import { isTvStateActive, openTvRemotePopup } from "./shared/tv_remote_popup.js";
 import {
@@ -997,8 +996,8 @@ class MjTvCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
-          --tv-accent: var(--primary-color, #03a9f4);
-          --tv-accent-rgb: var(--rgb-primary-color, 3, 169, 244);
+          --tv-accent: var(--green-color, var(--success-color, #4caf50));
+          --tv-accent-rgb: var(--rgb-green-color, 76, 175, 80);
           font-family: ${HA_FONT_FAMILY};
         }
         ha-card {
@@ -1496,13 +1495,7 @@ class MjTvCard extends HTMLElement {
     });
 
     this.shadowRoot.getElementById("open-more-info")?.addEventListener("click", () => {
-      if (this._hass && snap.entityId) {
-        triggerHaptic("light");
-        openMediaPlayerPopup(this, this._hass, snap.entityId, {
-          language: snap.language,
-          title: snap.name,
-        });
-      }
+      this._openRemoteDialog(snap, "sources");
     });
 
     this.shadowRoot.getElementById("btn-power")?.addEventListener("click", () => {
@@ -1510,7 +1503,7 @@ class MjTvCard extends HTMLElement {
     });
 
     this.shadowRoot.getElementById("btn-open-remote")?.addEventListener("click", () => {
-      this._openRemoteDialog(snap);
+      this._openRemoteDialog(snap, "remote");
     });
 
     const sourceBtn = this.shadowRoot.getElementById("btn-source-menu");

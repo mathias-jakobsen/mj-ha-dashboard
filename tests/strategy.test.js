@@ -211,27 +211,23 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(moreView.type, "sections");
   assert.ok(moreView.sections.length > 0);
 
-  // Verify hierarchical back_path on single-parent views while multi-entry views omit back_path
-  // so Home Assistant's top-left back arrow uses native history.back() (e.g. Weather popup -> Full view -> Home).
-  const viewByPath = new Map(dashboard.views.map((view) => [view.path, view]));
-  assert.equal(viewByPath.get("system_devices")?.back_path, "/mj-home/system");
-  assert.equal(viewByPath.get("system_batteries")?.back_path, undefined);
-  assert.equal(viewByPath.get("system_updates")?.back_path, undefined);
-  assert.equal(viewByPath.get("system_unavailable")?.back_path, undefined);
-  assert.equal(viewByPath.get("system")?.back_path, "/mj-home/more");
-  assert.equal(viewByPath.get("lights")?.back_path, undefined);
-  assert.equal(viewByPath.get("weather")?.back_path, undefined);
-  assert.equal(viewByPath.get("room_kitchen")?.back_path, "/mj-home/home");
-  assert.equal(viewByPath.get("more")?.back_path, "/mj-home/home");
-  assert.equal(viewByPath.get("media")?.back_path, "/mj-home/home");
+  // Verify all subviews omit static back_path so Home Assistant's top-left back arrow uses
+  // native history.back() and always returns to whichever view the user navigated from.
+  for (const view of dashboard.views) {
+    assert.equal(
+      view.back_path,
+      undefined,
+      `View "${view.path}" must omit static back_path for dynamic history navigation`
+    );
+  }
 
   const batteriesDetail = generateSystemDetailView(options, hass, "batteries");
   assert.equal(batteriesDetail.subview, true);
   assert.equal(batteriesDetail.back_path, undefined);
   const devicesDetail = generateSystemDetailView(options, hass, "devices");
-  assert.equal(devicesDetail.back_path, "/mj-home/system");
-  assert.equal(systemView.back_path, "/mj-home/more");
-  assert.equal(kitchenView.back_path, "/mj-home/home");
+  assert.equal(devicesDetail.back_path, undefined);
+  assert.equal(systemView.back_path, undefined);
+  assert.equal(kitchenView.back_path, undefined);
 
   // Verify redundant headings are removed on updates & unavailable detail views.
   const updatesDetail = generateSystemDetailView(options, hass, "updates");

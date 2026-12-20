@@ -248,7 +248,7 @@ export function generateMoreView(options, hass) {
     title: t("views.more", language),
     path: "more",
     icon: "mdi:dots-horizontal-circle-outline",
-    ...(useNavbar ? { subview: true, back_path: `${basePath}/home` } : {}),
+    ...(useNavbar ? { subview: true } : {}),
     type: "sections",
     max_columns: 3,
     dense_section_placement: true,

@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta05] - 2026-12-20
+
+### Improved
+- **Unified 2-column TV popup matching Media player popup:** Rebuilt `tv_remote_popup.js` into the exact same responsive 2-column architecture as `media_player_popup.js` (left column: TV artwork/brand icon, title, live status badge, quick Remote and Power stage buttons, transport controls, and 42px volume slider with passthrough soundbar inheritance; right column: framed panel with `Sources & apps` and `Remote` tabs). Opening any TV entity from `mj-tv-card`, `#active-media`, or the floating mini media player now routes directly to this unified TV popup, with a 1-tap Remote shortcut available both on the card and inside the popup.
+- **Unified green media accent across all TV and audio controls:** Aligned `mj-tv-card` and `tv_remote_popup.js` to the same green media accent (`--green-color` / `#4caf50`) used by `mj-music-card`, `mj-media-player-card`, `media_player_popup.js`, and the mini media player.
+- **Dynamic back-arrow navigation on all subviews:** Removed hardcoded static `back_path` values across all subviews so Home Assistant's top-left back arrow natively uses `history.back()` and always returns to the exact page you came from.
+
 ## [v1.3.0-beta04] - 2026-12-20
 
 ### Added

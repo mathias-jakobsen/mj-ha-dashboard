@@ -55,6 +55,7 @@ import {
   resolveCardLanguage,
   triggerHaptic,
 } from "./ui_helpers.js";
+import { openTvRemotePopup } from "./tv_remote_popup.js";
 
 const FEATURE_PAUSE = 1;
 const FEATURE_SEEK = 2;
@@ -3718,6 +3719,14 @@ function ensureMediaPlayerDialogInstance() {
  */
 export function openMediaPlayerPopup(hostElement, hass, entityId, options = {}) {
   if (!entityId) {
+    return;
+  }
+  const deviceClass = String(hass?.states?.[entityId]?.attributes?.device_class || "").toLowerCase();
+  if (deviceClass === "tv" && !options?.forceMediaPopup) {
+    openTvRemotePopup(hostElement, hass, entityId, {
+      ...options,
+      initialTab: options?.initialTab || "sources",
+    });
     return;
   }
   const dialogController = ensureMediaPlayerDialogInstance();
