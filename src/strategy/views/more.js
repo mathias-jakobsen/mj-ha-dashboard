@@ -227,7 +227,7 @@ export function generateMoreView(options, hass) {
       mode: "hidden_nav_grid",
       routes_catalog: exploreCatalog,
       default_navbar_ids: options?.navigation?.use_navbar !== false ? defaultNavbarIds : [],
-      grid_options: { columns: "full" },
+      grid_options: { columns: "full", rows: "auto" },
     },
   ];
 

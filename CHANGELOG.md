@@ -4,6 +4,20 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.0] - 2026-12-20
+
+### Added
+- **Anchored Top-Layer popover for Energy price thresholds:** Replaced the inline threshold stepper panel on the Energy price card with an anchored Top-Layer popover (matching the Vehicle card's charge-limit slider popover) featuring semantic-colored 36px axis-locked native sliders with fractional step support and fine-step minus/plus buttons—with no dimmed backdrop so the chart and dotted threshold lines update live in view.
+- **Cached TV sources & 1-tap wake-and-launch when TV is off:** Cached each TV's discovered **Sources & apps** catalog locally so apps and HDMI inputs remain available in the TV popup even when the TV is powered off and clears `source_list`. Tapping any app or input while the TV is off automatically turns the TV on and launches it once awake, while the **Remote** tab and a clear **Turn on** button stay accessible when a remote entity is linked.
+
+### Improved
+- **Calm TV-audio passthrough mode on soundbars & balanced room Media layout:** When a soundbar or speaker plays TV audio passthrough alongside an active TV in the same room, the Media player card now collapses into a calm single-row `TV audio` card (with a compact TV/volume chip and 1-tap popup access) instead of duplicating the TV's controls and volume slider. Room views now place TVs first with full-width single/odd spans and balanced 2-column speaker rows underneath to eliminate mixed-height grid gaps.
+- **Balanced Media view TV & Other players layout:** Expanded the TV card to full width on mobile and tablet/foldable (`<= 1023px`) matching Room views and the Music card above it, while pairing TV (2/3 left) and Other players (1/3 right) side by side on wide desktop monitors (`>= 1024px`).
+
+### Fixed
+- **Mobile More view overlapping Explore tiles:** Returned `rows: "auto"` for `hidden_nav_grid` in `mj-nav-tile-card` and `More` view so Home Assistant's Sections grid allocates the full height of the Explore list on mobile instead of locking it to 1 row and rendering *Needs attention* and *Maintenance & tools* on top of it.
+- **TV popup tab switch color flash:** Suppressed lingering `<ha-ripple>` overlays and background fade transitions on newly active segmented tabs so switching between `Sources & apps` and `Remote` snaps cleanly into the dark active pill identically to the Media player popup.
+
 ## [v1.4.0-beta03] - 2026-12-20
 
 ### Improved

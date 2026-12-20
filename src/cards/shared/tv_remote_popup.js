@@ -104,6 +104,8 @@ const TRANSLATIONS = {
     "remote.no_entity": "No remote entity linked to this TV",
     "remote.no_entity_hint":
       "Link a remote.* entity via options.media.tv_remotes or remote_entity in card config.",
+    "remote.tv_off_title": "TV is off",
+    "remote.tv_off_hint": "Turn on the TV to activate the remote controls.",
     "filter.all": "All",
     "filter.apps": "Apps",
     "filter.inputs": "Inputs",
@@ -149,6 +151,8 @@ const TRANSLATIONS = {
     "remote.no_entity": "Ingen fjernbetjening tilkoblet dette TV",
     "remote.no_entity_hint":
       "Kobl en remote.*-entitet via options.media.tv_remotes eller remote_entity i kortets konfiguration.",
+    "remote.tv_off_title": "TV er slukket",
+    "remote.tv_off_hint": "Tænd TV'et for at aktivere fjernbetjeningen.",
     "filter.all": "Alle",
     "filter.apps": "Apps",
     "filter.inputs": "Indgange",
@@ -403,6 +407,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       return;
     }
     this._isOpen = false;
+    this._pendingWakeLaunch = null;
     this._unsubscribeLiveState();
     window.removeEventListener("popstate", this._boundPopState, true);
     window.removeEventListener("location-changed", this._boundLocationClose);
@@ -581,7 +586,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const sourcesAndApps = collectTvSourcesAndApps(hass, entityId, remoteEntityId);
     const hasApps = sourcesAndApps.some((item) => item.category === "app");
     const hasInputs = sourcesAndApps.some((item) => item.category === "input");
-    const hasSidePanel = sourcesAndApps.length > 0 || remoteAvailable;
+    const hasSidePanel = sourcesAndApps.length > 0 || Boolean(remoteEntityId);
 
     const rawAppOrSource = String(
       attrs.app_name ||
@@ -794,15 +799,34 @@ class MjTvRemoteDialogElement extends HTMLElement {
     }
     triggerHaptic("selection");
     if (item.launchKind === "activity" && snap.remoteEntityId) {
-      hass.callService("remote", "turn_on", {
-        entity_id: snap.remoteEntityId,
-        activity: item.value,
-      });
+      if (snap.remoteAvailable) {
+        this._pendingWakeLaunch = null;
+        hass.callService("remote", "turn_on", {
+          entity_id: snap.remoteEntityId,
+          activity: item.value,
+        });
+        return;
+      }
+      if (snap.canTurnOn) {
+        this._pendingWakeLaunch = {
+          entityId: snap.entityId,
+          item,
+          expiresAt: Date.now() + 15000,
+        };
+        hass.callService("media_player", "turn_on", { entity_id: snap.entityId });
+      }
       return;
     }
     if (!snap.isActive && snap.canTurnOn) {
+      this._pendingWakeLaunch = {
+        entityId: snap.entityId,
+        item,
+        expiresAt: Date.now() + 15000,
+      };
       hass.callService("media_player", "turn_on", { entity_id: snap.entityId });
+      return;
     }
+    this._pendingWakeLaunch = null;
     hass.callService("media_player", "select_source", {
       entity_id: snap.entityId,
       source: item.value,
@@ -870,6 +894,32 @@ class MjTvRemoteDialogElement extends HTMLElement {
       return;
     }
     const snap = this._collectSnapshot();
+    if (this._pendingWakeLaunch) {
+      if (Date.now() > this._pendingWakeLaunch.expiresAt || this._pendingWakeLaunch.entityId !== snap.entityId) {
+        this._pendingWakeLaunch = null;
+      } else {
+        const pendingItem = this._pendingWakeLaunch.item;
+        const canDispatchNow =
+          pendingItem.launchKind === "activity"
+            ? snap.remoteAvailable && Boolean(snap.remoteEntityId)
+            : snap.isActive;
+        if (canDispatchNow) {
+          this._pendingWakeLaunch = null;
+          const hass = this._getLiveHass();
+          if (pendingItem.launchKind === "activity" && snap.remoteEntityId) {
+            hass?.callService("remote", "turn_on", {
+              entity_id: snap.remoteEntityId,
+              activity: pendingItem.value,
+            });
+          } else {
+            hass?.callService("media_player", "select_source", {
+              entity_id: snap.entityId,
+              source: pendingItem.value,
+            });
+          }
+        }
+      }
+    }
     this._updateContent(snap, false);
   }
 
@@ -1087,7 +1137,9 @@ class MjTvRemoteDialogElement extends HTMLElement {
       snap.language,
       this._activeTab,
       this._sourceCategoryFilter,
+      snap.remoteEntityId || "",
       snap.remoteAvailable ? 1 : 0,
+      snap.canTurnOn ? 1 : 0,
       snap.sourcesAndApps.map((item) => `${item.value}:${item.isActive ? 1 : 0}`).join(","),
     ].join("#");
 
@@ -1176,19 +1228,43 @@ class MjTvRemoteDialogElement extends HTMLElement {
         ${
           snap.isActive && transportButtons.length > 0
             ? `<div class="tvp-transport-row">${transportButtons.join("")}</div>`
-            : ""
+            : !snap.isActive && snap.canTurnOn
+              ? `<button type="button" class="tvp-turn-on-pill" id="tvp-stage-power-btn">
+                  <ha-ripple></ha-ripple>
+                  <ha-icon icon="mdi:power"></ha-icon>
+                  <span>${escapeHtml(translate("action.turn_on", snap.language))}</span>
+                </button>`
+              : ""
         }
       </div>
     `;
   }
 
   _renderRemoteTabHtml(snap) {
-    if (!snap.remoteAvailable) {
+    if (!snap.remoteEntityId) {
       return `
         <div class="tvp-empty">
           <div class="tvp-empty-icon"><ha-icon icon="mdi:remote-tv-off"></ha-icon></div>
           <div class="tvp-empty-title">${escapeHtml(translate("remote.no_entity", snap.language))}</div>
           <div class="tvp-empty-hint">${escapeHtml(translate("remote.no_entity_hint", snap.language))}</div>
+        </div>
+      `;
+    }
+    if (!snap.remoteAvailable) {
+      return `
+        <div class="tvp-empty">
+          <div class="tvp-empty-icon"><ha-icon icon="mdi:remote-tv-off"></ha-icon></div>
+          <div class="tvp-empty-title">${escapeHtml(translate("remote.tv_off_title", snap.language))}</div>
+          <div class="tvp-empty-hint">${escapeHtml(translate("remote.tv_off_hint", snap.language))}</div>
+          ${
+            snap.canTurnOn
+              ? `<button type="button" class="tvp-turn-on-pill" id="tvp-remote-power-btn">
+                  <ha-ripple></ha-ripple>
+                  <ha-icon icon="mdi:power"></ha-icon>
+                  <span>${escapeHtml(translate("action.turn_on", snap.language))}</span>
+                </button>`
+              : ""
+          }
         </div>
       `;
     }
@@ -1443,6 +1519,9 @@ class MjTvRemoteDialogElement extends HTMLElement {
   }
 
   _bindRemoteTabEvents(panelEl) {
+    panelEl.querySelector("#tvp-remote-power-btn")?.addEventListener("click", () => {
+      this._togglePower(this._collectSnapshot());
+    });
     panelEl.querySelectorAll("[data-remote-cmd]").forEach((cmdBtn) => {
       cmdBtn.addEventListener("click", () => {
         const actionKey = cmdBtn.getAttribute("data-remote-cmd");
@@ -1950,6 +2029,34 @@ class MjTvRemoteDialogElement extends HTMLElement {
           max-width: 260px;
           line-height: 1.4;
         }
+        .tvp-turn-on-pill {
+          position: relative;
+          overflow: hidden;
+          appearance: none;
+          border: none;
+          margin-top: 6px;
+          height: 38px;
+          padding: 0 18px;
+          border-radius: 999px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          background: rgba(var(--tv-accent-rgb), 0.16);
+          color: var(--tv-accent);
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          --mdc-icon-size: 18px;
+          --mj-ripple-color: var(--tv-accent);
+          transition: transform 90ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .tvp-turn-on-pill:active {
+          transform: scale(0.96);
+        }
+        ${getNativeRippleSurfaceCss(".tvp-turn-on-pill", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
 
         /* Volume slider block inside left player column */
         .tvp-volume-slot:empty {

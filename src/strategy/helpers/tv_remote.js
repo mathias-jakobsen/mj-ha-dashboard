@@ -10,7 +10,76 @@ import {
   getEntityRegistryEntry,
   resolveEntityAreaId,
 } from "./registries.js";
+import { readStorageJson, writeStorageJson } from "./storage.js";
 import { isAndroidPackageId, resolveTvAppPresentation } from "./tv_apps.js";
+
+const TV_SOURCES_STORAGE_KEY = "mj_tv_sources_cache_v1";
+const TV_SOURCES_MAX_STORED_TVS = 16;
+const TV_SOURCES_MEMORY_CACHE = new Map();
+let cachedStoredTvSources = null;
+
+function loadStoredTvSourcesMap() {
+  if (cachedStoredTvSources !== null) {
+    return cachedStoredTvSources;
+  }
+  const raw = readStorageJson(TV_SOURCES_STORAGE_KEY, {});
+  cachedStoredTvSources = raw && typeof raw === "object" ? { ...raw } : {};
+  return cachedStoredTvSources;
+}
+
+function readCachedTvSources(mediaEntityId) {
+  if (!mediaEntityId) {
+    return null;
+  }
+  if (TV_SOURCES_MEMORY_CACHE.has(mediaEntityId)) {
+    return TV_SOURCES_MEMORY_CACHE.get(mediaEntityId);
+  }
+  const stored = loadStoredTvSourcesMap()[mediaEntityId];
+  if (stored && (Array.isArray(stored.sources) || Array.isArray(stored.activities))) {
+    TV_SOURCES_MEMORY_CACHE.set(mediaEntityId, stored);
+    return stored;
+  }
+  return null;
+}
+
+function writeCachedTvSources(mediaEntityId, sources, activities) {
+  if (!mediaEntityId) {
+    return;
+  }
+  const normalizedSources = Array.isArray(sources) ? sources.map((s) => String(s || "").trim()).filter(Boolean) : [];
+  const normalizedActivities = Array.isArray(activities)
+    ? activities.map((a) => String(a || "").trim()).filter(Boolean)
+    : [];
+  if (normalizedSources.length === 0 && normalizedActivities.length === 0) {
+    return;
+  }
+  const existing = readCachedTvSources(mediaEntityId);
+  const nextSignature = `${normalizedSources.join("|")}#${normalizedActivities.join("|")}`;
+  const prevSignature = existing
+    ? `${(existing.sources || []).join("|")}#${(existing.activities || []).join("|")}`
+    : "";
+  if (existing && nextSignature === prevSignature) {
+    return;
+  }
+  const entry = {
+    sources: normalizedSources,
+    activities: normalizedActivities,
+    savedAt: Date.now(),
+  };
+  TV_SOURCES_MEMORY_CACHE.set(mediaEntityId, entry);
+  const storedMap = loadStoredTvSourcesMap();
+  storedMap[mediaEntityId] = entry;
+  const keys = Object.keys(storedMap);
+  if (keys.length > TV_SOURCES_MAX_STORED_TVS) {
+    const sorted = keys.sort(
+      (keyA, keyB) => (storedMap[keyB]?.savedAt || 0) - (storedMap[keyA]?.savedAt || 0)
+    );
+    for (const staleKey of sorted.slice(TV_SOURCES_MAX_STORED_TVS)) {
+      delete storedMap[staleKey];
+    }
+  }
+  writeStorageJson(TV_SOURCES_STORAGE_KEY, storedMap);
+}
 
 const TV_REMOTE_PLATFORM_PRIORITY = new Map([
   ["androidtv_remote", 1],
@@ -517,15 +586,30 @@ export function collectTvSourcesAndApps(hass, mediaEntityId, remoteEntityId = nu
     });
   };
 
-  if (Array.isArray(mediaAttrs.source_list)) {
-    for (const sourceName of mediaAttrs.source_list) {
+  const liveSources = Array.isArray(mediaAttrs.source_list)
+    ? mediaAttrs.source_list.filter((item) => typeof item === "string" && item.trim())
+    : [];
+  const liveActivities = Array.isArray(remoteAttrs.activity_list)
+    ? remoteAttrs.activity_list.filter((item) => typeof item === "string" && item.trim())
+    : [];
+
+  if (liveSources.length > 0 || liveActivities.length > 0) {
+    writeCachedTvSources(mediaEntityId, liveSources, liveActivities);
+    for (const sourceName of liveSources) {
       addCandidate(sourceName, "source");
     }
-  }
-
-  if (Array.isArray(remoteAttrs.activity_list)) {
-    for (const activityName of remoteAttrs.activity_list) {
+    for (const activityName of liveActivities) {
       addCandidate(activityName, "activity");
+    }
+  } else {
+    const cached = readCachedTvSources(mediaEntityId);
+    if (cached) {
+      for (const sourceName of cached.sources || []) {
+        addCandidate(sourceName, "source");
+      }
+      for (const activityName of cached.activities || []) {
+        addCandidate(activityName, "activity");
+      }
     }
   }
 

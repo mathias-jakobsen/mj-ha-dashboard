@@ -733,10 +733,20 @@ class MjNavTileCard extends HTMLElement {
   }
 
   getCardSize() {
+    if (this._config?.mode === "hidden_nav_grid") {
+      return 6;
+    }
     return 1;
   }
 
   getGridOptions() {
+    if (this._config?.mode === "hidden_nav_grid") {
+      return {
+        columns: "full",
+        rows: "auto",
+        min_columns: 6,
+      };
+    }
     return {
       columns: 6,
       rows: 1,

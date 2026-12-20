@@ -1408,6 +1408,29 @@ test("tv_remote helper: discovers explicit, device, Universal Media Player activ
   assert.equal(enrichedCatalog.find((i) => i.value === "AV")?.icon, "mdi:video-input-component");
   assert.equal(enrichedCatalog.find((i) => i.value === "Netflix")?.icon, "mdi:netflix");
   assert.ok(enrichedCatalog.find((i) => i.value === "Disney+")?.customSvg.includes("D+"));
+
+  // Cached TV sources remain available when the TV turns off and clears live source_list.
+  const tvOffHass = {
+    ...hass,
+    states: {
+      "media_player.living_room_tv": {
+        state: "off",
+        attributes: { device_class: "tv" },
+      },
+      "remote.living_room_android_tv": {
+        state: "unavailable",
+        attributes: {},
+      },
+    },
+  };
+  const cachedOffCatalog = collectTvSourcesAndApps(
+    tvOffHass,
+    "media_player.living_room_tv",
+    "remote.living_room_android_tv"
+  );
+  assert.equal(cachedOffCatalog.length, enrichedCatalog.length);
+  assert.ok(cachedOffCatalog.some((i) => i.value === "Netflix"));
+  assert.ok(cachedOffCatalog.some((i) => i.value === "HDMI 1"));
 });
 
 test("card_styles shared primitives: normalizes raw CSS var names in slider CSS, nests thumb inside fill, and exports full design system", async () => {

@@ -225,6 +225,11 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const moreView = generateMoreView(options, hass);
   assert.equal(moreView.type, "sections");
   assert.ok(moreView.sections.length > 0);
+  const moreExploreGridCard = moreView.sections
+    .flatMap((section) => section.cards || [])
+    .find((card) => card.type === "custom:mj-nav-tile-card" && card.mode === "hidden_nav_grid");
+  assert.equal(moreExploreGridCard?.grid_options?.columns, "full");
+  assert.equal(moreExploreGridCard?.grid_options?.rows, "auto");
 
   // Verify all subviews omit static back_path so Home Assistant's top-left back arrow uses
   // native history.back() and always returns to whichever view the user navigated from.

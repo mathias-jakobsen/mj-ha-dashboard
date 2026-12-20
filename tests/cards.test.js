@@ -680,3 +680,24 @@ test("openEnergyThresholdsPopover: opens anchored Top-Layer slider popover and c
     globalThis.window.getComputedStyle = originalGetComputedStyle;
   }
 });
+
+test("mj-nav-tile-card: hidden_nav_grid mode reports rows: 'auto' so mobile More view never overlaps", () => {
+  const NavTileCard = registeredElements.get("mj-nav-tile-card");
+  assert.ok(NavTileCard, "mj-nav-tile-card must be registered");
+
+  const singleTile = new NavTileCard();
+  singleTile.setConfig({ type: "custom:mj-nav-tile-card", title: "Lights", navigation_path: "lights" });
+  assert.equal(singleTile.getGridOptions().rows, 1);
+
+  const exploreGrid = new NavTileCard();
+  exploreGrid.setConfig({
+    type: "custom:mj-nav-tile-card",
+    mode: "hidden_nav_grid",
+    routes_catalog: [{ id: "lights", title: "Lights", navigation_path: "lights" }],
+    default_navbar_ids: [],
+  });
+  const gridOpts = exploreGrid.getGridOptions();
+  assert.equal(gridOpts.columns, "full");
+  assert.equal(gridOpts.rows, "auto");
+  assert.ok(exploreGrid.getCardSize() >= 4);
+});

@@ -880,7 +880,8 @@ class MjTvCard extends HTMLElement {
     }
 
     const language = snap.language;
-    const hasRemotePopupControls = snap.remoteAvailable || snap.sourcesAndApps.length > 0;
+    const hasRemotePopupControls =
+      snap.remoteAvailable || Boolean(snap.remoteEntityId) || snap.sourcesAndApps.length > 0;
     const powerLabel = translate(snap.isActive ? "action.turn_off" : "action.turn_on", language);
     const remoteLabel = translate("action.remote", language);
     const sourcePillLabel = snap.currentAppLabel || translate("action.source", language);
