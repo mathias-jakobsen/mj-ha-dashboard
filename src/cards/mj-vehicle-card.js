@@ -1,19 +1,27 @@
 /**
- * MJ Vehicle Card (v15)
+ * MJ Vehicle Card (v16)
  * Native Home Assistant EV & vehicle summary card with:
- * - Visual battery bar, charge-limit tick, rounded range, and live status badges.
+ * - Visual battery bar with smooth persistent-DOM fill transitions, charge-limit tick(s),
+ *   rounded range, and live status pills (Unlocked safety alert prioritized above Charging).
+ * - Direct charge-limit preset menu (Top-Layer popover) for both number.* and select.* limits,
+ *   accessible directly from the card even while actively charging.
+ * - Dynamic capability-aware quick buttons (hides Charge when reliably unplugged, surfaces Wake
+ *   when asleep, supports separate Start/Stop charge buttons, Defrost, Trunk, and Frunk).
  * - Optional detail telemetry chip strip (inside/outside temp, mileage, doors/windows status).
- * - Full native more-info clickability on every metric, badge, and chip (+ hold on action buttons).
- * - Smart stateless preheat cooldown (prevents duplicate clicks for 15 min or while HVAC is active)
- *   paired with native Home Assistant toast notifications (hass-notification).
+ * - Full native more-info clickability on metrics/badges/chips + 520 ms long-press on actions.
  *
  * 100% generic across any vehicle integration (Tesla, Renault, VW, Volvo, BMW, Kia, Polestar, etc.).
  */
 
+import { resolveVehiclePlugAndChargeState } from "../strategy/helpers/vehicles.js";
+import { getReducedMotionCss } from "./shared/card_styles.js";
 import {
   dispatchNativeHassAction,
   escapeHtml,
+  formatDurationMinutes,
   navigateToDashboardPath,
+  openMoreInfo,
+  openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -21,7 +29,7 @@ import {
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Vehicle card",
-    "card.description": "Native-look vehicle card with battery bar, status badges, and quick controls.",
+    "card.description": "Native-look vehicle card with battery bar, direct charge-limit presets, and dynamic quick controls.",
     "status.home": "Home",
     "status.away": "Away",
     "status.charging": "Charging",
@@ -30,7 +38,7 @@ const TRANSLATIONS = {
     "status.locked": "Locked",
     "status.unlocked": "Unlocked",
     "status.limit": "Limit {percent}%",
-    "status.target_range": "Target {min}–{max}%",
+    "status.target_range": "{min}–{max}%",
     "status.min_limit": "Min {percent}%",
     "status.inside": "{temp} inside",
     "status.outside": "{temp} outside",
@@ -46,29 +54,35 @@ const TRANSLATIONS = {
     "action.charge": "Charge",
     "action.stop_charge": "Stop",
     "action.trunk": "Trunk",
+    "action.frunk": "Frunk",
+    "action.defrost": "Defrost",
     "action.wake": "Wake",
-    "toast.preheat_sent": "Preheat sent to {name}",
+    "limit.menu_aria": "Select charge limit",
+    "limit.custom_more_info": "Custom / More info",
     "toast.preheat_already_active": "{name} is already preheating",
     "toast.charge_sent": "Charge command sent to {name}",
+    "toast.charge_stop_sent": "Stop charge sent to {name}",
+    "toast.charge_limit_set": "Charge limit set to {value}",
     "toast.wake_sent": "Wake sent to {name}",
     "toast.action_failed": "Could not run action for {name}",
     "confirm.unlock": "Unlock {name}?",
     "confirm.preheat": "Start preheating {name}?",
     "confirm.trunk_open": "Open trunk on {name}?",
     "confirm.trunk_close": "Close trunk on {name}?",
+    "confirm.frunk_open": "Open frunk on {name}?",
+    "confirm.frunk_close": "Close frunk on {name}?",
     "default.vehicle_name": "Vehicle",
-    "unit.hour_short": "h",
-    "unit.minute_short": "m",
     "editor.name": "Vehicle name",
     "editor.battery_entity": "Battery sensor",
     "editor.range_entity": "Range sensor",
+    "editor.charge_limit_entity": "Charge limit entity",
     "editor.lock_entity": "Lock entity",
     "editor.climate_entity": "Climate entity",
     "editor.navigation_path": "Navigation path (optional)",
   },
   da: {
     "card.name": "MJ Bilkort",
-    "card.description": "Bilkort i native stil med batteribjælke, statusmærker og hurtigknapper.",
+    "card.description": "Bilkort i native stil med batteribjælke, direkte ladegrænse-valg og dynamiske hurtigknapper.",
     "status.home": "Hjemme",
     "status.away": "Ude",
     "status.charging": "Lader",
@@ -77,7 +91,7 @@ const TRANSLATIONS = {
     "status.locked": "Låst",
     "status.unlocked": "Ulåst",
     "status.limit": "Grænse {percent}%",
-    "status.target_range": "Mål {min}–{max}%",
+    "status.target_range": "{min}–{max}%",
     "status.min_limit": "Min {percent}%",
     "status.inside": "{temp} inde",
     "status.outside": "{temp} ude",
@@ -93,22 +107,28 @@ const TRANSLATIONS = {
     "action.charge": "Lad",
     "action.stop_charge": "Stop",
     "action.trunk": "Bagagerum",
+    "action.frunk": "Frunk",
+    "action.defrost": "Afrimning",
     "action.wake": "Væk",
-    "toast.preheat_sent": "Forvarmning sendt til {name}",
+    "limit.menu_aria": "Vælg ladegrænse",
+    "limit.custom_more_info": "Tilpas / Mere info",
     "toast.preheat_already_active": "{name} forvarmer allerede",
     "toast.charge_sent": "Opladning sendt til {name}",
+    "toast.charge_stop_sent": "Stop opladning sendt til {name}",
+    "toast.charge_limit_set": "Ladegrænse sat til {value}",
     "toast.wake_sent": "Væk-kommando sendt til {name}",
     "toast.action_failed": "Kunne ikke udføre handling for {name}",
     "confirm.unlock": "Lås {name} op?",
     "confirm.preheat": "Start forvarmning af {name}?",
     "confirm.trunk_open": "Åbn bagagerum på {name}?",
     "confirm.trunk_close": "Luk bagagerum på {name}?",
+    "confirm.frunk_open": "Åbn frunk på {name}?",
+    "confirm.frunk_close": "Luk frunk på {name}?",
     "default.vehicle_name": "Bil",
-    "unit.hour_short": "t",
-    "unit.minute_short": "min",
     "editor.name": "Bilnavn",
     "editor.battery_entity": "Batterisensor",
     "editor.range_entity": "Rækkeviddesensor",
+    "editor.charge_limit_entity": "Ladegrænse-entitet",
     "editor.lock_entity": "Lås-entitet",
     "editor.climate_entity": "Klima-entitet",
     "editor.navigation_path": "Navigationssti (valgfrit)",
@@ -124,7 +144,7 @@ function translate(translationKey, language = "en", parameters = {}) {
   return resolved;
 }
 
-function showHassToast(hostElement, message, duration = 4000) {
+function showHassToast(hostElement, message, duration = 3800) {
   if (!message) {
     return;
   }
@@ -135,24 +155,6 @@ function showHassToast(hostElement, message, duration = 4000) {
       composed: true,
     })
   );
-}
-
-function openMoreInfo(hostElement, entityId) {
-  if (!entityId) {
-    return;
-  }
-  triggerHaptic("light");
-  hostElement.dispatchEvent(
-    new CustomEvent("hass-more-info", {
-      detail: { entityId },
-      bubbles: true,
-      composed: true,
-    })
-  );
-}
-
-function navigateToTarget(navigationPath) {
-  navigateToDashboardPath(navigationPath);
 }
 
 function readNumericState(hass, entityId) {
@@ -179,22 +181,93 @@ function isTimestampWithinMinutes(rawState, windowMinutes) {
   return ageMs >= 0 && ageMs < windowMinutes * 60 * 1000;
 }
 
-function formatDurationMinutes(totalMinutes, language = "en") {
-  const rounded = Math.round(totalMinutes);
-  if (rounded <= 0) {
-    return "";
+/**
+ * Builds clean 1-tap preset values for a vehicle charge limit entity (`number.*` or `select.*`).
+ */
+function buildChargeLimitMenuItems(hass, entityId, language, { currentValue = null, minBound = null, maxBound = null } = {}) {
+  const stateObj = hass?.states?.[entityId];
+  if (!stateObj) {
+    return [];
   }
-  const hourUnit = translate("unit.hour_short", language);
-  const minuteUnit = translate("unit.minute_short", language);
-  const hours = Math.floor(rounded / 60);
-  const minutes = rounded % 60;
-  if (hours > 0 && minutes > 0) {
-    return `${hours}${hourUnit} ${minutes}${minuteUnit}`;
+
+  const domain = entityId.split(".")[0];
+  const items = [];
+
+  if (domain === "select" || domain === "input_select") {
+    const options = Array.isArray(stateObj.attributes?.options) ? stateObj.attributes.options : [];
+    for (const optionValue of options) {
+      items.push({
+        value: String(optionValue),
+        label: String(optionValue),
+        icon: "mdi:battery-charging-80",
+      });
+    }
+  } else {
+    const attrMin = Number(stateObj.attributes?.min ?? 20);
+    const attrMax = Number(stateObj.attributes?.max ?? 100);
+    const attrStep = Number(stateObj.attributes?.step ?? 1);
+    const effectiveMin = Math.max(
+      Number.isFinite(attrMin) ? attrMin : 20,
+      minBound !== null ? minBound : -Infinity
+    );
+    const effectiveMax = Math.min(
+      Number.isFinite(attrMax) ? attrMax : 100,
+      maxBound !== null ? maxBound : Infinity
+    );
+    const baseCandidates = [20, 30, 40, 50, 60, 70, 80, 90, 100];
+    const presetSet = new Set();
+
+    for (const candidate of baseCandidates) {
+      if (candidate >= effectiveMin && candidate <= effectiveMax) {
+        const snapped =
+          attrStep > 0
+            ? Math.round((candidate - (Number.isFinite(attrMin) ? attrMin : 0)) / attrStep) *
+                attrStep +
+              (Number.isFinite(attrMin) ? attrMin : 0)
+            : candidate;
+        const clamped = Math.max(effectiveMin, Math.min(effectiveMax, Math.round(snapped)));
+        presetSet.add(clamped);
+      }
+    }
+    if (Number.isFinite(effectiveMin)) {
+      presetSet.add(Math.round(effectiveMin));
+    }
+    if (Number.isFinite(effectiveMax)) {
+      presetSet.add(Math.round(effectiveMax));
+    }
+    if (currentValue !== null && Number.isFinite(currentValue)) {
+      presetSet.add(Math.round(currentValue));
+    }
+
+    const sortedPresets = Array.from(presetSet).sort((a, b) => a - b);
+    // Keep menu compact (max ~7 numeric presets) by favoring standard 10% steps and bounds.
+    const trimmedPresets =
+      sortedPresets.length > 8
+        ? sortedPresets.filter(
+            (val) =>
+              val % 10 === 0 ||
+              val === Math.round(effectiveMin) ||
+              val === Math.round(effectiveMax) ||
+              val === currentValue
+          )
+        : sortedPresets;
+
+    for (const presetVal of trimmedPresets) {
+      items.push({
+        value: String(presetVal),
+        label: `${presetVal}%`,
+        icon: presetVal >= 95 ? "mdi:battery-charging-100" : presetVal >= 75 ? "mdi:battery-charging-80" : "mdi:battery-charging-50",
+      });
+    }
   }
-  if (hours > 0) {
-    return `${hours}${hourUnit}`;
-  }
-  return `${minutes}${minuteUnit}`;
+
+  items.push({
+    value: "__more_info__",
+    label: translate("limit.custom_more_info", language),
+    icon: "mdi:tune",
+  });
+
+  return items;
 }
 
 class MjVehicleCard extends HTMLElement {
@@ -203,10 +276,12 @@ class MjVehicleCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._config = {};
     this._hass = null;
-    this._localPreheatUntilMs = 0;
-    this._preheatExpiryTimerId = null;
+    this._hassThrottleTimerId = null;
     this._holdTimerId = null;
+    this._closeLimitMenu = null;
+    this._shellMounted = false;
     this._lastRenderSignature = "";
+    this._latestSnapshot = null;
   }
 
   connectedCallback() {
@@ -216,13 +291,17 @@ class MjVehicleCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._hassThrottleTimerId !== null) {
+      window.clearTimeout(this._hassThrottleTimerId);
+      this._hassThrottleTimerId = null;
+    }
     if (this._holdTimerId !== null) {
       window.clearTimeout(this._holdTimerId);
       this._holdTimerId = null;
     }
-    if (this._preheatExpiryTimerId !== null) {
-      window.clearTimeout(this._preheatExpiryTimerId);
-      this._preheatExpiryTimerId = null;
+    if (this._closeLimitMenu) {
+      this._closeLimitMenu();
+      this._closeLimitMenu = null;
     }
   }
 
@@ -232,6 +311,7 @@ class MjVehicleCard extends HTMLElement {
         { name: "name", selector: { text: {} } },
         { name: "battery_entity", selector: { entity: { domain: "sensor" } } },
         { name: "range_entity", selector: { entity: { domain: "sensor" } } },
+        { name: "charge_limit_entity", selector: { entity: { domain: ["number", "select"] } } },
         { name: "lock_entity", selector: { entity: { domain: "lock" } } },
         { name: "climate_entity", selector: { entity: { domain: "climate" } } },
         { name: "navigation_path", selector: { text: {} } },
@@ -262,7 +342,9 @@ class MjVehicleCard extends HTMLElement {
       ...(config || {}),
     };
     this._lastRenderSignature = "";
-    this._evaluateAndRender(true);
+    if (this._hass && this.isConnected) {
+      this._evaluateAndRender(true);
+    }
   }
 
   set hass(hass) {
@@ -270,16 +352,26 @@ class MjVehicleCard extends HTMLElement {
     if (!this._config || !this.isConnected) {
       return;
     }
-    this._evaluateAndRender(false);
+    if (this._hassThrottleTimerId !== null) {
+      return;
+    }
+    this._hassThrottleTimerId = window.setTimeout(() => {
+      this._hassThrottleTimerId = null;
+      if (this.isConnected && this._hass) {
+        this._evaluateAndRender(false);
+      }
+    }, 150);
   }
 
   _evaluateAndRender(force = false) {
     const snapshot = this._collectSnapshot();
     const nextSignature = this._computeSignature(snapshot);
     if (!force && nextSignature === this._lastRenderSignature) {
+      this._latestSnapshot = snapshot;
       return;
     }
     this._lastRenderSignature = nextSignature;
+    this._latestSnapshot = snapshot;
     this._render(snapshot);
   }
 
@@ -292,6 +384,104 @@ class MjVehicleCard extends HTMLElement {
       columns: 12,
       min_columns: 6,
     };
+  }
+
+  _openChargeLimitMenu(triggerElement, entityId, { currentValue = null, minBound = null, maxBound = null } = {}) {
+    if (!triggerElement || !entityId || !this._hass?.states?.[entityId]) {
+      return;
+    }
+    if (this._closeLimitMenu) {
+      this._closeLimitMenu();
+      this._closeLimitMenu = null;
+    }
+
+    const language = resolveLanguage(this._config, this._hass);
+    const vehicleName = this._config.name || translate("default.vehicle_name", language);
+    const domain = entityId.split(".")[0];
+    const currentRaw = String(
+      currentValue !== null && currentValue !== undefined
+        ? currentValue
+        : this._hass.states[entityId]?.state || ""
+    );
+    const menuItems = buildChargeLimitMenuItems(this._hass, entityId, language, {
+      currentValue,
+      minBound,
+      maxBound,
+    });
+    if (menuItems.length === 0) {
+      openMoreInfo(this, entityId);
+      return;
+    }
+
+    triggerHaptic("selection");
+    this._closeLimitMenu = openTopLayerDropdownMenu({
+      hostElement: this,
+      triggerElement,
+      items: menuItems,
+      selectedValue: currentRaw,
+      ariaLabel: translate("limit.menu_aria", language),
+      onSelect: (selectedItem) => {
+        const chosenVal = selectedItem?.value;
+        if (!chosenVal) {
+          return;
+        }
+        if (chosenVal === "__more_info__") {
+          openMoreInfo(this, entityId);
+          return;
+        }
+        triggerHaptic("light");
+        if (domain === "select" || domain === "input_select") {
+          Promise.resolve(
+            this._hass?.callService(domain, "select_option", {
+              entity_id: entityId,
+              option: chosenVal,
+            })
+          )
+            .then(() => {
+              showHassToast(
+                this,
+                translate("toast.charge_limit_set", language, { value: chosenVal }),
+                2600
+              );
+            })
+            .catch(() => {
+              showHassToast(
+                this,
+                translate("toast.action_failed", language, { name: vehicleName }),
+                3500
+              );
+            });
+        } else {
+          const numericTarget = Number(chosenVal);
+          if (Number.isNaN(numericTarget)) {
+            return;
+          }
+          Promise.resolve(
+            this._hass?.callService(domain, "set_value", {
+              entity_id: entityId,
+              value: numericTarget,
+            })
+          )
+            .then(() => {
+              showHassToast(
+                this,
+                translate("toast.charge_limit_set", language, { value: `${numericTarget}%` }),
+                2600
+              );
+            })
+            .catch(() => {
+              showHassToast(
+                this,
+                translate("toast.action_failed", language, { name: vehicleName }),
+                3500
+              );
+            });
+        }
+      },
+      onClose: () => {
+        this._closeLimitMenu = null;
+      },
+    });
   }
 
   _collectSnapshot() {
@@ -308,33 +498,47 @@ class MjVehicleCard extends HTMLElement {
     const rangeUnit = hass?.states?.[cfg.range_entity]?.attributes?.unit_of_measurement || "km";
     const rangeText = rangeNumeric !== null ? `${Math.round(rangeNumeric)} ${rangeUnit}` : "";
 
-    const chargeLimitNumeric = readNumericState(hass, cfg.charge_limit_entity);
+    const chargeLimitEntity =
+      cfg.charge_limit_entity && hass?.states?.[cfg.charge_limit_entity]
+        ? cfg.charge_limit_entity
+        : null;
+    const chargeLimitRawState = chargeLimitEntity ? hass.states[chargeLimitEntity]?.state : null;
+    const chargeLimitNumeric = readNumericState(hass, chargeLimitEntity);
     const chargeLimit =
       chargeLimitNumeric !== null
         ? Math.max(0, Math.min(100, Math.round(chargeLimitNumeric)))
         : null;
+    const chargeLimitDisplay =
+      chargeLimit !== null
+        ? `${chargeLimit}%`
+        : chargeLimitRawState && !["unknown", "unavailable", ""].includes(String(chargeLimitRawState))
+          ? String(chargeLimitRawState)
+          : "";
 
-    const chargeLimitMinNumeric = readNumericState(hass, cfg.charge_limit_min_entity);
+    const chargeLimitMinEntity =
+      cfg.charge_limit_min_entity && hass?.states?.[cfg.charge_limit_min_entity]
+        ? cfg.charge_limit_min_entity
+        : null;
+    const chargeLimitMinNumeric = readNumericState(hass, chargeLimitMinEntity);
     const chargeLimitMin =
       chargeLimitMinNumeric !== null
         ? Math.max(0, Math.min(100, Math.round(chargeLimitMinNumeric)))
         : null;
 
-    const chargingRaw = cfg.charging_entity ? hass?.states?.[cfg.charging_entity]?.state : null;
-    const isCharging =
-      chargingRaw === "on" || String(chargingRaw || "").toLowerCase() === "charging";
-
-    const plugRaw = cfg.plug_entity ? hass?.states?.[cfg.plug_entity]?.state : null;
-    const isPluggedIn =
-      isCharging ||
-      plugRaw === "on" ||
-      String(plugRaw || "").toLowerCase() === "plugged" ||
-      String(plugRaw || "").toLowerCase() === "connected";
+    const { isCharging, isPluggedIn, plugStatus } = resolveVehiclePlugAndChargeState(hass, {
+      plugEntityId: cfg.plug_entity,
+      chargingEntityId: cfg.charging_entity,
+    });
+    const isKnownUnplugged = plugStatus === "unplugged" && !isCharging;
 
     const chargePower = readNumericState(hass, cfg.charge_power_entity);
     const chargePowerUnit =
       hass?.states?.[cfg.charge_power_entity]?.attributes?.unit_of_measurement || "kW";
     const chargeTimeMinutes = readNumericState(hass, cfg.charge_time_entity);
+    const chargeEtaText =
+      isCharging && chargeTimeMinutes !== null && chargeTimeMinutes > 0
+        ? formatDurationMinutes(chargeTimeMinutes, language)
+        : "";
 
     const locationRaw = cfg.location_entity ? hass?.states?.[cfg.location_entity]?.state : null;
     let locationText = "";
@@ -361,9 +565,10 @@ class MjVehicleCard extends HTMLElement {
       ? hass?.states?.[cfg.preheat_button_entity]?.state
       : null;
     const isPreheatCooldownActive =
-      isHvacBinaryOn ||
-      Date.now() < this._localPreheatUntilMs ||
-      isTimestampWithinMinutes(preheatButtonState, cooldownMinutes);
+      isHvacBinaryOn || isTimestampWithinMinutes(preheatButtonState, cooldownMinutes);
+
+    const statusBinaryState = cfg.status_entity ? hass?.states?.[cfg.status_entity]?.state : null;
+    const isVehicleAsleep = statusBinaryState === "off";
 
     const insideTemp = readNumericState(hass, cfg.inside_temp_entity);
     const insideTempUnit =
@@ -433,27 +638,31 @@ class MjVehicleCard extends HTMLElement {
       : null;
     const trunkState = cfg.trunk_entity ? hass?.states?.[cfg.trunk_entity]?.state : null;
     const isTrunkOpen = trunkState === "open" || trunkState === "opening";
+    const frunkState = cfg.frunk_entity ? hass?.states?.[cfg.frunk_entity]?.state : null;
+    const isFrunkOpen = frunkState === "open" || frunkState === "opening";
+    const defrostState = cfg.defrost_entity ? hass?.states?.[cfg.defrost_entity]?.state : null;
+    const isDefrostOn = defrostState === "on";
 
     // Dynamic battery color: red <= 20%, amber <= 45%, green > 45% (or green when charging).
     let batteryColor = "var(--primary-color, #03a9f4)";
     let batteryAccentBg = "rgba(var(--rgb-primary-color, 3, 169, 244), 0.16)";
     if (isCharging) {
-      batteryColor = "var(--success-color, #4caf50)";
-      batteryAccentBg = "rgba(var(--rgb-success-color, 76, 175, 80), 0.16)";
+      batteryColor = "var(--green-color, var(--success-color, #4caf50))";
+      batteryAccentBg = "rgba(var(--rgb-green-color, 76, 175, 80), 0.16)";
     } else if (clampedBattery !== null) {
       if (clampedBattery <= 20) {
-        batteryColor = "var(--error-color, #f44336)";
-        batteryAccentBg = "rgba(var(--rgb-error-color, 244, 67, 54), 0.16)";
+        batteryColor = "var(--red-color, var(--error-color, #f44336))";
+        batteryAccentBg = "rgba(var(--rgb-red-color, 244, 67, 54), 0.16)";
       } else if (clampedBattery <= 45) {
-        batteryColor = "var(--warning-color, #ff9800)";
-        batteryAccentBg = "rgba(var(--rgb-warning-color, 255, 152, 0), 0.16)";
+        batteryColor = "var(--orange-color, var(--warning-color, #ff9800))";
+        batteryAccentBg = "rgba(var(--rgb-orange-color, 255, 152, 0), 0.16)";
       } else {
-        batteryColor = "var(--success-color, #4caf50)";
-        batteryAccentBg = "rgba(var(--rgb-success-color, 76, 175, 80), 0.16)";
+        batteryColor = "var(--green-color, var(--success-color, #4caf50))";
+        batteryAccentBg = "rgba(var(--rgb-green-color, 76, 175, 80), 0.16)";
       }
     }
 
-    // Build up to 4 capability-aware quick-action buttons (with native HA confirmation for sensitive actions).
+    // Build up to 4 dynamic, capability-aware quick-action buttons.
     const actions = [];
     if (cfg.lock_entity && hass?.states?.[cfg.lock_entity]) {
       actions.push({
@@ -544,83 +753,103 @@ class MjVehicleCard extends HTMLElement {
       });
     }
 
-    if (cfg.charge_switch_entity && hass?.states?.[cfg.charge_switch_entity]) {
-      const isChargeSwitchOn = chargeSwitchState === "on" || isCharging;
-      actions.push({
-        id: "charge",
-        entityId: cfg.charge_switch_entity,
-        label: isChargeSwitchOn
-          ? translate("action.stop_charge", language)
-          : translate("action.charge", language),
-        icon: isChargeSwitchOn ? "mdi:ev-station" : "mdi:lightning-bolt-outline",
-        active: isChargeSwitchOn,
-        tone: "green",
-        run: () => {
-          Promise.resolve(
-            this._hass?.callService("switch", isChargeSwitchOn ? "turn_off" : "turn_on", {
-              entity_id: cfg.charge_switch_entity,
-            })
-          ).catch(() => {
-            showHassToast(
-              this,
-              translate("toast.action_failed", language, { name: vehicleName }),
-              3500
-            );
-          });
-        },
-      });
-    } else if (cfg.charge_button_entity && hass?.states?.[cfg.charge_button_entity]) {
-      actions.push({
-        id: "charge_btn",
-        entityId: cfg.charging_entity || cfg.charge_button_entity,
-        label: translate("action.charge", language),
-        icon: "mdi:lightning-bolt-outline",
-        active: isCharging,
-        tone: "green",
-        run: () => {
-          Promise.resolve(
-            this._hass?.callService("button", "press", { entity_id: cfg.charge_button_entity })
-          )
-            .then(() => {
-              showHassToast(
-                this,
-                translate("toast.charge_sent", language, { name: vehicleName }),
-                3500
-              );
-            })
-            .catch(() => {
+    // Dynamically hide Charge control when the vehicle is reliably known to be unplugged.
+    if (!isKnownUnplugged) {
+      if (cfg.charge_switch_entity && hass?.states?.[cfg.charge_switch_entity]) {
+        const isChargeSwitchOn = chargeSwitchState === "on" || isCharging;
+        actions.push({
+          id: "charge",
+          entityId: cfg.charge_switch_entity,
+          label: isChargeSwitchOn
+            ? translate("action.stop_charge", language)
+            : translate("action.charge", language),
+          icon: isChargeSwitchOn ? "mdi:ev-station" : "mdi:lightning-bolt-outline",
+          active: isChargeSwitchOn,
+          tone: "green",
+          run: () => {
+            Promise.resolve(
+              this._hass?.callService("switch", isChargeSwitchOn ? "turn_off" : "turn_on", {
+                entity_id: cfg.charge_switch_entity,
+              })
+            ).catch(() => {
               showHassToast(
                 this,
                 translate("toast.action_failed", language, { name: vehicleName }),
                 3500
               );
             });
-        },
-      });
+          },
+        });
+      } else if (
+        isCharging &&
+        cfg.charge_stop_button_entity &&
+        hass?.states?.[cfg.charge_stop_button_entity]
+      ) {
+        actions.push({
+          id: "charge_stop_btn",
+          entityId: cfg.charging_entity || cfg.charge_stop_button_entity,
+          label: translate("action.stop_charge", language),
+          icon: "mdi:ev-station",
+          active: true,
+          tone: "green",
+          run: () => {
+            Promise.resolve(
+              this._hass?.callService("button", "press", {
+                entity_id: cfg.charge_stop_button_entity,
+              })
+            )
+              .then(() => {
+                showHassToast(
+                  this,
+                  translate("toast.charge_stop_sent", language, { name: vehicleName }),
+                  3500
+                );
+              })
+              .catch(() => {
+                showHassToast(
+                  this,
+                  translate("toast.action_failed", language, { name: vehicleName }),
+                  3500
+                );
+              });
+          },
+        });
+      } else if (cfg.charge_button_entity && hass?.states?.[cfg.charge_button_entity]) {
+        actions.push({
+          id: "charge_btn",
+          entityId: cfg.charging_entity || cfg.charge_button_entity,
+          label: translate("action.charge", language),
+          icon: "mdi:lightning-bolt-outline",
+          active: isCharging,
+          tone: "green",
+          run: () => {
+            Promise.resolve(
+              this._hass?.callService("button", "press", { entity_id: cfg.charge_button_entity })
+            )
+              .then(() => {
+                showHassToast(
+                  this,
+                  translate("toast.charge_sent", language, { name: vehicleName }),
+                  3500
+                );
+              })
+              .catch(() => {
+                showHassToast(
+                  this,
+                  translate("toast.action_failed", language, { name: vehicleName }),
+                  3500
+                );
+              });
+          },
+        });
+      }
     }
 
-    if (actions.length < 4 && cfg.trunk_entity && hass?.states?.[cfg.trunk_entity]) {
-      actions.push({
-        id: "trunk",
-        entityId: cfg.trunk_entity,
-        label: translate("action.trunk", language),
-        icon: "mdi:car-back",
-        active: isTrunkOpen,
-        tone: "primary",
-        run: () => {
-          dispatchNativeHassAction(this, {
-            action: "perform-action",
-            perform_action: isTrunkOpen ? "cover.close_cover" : "cover.open_cover",
-            target: { entity_id: cfg.trunk_entity },
-            confirmation: {
-              text: translate(isTrunkOpen ? "confirm.trunk_close" : "confirm.trunk_open", language, {
-                name: vehicleName,
-              }),
-            },
-          });
-        },
-      });
-    } else if (actions.length < 4 && cfg.wake_button_entity && hass?.states?.[cfg.wake_button_entity]) {
+    // Surface Wake dynamically when the vehicle reports asleep via status_entity.
+    const shouldShowWakePriority = Boolean(
+      cfg.wake_button_entity && hass?.states?.[cfg.wake_button_entity] && isVehicleAsleep
+    );
+    const pushWakeAction = () => {
       actions.push({
         id: "wake",
         entityId: cfg.wake_button_entity,
@@ -648,6 +877,91 @@ class MjVehicleCard extends HTMLElement {
             });
         },
       });
+    };
+
+    if (actions.length < 4 && shouldShowWakePriority) {
+      pushWakeAction();
+    }
+
+    if (actions.length < 4 && cfg.trunk_entity && hass?.states?.[cfg.trunk_entity]) {
+      actions.push({
+        id: "trunk",
+        entityId: cfg.trunk_entity,
+        label: translate("action.trunk", language),
+        icon: "mdi:car-back",
+        active: isTrunkOpen,
+        tone: "primary",
+        run: () => {
+          dispatchNativeHassAction(this, {
+            action: "perform-action",
+            perform_action: isTrunkOpen ? "cover.close_cover" : "cover.open_cover",
+            target: { entity_id: cfg.trunk_entity },
+            confirmation: {
+              text: translate(isTrunkOpen ? "confirm.trunk_close" : "confirm.trunk_open", language, {
+                name: vehicleName,
+              }),
+            },
+          });
+        },
+      });
+    }
+
+    if (actions.length < 4 && cfg.defrost_entity && hass?.states?.[cfg.defrost_entity]) {
+      actions.push({
+        id: "defrost",
+        entityId: cfg.defrost_entity,
+        label: translate("action.defrost", language),
+        icon: "mdi:car-defrost-front",
+        active: isDefrostOn,
+        tone: "blue",
+        run: () => {
+          Promise.resolve(
+            this._hass?.callService("switch", isDefrostOn ? "turn_off" : "turn_on", {
+              entity_id: cfg.defrost_entity,
+            })
+          ).catch(() => {
+            showHassToast(
+              this,
+              translate("toast.action_failed", language, { name: vehicleName }),
+              3500
+            );
+          });
+        },
+      });
+    }
+
+    if (actions.length < 4 && cfg.frunk_entity && hass?.states?.[cfg.frunk_entity]) {
+      actions.push({
+        id: "frunk",
+        entityId: cfg.frunk_entity,
+        label: translate("action.frunk", language),
+        icon: "mdi:car-outline",
+        active: isFrunkOpen,
+        tone: "primary",
+        run: () => {
+          dispatchNativeHassAction(this, {
+            action: "perform-action",
+            perform_action: isFrunkOpen ? "cover.close_cover" : "cover.open_cover",
+            target: { entity_id: cfg.frunk_entity },
+            confirmation: {
+              text: translate(isFrunkOpen ? "confirm.frunk_close" : "confirm.frunk_open", language, {
+                name: vehicleName,
+              }),
+            },
+          });
+        },
+      });
+    }
+
+    // Only fall back to Wake when no status_entity is available to determine awake/asleep state.
+    if (
+      actions.length < 4 &&
+      !shouldShowWakePriority &&
+      !cfg.status_entity &&
+      cfg.wake_button_entity &&
+      hass?.states?.[cfg.wake_button_entity]
+    ) {
+      pushWakeAction();
     }
 
     const subtitleParts = [];
@@ -662,27 +976,34 @@ class MjVehicleCard extends HTMLElement {
       subtitleParts.push(`${translate("status.charging", language)}${powerText}`);
     } else if (isPluggedIn) {
       subtitleParts.push(translate("status.plugged_in", language));
-    } else if (cfg.plug_entity) {
+    } else if (plugStatus === "unplugged") {
       subtitleParts.push(translate("status.unplugged", language));
     }
 
-    let rightMetricText = "";
-    let rightMetricEntity = null;
-    if (isCharging && chargeTimeMinutes !== null && chargeTimeMinutes > 0) {
-      rightMetricText = formatDurationMinutes(chargeTimeMinutes, language);
-      rightMetricEntity = cfg.charge_time_entity;
-    } else if (chargeLimitMin !== null && chargeLimit !== null) {
-      rightMetricText = translate("status.target_range", language, {
-        min: chargeLimitMin,
-        max: chargeLimit,
+    // Build interactive charge limit pills (always visible even during charging!).
+    const limitPills = [];
+    if (chargeLimitMinEntity && chargeLimitMin !== null) {
+      limitPills.push({
+        kind: "min",
+        entityId: chargeLimitMinEntity,
+        label: translate("status.min_limit", language, { percent: chargeLimitMin }),
+        currentValue: chargeLimitMin,
+        minBound: null,
+        maxBound: chargeLimit,
       });
-      rightMetricEntity = cfg.charge_limit_entity;
-    } else if (chargeLimit !== null) {
-      rightMetricText = translate("status.limit", language, { percent: chargeLimit });
-      rightMetricEntity = cfg.charge_limit_entity;
-    } else if (chargeLimitMin !== null) {
-      rightMetricText = translate("status.min_limit", language, { percent: chargeLimitMin });
-      rightMetricEntity = cfg.charge_limit_min_entity;
+    }
+    if (chargeLimitEntity && chargeLimitDisplay) {
+      limitPills.push({
+        kind: "max",
+        entityId: chargeLimitEntity,
+        label:
+          chargeLimit !== null
+            ? translate("status.limit", language, { percent: chargeLimit })
+            : chargeLimitDisplay,
+        currentValue: chargeLimit,
+        minBound: chargeLimitMin,
+        maxBound: null,
+      });
     }
 
     let etaText = "";
@@ -731,8 +1052,9 @@ class MjVehicleCard extends HTMLElement {
       rangeEntity: cfg.range_entity || null,
       chargeLimit,
       chargeLimitMin,
-      rightMetricText,
-      rightMetricEntity,
+      chargeEtaText,
+      chargeEtaEntity: cfg.charge_time_entity || null,
+      limitPills,
       isCharging,
       chargingEntity: cfg.charging_entity || cfg.charge_power_entity || null,
       isLocked,
@@ -747,132 +1069,43 @@ class MjVehicleCard extends HTMLElement {
 
   _computeSignature(precomputedSnap = null) {
     const snap = precomputedSnap || this._collectSnapshot();
-    const actionSig = snap.actions.map((a) => `${a.id}:${a.label}:${a.active ? 1 : 0}`).join(",");
+    const actionSig = snap.actions
+      .map((a) => `${a.id}:${a.label}:${a.icon}:${a.tone}:${a.active ? 1 : 0}`)
+      .join(",");
     const detailSig = snap.detailChips.map((c) => `${c.text}:${c.tone}`).join(",");
-    return `${snap.language}|${snap.name}|${snap.subtitle}|${snap.etaText}|${snap.clampedBattery}|${snap.rangeText}|${snap.chargeLimitMin}|${snap.chargeLimit}|${snap.rightMetricText}|${snap.isLocked}|${snap.isUnlocked}|${detailSig}|${actionSig}`;
+    const limitSig = snap.limitPills.map((p) => `${p.kind}:${p.label}`).join(",");
+    return [
+      snap.language,
+      snap.name,
+      snap.icon,
+      snap.navigationPath,
+      snap.subtitle,
+      snap.etaText,
+      snap.clampedBattery,
+      snap.batteryColor,
+      snap.rangeText,
+      snap.chargeLimitMin,
+      snap.chargeLimit,
+      snap.chargeEtaText,
+      limitSig,
+      snap.isCharging ? 1 : 0,
+      snap.isLocked ? 1 : 0,
+      snap.isUnlocked ? 1 : 0,
+      detailSig,
+      actionSig,
+    ].join("|");
   }
 
-  _render(precomputedSnap = null) {
-    if (!this.shadowRoot) {
+  _ensureShell() {
+    if (this._shellMounted || !this.shadowRoot) {
       return;
     }
-    if (this._holdTimerId !== null) {
-      window.clearTimeout(this._holdTimerId);
-      this._holdTimerId = null;
-    }
-
-    const snap = precomputedSnap || this._collectSnapshot();
-    const isDetailView = !snap.navigationPath;
-
-    let statusPillHtml = "";
-    if (snap.etaText) {
-      statusPillHtml = `<button type="button" class="status-pill indigo" data-more-info="${escapeHtml(snap.etaEntity || "")}"><ha-icon icon="mdi:navigation-variant"></ha-icon>${escapeHtml(snap.etaText)}</button>`;
-    } else if (snap.isCharging) {
-      statusPillHtml = `<button type="button" class="status-pill green" data-more-info="${escapeHtml(snap.chargingEntity || "")}"><ha-icon icon="mdi:lightning-bolt"></ha-icon>${escapeHtml(translate("status.charging", snap.language))}</button>`;
-    } else if (snap.isUnlocked) {
-      statusPillHtml = `<button type="button" class="status-pill orange" data-more-info="${escapeHtml(snap.lockEntity || "")}"><ha-icon icon="mdi:lock-open-variant"></ha-icon>${escapeHtml(translate("status.unlocked", snap.language))}</button>`;
-    } else if (snap.isLocked) {
-      statusPillHtml = `<button type="button" class="status-pill neutral" data-more-info="${escapeHtml(snap.lockEntity || "")}"><ha-icon icon="mdi:lock"></ha-icon>${escapeHtml(translate("status.locked", snap.language))}</button>`;
-    }
-
-    const chevronHtml = snap.navigationPath
-      ? `<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>`
-      : "";
-
-    const batterySectionHtml =
-      snap.clampedBattery !== null || snap.rangeText
-        ? `
-          <div class="battery-block ${snap.navigationPath ? "clickable" : ""}">
-            <div class="battery-metrics">
-              <div class="battery-primary">
-                ${
-                  snap.clampedBattery !== null
-                    ? `<span class="battery-pct ${isDetailView && snap.batteryEntity ? "tappable-metric" : ""}" ${isDetailView && snap.batteryEntity ? `data-more-info="${escapeHtml(snap.batteryEntity)}"` : ""}>${snap.clampedBattery}%</span>`
-                    : ""
-                }
-                ${
-                  snap.rangeText
-                    ? `<span class="battery-range ${isDetailView && snap.rangeEntity ? "tappable-metric" : ""}" ${isDetailView && snap.rangeEntity ? `data-more-info="${escapeHtml(snap.rangeEntity)}"` : ""}>${escapeHtml(snap.rangeText)}</span>`
-                    : ""
-                }
-              </div>
-              ${
-                snap.rightMetricText
-                  ? `<span class="battery-meta ${isDetailView && snap.rightMetricEntity ? "tappable-metric" : ""}" ${isDetailView && snap.rightMetricEntity ? `data-more-info="${escapeHtml(snap.rightMetricEntity)}"` : ""}>${escapeHtml(snap.rightMetricText)}</span>`
-                  : ""
-              }
-            </div>
-            ${
-              snap.clampedBattery !== null
-                ? `
-                  <div class="battery-track ${isDetailView && snap.batteryEntity ? "tappable-metric" : ""}" ${isDetailView && snap.batteryEntity ? `data-more-info="${escapeHtml(snap.batteryEntity)}"` : ""}>
-                    <div class="battery-fill" style="width: ${snap.clampedBattery}%; background: ${snap.batteryColor};"></div>
-                    ${
-                      snap.chargeLimitMin !== null
-                        ? `<div class="limit-tick limit-tick-min" style="left: ${snap.chargeLimitMin}%;"></div>`
-                        : ""
-                    }
-                    ${
-                      snap.chargeLimit !== null
-                        ? `<div class="limit-tick" style="left: ${snap.chargeLimit}%;"></div>`
-                        : ""
-                    }
-                  </div>
-                `
-                : ""
-            }
-          </div>
-        `
-        : "";
-
-    const detailChipsHtml =
-      snap.detailChips.length > 0
-        ? `
-          <div class="detail-strip">
-            ${snap.detailChips
-              .map(
-                (chip) => `
-                  <button
-                    type="button"
-                    class="detail-chip tone-${chip.tone}"
-                    data-more-info="${escapeHtml(chip.entityId || "")}"
-                  >
-                    <ha-icon icon="${escapeHtml(chip.icon)}"></ha-icon>
-                    <span>${escapeHtml(chip.text)}</span>
-                  </button>
-                `
-              )
-              .join("")}
-          </div>
-        `
-        : "";
-
-    const actionsHtml =
-      snap.actions.length > 0
-        ? `
-          <div class="actions-grid" style="grid-template-columns: repeat(${snap.actions.length}, minmax(0, 1fr));">
-            ${snap.actions
-              .map(
-                (actionItem, idx) => `
-                  <button
-                    type="button"
-                    class="action-btn tone-${actionItem.tone} ${actionItem.active ? "active" : ""}"
-                    data-action-index="${idx}"
-                  >
-                    <ha-icon icon="${escapeHtml(actionItem.icon)}"></ha-icon>
-                    <span>${escapeHtml(actionItem.label)}</span>
-                  </button>
-                `
-              )
-              .join("")}
-          </div>
-        `
-        : "";
-
+    this._shellMounted = true;
     this.shadowRoot.innerHTML = `
       <style>
         :host {
           display: block;
+          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, inherit));
         }
         ha-card {
           padding: 14px;
@@ -887,10 +1120,19 @@ class MjVehicleCard extends HTMLElement {
           justify-content: space-between;
           gap: 10px;
           min-width: 0;
+          border-radius: 10px;
         }
         .header-row.clickable {
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
+        }
+        .header-row:focus-visible,
+        .status-pill:focus-visible,
+        .detail-chip:focus-visible,
+        .limit-pill:focus-visible,
+        .action-btn:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
         }
         .identity {
           display: flex;
@@ -906,6 +1148,7 @@ class MjVehicleCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          transition: background-color 220ms ease, color 220ms ease;
         }
         .vehicle-badge ha-icon {
           --mdc-icon-size: 22px;
@@ -959,22 +1202,26 @@ class MjVehicleCard extends HTMLElement {
           font-size: 11px;
           font-weight: 600;
           cursor: pointer;
+          transition: transform 90ms ease, opacity 140ms ease;
           -webkit-tap-highlight-color: transparent;
+        }
+        .status-pill:active {
+          transform: scale(0.96);
         }
         .status-pill ha-icon {
           --mdc-icon-size: 13px;
         }
         .status-pill.green {
-          background: rgba(var(--rgb-success-color, 76, 175, 80), 0.18);
-          color: var(--success-color, #4caf50);
+          background: rgba(var(--rgb-green-color, 76, 175, 80), 0.18);
+          color: var(--green-color, var(--success-color, #4caf50));
         }
         .status-pill.indigo {
-          background: rgba(63, 81, 181, 0.16);
+          background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.16);
           color: var(--indigo-color, #3f51b5);
         }
         .status-pill.orange {
-          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.18);
-          color: var(--warning-color, #ff9800);
+          background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.18);
+          color: var(--orange-color, var(--warning-color, #ff9800));
         }
         .status-pill.neutral {
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
@@ -995,31 +1242,75 @@ class MjVehicleCard extends HTMLElement {
         }
         .battery-metrics {
           display: flex;
-          align-items: baseline;
+          align-items: center;
           justify-content: space-between;
-          gap: 8px;
+          flex-wrap: wrap;
+          gap: 6px 10px;
         }
         .battery-primary {
           display: flex;
           align-items: baseline;
           gap: 8px;
+          min-width: 0;
         }
         .battery-pct {
           font-size: 24px;
           font-weight: 600;
           line-height: 1;
           letter-spacing: -0.02em;
+          font-variant-numeric: tabular-nums;
           color: var(--primary-text-color);
         }
         .battery-range {
           font-size: 14px;
           font-weight: 500;
+          font-variant-numeric: tabular-nums;
           color: var(--secondary-text-color);
         }
-        .battery-meta {
+        .battery-meta-group {
+          display: inline-flex;
+          align-items: center;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+          gap: 6px;
+        }
+        .battery-eta {
           font-size: 12px;
-          color: var(--secondary-text-color);
+          font-weight: 500;
+          font-variant-numeric: tabular-nums;
+          color: var(--green-color, var(--success-color, #4caf50));
           white-space: nowrap;
+        }
+        .limit-pill {
+          appearance: none;
+          border: none;
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          height: 24px;
+          padding: 0 8px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.09);
+          color: var(--secondary-text-color);
+          font-family: inherit;
+          font-size: 11.5px;
+          font-weight: 500;
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
+          cursor: pointer;
+          transition: background-color 140ms ease, color 140ms ease, transform 90ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .limit-pill:hover {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-text-color);
+        }
+        .limit-pill:active {
+          transform: scale(0.96);
+        }
+        .limit-pill ha-icon {
+          --mdc-icon-size: 13px;
+          opacity: 0.78;
         }
         .battery-track {
           position: relative;
@@ -1042,9 +1333,10 @@ class MjVehicleCard extends HTMLElement {
           background: var(--primary-text-color);
           opacity: 0.72;
           transform: translateX(-50%);
+          transition: left 220ms ease;
         }
         .limit-tick-min {
-          background: var(--warning-color, #ff9800);
+          background: var(--orange-color, var(--warning-color, #ff9800));
           opacity: 0.85;
         }
 
@@ -1081,12 +1373,12 @@ class MjVehicleCard extends HTMLElement {
           --mdc-icon-size: 14px;
         }
         .detail-chip.tone-green {
-          background: rgba(var(--rgb-success-color, 76, 175, 80), 0.14);
-          color: var(--success-color, #4caf50);
+          background: rgba(var(--rgb-green-color, 76, 175, 80), 0.14);
+          color: var(--green-color, var(--success-color, #4caf50));
         }
         .detail-chip.tone-red {
-          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.16);
-          color: var(--error-color, #f44336);
+          background: rgba(var(--rgb-red-color, 244, 67, 54), 0.16);
+          color: var(--red-color, var(--error-color, #f44336));
         }
 
         .actions-grid {
@@ -1095,17 +1387,17 @@ class MjVehicleCard extends HTMLElement {
         }
         .action-btn {
           appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
+          border: none;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
           color: var(--primary-text-color);
-          border-radius: 10px;
-          height: 46px;
+          border-radius: var(--control-button-border-radius, var(--ha-border-radius-md, 10px));
+          height: 44px;
           padding: 0 8px;
           display: inline-flex;
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          gap: 3px;
+          gap: 2px;
           cursor: pointer;
           font-family: inherit;
           font-size: 11px;
@@ -1113,7 +1405,7 @@ class MjVehicleCard extends HTMLElement {
           min-width: 0;
           user-select: none;
           -webkit-user-select: none;
-          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
+          transition: background-color 140ms ease, color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
         .action-btn ha-icon {
@@ -1126,33 +1418,79 @@ class MjVehicleCard extends HTMLElement {
           max-width: 100%;
         }
         .action-btn:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.11);
         }
         .action-btn:active {
           transform: scale(0.96);
         }
         .action-btn.tone-orange.active {
-          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.18);
-          border-color: rgba(var(--rgb-warning-color, 255, 152, 0), 0.45);
-          color: var(--warning-color, #ff9800);
+          background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.18);
+          color: var(--orange-color, var(--warning-color, #ff9800));
         }
         .action-btn.tone-blue.active {
-          background: rgba(var(--rgb-info-color, 3, 169, 244), 0.18);
-          border-color: rgba(var(--rgb-info-color, 3, 169, 244), 0.45);
-          color: var(--info-color, #03a9f4);
+          background: rgba(var(--rgb-blue-color, 33, 150, 243), 0.18);
+          color: var(--blue-color, var(--info-color, #2196f3));
         }
         .action-btn.tone-green.active {
-          background: rgba(var(--rgb-success-color, 76, 175, 80), 0.18);
-          border-color: rgba(var(--rgb-success-color, 76, 175, 80), 0.45);
-          color: var(--success-color, #4caf50);
+          background: rgba(var(--rgb-green-color, 76, 175, 80), 0.18);
+          color: var(--green-color, var(--success-color, #4caf50));
         }
         .action-btn.tone-primary.active {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
           color: var(--primary-color, #03a9f4);
         }
+        ${getReducedMotionCss()}
       </style>
       <ha-card>
+        <div id="vehicle-header-slot"></div>
+        <div id="vehicle-battery-slot">
+          <div class="battery-block" id="vehicle-battery-block">
+            <div class="battery-metrics" id="vehicle-battery-metrics"></div>
+            <div class="battery-track" id="vehicle-battery-track">
+              <div class="battery-fill" id="vehicle-battery-fill"></div>
+              <div class="limit-tick limit-tick-min" id="vehicle-limit-tick-min" style="display:none;"></div>
+              <div class="limit-tick" id="vehicle-limit-tick-max" style="display:none;"></div>
+            </div>
+          </div>
+        </div>
+        <div id="vehicle-details-slot"></div>
+        <div id="vehicle-actions-slot"></div>
+      </ha-card>
+    `;
+  }
+
+  _render(precomputedSnap = null) {
+    if (!this.shadowRoot) {
+      return;
+    }
+    if (this._holdTimerId !== null) {
+      window.clearTimeout(this._holdTimerId);
+      this._holdTimerId = null;
+    }
+    this._ensureShell();
+
+    const snap = precomputedSnap || this._collectSnapshot();
+    const isDetailView = !snap.navigationPath;
+
+    // Prioritize safety alert (Unlocked) above Charging so an unlocked charging car is never hidden.
+    let statusPillHtml = "";
+    if (snap.etaText) {
+      statusPillHtml = `<button type="button" class="status-pill indigo" data-more-info="${escapeHtml(snap.etaEntity || "")}" aria-label="${escapeHtml(snap.etaText)}"><ha-icon icon="mdi:navigation-variant"></ha-icon>${escapeHtml(snap.etaText)}</button>`;
+    } else if (snap.isUnlocked) {
+      statusPillHtml = `<button type="button" class="status-pill orange" data-more-info="${escapeHtml(snap.lockEntity || "")}" aria-label="${escapeHtml(translate("status.unlocked", snap.language))}"><ha-icon icon="mdi:lock-open-variant"></ha-icon>${escapeHtml(translate("status.unlocked", snap.language))}</button>`;
+    } else if (snap.isCharging) {
+      statusPillHtml = `<button type="button" class="status-pill green" data-more-info="${escapeHtml(snap.chargingEntity || "")}" aria-label="${escapeHtml(translate("status.charging", snap.language))}"><ha-icon icon="mdi:lightning-bolt"></ha-icon>${escapeHtml(translate("status.charging", snap.language))}</button>`;
+    } else if (snap.isLocked) {
+      statusPillHtml = `<button type="button" class="status-pill neutral" data-more-info="${escapeHtml(snap.lockEntity || "")}" aria-label="${escapeHtml(translate("status.locked", snap.language))}"><ha-icon icon="mdi:lock"></ha-icon>${escapeHtml(translate("status.locked", snap.language))}</button>`;
+    }
+
+    const chevronHtml = snap.navigationPath
+      ? `<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>`
+      : "";
+
+    const headerSlot = this.shadowRoot.getElementById("vehicle-header-slot");
+    if (headerSlot) {
+      headerSlot.innerHTML = `
         <div
           class="header-row ${snap.navigationPath ? "clickable" : ""}"
           id="vehicle-header"
@@ -1176,34 +1514,192 @@ class MjVehicleCard extends HTMLElement {
             ${chevronHtml}
           </div>
         </div>
-        ${batterySectionHtml}
-        ${detailChipsHtml}
-        ${actionsHtml}
-      </ha-card>
-    `;
+      `;
+    }
 
-    // Bind all direct more-info targets (status pills, detail chips, detail metrics).
+    const batterySlot = this.shadowRoot.getElementById("vehicle-battery-slot");
+    const batteryBlock = this.shadowRoot.getElementById("vehicle-battery-block");
+    const batteryMetrics = this.shadowRoot.getElementById("vehicle-battery-metrics");
+    const batteryTrack = this.shadowRoot.getElementById("vehicle-battery-track");
+    const batteryFill = this.shadowRoot.getElementById("vehicle-battery-fill");
+    const minTick = this.shadowRoot.getElementById("vehicle-limit-tick-min");
+    const maxTick = this.shadowRoot.getElementById("vehicle-limit-tick-max");
+
+    const hasBatterySection = snap.clampedBattery !== null || Boolean(snap.rangeText);
+    if (batterySlot) {
+      batterySlot.style.display = hasBatterySection ? "" : "none";
+    }
+    if (hasBatterySection && batteryBlock && batteryMetrics && batteryTrack && batteryFill) {
+      batteryBlock.classList.toggle("clickable", Boolean(snap.navigationPath));
+      const limitPillsHtml = snap.limitPills
+        .map(
+          (pill, idx) => `
+            <button
+              type="button"
+              class="limit-pill"
+              data-limit-index="${idx}"
+              aria-label="${escapeHtml(pill.label)}"
+              aria-haspopup="listbox"
+            >
+              <span>${escapeHtml(pill.label)}</span>
+              <ha-icon icon="mdi:chevron-down"></ha-icon>
+            </button>
+          `
+        )
+        .join("");
+
+      const etaMetaHtml = snap.chargeEtaText
+        ? `<span class="battery-eta ${isDetailView && snap.chargeEtaEntity ? "tappable-metric" : ""}" ${isDetailView && snap.chargeEtaEntity ? `data-more-info="${escapeHtml(snap.chargeEtaEntity)}"` : ""}>${escapeHtml(snap.chargeEtaText)}</span>`
+        : "";
+
+      batteryMetrics.innerHTML = `
+        <div class="battery-primary">
+          ${
+            snap.clampedBattery !== null
+              ? `<span class="battery-pct ${isDetailView && snap.batteryEntity ? "tappable-metric" : ""}" ${isDetailView && snap.batteryEntity ? `data-more-info="${escapeHtml(snap.batteryEntity)}"` : ""}>${snap.clampedBattery}%</span>`
+              : ""
+          }
+          ${
+            snap.rangeText
+              ? `<span class="battery-range ${isDetailView && snap.rangeEntity ? "tappable-metric" : ""}" ${isDetailView && snap.rangeEntity ? `data-more-info="${escapeHtml(snap.rangeEntity)}"` : ""}>${escapeHtml(snap.rangeText)}</span>`
+              : ""
+          }
+        </div>
+        ${
+          etaMetaHtml || limitPillsHtml
+            ? `<div class="battery-meta-group">${etaMetaHtml}${limitPillsHtml}</div>`
+            : ""
+        }
+      `;
+
+      // Update persistent bar in-place so width & color animate smoothly!
+      if (snap.clampedBattery !== null) {
+        batteryTrack.style.display = "";
+        batteryTrack.classList.toggle("tappable-metric", isDetailView && Boolean(snap.batteryEntity));
+        if (isDetailView && snap.batteryEntity) {
+          batteryTrack.setAttribute("data-more-info", snap.batteryEntity);
+        } else {
+          batteryTrack.removeAttribute("data-more-info");
+        }
+        batteryFill.style.width = `${snap.clampedBattery}%`;
+        batteryFill.style.background = snap.batteryColor;
+        if (minTick) {
+          if (snap.chargeLimitMin !== null) {
+            minTick.style.display = "";
+            minTick.style.left = `${snap.chargeLimitMin}%`;
+          } else {
+            minTick.style.display = "none";
+          }
+        }
+        if (maxTick) {
+          if (snap.chargeLimit !== null) {
+            maxTick.style.display = "";
+            maxTick.style.left = `${snap.chargeLimit}%`;
+          } else {
+            maxTick.style.display = "none";
+          }
+        }
+      } else {
+        batteryTrack.style.display = "none";
+      }
+    }
+
+    const detailsSlot = this.shadowRoot.getElementById("vehicle-details-slot");
+    if (detailsSlot) {
+      detailsSlot.style.display = snap.detailChips.length > 0 ? "" : "none";
+      detailsSlot.innerHTML =
+        snap.detailChips.length > 0
+          ? `
+            <div class="detail-strip">
+              ${snap.detailChips
+                .map(
+                  (chip) => `
+                    <button
+                      type="button"
+                      class="detail-chip tone-${chip.tone}"
+                      data-more-info="${escapeHtml(chip.entityId || "")}"
+                    >
+                      <ha-icon icon="${escapeHtml(chip.icon)}"></ha-icon>
+                      <span>${escapeHtml(chip.text)}</span>
+                    </button>
+                  `
+                )
+                .join("")}
+            </div>
+          `
+          : "";
+    }
+
+    const actionsSlot = this.shadowRoot.getElementById("vehicle-actions-slot");
+    if (actionsSlot) {
+      actionsSlot.style.display = snap.actions.length > 0 ? "" : "none";
+      actionsSlot.innerHTML =
+        snap.actions.length > 0
+          ? `
+            <div class="actions-grid" style="grid-template-columns: repeat(${snap.actions.length}, minmax(0, 1fr));">
+              ${snap.actions
+                .map(
+                  (actionItem, idx) => `
+                    <button
+                      type="button"
+                      class="action-btn tone-${actionItem.tone} ${actionItem.active ? "active" : ""}"
+                      data-action-index="${idx}"
+                      aria-label="${escapeHtml(actionItem.label)}"
+                      aria-pressed="${actionItem.active ? "true" : "false"}"
+                    >
+                      <ha-icon icon="${escapeHtml(actionItem.icon)}"></ha-icon>
+                      <span>${escapeHtml(actionItem.label)}</span>
+                    </button>
+                  `
+                )
+                .join("")}
+            </div>
+          `
+          : "";
+    }
+
+    this._bindInteractions(snap);
+  }
+
+  _bindInteractions(snap) {
+    // Bind direct more-info targets.
     this.shadowRoot.querySelectorAll("[data-more-info]").forEach((element) => {
       const targetEntityId = element.getAttribute("data-more-info");
       if (!targetEntityId) {
         return;
       }
-      element.addEventListener("click", (clickEvent) => {
+      element.onclick = (clickEvent) => {
         clickEvent.stopPropagation();
-        openMoreInfo(this, targetEntityId);
-      });
+        openMoreInfo(this, targetEntityId, { haptic: "light" });
+      };
     });
 
+    // Bind Top-Layer charge limit preset menu pills.
+    this.shadowRoot.querySelectorAll(".limit-pill").forEach((pillElement) => {
+      const idx = Number(pillElement.getAttribute("data-limit-index"));
+      const pillSpec = snap.limitPills[idx];
+      if (!pillSpec) {
+        return;
+      }
+      pillElement.onclick = (clickEvent) => {
+        clickEvent.stopPropagation();
+        this._openChargeLimitMenu(pillElement, pillSpec.entityId, {
+          currentValue: pillSpec.currentValue,
+          minBound: pillSpec.minBound,
+          maxBound: pillSpec.maxBound,
+        });
+      };
+    });
+
+    const headerEl = this.shadowRoot.getElementById("vehicle-header");
+    const batteryEl = this.shadowRoot.getElementById("vehicle-battery-block");
     if (snap.navigationPath) {
-      const headerEl = this.shadowRoot.getElementById("vehicle-header");
-      const batteryEl = this.shadowRoot.querySelector(".battery-block");
       const openVehicle = () => {
-        triggerHaptic("light");
-        navigateToTarget(snap.navigationPath);
+        navigateToDashboardPath(snap.navigationPath, { haptic: "light" });
       };
       if (headerEl) {
-        headerEl.addEventListener("click", openVehicle);
-        headerEl.addEventListener("keydown", (keyEvent) => {
+        headerEl.onclick = openVehicle;
+        headerEl.onkeydown = (keyEvent) => {
           if (keyEvent.target?.closest?.("button")) {
             return;
           }
@@ -1211,11 +1707,13 @@ class MjVehicleCard extends HTMLElement {
             keyEvent.preventDefault();
             openVehicle();
           }
-        });
+        };
       }
       if (batteryEl) {
-        batteryEl.addEventListener("click", openVehicle);
+        batteryEl.onclick = openVehicle;
       }
+    } else if (batteryEl) {
+      batteryEl.onclick = null;
     }
 
     // Bind quick-action buttons with tap -> execute and hold (520ms) -> more-info.
@@ -1247,8 +1745,7 @@ class MjVehicleCard extends HTMLElement {
         this._holdTimerId = window.setTimeout(() => {
           this._holdTimerId = null;
           holdTriggered = true;
-          triggerHaptic("medium");
-          openMoreInfo(this, actionItem.entityId);
+          openMoreInfo(this, actionItem.entityId, { haptic: "medium" });
         }, 520);
       });
       btnElement.addEventListener("pointermove", (event) => {
@@ -1289,7 +1786,7 @@ if (!window.customCards.some((card) => card.type === "mj-vehicle-card")) {
     type: "mj-vehicle-card",
     name: "MJ Vehicle card",
     description:
-      "Native-look vehicle card with battery bar, status badges, clickable more-info, and quick controls.",
+      "Native-look vehicle card with battery bar, direct charge-limit presets, status badges, and dynamic quick controls.",
     preview: true,
   });
 }

@@ -2484,15 +2484,22 @@ class MjEnergyPriceCard extends HTMLElement {
       `
       : "";
 
+    const showTitle = this._config.show_title !== false;
+    const titleLineHtml = showTitle
+      ? `
+              <div class="title-line">
+                <ha-icon icon="mdi:flash" class="title-icon" style="color: ${this._tierColorCss(currentTier)};"></ha-icon>
+                <span class="card-title">${cardTitle}</span>
+              </div>
+      `
+      : "";
+
     this.shadowRoot.innerHTML = `
       <ha-card>
         <div class="card-content">
           <div class="header-row">
             <div class="header-left">
-              <div class="title-line">
-                <ha-icon icon="mdi:flash" class="title-icon" style="color: ${this._tierColorCss(currentTier)};"></ha-icon>
-                <span class="card-title">${cardTitle}</span>
-              </div>
+              ${titleLineHtml}
               <div class="now-price-line">
                 <span class="now-price">${formatPriceValue(displayCurrentPrice, language, this._hass)}</span>
                 <span class="now-unit">${currencySuffix}</span>
@@ -2664,7 +2671,12 @@ class MjEnergyPriceCard extends HTMLElement {
           padding: 5px 11px;
           border-radius: 999px;
           cursor: pointer;
-          transition: all 0.15s ease;
+          transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 90ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .pill-btn:active:not(.disabled),
+        .dur-btn:active {
+          transform: scale(0.96);
         }
         .pill-btn.active,
         .dur-btn.active {

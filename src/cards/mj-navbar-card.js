@@ -38,6 +38,7 @@ import {
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import { discoverGroupablePeers as discoverSharedGroupablePeers } from "./shared/music_playback.js";
+import { getNativeSliderCss, getReducedMotionCss } from "./shared/card_styles.js";
 import {
   THEME_CSS_VARS,
   bindAxisLockedSlider,
@@ -2336,21 +2337,15 @@ const NavbarPortalManager = {
           to { opacity: 0; transform: scale(0.45) translateY(12px); }
         }
         .group-peer-row.is-pending {
-          border-color: rgba(76, 175, 80, 0.42);
+          border-color: rgba(var(--rgb-green-color, 76, 175, 80), 0.42);
         }
+        ${getNativeSliderCss({
+          defaultHeight: "36px",
+          compactHeight: "34px",
+        })}
         .mj-slider-track {
-          position: relative;
           flex: none;
           width: 100%;
-          height: 34px;
-          border-radius: 10px;
-          display: flex;
-          align-items: center;
-          cursor: pointer;
-          touch-action: pan-y;
-          user-select: none;
-          -webkit-user-select: none;
-          -webkit-tap-highlight-color: transparent;
         }
         .volume-track-wrap .mj-slider-track {
           touch-action: none;
@@ -2358,36 +2353,7 @@ const NavbarPortalManager = {
         .mj-slider-track.group-vol-slider {
           flex: 1;
           width: auto;
-          height: 36px;
-        }
-        .mj-slider-rail {
-          position: relative;
-          width: 100%;
-          height: 100%;
-          border-radius: inherit;
-          background: rgba(76, 175, 80, 0.2);
-          overflow: hidden;
-          pointer-events: none;
-        }
-        .mj-slider-fill {
-          position: relative;
-          height: 100%;
-          width: calc(18px + (100% - 18px) * var(--slider-ratio, 0));
-          background: var(--green-color, #4caf50);
-          border-radius: 0 8px 8px 0;
-        }
-        .mj-slider-thumb {
-          position: absolute;
-          top: 50%;
-          right: 7px;
-          width: 4px;
-          height: 50%;
-          max-height: 18px;
-          border-radius: 999px;
-          transform: translateY(-50%);
-          background: #ffffff;
-          pointer-events: none;
-          transition: height 110ms ease, transform 110ms ease;
+          --mj-slider-height: 36px;
         }
         .mj-slider-track.dragging .mj-slider-thumb {
           height: 60%;
@@ -2396,7 +2362,7 @@ const NavbarPortalManager = {
         .media-progress-indeterminate {
           height: 100%;
           width: 38%;
-          background: #4caf50;
+          background: var(--green-color, var(--success-color, #4caf50));
           border-radius: 2px;
           animation: mjIndeterminate 1.2s ease-in-out infinite;
         }
@@ -2897,6 +2863,7 @@ const NavbarPortalManager = {
           border-radius: 50%;
           box-shadow: 0 0 0 2px var(--ha-card-background, var(--card-background-color));
         }
+        ${getReducedMotionCss()}
         .nav-label {
           font-size: 11px;
           font-weight: 500;

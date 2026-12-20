@@ -353,7 +353,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
         {
           type: "custom:mj-system-health-card",
           mode: "updates",
-          show_heading: true,
+          show_heading: false,
           ...liveHealthConfig,
           grid_options: { columns: "full" },
         },
@@ -383,7 +383,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
       {
         type: "custom:mj-system-health-card",
         mode: "unavailable",
-        show_heading: true,
+        show_heading: false,
         ...liveHealthConfig,
         grid_options: { columns: "full" },
       },

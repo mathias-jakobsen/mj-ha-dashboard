@@ -23,6 +23,7 @@ import {
   pressFavoriteCurrentSong,
   resolveMediaPlayerIcon as resolvePlayerIcon,
 } from "./shared/music_playback.js";
+import { getNativeSliderCss, getReducedMotionCss } from "./shared/card_styles.js";
 import {
   bindAxisLockedSlider,
   escapeHtml,
@@ -1159,49 +1160,10 @@ class MjMediaPlayerCard extends HTMLElement {
           --mdc-icon-size: 18px;
           flex-shrink: 0;
         }
-        .mj-slider-track {
-          position: relative;
-          flex: 1;
-          width: 100%;
-          height: 36px;
-          border-radius: 10px;
-          display: flex;
-          align-items: center;
-          cursor: pointer;
-          touch-action: pan-y;
-          user-select: none;
-          -webkit-user-select: none;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .mj-slider-rail {
-          position: relative;
-          width: 100%;
-          height: 100%;
-          border-radius: inherit;
-          background: rgba(76, 175, 80, 0.2);
-          overflow: hidden;
-          pointer-events: none;
-        }
-        .mj-slider-fill {
-          position: relative;
-          height: 100%;
-          width: calc(18px + (100% - 18px) * var(--slider-ratio, 0));
-          background: var(--green-color, #4caf50);
-          border-radius: 0 8px 8px 0;
-        }
-        .mj-slider-thumb {
-          position: absolute;
-          top: 50%;
-          right: 7px;
-          width: 4px;
-          height: 50%;
-          max-height: 18px;
-          border-radius: 999px;
-          transform: translateY(-50%);
-          background: #ffffff;
-          pointer-events: none;
-          transition: height 110ms ease, transform 110ms ease;
-        }
+        ${getNativeSliderCss({
+          defaultHeight: "var(--feature-height, 42px)",
+          compactHeight: "36px",
+        })}
         .mj-slider-track.dragging .mj-slider-thumb {
           height: 60%;
           transform: translateY(-50%) scaleX(1.15);
@@ -1222,11 +1184,11 @@ class MjMediaPlayerCard extends HTMLElement {
         }
         .step-btn {
           appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
+          border: none;
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
           color: var(--primary-text-color);
-          height: 36px;
-          border-radius: 10px;
+          height: var(--feature-height, 42px);
+          border-radius: var(--control-button-border-radius, var(--ha-border-radius-md, 10px));
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -1241,6 +1203,7 @@ class MjMediaPlayerCard extends HTMLElement {
         .step-btn:active {
           transform: scale(0.95);
         }
+        ${getReducedMotionCss()}
       </style>
       <ha-card class="${snap.isActive ? "is-active" : ""}">
         ${cardBodyHtml}

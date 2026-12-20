@@ -32,8 +32,10 @@ import {
   hasEnergyView,
   resolveEntityAreaId,
   resolveFloorIcon,
+  sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
+import { isWeatherRadarCameraEntity } from "../helpers/weather.js";
 import { orCondition, stateCondition } from "../helpers/visibility.js";
 
 function getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet = null) {
@@ -201,20 +203,25 @@ export function generateLightsView(options, hass) {
     groupEntitiesByFloorAndArea(hass, houseLightEntities, options);
 
   const buildAreaLightsCards = (areaGroup) => {
+    const orderedAreaLights = sortLightEntitiesByPriority(
+      hass,
+      areaGroup.entities,
+      options?.lighting?.priority_labels
+    );
     const areaBadges =
-      areaGroup.entities.length > 1
+      orderedAreaLights.length > 1
         ? [
             {
               type: "button",
               text: t("rooms.turn_off_area_lights", language),
               icon: "mdi:lightbulb-off-outline",
               visibility: [
-                orCondition(areaGroup.entities.map((lightId) => stateCondition(lightId, "on"))),
+                orCondition(orderedAreaLights.map((lightId) => stateCondition(lightId, "on"))),
               ],
               tap_action: {
                 action: "perform-action",
                 perform_action: "light.turn_off",
-                target: { entity_id: areaGroup.entities },
+                target: { entity_id: orderedAreaLights },
               },
             },
           ]
@@ -224,7 +231,7 @@ export function generateLightsView(options, hass) {
         headingStyle: "subtitle",
         badges: areaBadges,
       }),
-      ...areaGroup.entities.map((lightId) =>
+      ...orderedAreaLights.map((lightId) =>
         buildEntityTileCard(hass, lightId, {
           useEntityNameOnly: true,
           featuresPosition: "bottom",
@@ -335,12 +342,11 @@ export function generateClimateView(options, hass) {
       if (entityId.startsWith("cover.")) {
         return buildCoverCard(hass, entityId, {
           useEntityNameOnly: isInsideArea,
-          gridOptions: { columns: 6 },
+          gridOptions: { columns: 12 },
         });
       }
       return buildEntityTileCard(hass, entityId, {
         useEntityNameOnly: isInsideArea,
-        inlineControl: false,
         featuresPosition: "bottom",
         gridOptions: { columns: 6 },
       });
@@ -621,7 +627,9 @@ export function generateSecurityView(options, hass) {
   const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
   const filterOptions = { excludedVehicleEntitySet: vehicleEntityIdSet };
 
-  const cameraEntities = getEntitiesByDomain(hass, "camera", options, filterOptions);
+  const cameraEntities = getEntitiesByDomain(hass, "camera", options, filterOptions).filter(
+    (cameraId) => !isWeatherRadarCameraEntity(hass, cameraId)
+  );
   const lockEntities = getEntitiesByDomain(hass, "lock", options, filterOptions);
   const alarmEntities = getEntitiesByDomain(hass, "alarm_control_panel", options, filterOptions);
   const doorWindowEntities = getHouseDoorWindowEntities(hass, options, vehicleEntityIdSet);
@@ -702,7 +710,6 @@ export function generateSecurityView(options, hass) {
 
   if (overviewItems.length > 0 || alarmEntities.length > 0) {
     const overviewCards = [
-      buildSectionHeading(t("security.overview", language), "mdi:shield-home-outline"),
       ...alarmEntities.map((alarmId) => ({
         type: "alarm-panel",
         entity: alarmId,
@@ -830,22 +837,15 @@ export function generateSecurityView(options, hass) {
     buildSecurityPerimeterPopup(hass, options, language, perimeterSafetyIds),
     buildSecurityActivityPopup(hass, options, language, allActivitySensorIds),
   ].filter(Boolean);
-  if (securityPopups.length > 0) {
-    sections.push({
-      type: "grid",
-      column_span: 2,
-      cards: securityPopups,
-    });
-  }
-
-  const navbarSection = buildNavbarSection(
-    options,
-    language,
-    getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
+  const securityOverlayFooter = buildOverlayFooterSection(
+    [
+      buildNavbarCard(options, language, getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet)),
+      ...securityPopups,
+    ],
     2
   );
-  if (navbarSection) {
-    sections.push(navbarSection);
+  if (securityOverlayFooter) {
+    sections.push(securityOverlayFooter);
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
@@ -1056,6 +1056,9 @@ export function generateWeatherView(options, hass) {
           home_weather_entity: options?.weather?.entity || null,
           locations: options?.weather?.locations || [],
           mode: "full",
+          show_radar: options?.weather?.show_radar !== false,
+          radar_entity: options?.weather?.radar_entity || null,
+          radar_url: options?.weather?.radar_url || null,
           outdoor_entities: options?.weather?.outdoor_entities || [],
           outdoor_area_ids: options?.weather?.outdoor_area_ids || [],
           excluded_entities: options?.exclusions?.entities || [],

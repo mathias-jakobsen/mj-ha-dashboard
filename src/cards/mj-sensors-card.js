@@ -1383,29 +1383,35 @@ class MjSensorsCard extends HTMLElement {
         .fallback-tile {
           appearance: none;
           width: 100%;
-          min-height: 58px;
+          min-height: 56px;
           padding: 10px 12px;
           box-sizing: border-box;
           display: flex;
           align-items: center;
           gap: 10px;
           border-radius: var(--ha-card-border-radius, 12px);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          box-shadow: var(--ha-card-box-shadow, none);
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
           text-align: left;
           cursor: pointer;
           font-family: inherit;
+          transition: transform 90ms ease, background-color 140ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .fallback-tile:active {
+          transform: scale(0.985);
         }
         .fallback-icon {
-          width: 34px;
-          height: 34px;
+          width: 36px;
+          height: 36px;
           border-radius: 50%;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          --mdc-icon-size: 18px;
+          --mdc-icon-size: 20px;
         }
         .fallback-info {
           display: flex;
@@ -1414,7 +1420,7 @@ class MjSensorsCard extends HTMLElement {
           gap: 2px;
         }
         .fallback-name {
-          font-size: 13px;
+          font-size: 14px;
           font-weight: 500;
           white-space: nowrap;
           overflow: hidden;
@@ -1430,8 +1436,9 @@ class MjSensorsCard extends HTMLElement {
           gap: 6px;
           padding: 11px 12px 6px;
           box-sizing: border-box;
-          border-radius: var(--ha-card-border-radius, 14px);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          box-shadow: var(--ha-card-box-shadow, none);
           background: var(--ha-card-background, var(--card-background-color));
           min-width: 0;
         }
@@ -1530,6 +1537,12 @@ class MjSensorsCard extends HTMLElement {
           color: var(--secondary-text-color);
           padding: 20px 8px;
           text-align: center;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          *, *::before, *::after {
+            animation-duration: 0.01ms !important;
+            transition-duration: 0.01ms !important;
+          }
         }
       </style>
       <div class="wrapper">

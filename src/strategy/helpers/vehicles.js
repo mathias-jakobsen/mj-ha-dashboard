@@ -75,8 +75,14 @@ function classifyVehicleEntities(hass, entityIds, entityOverrides = {}) {
     chargePower: null,
     chargeTimeRemaining: null,
     chargeState: null,
-    chargeLimitMin: null,
-    chargeLimitMax: null,
+    chargeLimitMin: entityOverrides.charge_limit_min || null,
+    chargeLimitMax: entityOverrides.charge_limit || null,
+    chargeStartButton: null,
+    chargeStopButton: null,
+    primaryChargeSwitch: null,
+    defrostSwitch: null,
+    trunkCover: null,
+    frunkCover: null,
     timeToArrival: null,
     distanceToArrival: null,
     batteryTemperature: null,
@@ -140,9 +146,19 @@ function classifyVehicleEntities(hass, entityIds, entityOverrides = {}) {
     }
 
     if (
-      domain === "binary_sensor" &&
       !slots.plug &&
-      (deviceClass === "plug" || searchText.includes("plug") || searchText.includes("charge_cable"))
+      ((domain === "binary_sensor" &&
+        (deviceClass === "plug" ||
+          searchText.includes("plug") ||
+          searchText.includes("charge_cable") ||
+          searchText.includes("cable_connected") ||
+          searchText.includes("charger_connected"))) ||
+        (domain === "sensor" &&
+          (searchText.includes("plug_state") ||
+            searchText.includes("plug_status") ||
+            searchText.includes("cable_status") ||
+            searchText.includes("connector_status") ||
+            searchText.includes("charger_connection"))))
     ) {
       slots.plug = entityId;
       continue;
@@ -152,7 +168,11 @@ function classifyVehicleEntities(hass, entityIds, entityOverrides = {}) {
       !slots.charging &&
       ((domain === "binary_sensor" &&
         (deviceClass === "battery_charging" || searchText.includes("charging"))) ||
-        (domain === "sensor" && lowerId.endsWith("_charging")))
+        (domain === "sensor" &&
+          (lowerId.endsWith("_charging") ||
+            lowerId.endsWith("_charging_state") ||
+            lowerId.endsWith("_charge_state") ||
+            lowerId.endsWith("_charging_status"))))
     ) {
       slots.charging = entityId;
       continue;
@@ -268,25 +288,37 @@ function classifyVehicleEntities(hass, entityIds, entityOverrides = {}) {
     if (domain === "number") {
       if (searchText.includes("charge") || searchText.includes("soc")) {
         slots.chargingNumbers.push(entityId);
-        if (
-          !slots.chargeLimitMin &&
-          (searchText.includes("minimum_charge") ||
-            searchText.includes("min_charge") ||
-            searchText.includes("minimum charge") ||
-            searchText.includes("charge_min"))
-        ) {
-          slots.chargeLimitMin = entityId;
-        } else if (
-          !slots.chargeLimitMax &&
-          (searchText.includes("target_charge") ||
-            searchText.includes("charge_limit") ||
-            searchText.includes("maximum_charge") ||
-            searchText.includes("max_charge") ||
-            searchText.includes("target charge") ||
-            searchText.includes("charge limit") ||
-            searchText.includes("charge_target"))
-        ) {
-          slots.chargeLimitMax = entityId;
+        const unit = String(stateObject?.attributes?.unit_of_measurement || "").trim().toLowerCase();
+        const isCurrentOrAmpLimit =
+          unit === "a" ||
+          unit === "amp" ||
+          unit === "amps" ||
+          /\b(current|amp|amps|amperage)\b/.test(searchText);
+        if (!isCurrentOrAmpLimit) {
+          if (
+            !slots.chargeLimitMin &&
+            (searchText.includes("minimum_charge") ||
+              searchText.includes("min_charge") ||
+              searchText.includes("minimum charge") ||
+              searchText.includes("charge_min") ||
+              searchText.includes("min_soc") ||
+              searchText.includes("minimum_soc"))
+          ) {
+            slots.chargeLimitMin = entityId;
+          } else if (
+            !slots.chargeLimitMax &&
+            (searchText.includes("target_charge") ||
+              searchText.includes("charge_limit") ||
+              searchText.includes("maximum_charge") ||
+              searchText.includes("max_charge") ||
+              searchText.includes("target charge") ||
+              searchText.includes("charge limit") ||
+              searchText.includes("charge_target") ||
+              searchText.includes("max_soc") ||
+              searchText.includes("target_soc"))
+          ) {
+            slots.chargeLimitMax = entityId;
+          }
         }
       } else {
         slots.otherControls.push(entityId);
@@ -297,6 +329,18 @@ function classifyVehicleEntities(hass, entityIds, entityOverrides = {}) {
     if (domain === "switch") {
       if (searchText.includes("charge")) {
         slots.chargingSwitches.push(entityId);
+        const isNonPrimaryChargeSwitch = /(schedule|port|reduced|slow|limit|flap|door|heater|mode)/i.test(
+          searchText
+        );
+        if (
+          !slots.primaryChargeSwitch &&
+          !isNonPrimaryChargeSwitch &&
+          /(?:_charge$|_charging$|start_charg|charging_switch|\bcharge\b|\bcharging\b)/i.test(
+            searchText
+          )
+        ) {
+          slots.primaryChargeSwitch = entityId;
+        }
       } else if (
         searchText.includes("defrost") ||
         searchText.includes("climate") ||
@@ -304,6 +348,9 @@ function classifyVehicleEntities(hass, entityIds, entityOverrides = {}) {
         searchText.includes("hvac")
       ) {
         slots.climateControls.push(entityId);
+        if (!slots.defrostSwitch && searchText.includes("defrost")) {
+          slots.defrostSwitch = entityId;
+        }
       } else if (searchText.includes("sentry") || searchText.includes("valet")) {
         slots.securityLocks.push(entityId);
       } else {
@@ -313,7 +360,17 @@ function classifyVehicleEntities(hass, entityIds, entityOverrides = {}) {
     }
 
     if (domain === "select") {
-      if (
+      const isChargeLimitSelect =
+        (searchText.includes("charge") || searchText.includes("soc")) &&
+        (searchText.includes("limit") || searchText.includes("target") || searchText.includes("soc"));
+      if (isChargeLimitSelect) {
+        slots.chargingNumbers.push(entityId);
+        if (!slots.chargeLimitMax && !/(min_charge|minimum_charge|min_soc)/i.test(searchText)) {
+          slots.chargeLimitMax = entityId;
+        } else if (!slots.chargeLimitMin && /(min_charge|minimum_charge|min_soc)/i.test(searchText)) {
+          slots.chargeLimitMin = entityId;
+        }
+      } else if (
         searchText.includes("seat") ||
         searchText.includes("steering") ||
         searchText.includes("cabin") ||
@@ -329,6 +386,11 @@ function classifyVehicleEntities(hass, entityIds, entityOverrides = {}) {
     if (domain === "button") {
       if (searchText.includes("charge")) {
         slots.chargingButtons.push(entityId);
+        if (!slots.chargeStopButton && /(stop|pause|cancel|abort)/i.test(searchText)) {
+          slots.chargeStopButton = entityId;
+        } else if (!slots.chargeStartButton && /(start|resume|begin|charge)/i.test(searchText)) {
+          slots.chargeStartButton = entityId;
+        }
       } else if (searchText.includes("air_conditioner") || searchText.includes("climate") || searchText.includes("hvac")) {
         slots.climateControls.push(entityId);
       } else {
@@ -348,6 +410,22 @@ function classifyVehicleEntities(hass, entityIds, entityOverrides = {}) {
       } else if (searchText.includes("charg")) {
         slots.chargingSensors.push(entityId);
       }
+    }
+  }
+
+  // Resolve best rear trunk vs frunk cover without relying on alphabetical sorting.
+  for (const coverId of slots.securityCovers) {
+    const lowerCover = coverId.toLowerCase();
+    if (!slots.frunkCover && (lowerCover.includes("frunk") || lowerCover.includes("front_trunk"))) {
+      slots.frunkCover = coverId;
+    } else if (
+      !slots.trunkCover &&
+      (lowerCover.includes("rear_trunk") ||
+        lowerCover.includes("trunk") ||
+        lowerCover.includes("boot") ||
+        lowerCover.includes("tailgate"))
+    ) {
+      slots.trunkCover = coverId;
     }
   }
 
@@ -468,14 +546,15 @@ export function discoverVehicles(hass, options) {
 
     vehicleEntityIdSet.add(entityId);
 
-    // Allow diagnostic vehicle entities (location, battery, telemetry) and config charge-limit numbers
-    // (e.g. Renault minimum_charge_level / target_charge_level) while strictly excluding hidden/disabled entities.
-    const isChargeConfigNumber =
-      entityId.startsWith("number.") && /(charge|limit|target|soc)/i.test(entityId);
+    // Allow diagnostic vehicle entities (location, battery, telemetry) and config charge-limit controls
+    // (e.g. Renault minimum_charge_level / target_charge_level, select charge limits) while strictly excluding hidden/disabled entities.
+    const isChargeConfigControl =
+      (entityId.startsWith("number.") || entityId.startsWith("select.")) &&
+      /(charge|limit|target|soc)/i.test(entityId);
     if (
       !isEntityHidden(hass, entityId, options, {
         allowDiagnostic: true,
-        allowConfig: isChargeConfigNumber,
+        allowConfig: isChargeConfigControl,
         ignoreAreaExclusions: true,
       })
     ) {
@@ -514,4 +593,149 @@ export function discoverVehicles(hass, options) {
     vehicleEntityIdSet,
     vehicleDeviceIdSet,
   };
+}
+
+const CHARGING_ACTIVE_STATES = new Set([
+  "on",
+  "charging",
+  "charge_in_progress",
+  "starting",
+  "fast_charging",
+  "slow_charging",
+]);
+
+const PLUGGED_IN_STATES = new Set([
+  "on",
+  "true",
+  "plugged",
+  "plugged_in",
+  "plugged_locked",
+  "plugged_unlocked",
+  "connected",
+  "connected_no_power",
+  "charging",
+  "charge_in_progress",
+  "waiting_for_a_planned_charge",
+  "waiting_for_current_charge",
+  "charge_ended",
+  "complete",
+  "stopped",
+  "nopower",
+  "no_power",
+]);
+
+const UNPLUGGED_STATES = new Set([
+  "off",
+  "false",
+  "unplugged",
+  "disconnected",
+  "not_connected",
+  "not_plugged",
+]);
+
+const NON_ZONE_TRACKER_STATES = new Set(["not_home", "away", "unknown", "unavailable", ""]);
+
+/**
+ * Evaluates unified tri-state plug and charging status across EV brands
+ * (Tesla, Renault, VAG, Kia/Hyundai, generic binary_sensor & enum sensor integrations).
+ *
+ * @returns {{ isCharging: boolean, isPluggedIn: boolean, plugStatus: "plugged" | "unplugged" | "unknown" }}
+ */
+export function resolveVehiclePlugAndChargeState(
+  hass,
+  { plugEntityId = null, chargingEntityId = null, isEntityAvailable = null } = {}
+) {
+  const canRead = (entityId) => {
+    if (!entityId || !hass?.states?.[entityId]) {
+      return false;
+    }
+    return typeof isEntityAvailable === "function" ? Boolean(isEntityAvailable(entityId)) : true;
+  };
+
+  const chargingState = canRead(chargingEntityId)
+    ? String(hass.states[chargingEntityId]?.state || "").trim().toLowerCase()
+    : "";
+  const plugState = canRead(plugEntityId)
+    ? String(hass.states[plugEntityId]?.state || "").trim().toLowerCase()
+    : "";
+
+  const isCharging = CHARGING_ACTIVE_STATES.has(chargingState);
+  if (isCharging) {
+    return { isCharging: true, isPluggedIn: true, plugStatus: "plugged" };
+  }
+
+  if (plugState && !["unknown", "unavailable"].includes(plugState)) {
+    if (PLUGGED_IN_STATES.has(plugState)) {
+      return { isCharging: false, isPluggedIn: true, plugStatus: "plugged" };
+    }
+    if (UNPLUGGED_STATES.has(plugState)) {
+      return { isCharging: false, isPluggedIn: false, plugStatus: "unplugged" };
+    }
+  }
+
+  if (chargingState && !["unknown", "unavailable"].includes(chargingState)) {
+    if (UNPLUGGED_STATES.has(chargingState) && !plugEntityId) {
+      return { isCharging: false, isPluggedIn: false, plugStatus: "unplugged" };
+    }
+    if (
+      !plugEntityId &&
+      [
+        "stopped",
+        "complete",
+        "nopower",
+        "no_power",
+        "charge_ended",
+        "waiting_for_a_planned_charge",
+        "waiting_for_current_charge",
+      ].includes(chargingState)
+    ) {
+      return { isCharging: false, isPluggedIn: true, plugStatus: "plugged" };
+    }
+  }
+
+  return { isCharging: false, isPluggedIn: false, plugStatus: "unknown" };
+}
+
+/**
+ * Evaluates whether a vehicle's active climate should be surfaced on Home overview:
+ * - When a device_tracker location entity exists, the vehicle must be inside a defined zone
+ *   (not "not_home" / "away" / "unknown" / "unavailable") for at least `minZoneMs` without
+ *   changing zone, preventing active climate while driving from surfacing on Home overview.
+ * - Immediately returns `isEligible: false` when the vehicle leaves or changes zone.
+ * - Returns `expiresAtMs` when inside a defined zone but still within the dwell cooldown,
+ *   so the caller can schedule a one-shot wake timer.
+ */
+export function evaluateVehicleClimateZoneEligibility(
+  hass,
+  locationEntityId,
+  minZoneMs = 10 * 60 * 1000,
+  nowMs = Date.now()
+) {
+  const requiredDwellMs = Math.max(0, Number(minZoneMs) || 0);
+  if (requiredDwellMs <= 0 || !locationEntityId) {
+    return { isEligible: true, expiresAtMs: 0 };
+  }
+
+  const locationStateObj = hass?.states?.[locationEntityId];
+  if (!locationStateObj) {
+    return { isEligible: true, expiresAtMs: 0 };
+  }
+
+  const normalizedZone = String(locationStateObj.state || "").trim().toLowerCase();
+  if (NON_ZONE_TRACKER_STATES.has(normalizedZone)) {
+    return { isEligible: false, expiresAtMs: 0 };
+  }
+
+  const rawChanged = locationStateObj.last_changed || locationStateObj.last_updated;
+  const lastChangedMs = rawChanged ? Date.parse(rawChanged) : NaN;
+  if (!Number.isFinite(lastChangedMs)) {
+    return { isEligible: true, expiresAtMs: 0 };
+  }
+
+  const dwellMs = nowMs - lastChangedMs;
+  if (dwellMs >= requiredDwellMs) {
+    return { isEligible: true, expiresAtMs: 0 };
+  }
+
+  return { isEligible: false, expiresAtMs: lastChangedMs + requiredDwellMs };
 }

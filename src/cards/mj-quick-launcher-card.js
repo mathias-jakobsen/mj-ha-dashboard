@@ -38,11 +38,18 @@ import {
 } from "../strategy/helpers/media_activity.js";
 import {
   createUnavailableFilterContext,
+  createVehicleUnavailableMatcher,
   evaluateUnavailableCooldown,
+  isVehicleEntityForUnavailable,
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
+import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
+import {
+  evaluateVehicleClimateZoneEligibility,
+  resolveVehiclePlugAndChargeState,
+} from "../strategy/helpers/vehicles.js";
 import {
   collectHomeRelevantWeatherAlerts,
   getAlertIcon,
@@ -54,7 +61,9 @@ import {
   dispatchNativeHassAction,
   escapeHtml,
   navigateToDashboardPath,
+  openMoreInfo as dispatchMoreInfo,
   resolveCardLanguage as resolveLanguage,
+  resolveEntityDisplayName,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -86,6 +95,7 @@ const TRANSLATIONS = {
     "live.blinds_all_closed": "All closed",
     "live.heating": "Heating",
     "live.heating_rooms_count": "{count} active",
+    "live.heating_active": "Heating",
     "live.cameras": "Cameras",
     "live.cameras_count": "{count} live",
     "live.camera_activity": "Activity detected",
@@ -135,10 +145,14 @@ const TRANSLATIONS = {
     "live.low_battery": "Low battery",
     "live.low_battery_single": "{level}% left",
     "live.low_battery_multi": "{count} low · {level}%",
+    "live.low_battery_summary": "{count} low battery",
     "live.updates": "Updates",
     "live.updates_ready": "{count} ready",
+    "live.update_ready_single": "Update ready",
+    "live.updates_summary": "{count} updates",
     "live.unavailable": "Unavailable",
     "live.unavailable_count": "{count} offline",
+    "live.offline_single": "Offline",
     "live.backup_issue": "Backup",
     "live.backup_error": "Check backup",
     "live.system_attention_count": "{count} need attention",
@@ -175,6 +189,7 @@ const TRANSLATIONS = {
     "live.blinds_all_closed": "Alle lukket",
     "live.heating": "Varme",
     "live.heating_rooms_count": "{count} aktive",
+    "live.heating_active": "Opvarmer",
     "live.cameras": "Kameraer",
     "live.cameras_count": "{count} live",
     "live.camera_activity": "Aktivitet registreret",
@@ -224,10 +239,14 @@ const TRANSLATIONS = {
     "live.low_battery": "Lavt batteri",
     "live.low_battery_single": "{level}% tilbage",
     "live.low_battery_multi": "{count} lave · {level}%",
+    "live.low_battery_summary": "{count} lavt batteri",
     "live.updates": "Opdateringer",
     "live.updates_ready": "{count} klar",
+    "live.update_ready_single": "Opdatering klar",
+    "live.updates_summary": "{count} opdateringer",
     "live.unavailable": "Utilgængelige",
     "live.unavailable_count": "{count} offline",
+    "live.offline_single": "Offline",
     "live.backup_issue": "Backup",
     "live.backup_error": "Tjek backup",
     "live.system_attention_count": "{count} kræver fokus",
@@ -419,13 +438,7 @@ function openMoreInfo(hostElement, entityId) {
     });
     return;
   }
-  hostElement.dispatchEvent(
-    new CustomEvent("hass-more-info", {
-      detail: { entityId },
-      bubbles: true,
-      composed: true,
-    })
-  );
+  dispatchMoreInfo(hostElement, entityId, { haptic: false });
 }
 
 function formatPriceValue(rawState, unit) {
@@ -470,6 +483,8 @@ class MjQuickLauncherCard extends HTMLElement {
     this._mediaPausedExpiryTargetAt = 0;
     this._unavailableExpiryTimerId = null;
     this._unavailableExpiryTargetAt = 0;
+    this._vehicleClimateExpiryTimerId = null;
+    this._vehicleClimateExpiryTargetAt = 0;
     this._attentionSourceId = createAttentionSourceId();
     this._onAppForeground = () => {
       if (!document.hidden && this.isConnected && this._hass) {
@@ -531,6 +546,11 @@ class MjQuickLauncherCard extends HTMLElement {
       this._unavailableExpiryTimerId = null;
     }
     this._unavailableExpiryTargetAt = 0;
+    if (this._vehicleClimateExpiryTimerId !== null) {
+      window.clearTimeout(this._vehicleClimateExpiryTimerId);
+      this._vehicleClimateExpiryTimerId = null;
+    }
+    this._vehicleClimateExpiryTargetAt = 0;
     this.style.height = "";
     this.style.transition = "";
     this.style.overflow = "";
@@ -560,6 +580,37 @@ class MjQuickLauncherCard extends HTMLElement {
     this._unavailableExpiryTimerId = window.setTimeout(() => {
       this._unavailableExpiryTimerId = null;
       this._unavailableExpiryTargetAt = 0;
+      if (!this.isConnected || !this._hass) {
+        return;
+      }
+      this._evaluateAndRender(false);
+    }, delayMs);
+  }
+
+  _syncVehicleClimateExpiryTimer(soonestExpiryMs) {
+    if (!soonestExpiryMs || soonestExpiryMs <= 0) {
+      if (this._vehicleClimateExpiryTimerId !== null) {
+        window.clearTimeout(this._vehicleClimateExpiryTimerId);
+        this._vehicleClimateExpiryTimerId = null;
+      }
+      this._vehicleClimateExpiryTargetAt = 0;
+      return;
+    }
+    if (
+      this._vehicleClimateExpiryTimerId !== null &&
+      this._vehicleClimateExpiryTargetAt === soonestExpiryMs
+    ) {
+      return;
+    }
+    if (this._vehicleClimateExpiryTimerId !== null) {
+      window.clearTimeout(this._vehicleClimateExpiryTimerId);
+      this._vehicleClimateExpiryTimerId = null;
+    }
+    this._vehicleClimateExpiryTargetAt = soonestExpiryMs;
+    const delayMs = Math.min(2147483000, Math.max(250, soonestExpiryMs - Date.now() + 250));
+    this._vehicleClimateExpiryTimerId = window.setTimeout(() => {
+      this._vehicleClimateExpiryTimerId = null;
+      this._vehicleClimateExpiryTargetAt = 0;
       if (!this.isConnected || !this._hass) {
         return;
       }
@@ -1237,6 +1288,36 @@ class MjQuickLauncherCard extends HTMLElement {
       if (heatingIds.length === 0) {
         return null;
       }
+      if (heatingIds.length === 1) {
+        const singleHeatingId = heatingIds[0];
+        const entityEntry = hass.entities?.[singleHeatingId];
+        const areaId = resolveEntityAreaWithParents(hass, entityEntry);
+        const areaName = areaId && hass.areas?.[areaId]?.name ? hass.areas[areaId].name : "";
+        const displayName = resolveEntityDisplayName(hass, singleHeatingId, areaName);
+        const targetTemp = hass.states[singleHeatingId]?.attributes?.temperature;
+        const unit = hass.config?.unit_system?.temperature || "°C";
+        const tempPart =
+          targetTemp !== undefined && targetTemp !== null && !Number.isNaN(Number(targetTemp))
+            ? `${Number(targetTemp).toFixed(Number.isInteger(Number(targetTemp)) ? 0 : 1)} ${unit}`
+            : "";
+        return {
+          name: areaName || displayName || rawItem.name || translate("live.heating", language),
+          subtitle: [translate("live.heating_active", language), tempPart]
+            .filter(Boolean)
+            .join(" · "),
+          icon: "mdi:fire",
+          color: "orange",
+          isActive: true,
+          tapAction: {
+            type: "navigate",
+            navigationPath: rawItem.navigation_path || "climate",
+          },
+          holdAction: {
+            type: "more-info",
+            entityId: singleHeatingId,
+          },
+        };
+      }
       return {
         name: rawItem.name || translate("live.heating", language),
         subtitle: translate("live.heating_rooms_count", language, { count: heatingIds.length }),
@@ -1271,11 +1352,26 @@ class MjQuickLauncherCard extends HTMLElement {
         rawItem.navigation_path !== undefined ? rawItem.navigation_path : "#cameras";
       const resolvedHoldPath =
         rawItem.hold_navigation_path !== undefined ? rawItem.hold_navigation_path : "security";
+      let cameraSubtitle = translate("live.cameras_count", language, { count: cameraIds.length });
+      if (hasDetection) {
+        if (activeDetectionIds.length === 1) {
+          const singleDetectId = activeDetectionIds[0];
+          const detectEntry = hass.entities?.[singleDetectId];
+          const detectAreaId = resolveEntityAreaWithParents(hass, detectEntry);
+          const detectAreaName =
+            detectAreaId && hass.areas?.[detectAreaId]?.name ? hass.areas[detectAreaId].name : "";
+          const detectLabel =
+            detectAreaName || resolveEntityDisplayName(hass, singleDetectId, "", { preferDeviceName: true });
+          cameraSubtitle = detectLabel
+            ? `${translate("live.camera_activity", language)} · ${detectLabel}`
+            : translate("live.camera_activity", language);
+        } else {
+          cameraSubtitle = translate("live.camera_activity", language);
+        }
+      }
       return {
         name: rawItem.name || translate("live.cameras", language),
-        subtitle: hasDetection
-          ? translate("live.camera_activity", language)
-          : translate("live.cameras_count", language, { count: cameraIds.length }),
+        subtitle: cameraSubtitle,
         icon: "mdi:cctv",
         color: hasDetection ? "red" : "indigo",
         isActive: hasDetection,
@@ -1299,6 +1395,8 @@ class MjQuickLauncherCard extends HTMLElement {
     if (kind === "vehicles_attention") {
       const vehicleSpecs = Array.isArray(rawItem.vehicles) ? rawItem.vehicles : [];
       const defaultLowBattery = Number(rawItem.low_battery_threshold ?? 35);
+      const minClimateZoneMinutes = Math.max(0, Number(rawItem.climate_min_zone_minutes ?? 10));
+      const minClimateZoneMs = minClimateZoneMinutes * 60 * 1000;
       const priceLevelValue = rawItem.price_level_entity
         ? String(hass.states[rawItem.price_level_entity]?.state || "").toLowerCase()
         : "";
@@ -1310,6 +1408,7 @@ class MjQuickLauncherCard extends HTMLElement {
       const nowMs = Date.now();
       const maxEtaHorizonMs = 6 * 60 * 60 * 1000;
       const attentionMatches = [];
+      let soonestClimateZoneExpiryMs = 0;
 
       for (const vehicleSpec of vehicleSpecs) {
         const chargingId = vehicleSpec.charging;
@@ -1323,20 +1422,33 @@ class MjQuickLauncherCard extends HTMLElement {
         const etaId = vehicleSpec.time_to_arrival;
         const distanceId = vehicleSpec.distance_to_arrival;
 
-        const isCharging =
-          chargingId &&
-          isEntityVisible(hass, chargingId, excludedSet) &&
-          (hass.states[chargingId]?.state === "on" ||
-            String(hass.states[chargingId]?.state || "").toLowerCase() === "charging");
-        const isPluggedIn =
-          isCharging ||
-          (plugId &&
-            isEntityVisible(hass, plugId, excludedSet) &&
-            hass.states[plugId]?.state === "on");
-        const isClimateOn =
+        const { isCharging, isPluggedIn } = resolveVehiclePlugAndChargeState(hass, {
+          plugEntityId: plugId,
+          chargingEntityId: chargingId,
+          isEntityAvailable: (entityId) => isEntityVisible(hass, entityId, excludedSet),
+        });
+        const isRawClimateOn =
           climateId &&
           isEntityVisible(hass, climateId, excludedSet) &&
           !["off", "unavailable", "unknown"].includes(hass.states[climateId]?.state);
+        let isClimateOn = false;
+        if (isRawClimateOn) {
+          const climateZoneEligibility = evaluateVehicleClimateZoneEligibility(
+            hass,
+            locationId && isEntityVisible(hass, locationId, excludedSet) ? locationId : null,
+            minClimateZoneMs,
+            nowMs
+          );
+          if (climateZoneEligibility.isEligible) {
+            isClimateOn = true;
+          } else if (
+            climateZoneEligibility.expiresAtMs > 0 &&
+            (soonestClimateZoneExpiryMs === 0 ||
+              climateZoneEligibility.expiresAtMs < soonestClimateZoneExpiryMs)
+          ) {
+            soonestClimateZoneExpiryMs = climateZoneEligibility.expiresAtMs;
+          }
+        }
         const isUnlocked =
           lockId &&
           isEntityVisible(hass, lockId, excludedSet) &&
@@ -1438,6 +1550,8 @@ class MjQuickLauncherCard extends HTMLElement {
           });
         }
       }
+
+      this._syncVehicleClimateExpiryTimer(soonestClimateZoneExpiryMs);
 
       if (attentionMatches.length === 0) {
         registerActiveAttention("vehicles_attention", "", this._attentionSourceId);
@@ -2020,6 +2134,7 @@ class MjQuickLauncherCard extends HTMLElement {
         }
         const entityEntry = hass.entities?.[entityId];
         const areaId = resolveEntityAreaWithParents(hass, entityEntry);
+        const areaName = areaId && hass.areas?.[areaId]?.name ? hass.areas[areaId].name : "";
         let statusKey = "live.appliance_running";
         if (stateValue === "cleaning") statusKey = "live.appliance_cleaning";
         else if (stateValue === "mowing") statusKey = "live.appliance_mowing";
@@ -2029,13 +2144,15 @@ class MjQuickLauncherCard extends HTMLElement {
         if (domain === "vacuum") defaultIcon = "mdi:robot-vacuum";
         else if (domain === "lawn_mower") defaultIcon = "mdi:robot-mower";
 
+        const statusLabel = translate(statusKey, language);
         activeEntries.push({
           entityId,
           domain,
           areaId,
-          name: stateObject.attributes?.friendly_name || entityId,
+          areaName,
+          name: resolveEntityDisplayName(hass, entityId, areaName, { preferDeviceName: true }),
           icon: stateObject.attributes?.icon || defaultIcon,
-          subtitle: translate(statusKey, language),
+          subtitle: areaName ? `${statusLabel} · ${areaName}` : statusLabel,
         });
       }
 
@@ -2086,14 +2203,15 @@ class MjQuickLauncherCard extends HTMLElement {
       const minUnavailableMs = resolveUnavailableMinMs(rawItem);
       const nowMs = Date.now();
       const unavailableContext = createUnavailableFilterContext(hass, rawItem);
+      const vehicleMatcher = createVehicleUnavailableMatcher(hass, rawItem);
       const excludedDevices = new Set(rawItem.excluded_devices || []);
       const excludedAreas = new Set(rawItem.excluded_areas || []);
       const excludedLabels = new Set(rawItem.excluded_labels || []);
 
-      let lowBatteryCount = 0;
+      const lowBatteryItems = [];
       let lowestBatteryPercent = 100;
-      let updatesCount = 0;
-      let unavailableCount = 0;
+      const updateItems = [];
+      const unavailableItems = [];
       let soonestUnavailableExpiryMs = 0;
       let hasBackupError = false;
 
@@ -2119,6 +2237,7 @@ class MjQuickLauncherCard extends HTMLElement {
         if (areaId && excludedAreas.has(areaId)) {
           continue;
         }
+        const areaName = areaId && hass.areas?.[areaId]?.name ? hass.areas[areaId].name : "";
         if (excludedLabels.size > 0) {
           const labels = [
             ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
@@ -2145,7 +2264,13 @@ class MjQuickLauncherCard extends HTMLElement {
         ) {
           const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
           if (cooldown.isEligible) {
-            unavailableCount += 1;
+            unavailableItems.push({
+              entityId,
+              displayName: resolveEntityDisplayName(hass, entityId, areaName, {
+                preferDeviceName: true,
+              }),
+              areaName,
+            });
           } else if (
             cooldown.expiresAtMs &&
             (soonestUnavailableExpiryMs === 0 || cooldown.expiresAtMs < soonestUnavailableExpiryMs)
@@ -2154,22 +2279,50 @@ class MjQuickLauncherCard extends HTMLElement {
           }
         }
         if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
-          updatesCount += 1;
+          updateItems.push({
+            entityId,
+            displayName: resolveEntityDisplayName(hass, entityId, areaName),
+            areaName,
+          });
         }
-        if (entityId.startsWith("sensor.") && deviceClass === "battery") {
+        const isVehicleBattery = isVehicleEntityForUnavailable(
+          entityId,
+          entityEntry,
+          deviceChain,
+          vehicleMatcher
+        );
+        if (!isVehicleBattery && entityId.startsWith("sensor.") && deviceClass === "battery") {
           const parsedLevel = Number(currentState);
           if (!Number.isNaN(parsedLevel) && parsedLevel <= lowThreshold) {
-            lowBatteryCount += 1;
-            if (parsedLevel < lowestBatteryPercent) {
-              lowestBatteryPercent = Math.round(parsedLevel);
+            const roundedLevel = Math.round(parsedLevel);
+            lowBatteryItems.push({
+              entityId,
+              level: roundedLevel,
+              displayName: resolveEntityDisplayName(hass, entityId, areaName, {
+                stripBatterySuffix: true,
+                preferDeviceName: true,
+              }),
+              areaName,
+            });
+            if (roundedLevel < lowestBatteryPercent) {
+              lowestBatteryPercent = roundedLevel;
             }
           }
         } else if (
+          !isVehicleBattery &&
           entityId.startsWith("binary_sensor.") &&
           deviceClass === "battery" &&
           currentState === "on"
         ) {
-          lowBatteryCount += 1;
+          lowBatteryItems.push({
+            entityId,
+            level: null,
+            displayName: resolveEntityDisplayName(hass, entityId, areaName, {
+              stripBatterySuffix: true,
+              preferDeviceName: true,
+            }),
+            areaName,
+          });
           lowestBatteryPercent = Math.min(lowestBatteryPercent, lowThreshold);
         }
         if (
@@ -2181,6 +2334,10 @@ class MjQuickLauncherCard extends HTMLElement {
           hasBackupError = true;
         }
       }
+
+      const lowBatteryCount = lowBatteryItems.length;
+      const updatesCount = updateItems.length;
+      const unavailableCount = unavailableItems.length;
 
       this._syncUnavailableExpiryTimer(soonestUnavailableExpiryMs);
 
@@ -2208,25 +2365,62 @@ class MjQuickLauncherCard extends HTMLElement {
 
       if (activeCategories === 1) {
         if (lowBatteryCount > 0) {
+          if (lowBatteryCount === 1) {
+            const singleBattery = lowBatteryItems[0];
+            const levelText =
+              singleBattery.level !== null
+                ? translate("live.low_battery_single", language, { level: singleBattery.level })
+                : translate("live.low_battery", language);
+            return {
+              name: singleBattery.displayName || translate("live.low_battery", language),
+              subtitle: singleBattery.areaName
+                ? `${levelText} · ${singleBattery.areaName}`
+                : `${translate("live.low_battery", language)} · ${levelText}`,
+              icon: "mdi:battery-alert",
+              color: "red",
+              isActive: true,
+              attentionKey: "system_attention",
+              attentionFingerprint: systemAttentionFingerprint,
+              tapAction: {
+                type: "navigate_batteries",
+                navigationPath: "system_batteries",
+                filter: "low",
+              },
+              holdAction: { type: "navigate", navigationPath: "system" },
+            };
+          }
           return {
             name: translate("live.low_battery", language),
-            subtitle:
-              lowBatteryCount === 1
-                ? translate("live.low_battery_single", language, { level: lowestBatteryPercent })
-                : translate("live.low_battery_multi", language, {
-                    count: lowBatteryCount,
-                    level: lowestBatteryPercent,
-                  }),
+            subtitle: translate("live.low_battery_multi", language, {
+              count: lowBatteryCount,
+              level: lowestBatteryPercent,
+            }),
             icon: "mdi:battery-alert",
             color: "red",
             isActive: true,
             attentionKey: "system_attention",
             attentionFingerprint: systemAttentionFingerprint,
-            tapAction: { type: "navigate", navigationPath: "system_batteries" },
+            tapAction: {
+              type: "navigate_batteries",
+              navigationPath: "system_batteries",
+              filter: "low",
+            },
             holdAction: { type: "navigate", navigationPath: "system" },
           };
         }
         if (updatesCount > 0) {
+          if (updatesCount === 1) {
+            const singleUpdate = updateItems[0];
+            return {
+              name: singleUpdate.displayName || translate("live.updates", language),
+              subtitle: translate("live.update_ready_single", language),
+              icon: "mdi:update",
+              color: "blue",
+              isActive: true,
+              tapAction: { type: "navigate", navigationPath: "system_updates" },
+              holdAction: { type: "navigate", navigationPath: "system" },
+            };
+          }
           return {
             name: translate("live.updates", language),
             subtitle: translate("live.updates_ready", language, { count: updatesCount }),
@@ -2238,6 +2432,23 @@ class MjQuickLauncherCard extends HTMLElement {
           };
         }
         if (unavailableCount > 0) {
+          if (unavailableCount === 1) {
+            const singleUnavailable = unavailableItems[0];
+            const offlineLabel = translate("live.offline_single", language);
+            return {
+              name: singleUnavailable.displayName || translate("live.unavailable", language),
+              subtitle: singleUnavailable.areaName
+                ? `${offlineLabel} · ${singleUnavailable.areaName}`
+                : offlineLabel,
+              icon: "mdi:cloud-off-outline",
+              color: "orange",
+              isActive: true,
+              attentionKey: "system_attention",
+              attentionFingerprint: systemAttentionFingerprint,
+              tapAction: { type: "navigate", navigationPath: "system_unavailable" },
+              holdAction: { type: "navigate", navigationPath: "system" },
+            };
+          }
           return {
             name: translate("live.unavailable", language),
             subtitle: translate("live.unavailable_count", language, { count: unavailableCount }),
@@ -2262,12 +2473,28 @@ class MjQuickLauncherCard extends HTMLElement {
         };
       }
 
+      const summaryParts = [];
+      if (lowBatteryCount > 0) {
+        summaryParts.push(translate("live.low_battery_summary", language, { count: lowBatteryCount }));
+      }
+      if (unavailableCount > 0) {
+        summaryParts.push(translate("live.unavailable_count", language, { count: unavailableCount }));
+      }
+      if (updatesCount > 0) {
+        summaryParts.push(translate("live.updates_summary", language, { count: updatesCount }));
+      }
+      if (hasBackupError) {
+        summaryParts.push(translate("live.backup_issue", language));
+      }
       const totalIssues =
         lowBatteryCount + updatesCount + unavailableCount + (hasBackupError ? 1 : 0);
 
       return {
         name: translate("live.system", language),
-        subtitle: translate("live.system_attention_count", language, { count: totalIssues }),
+        subtitle:
+          summaryParts.length > 0
+            ? summaryParts.slice(0, 2).join(" · ")
+            : translate("live.system_attention_count", language, { count: totalIssues }),
         icon: "mdi:alert-circle-outline",
         color: lowBatteryCount > 0 || hasBackupError ? "red" : "orange",
         isActive: true,
@@ -2297,10 +2524,8 @@ class MjQuickLauncherCard extends HTMLElement {
         const areaId =
           entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
         const areaName = areaId && hass.areas?.[areaId]?.name ? hass.areas[areaId].name : "";
-        const rawName =
-          hass.states[singleAlert]?.attributes?.friendly_name || translate("live.alert", language);
-        alertName = rawName;
-        if (areaName && !rawName.toLowerCase().includes(areaName.toLowerCase())) {
+        alertName = resolveEntityDisplayName(hass, singleAlert, areaName) || translate("live.alert", language);
+        if (areaName) {
           alertSubtitle = areaName;
         }
       }
@@ -2513,6 +2738,7 @@ class MjQuickLauncherCard extends HTMLElement {
       actionSpec.type || "",
       actionSpec.navigationPath || "",
       actionSpec.weatherEntityId || "",
+      actionSpec.filter || "",
       actionSpec.entityId || "",
       actionSpec.performAction || "",
       targetIds,
@@ -2550,6 +2776,14 @@ class MjQuickLauncherCard extends HTMLElement {
           targetMode: "any",
           ttlMs: 5000,
         });
+      }
+      navigateToTarget(actionSpec.navigationPath);
+      return;
+    }
+
+    if (actionSpec.type === "navigate_batteries") {
+      if (actionSpec.filter) {
+        setBatteriesFilterHandoff(actionSpec.filter, { ttlMs: 5000 });
       }
       navigateToTarget(actionSpec.navigationPath);
       return;
@@ -2922,11 +3156,12 @@ class MjQuickLauncherCard extends HTMLElement {
           display: flex;
           align-items: center;
           gap: 10px;
-          min-height: 60px;
+          min-height: 56px;
           padding: 10px 12px;
           box-sizing: border-box;
           border-radius: var(--ha-card-border-radius, 12px);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          box-shadow: var(--ha-card-box-shadow, none);
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
           text-align: left;

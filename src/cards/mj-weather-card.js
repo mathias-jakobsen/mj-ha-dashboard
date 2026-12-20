@@ -16,7 +16,7 @@ import {
   markAttentionSeen,
 } from "../strategy/helpers/attention_seen.js";
 import {
-  collectHomeRelevantWeatherAlerts,
+  buildWindyRadarEmbedUrl,
   consumeWeatherLocationHandoff,
   discoverWeatherLocations,
   expireWeatherLocationHandoffSoon,
@@ -26,9 +26,11 @@ import {
   resolveLocationContextLabel,
   setWeatherLocationHandoff,
 } from "../strategy/helpers/weather.js";
+import { getReducedMotionCss } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   escapeHtml,
+  openMoreInfo,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -70,6 +72,10 @@ const TRANSLATIONS = {
     "weather.alert_details": "Sensor details",
     "weather.alert_until": "Until {time}",
     "weather.tomorrow": "Tomorrow",
+    "weather.refresh": "Refresh weather",
+    "weather.radar": "Rain radar",
+    "weather.radar_open": "Open Windy",
+    "weather.radar_live": "Live",
     "scale.uv_low": "Low",
     "scale.uv_moderate": "Moderate",
     "scale.uv_high": "High",
@@ -173,6 +179,10 @@ const TRANSLATIONS = {
     "weather.alert_details": "Sensordetaljer",
     "weather.alert_until": "Indtil {time}",
     "weather.tomorrow": "I morgen",
+    "weather.refresh": "Opdater vejr",
+    "weather.radar": "Regnradar",
+    "weather.radar_open": "Åbn Windy",
+    "weather.radar_live": "Live",
     "scale.uv_low": "Lav",
     "scale.uv_moderate": "Moderat",
     "scale.uv_high": "Høj",
@@ -1458,12 +1468,13 @@ function discoverOutdoorSensors(hass, config) {
     ) {
       continue;
     }
-    // Exclude vehicle/car outside temperature sensors generically.
+    // Exclude vehicle/car outside temperature sensors generically using token boundaries.
     const platformLower = String(entityEntry?.platform || "").toLowerCase();
     const idLower = entityId.toLowerCase();
+    const idSlugTokens = new Set((idLower.split(".")[1] || "").split(/[^a-z0-9]+/).filter(Boolean));
     if (
       ["tesla", "tesla_fleet", "renault", "volvo", "bmw", "vw", "audi", "ford", "kia", "hyundai"].some(
-        (brand) => platformLower.includes(brand) || idLower.includes(brand)
+        (brand) => platformLower === brand || platformLower.startsWith(`${brand}_`) || idSlugTokens.has(brand)
       )
     ) {
       continue;
@@ -1520,7 +1531,21 @@ class MjWeatherCard extends HTMLElement {
     this._expandedAlertIds = new Set();
     this._lastSignature = "";
     this._throttleTimer = null;
+    this._liveTickTimer = null;
+    this._refreshSpinnerTimer = null;
+    this._refreshRefetchTimer = null;
+    this._isRefreshing = false;
+    this._refreshBaselineUpdated = "";
+    this._shellMode = null;
+    this._mountedRadarKey = "";
+    this._mountedRadarEntityPicture = "";
     this._overflowObservers = [];
+    this._onVisibilityChange = () => {
+      if (!document.hidden && this.isConnected && this._hass) {
+        this._ensureForecasts();
+        this._render(false);
+      }
+    };
   }
 
   static getConfigForm() {
@@ -1559,6 +1584,9 @@ class MjWeatherCard extends HTMLElement {
       home_weather_entity: null,
       locations: [],
       mode: "full",
+      show_radar: true,
+      radar_entity: null,
+      radar_url: null,
       outdoor_entities: [],
       outdoor_area_ids: [],
       excluded_entities: [],
@@ -1581,6 +1609,15 @@ class MjWeatherCard extends HTMLElement {
     this._expandedDayIndex = null;
     this._expandedAlertIds.clear();
     this._lastSignature = "";
+    document.addEventListener("visibilitychange", this._onVisibilityChange);
+    if (this._liveTickTimer === null) {
+      this._liveTickTimer = window.setInterval(() => {
+        if (this.isConnected && !document.hidden && this._hass) {
+          this._ensureForecasts();
+          this._render(false);
+        }
+      }, 60 * 1000);
+    }
     if (this._hass) {
       this._ensureForecasts();
       this._render(false);
@@ -1588,9 +1625,22 @@ class MjWeatherCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    document.removeEventListener("visibilitychange", this._onVisibilityChange);
     if (this._throttleTimer !== null) {
       window.clearTimeout(this._throttleTimer);
       this._throttleTimer = null;
+    }
+    if (this._liveTickTimer !== null) {
+      window.clearInterval(this._liveTickTimer);
+      this._liveTickTimer = null;
+    }
+    if (this._refreshSpinnerTimer !== null) {
+      window.clearTimeout(this._refreshSpinnerTimer);
+      this._refreshSpinnerTimer = null;
+    }
+    if (this._refreshRefetchTimer !== null) {
+      window.clearTimeout(this._refreshRefetchTimer);
+      this._refreshRefetchTimer = null;
     }
     if (this._config.mode === "compact") {
       expireWeatherLocationHandoffSoon("full", 1500);
@@ -1704,12 +1754,16 @@ class MjWeatherCard extends HTMLElement {
     return location.entityId;
   }
 
-  async _ensureForecasts() {
+  async _ensureForecasts({ force = false } = {}) {
     const { activeLocation } = this._resolveLocationsModel();
     const entityId = activeLocation?.entityId || null;
     const cacheKey = this._getForecastCacheKey(activeLocation);
     if (!entityId || !cacheKey || !this._hass) {
       return;
+    }
+
+    if (force) {
+      FORECAST_CACHE.delete(cacheKey);
     }
 
     const nowMs = Date.now();
@@ -1718,7 +1772,7 @@ class MjWeatherCard extends HTMLElement {
       cached && (cached.hourly.length > 0 || cached.daily.length > 0)
         ? FORECAST_TTL_MS
         : FORECAST_EMPTY_RETRY_TTL_MS;
-    if (cached && nowMs - cached.fetchedAt < cacheTtlMs) {
+    if (!force && cached && nowMs - cached.fetchedAt < cacheTtlMs) {
       if (
         cached.hourly !== this._hourlyForecast ||
         cached.daily !== this._dailyForecast ||
@@ -1732,12 +1786,19 @@ class MjWeatherCard extends HTMLElement {
       }
       return;
     }
-    if (this._loadingCacheKey === cacheKey) {
+    if (!force && this._loadingCacheKey === cacheKey) {
       return;
     }
 
     this._loadingCacheKey = cacheKey;
     this._forecastLoading = true;
+    const supportedFeatures = Number(
+      this._hass?.states?.[entityId]?.attributes?.supported_features || 0
+    );
+    const supportsDaily = supportedFeatures === 0 || (supportedFeatures & 1) !== 0;
+    const supportsHourly = supportedFeatures === 0 || (supportedFeatures & 2) !== 0;
+    const supportsTwiceDaily = (supportedFeatures & 4) !== 0;
+
     const fetchType = async (forecastType) => {
       try {
         const wsResult = await this._hass.callWS({
@@ -1756,7 +1817,14 @@ class MjWeatherCard extends HTMLElement {
       }
     };
 
-    const [hourly, daily] = await Promise.all([fetchType("hourly"), fetchType("daily")]);
+    const [hourly, daily] = await Promise.all([
+      supportsHourly ? fetchType("hourly") : Promise.resolve([]),
+      supportsDaily
+        ? fetchType("daily")
+        : supportsTwiceDaily
+          ? fetchType("twice_daily")
+          : Promise.resolve([]),
+    ]);
 
     // Legacy fallback if integration still stores forecast in attributes.
     const legacyForecast = Array.isArray(this._hass?.states?.[entityId]?.attributes?.forecast)
@@ -1797,17 +1865,51 @@ class MjWeatherCard extends HTMLElement {
   }
 
   _openMoreInfo(entityId) {
-    if (!entityId) {
+    openMoreInfo(this, entityId, { haptic: "selection" });
+  }
+
+  _triggerManualRefresh(activeLocation, stateObj) {
+    const buttonEntityId = activeLocation?.refreshButtonEntityId;
+    if (!buttonEntityId || !this._hass) {
       return;
     }
-    triggerHaptic("selection");
-    this.dispatchEvent(
-      new CustomEvent("hass-more-info", {
-        detail: { entityId },
-        bubbles: true,
-        composed: true,
-      })
-    );
+    triggerHaptic("light");
+    const cacheKey = this._getForecastCacheKey(activeLocation);
+    if (cacheKey) {
+      FORECAST_CACHE.delete(cacheKey);
+    }
+    this._isRefreshing = true;
+    this._refreshBaselineUpdated = String(stateObj?.last_updated || "");
+    this._lastSignature = "";
+    this._render(false);
+
+    Promise.resolve(
+      this._hass.callService("button", "press", { entity_id: buttonEntityId })
+    ).catch(() => {});
+
+    if (this._refreshRefetchTimer !== null) {
+      window.clearTimeout(this._refreshRefetchTimer);
+    }
+    this._refreshRefetchTimer = window.setTimeout(() => {
+      this._refreshRefetchTimer = null;
+      if (this.isConnected && this._hass) {
+        this._ensureForecasts({ force: true });
+      }
+    }, 1500);
+
+    if (this._refreshSpinnerTimer !== null) {
+      window.clearTimeout(this._refreshSpinnerTimer);
+    }
+    this._refreshSpinnerTimer = window.setTimeout(() => {
+      this._refreshSpinnerTimer = null;
+      if (this._isRefreshing) {
+        this._isRefreshing = false;
+        this._refreshBaselineUpdated = "";
+        if (this.isConnected && this._hass) {
+          this._render(false);
+        }
+      }
+    }, 2800);
   }
 
   _buildHourlySection(hours, tempUnit, precipUnit, windUnit, language, isCompact, displayTimeZone = null) {
@@ -1829,7 +1931,13 @@ class MjWeatherCard extends HTMLElement {
       `;
     }
 
-    const sliced = hours.slice(0, 24);
+    // Filter out elapsed hourly slots so staying on the page across an hour boundary stays accurate.
+    const cutoffMs = Date.now() - 45 * 60 * 1000;
+    const upcomingHours = hours.filter((slot) => {
+      const slotMs = slot?.datetime ? Date.parse(slot.datetime) : NaN;
+      return Number.isNaN(slotMs) || slotMs >= cutoffMs;
+    });
+    const sliced = (upcomingHours.length > 0 ? upcomingHours : hours).slice(0, 24);
     const temps = sliced.map((h) => Number(h.temperature)).filter((v) => !Number.isNaN(v));
     const minT = temps.length ? Math.min(...temps) : 0;
     const maxT = temps.length ? Math.max(...temps) : 10;
@@ -2075,7 +2183,9 @@ class MjWeatherCard extends HTMLElement {
               <span class="daily-high">${escapeHtml(formatTemp(highVal, tempUnit))}</span>
               <ha-icon class="daily-chevron" icon="mdi:chevron-down"></ha-icon>
             </button>
-            <div class="daily-details">${detailPills.join("")}</div>
+            <div class="daily-details-wrap">
+              <div class="daily-details">${detailPills.join("")}</div>
+            </div>
           </div>
         `;
       })
@@ -2363,6 +2473,7 @@ class MjWeatherCard extends HTMLElement {
                   </div>
                   <ha-icon class="alert-chevron" icon="mdi:chevron-down"></ha-icon>
                 </button>
+                <div class="alert-expanded-wrap">
                 <div class="alert-expanded-body">
                   ${
                     alertItem.description
@@ -2400,6 +2511,7 @@ class MjWeatherCard extends HTMLElement {
                     </button>
                   </div>
                 </div>
+                </div>
               </ha-card>
             `;
           })
@@ -2419,19 +2531,46 @@ class MjWeatherCard extends HTMLElement {
     const stateObj = weatherEntityId ? this._hass.states?.[weatherEntityId] : null;
 
     if (this.isConnected && !document.hidden) {
-      const homeAlertSummary = collectHomeRelevantWeatherAlerts(this._hass, this._config);
-      if (homeAlertSummary.warnings.length > 0) {
-        markAttentionSeen("weather_alerts", buildWeatherAlertFingerprint(homeAlertSummary));
+      const relevantWarnings = locations
+        .filter((loc) => loc.isHome || loc.isCurrentUserDynamic)
+        .flatMap((loc) => loc.activeAlerts || []);
+      if (relevantWarnings.length > 0) {
+        markAttentionSeen(
+          "weather_alerts",
+          buildWeatherAlertFingerprint({ warnings: relevantWarnings })
+        );
       }
     }
 
     if (!stateObj || !activeLocation) {
+      this._shellMode = null;
+      this._mountedRadarKey = "";
       this.shadowRoot.innerHTML = `
         <ha-card style="padding:20px;text-align:center;color:var(--secondary-text-color);">
           ${escapeHtml(translate("weather.empty", language))}
         </ha-card>
       `;
       return;
+    }
+
+    // If a manual refresh was triggered and the weather entity just updated, refetch forecasts immediately.
+    if (
+      this._isRefreshing &&
+      this._refreshBaselineUpdated &&
+      stateObj.last_updated &&
+      String(stateObj.last_updated) !== this._refreshBaselineUpdated
+    ) {
+      this._isRefreshing = false;
+      this._refreshBaselineUpdated = "";
+      if (this._refreshSpinnerTimer !== null) {
+        window.clearTimeout(this._refreshSpinnerTimer);
+        this._refreshSpinnerTimer = null;
+      }
+      if (this._refreshRefetchTimer !== null) {
+        window.clearTimeout(this._refreshRefetchTimer);
+        this._refreshRefetchTimer = null;
+      }
+      this._ensureForecasts({ force: true });
     }
 
     const isCompact = this._config.mode === "compact";
@@ -2469,12 +2608,34 @@ class MjWeatherCard extends HTMLElement {
       }
     }
 
+    const nowDate = new Date();
+    const localDayKey = `${nowDate.getFullYear()}-${nowDate.getMonth() + 1}-${nowDate.getDate()}`;
+    const moonAstro = computeMoonAstronomy(nowDate);
     const sunSig = sunInfo
-      ? `${sunInfo.isComputed ? "C" : "E"}:${sunInfo.polarState}:${sunInfo.isAboveHorizon ? 1 : 0}:${sunInfo.elevation != null ? Math.round(sunInfo.elevation * 2) : ""}:${sunInfo.minutesToTransition ?? ""}`
+      ? [
+          sunInfo.isComputed ? "C" : "E",
+          sunInfo.polarState,
+          sunInfo.isAboveHorizon ? 1 : 0,
+          sunInfo.elevation != null ? Math.round(sunInfo.elevation * 10) : "",
+          sunInfo.azimuth != null ? Math.round(sunInfo.azimuth) : "",
+          sunInfo.dayProgress != null ? Math.round(sunInfo.dayProgress * 200) : "",
+          sunInfo.minutesToTransition ?? "",
+          sunInfo.todayRise ? sunInfo.todayRise.getTime() : "",
+          sunInfo.todaySet ? sunInfo.todaySet.getTime() : "",
+        ].join(":")
       : "none";
+    const moonSig = `${moonStateVal}:${moonAstro.illuminationPercent.toFixed(1)}:${moonAstro.ageDays.toFixed(1)}:${localDayKey}`;
     const coordSig =
       activeLocation.latitude != null && activeLocation.longitude != null
         ? `${activeLocation.latitude.toFixed(3)},${activeLocation.longitude.toFixed(3)}`
+        : "";
+    const hourlyWindowKey = `${this._hourlyForecast.length}:${this._hourlyForecast[0]?.datetime || ""}:${Math.floor(nowDate.getTime() / (15 * 60 * 1000))}`;
+    const dailyWindowKey = `${this._dailyForecast.length}:${this._dailyForecast[0]?.datetime || ""}`;
+    const alertTimeBucket =
+      activeAlerts.length > 0 ? Math.floor(nowDate.getTime() / (5 * 60 * 1000)) : 0;
+    const radarEntityPic =
+      activeLocation.radarEntityId && this._hass.states?.[activeLocation.radarEntityId]
+        ? String(this._hass.states[activeLocation.radarEntityId]?.attributes?.entity_picture || "")
         : "";
 
     const signature = [
@@ -2494,12 +2655,18 @@ class MjWeatherCard extends HTMLElement {
       attrs.cloud_coverage,
       resolvedUvIndex,
       sunSig,
-      moonStateVal,
-      this._hourlyForecast.length,
-      this._dailyForecast.length,
+      moonSig,
+      hourlyWindowKey,
+      dailyWindowKey,
       this._forecastLoading ? 1 : 0,
+      this._isRefreshing ? 1 : 0,
+      activeLocation.refreshButtonEntityId || "",
+      activeLocation.radarEntityId || "",
+      radarEntityPic,
+      this._config.show_radar !== false ? 1 : 0,
       outdoorSensors.map((s) => `${s.entityId}:${s.value}`).join(","),
       activeAlerts.map((a) => `${a.id}:${a.level}:${a.headline}:${a.expires || ""}`).join(","),
+      alertTimeBucket,
     ].join("|");
 
     if (!force && signature === this._lastSignature) {
@@ -2595,6 +2762,20 @@ class MjWeatherCard extends HTMLElement {
       `
       : "";
 
+    const refreshBtnHtml = activeLocation.refreshButtonEntityId
+      ? `
+        <button
+          type="button"
+          class="hero-refresh-btn ${this._isRefreshing ? "is-refreshing" : ""}"
+          id="weather-refresh-btn"
+          title="${escapeHtml(translate("weather.refresh", language))}"
+          aria-label="${escapeHtml(translate("weather.refresh", language))}"
+        >
+          <ha-icon icon="mdi:refresh"></ha-icon>
+        </button>
+      `
+      : "";
+
     const heroCardHtml = `
       <ha-card
         class="hero-card clickable"
@@ -2613,6 +2794,7 @@ class MjWeatherCard extends HTMLElement {
             ${heroLocationHtml}
           </div>
           <div class="hero-right">
+            ${refreshBtnHtml}
             ${
               todayHigh && todayLow
                 ? `<div class="hero-hl">${escapeHtml(translate("weather.high_low", language, { high: todayHigh, low: todayLow }))}</div>`
@@ -2815,46 +2997,139 @@ class MjWeatherCard extends HTMLElement {
     const sunCardHtml = this._buildSunCard(sunInfo, language, isCompact, displayTimeZone);
     const moonCardHtml = this._buildMoonCard(this._hass, activeLocation, language, isCompact);
 
-    const layoutHtml = isCompact
-      ? `
-        <div class="weather-stack compact">
-          ${switcherHtml}
-          ${alertsHtml}
-          <div class="compact-top-grid">
-            ${heroCardHtml}
-            ${hourlyHtml}
+    const targetShellMode = isCompact ? "compact" : "full";
+    if (this._shellMode !== targetShellMode) {
+      this._shellMode = targetShellMode;
+      this._mountedRadarKey = "";
+      this._mountedRadarEntityPicture = "";
+      const shellStructureHtml = isCompact
+        ? `
+          <div class="weather-stack compact">
+            <div id="weather-switcher-slot"></div>
+            <div id="weather-alerts-slot"></div>
+            <div id="weather-compact-body-slot"></div>
           </div>
-          <div class="astro-pair ${sunCardHtml ? "" : "single"}">
-            ${sunCardHtml}
-            ${moonCardHtml}
-          </div>
-        </div>
-      `
-      : `
-        <div class="weather-full-root">
-          ${switcherHtml}
-          ${alertsHtml}
-          <div class="weather-columns">
-            <div class="weather-col">
-              ${heroCardHtml}
-              ${metricsCardHtml}
-              ${outdoorCardHtml}
-              ${sunCardHtml}
-              ${moonCardHtml}
-            </div>
-            <div class="weather-col">
-              ${hourlyHtml}
-              ${dailyHtml}
+        `
+        : `
+          <div class="weather-full-root">
+            <div id="weather-switcher-slot"></div>
+            <div id="weather-alerts-slot"></div>
+            <div class="weather-columns">
+              <div class="weather-col" id="weather-left-slot"></div>
+              <div class="weather-col">
+                <div class="weather-col" id="weather-right-top-slot"></div>
+                <div id="weather-radar-slot"></div>
+              </div>
             </div>
           </div>
-        </div>
-      `;
+        `;
 
-    this.shadowRoot.innerHTML = `
+      this.shadowRoot.innerHTML = `
       <style>
         :host {
           display: block;
-          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif));
+        }
+        @keyframes mjWeatherSpin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        .hero-refresh-btn {
+          appearance: none;
+          border: none;
+          width: 30px;
+          height: 30px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
+          color: var(--secondary-text-color);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          margin-bottom: 2px;
+          transition: background-color 140ms ease, color 140ms ease, transform 90ms ease;
+          --mdc-icon-size: 17px;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .hero-refresh-btn:hover {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          color: var(--primary-color, #03a9f4);
+        }
+        .hero-refresh-btn:active {
+          transform: scale(0.92);
+        }
+        .hero-refresh-btn.is-refreshing ha-icon {
+          animation: mjWeatherSpin 0.9s linear infinite;
+          color: var(--primary-color, #03a9f4);
+        }
+        .loc-chip:focus-visible,
+        .hour-pill:focus-visible,
+        .daily-row:focus-visible,
+        .hero-refresh-btn:focus-visible,
+        .radar-open-link:focus-visible,
+        ha-card.clickable:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
+        }
+        .radar-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .radar-header-left {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 13.5px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          --mdc-icon-size: 18px;
+        }
+        .radar-header-left ha-icon {
+          color: var(--primary-color, #03a9f4);
+        }
+        .radar-open-link {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          padding: 3px 9px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+          color: var(--secondary-text-color);
+          text-decoration: none;
+          font-size: 11.5px;
+          font-weight: 500;
+          --mdc-icon-size: 13px;
+          transition: background-color 140ms ease, color 140ms ease;
+        }
+        .radar-open-link:hover {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-color, #03a9f4);
+        }
+        .radar-frame-wrap {
+          position: relative;
+          width: 100%;
+          aspect-ratio: 16 / 10;
+          border-radius: 10px;
+          overflow: hidden;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+        }
+        .radar-iframe {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          border: 0;
+          display: block;
+        }
+        .radar-img {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
         }
         .weather-root {
           width: 100%;
@@ -3331,14 +3606,25 @@ class MjWeatherCard extends HTMLElement {
           transform: rotate(180deg);
           opacity: 0.9;
         }
+        .daily-details-wrap {
+          display: grid;
+          grid-template-rows: 0fr;
+          opacity: 0;
+          transition: grid-template-rows 190ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 160ms ease;
+        }
+        .daily-item.expanded .daily-details-wrap {
+          grid-template-rows: 1fr;
+          opacity: 1;
+        }
         .daily-details {
-          display: none;
+          overflow: hidden;
+          display: flex;
           flex-wrap: wrap;
           gap: 6px;
-          padding: 0 2px 10px;
+          padding: 0 2px;
         }
         .daily-item.expanded .daily-details {
-          display: flex;
+          padding: 0 2px 10px;
         }
         .daily-detail-chip {
           display: inline-flex;
@@ -3668,14 +3954,25 @@ class MjWeatherCard extends HTMLElement {
         ha-card.alert-banner.expanded .alert-chevron {
           transform: rotate(180deg);
         }
+        .alert-expanded-wrap {
+          display: grid;
+          grid-template-rows: 0fr;
+          opacity: 0;
+          transition: grid-template-rows 200ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 170ms ease;
+        }
+        ha-card.alert-banner.expanded .alert-expanded-wrap {
+          grid-template-rows: 1fr;
+          opacity: 1;
+        }
         .alert-expanded-body {
-          display: none;
-          padding: 0 14px 12px 62px;
+          overflow: hidden;
+          padding: 0 14px 0 62px;
+          display: flex;
           flex-direction: column;
           gap: 8px;
         }
         ha-card.alert-banner.expanded .alert-expanded-body {
-          display: flex;
+          padding: 0 14px 12px 62px;
         }
         .alert-paragraph {
           margin: 0;
@@ -3715,9 +4012,59 @@ class MjWeatherCard extends HTMLElement {
           cursor: pointer;
           --mdc-icon-size: 14px;
         }
+        ${getReducedMotionCss()}
       </style>
-      <div class="weather-root">${layoutHtml}</div>
+      <div class="weather-root">${shellStructureHtml}</div>
     `;
+    }
+
+    const switcherSlot = this.shadowRoot.getElementById("weather-switcher-slot");
+    if (switcherSlot) {
+      switcherSlot.style.display = switcherHtml ? "" : "none";
+      switcherSlot.innerHTML = switcherHtml;
+    }
+
+    const alertsSlot = this.shadowRoot.getElementById("weather-alerts-slot");
+    if (alertsSlot) {
+      alertsSlot.style.display = alertsHtml ? "" : "none";
+      alertsSlot.innerHTML = alertsHtml;
+    }
+
+    if (isCompact) {
+      const compactBodySlot = this.shadowRoot.getElementById("weather-compact-body-slot");
+      if (compactBodySlot) {
+        compactBodySlot.innerHTML = `
+          <div class="weather-stack compact">
+            <div class="compact-top-grid">
+              ${heroCardHtml}
+              ${hourlyHtml}
+            </div>
+            <div class="astro-pair ${sunCardHtml ? "" : "single"}">
+              ${sunCardHtml}
+              ${moonCardHtml}
+            </div>
+          </div>
+        `;
+      }
+    } else {
+      const leftSlot = this.shadowRoot.getElementById("weather-left-slot");
+      if (leftSlot) {
+        leftSlot.innerHTML = `${heroCardHtml}${metricsCardHtml}${outdoorCardHtml}${sunCardHtml}${moonCardHtml}`;
+      }
+      const rightTopSlot = this.shadowRoot.getElementById("weather-right-top-slot");
+      if (rightTopSlot) {
+        rightTopSlot.innerHTML = `${hourlyHtml}${dailyHtml}`;
+      }
+      this._syncRadarSlot(activeLocation, language);
+    }
+
+    const refreshBtn = this.shadowRoot.getElementById("weather-refresh-btn");
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
+        this._triggerManualRefresh(activeLocation, stateObj);
+      });
+    }
 
     const switcherScroll = this.shadowRoot.getElementById("location-switcher-scroll");
     if (switcherScroll) {
@@ -3833,7 +4180,7 @@ class MjWeatherCard extends HTMLElement {
 
     this.shadowRoot.querySelectorAll("[data-more-info]").forEach((el) => {
       const entityId = el.getAttribute("data-more-info");
-      if (!entityId) return;
+      if (!entityId || el.closest("#weather-radar-slot")) return;
       el.addEventListener("click", () => this._openMoreInfo(entityId));
       el.addEventListener("keydown", (keyEvent) => {
         if (keyEvent.key === "Enter" || keyEvent.key === " ") {
@@ -3842,6 +4189,149 @@ class MjWeatherCard extends HTMLElement {
         }
       });
     });
+  }
+
+  _syncRadarSlot(activeLocation, language) {
+    const radarSlot = this.shadowRoot?.getElementById("weather-radar-slot");
+    if (!radarSlot) {
+      return;
+    }
+
+    if (this._config.show_radar === false) {
+      if (this._mountedRadarKey !== "") {
+        radarSlot.innerHTML = "";
+        radarSlot.style.display = "none";
+        this._mountedRadarKey = "";
+        this._mountedRadarEntityPicture = "";
+      }
+      return;
+    }
+
+    // Priority 1: Native Home Assistant camera.* or image.* radar entity.
+    const radarEntityId = activeLocation?.radarEntityId || null;
+    const radarStateObj = radarEntityId ? this._hass?.states?.[radarEntityId] : null;
+    if (radarEntityId && radarStateObj) {
+      const rawPic = String(radarStateObj.attributes?.entity_picture || "");
+      const resolvedUrl =
+        rawPic && typeof this._hass?.hassUrl === "function"
+          ? this._hass.hassUrl(rawPic)
+          : rawPic;
+      const entityKey = `entity:${radarEntityId}:${language}`;
+      if (this._mountedRadarKey === entityKey) {
+        if (resolvedUrl && resolvedUrl !== this._mountedRadarEntityPicture) {
+          const imgEl = radarSlot.querySelector(".radar-img");
+          if (imgEl) {
+            imgEl.setAttribute("src", resolvedUrl);
+          }
+          this._mountedRadarEntityPicture = resolvedUrl;
+        }
+        return;
+      }
+
+      this._mountedRadarKey = entityKey;
+      this._mountedRadarEntityPicture = resolvedUrl;
+      radarSlot.style.display = "";
+      radarSlot.innerHTML = `
+        <ha-card class="section-card clickable radar-card" tabindex="0" role="button">
+          <div class="radar-header">
+            <div class="radar-header-left">
+              <ha-icon icon="mdi:radar"></ha-icon>
+              <span>${escapeHtml(translate("weather.radar", language))}</span>
+            </div>
+            <span class="radar-open-link">${escapeHtml(translate("weather.radar_live", language))}</span>
+          </div>
+          <div class="radar-frame-wrap">
+            ${
+              resolvedUrl
+                ? `<img class="radar-img" src="${escapeHtml(resolvedUrl)}" alt="${escapeHtml(translate("weather.radar", language))}" loading="lazy" decoding="async" />`
+                : ""
+            }
+          </div>
+        </ha-card>
+      `;
+      const radarCard = radarSlot.querySelector(".radar-card");
+      if (radarCard) {
+        radarCard.addEventListener("click", () => this._openMoreInfo(radarEntityId));
+        radarCard.addEventListener("keydown", (keyEvent) => {
+          if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+            keyEvent.preventDefault();
+            this._openMoreInfo(radarEntityId);
+          }
+        });
+      }
+      return;
+    }
+
+    // Priority 2: Explicit custom radar_url or coordinate-locked Windy radar embed.
+    const customRadarUrl =
+      typeof this._config.radar_url === "string" && this._config.radar_url.trim()
+        ? this._config.radar_url.trim()
+        : "";
+    const hasCoords =
+      activeLocation?.latitude != null &&
+      activeLocation?.longitude != null &&
+      Number.isFinite(Number(activeLocation.latitude)) &&
+      Number.isFinite(Number(activeLocation.longitude));
+    const iframeUrl = customRadarUrl
+      ? customRadarUrl
+      : hasCoords
+        ? buildWindyRadarEmbedUrl(activeLocation.latitude, activeLocation.longitude)
+        : "";
+
+    if (!iframeUrl) {
+      if (this._mountedRadarKey !== "") {
+        radarSlot.innerHTML = "";
+        radarSlot.style.display = "none";
+        this._mountedRadarKey = "";
+        this._mountedRadarEntityPicture = "";
+      }
+      return;
+    }
+
+    const iframeKey = customRadarUrl
+      ? `url:${customRadarUrl}:${language}`
+      : `windy:${Number(activeLocation.latitude).toFixed(2)},${Number(activeLocation.longitude).toFixed(2)}:${language}`;
+
+    // Never recreate the iframe if the location has not changed!
+    if (this._mountedRadarKey === iframeKey) {
+      return;
+    }
+
+    this._mountedRadarKey = iframeKey;
+    this._mountedRadarEntityPicture = "";
+    const externalUrl = customRadarUrl
+      ? customRadarUrl
+      : `https://www.windy.com/?radar,${Number(activeLocation.latitude).toFixed(3)},${Number(activeLocation.longitude).toFixed(3)},8`;
+
+    radarSlot.style.display = "";
+    radarSlot.innerHTML = `
+      <ha-card class="section-card radar-card">
+        <div class="radar-header">
+          <div class="radar-header-left">
+            <ha-icon icon="mdi:radar"></ha-icon>
+            <span>${escapeHtml(translate("weather.radar", language))}</span>
+          </div>
+          <a
+            class="radar-open-link"
+            href="${escapeHtml(externalUrl)}"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>${escapeHtml(translate("weather.radar_open", language))}</span>
+            <ha-icon icon="mdi:open-in-new"></ha-icon>
+          </a>
+        </div>
+        <div class="radar-frame-wrap">
+          <iframe
+            class="radar-iframe"
+            src="${escapeHtml(iframeUrl)}"
+            title="${escapeHtml(translate("weather.radar", language))}"
+            loading="lazy"
+            referrerpolicy="no-referrer"
+          ></iframe>
+        </div>
+      </ha-card>
+    `;
   }
 }
 

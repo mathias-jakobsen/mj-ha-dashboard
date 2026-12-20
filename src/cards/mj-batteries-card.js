@@ -14,15 +14,21 @@
 const FILTER_STORAGE_KEY = "mj_batteries_card_filter";
 const SORT_STORAGE_KEY = "mj_batteries_card_sort";
 
-import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
+import {
+  consumeBatteriesFilterHandoff,
+  readValidatedStorageString,
+  writeStorageString,
+} from "../strategy/helpers/storage.js";
+import { getReducedMotionCss } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   escapeHtml,
+  openMoreInfo,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
 } from "./shared/ui_helpers.js";
 
-const VALID_BATTERY_FILTERS = new Set(["all", "low", "medium", "good"]);
+const VALID_BATTERY_FILTERS = new Set(["all", "low", "medium", "healthy"]);
 const VALID_BATTERY_SORTS = new Set(["lowest", "area"]);
 
 const TRANSLATIONS = {
@@ -123,6 +129,7 @@ class MjBatteriesCard extends HTMLElement {
     this._hassThrottleTimer = null;
     this._activeFilter = readValidatedStorageString(FILTER_STORAGE_KEY, VALID_BATTERY_FILTERS, "all");
     this._sortMode = readValidatedStorageString(SORT_STORAGE_KEY, VALID_BATTERY_SORTS, "lowest");
+    this._applyPendingFilterHandoff();
     this._searchOpen = false;
     this._searchQuery = "";
     this._lastSignature = "";
@@ -130,7 +137,18 @@ class MjBatteriesCard extends HTMLElement {
     this._stripOverflowCleanup = null;
   }
 
+  _applyPendingFilterHandoff() {
+    const handoffFilter = consumeBatteriesFilterHandoff();
+    if (handoffFilter && VALID_BATTERY_FILTERS.has(handoffFilter)) {
+      this._activeFilter = handoffFilter;
+      this._lastSignature = "";
+      return true;
+    }
+    return false;
+  }
+
   connectedCallback() {
+    this._applyPendingFilterHandoff();
     if (this._shellMounted && !this._stripOverflowCleanup) {
       const stripEl = this.shadowRoot?.getElementById("batt-filter-strip");
       if (stripEl) {
@@ -192,6 +210,7 @@ class MjBatteriesCard extends HTMLElement {
       excluded_labels: [],
       ...(config || {}),
     };
+    this._applyPendingFilterHandoff();
     this._lastSignature = "";
     if (this._hass) {
       this._render();
@@ -647,8 +666,9 @@ class MjBatteriesCard extends HTMLElement {
           flex-direction: column;
           gap: 10px;
           padding: 12px;
-          border-radius: var(--ha-card-border-radius, 14px);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          box-shadow: var(--ha-card-box-shadow, none);
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
           text-align: left;
@@ -676,26 +696,26 @@ class MjBatteriesCard extends HTMLElement {
           min-width: 0;
         }
         .batt-icon {
-          width: 34px;
-          height: 34px;
+          width: 36px;
+          height: 36px;
           border-radius: 50%;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          --mdc-icon-size: 19px;
+          --mdc-icon-size: 20px;
         }
         .bucket-low .batt-icon {
-          background: rgba(244, 67, 54, 0.16);
-          color: var(--error-color, #ef5350);
+          background: rgba(var(--rgb-red-color, 244, 67, 54), 0.16);
+          color: var(--red-color, var(--error-color, #ef5350));
         }
         .bucket-medium .batt-icon {
-          background: rgba(255, 152, 0, 0.16);
-          color: var(--warning-color, #ff9800);
+          background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.16);
+          color: var(--orange-color, var(--warning-color, #ff9800));
         }
         .bucket-healthy .batt-icon {
-          background: rgba(76, 175, 80, 0.15);
-          color: #4caf50;
+          background: rgba(var(--rgb-green-color, 76, 175, 80), 0.16);
+          color: var(--green-color, var(--success-color, #4caf50));
         }
         .batt-meta {
           flex: 1;
@@ -705,15 +725,15 @@ class MjBatteriesCard extends HTMLElement {
           gap: 2px;
         }
         .batt-name {
-          font-size: 13px;
-          font-weight: 600;
+          font-size: 14px;
+          font-weight: 500;
           color: var(--primary-text-color);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
         }
         .batt-area {
-          font-size: 11.5px;
+          font-size: 12px;
           color: var(--secondary-text-color);
           white-space: nowrap;
           overflow: hidden;
@@ -726,13 +746,13 @@ class MjBatteriesCard extends HTMLElement {
           flex-shrink: 0;
         }
         .bucket-low .batt-pct {
-          color: var(--error-color, #ef5350);
+          color: var(--red-color, var(--error-color, #ef5350));
         }
         .bucket-medium .batt-pct {
-          color: var(--warning-color, #ff9800);
+          color: var(--orange-color, var(--warning-color, #ff9800));
         }
         .bucket-healthy .batt-pct {
-          color: #4caf50;
+          color: var(--green-color, var(--success-color, #4caf50));
         }
         .batt-bar {
           width: 100%;
@@ -753,7 +773,7 @@ class MjBatteriesCard extends HTMLElement {
           background: var(--warning-color, #ff9800);
         }
         .bucket-healthy .batt-bar-fill {
-          background: #4caf50;
+          background: var(--green-color, var(--success-color, #4caf50));
         }
         .empty-state {
           font-size: 14px;
@@ -761,6 +781,7 @@ class MjBatteriesCard extends HTMLElement {
           padding: 24px 8px;
           text-align: center;
         }
+        ${getReducedMotionCss()}
       </style>
       <div class="wrapper">
         <div class="toolbar" id="batt-toolbar">

@@ -28,8 +28,75 @@ export const THEME_CSS_VARS = [
   "--app-header-background-color",
   "--rgb-primary-text-color",
   "--rgb-primary-color",
+  "--ha-font-family-body",
   "--paper-font-body1_-_font-family",
 ];
+
+/**
+ * Shared native Home Assistant semantic color tokens (Light + Dark mode safe).
+ */
+export const SEMANTIC_COLOR_TOKENS = {
+  primary: {
+    fg: "var(--primary-color, #03a9f4)",
+    bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.16)",
+    onFg: "#ffffff",
+  },
+  amber: {
+    fg: "var(--amber-color, var(--warning-color, #ff9800))",
+    bg: "rgba(var(--rgb-amber-color, 255, 152, 0), 0.18)",
+    onFg: "#111111",
+  },
+  yellow: {
+    fg: "var(--yellow-color, #fbc02d)",
+    bg: "rgba(var(--rgb-yellow-color, 251, 192, 45), 0.22)",
+    onFg: "#111111",
+  },
+  orange: {
+    fg: "var(--orange-color, var(--warning-color, #ff9800))",
+    bg: "rgba(var(--rgb-orange-color, 255, 152, 0), 0.18)",
+    onFg: "#ffffff",
+  },
+  red: {
+    fg: "var(--red-color, var(--error-color, #f44336))",
+    bg: "rgba(var(--rgb-red-color, 244, 67, 54), 0.18)",
+    onFg: "#ffffff",
+  },
+  green: {
+    fg: "var(--green-color, var(--success-color, #4caf50))",
+    bg: "rgba(var(--rgb-green-color, 76, 175, 80), 0.18)",
+    onFg: "#ffffff",
+  },
+  blue: {
+    fg: "var(--blue-color, var(--info-color, #2196f3))",
+    bg: "rgba(var(--rgb-blue-color, 33, 150, 243), 0.18)",
+    onFg: "#ffffff",
+  },
+  indigo: {
+    fg: "var(--indigo-color, #3f51b5)",
+    bg: "rgba(var(--rgb-indigo-color, 63, 81, 181), 0.18)",
+    onFg: "#ffffff",
+  },
+  teal: {
+    fg: "var(--teal-color, #009688)",
+    bg: "rgba(var(--rgb-teal-color, 0, 150, 136), 0.18)",
+    onFg: "#ffffff",
+  },
+  purple: {
+    fg: "var(--purple-color, #9c27b0)",
+    bg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.18)",
+    onFg: "#ffffff",
+  },
+  pink: {
+    fg: "var(--pink-color, #e91e63)",
+    bg: "rgba(var(--rgb-pink-color, 233, 30, 99), 0.18)",
+    onFg: "#ffffff",
+  },
+  neutral: {
+    fg: "var(--secondary-text-color)",
+    bg: "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1)",
+    onFg: "#ffffff",
+  },
+};
 
 export function resolveCardLanguage(config, hass) {
   const documentLanguage =
@@ -58,6 +125,153 @@ export function triggerHaptic(hapticType = "selection") {
   } catch {
     // Ignore when haptic bridge is unavailable.
   }
+}
+
+/**
+ * Opens Home Assistant's native more-info dialog for the given entity ID.
+ */
+export function openMoreInfo(hostElement, entityId, { haptic = "selection" } = {}) {
+  if (!hostElement || !entityId) {
+    return false;
+  }
+  if (haptic) {
+    triggerHaptic(haptic);
+  }
+  return hostElement.dispatchEvent(
+    new CustomEvent("hass-more-info", {
+      detail: { entityId },
+      bubbles: true,
+      composed: true,
+    })
+  );
+}
+
+/**
+ * Strips a leading Area name prefix (e.g. "Kitchen Motion" -> "Motion") cleanly.
+ */
+export function stripAreaPrefix(rawName, areaName) {
+  const trimmedName = String(rawName || "").trim();
+  if (!trimmedName || !areaName) {
+    return trimmedName;
+  }
+  const trimmedArea = String(areaName).trim();
+  if (!trimmedArea) {
+    return trimmedName;
+  }
+  const lowerName = trimmedName.toLowerCase();
+  const lowerArea = trimmedArea.toLowerCase();
+  if (lowerName.startsWith(lowerArea) && trimmedName.length > trimmedArea.length) {
+    const remainder = trimmedName
+      .slice(trimmedArea.length)
+      .replace(/^[\s\-–—·:]+/, "")
+      .trim();
+    if (remainder) {
+      return remainder.charAt(0).toUpperCase() + remainder.slice(1);
+    }
+  }
+  return trimmedName;
+}
+
+/**
+ * Resolves the human-friendly root device name via parent_device_id chains,
+ * stripping redundant Area name prefixes when provided.
+ */
+export function resolveDeviceDisplayName(hass, deviceId, areaName = "", fallbackName = "") {
+  const deviceChain = getDeviceHierarchy(hass, deviceId);
+  const rootDevice = deviceChain.length > 0 ? deviceChain[deviceChain.length - 1] : null;
+  const directDevice = deviceChain.length > 0 ? deviceChain[0] : null;
+  const candidateName =
+    directDevice?.name_by_user ||
+    directDevice?.name ||
+    rootDevice?.name_by_user ||
+    rootDevice?.name ||
+    fallbackName ||
+    "";
+  return stripAreaPrefix(candidateName, areaName) || String(candidateName || fallbackName || "").trim();
+}
+
+/**
+ * Resolves a clean, non-redundant display name for an entity (preferring its device name
+ * when the entity name is generic or a battery sensor, and stripping redundant area prefixes).
+ */
+export function resolveEntityDisplayName(
+  hass,
+  entityId,
+  areaName = "",
+  { stripBatterySuffix = false, preferDeviceName = false } = {}
+) {
+  const entityEntry = hass?.entities?.[entityId];
+  const stateObj = hass?.states?.[entityId];
+  const friendlyName = String(stateObj?.attributes?.friendly_name || "").trim();
+  const deviceName = entityEntry?.device_id
+    ? resolveDeviceDisplayName(hass, entityEntry.device_id, areaName)
+    : "";
+
+  let rawLabel = "";
+  if (preferDeviceName && deviceName) {
+    rawLabel = deviceName;
+  } else {
+    rawLabel = stripAreaPrefix(friendlyName || deviceName || entityId, areaName);
+    const genericLabels = new Set([
+      "battery",
+      "battery level",
+      "batteri",
+      "batteriniveau",
+      "door",
+      "window",
+      "contact",
+      "motion",
+      "occupancy",
+      "moisture",
+      "leak",
+      "water",
+      "smoke",
+      "tamper",
+      "problem",
+      "sensor",
+      "update",
+      "firmware",
+      "dør",
+      "vindue",
+      "kontakt",
+      "bevægelse",
+      "fugt",
+      "vand",
+      "røg",
+      "opdatering",
+    ]);
+    if (deviceName && genericLabels.has(rawLabel.toLowerCase())) {
+      rawLabel = deviceName;
+    }
+  }
+
+  if (stripBatterySuffix && rawLabel) {
+    const cleaned = rawLabel
+      .replace(/[\s\-–—·:]+(battery(\s+level)?|batteri(niveau)?)$/i, "")
+      .trim();
+    if (cleaned) {
+      rawLabel = cleaned;
+    }
+  }
+
+  return rawLabel || friendlyName || entityId;
+}
+
+/**
+ * Formats a minute duration cleanly in EN or DA (e.g. "1h 25m" / "1t 25m").
+ */
+export function formatDurationMinutes(totalMinutes, language = "en") {
+  const rounded = Math.max(0, Math.round(Number(totalMinutes) || 0));
+  const hours = Math.floor(rounded / 60);
+  const minutes = rounded % 60;
+  const hourSuffix = language === "da" ? "t" : "h";
+  if (hours > 0 && minutes > 0) {
+    return `${hours}${hourSuffix} ${minutes}m`;
+  }
+  if (hours > 0) {
+    return `${hours}${hourSuffix}`;
+  }
+  return `${minutes}m`;
 }
 
 /**
@@ -132,11 +346,14 @@ export function resolveDashboardRouteUrl(navigationPath) {
  */
 export function navigateToDashboardPath(
   navigationPath,
-  { replace = null, saveScroll = true } = {}
+  { replace = null, saveScroll = true, haptic = false } = {}
 ) {
   const targetUrl = resolveDashboardRouteUrl(navigationPath);
   if (!targetUrl) {
     return false;
+  }
+  if (haptic) {
+    triggerHaptic(typeof haptic === "string" ? haptic : "selection");
   }
   if (saveScroll && typeof window.__mjHomeSaveScroll === "function") {
     window.__mjHomeSaveScroll();
@@ -299,7 +516,7 @@ export function openTopLayerDropdownMenu({
     <style>
       :host {
         all: initial;
-        font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+        font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif));
       }
       .menu-backdrop {
         position: fixed;
@@ -341,6 +558,11 @@ export function openTopLayerDropdownMenu({
         to {
           opacity: 1;
           transform: scale(1) translateY(0);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .dropdown-menu {
+          animation: none;
         }
       }
       .dropdown-option {

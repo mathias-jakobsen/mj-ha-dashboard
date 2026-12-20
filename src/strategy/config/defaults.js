@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.1.1-beta01";
+export const STRATEGY_VERSION = "1.2.0-beta01";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -27,6 +27,7 @@ export const DEFAULT_OPTIONS = {
     preheat_morning_start: "05:30",
     preheat_morning_end: "09:30",
     preheat_calendar_window_minutes: 90,
+    vehicle_climate_min_zone_minutes: 10,
     ev_low_battery_threshold: 35,
     air_quality_pm25_threshold: 25,
     air_quality_co2_threshold: 1000,
@@ -43,6 +44,9 @@ export const DEFAULT_OPTIONS = {
     outdoor_entities: [],
     outdoor_area_ids: [],
     home_alert_min_level: "yellow",
+    show_radar: true,
+    radar_entity: null,
+    radar_url: null,
   },
   energy: {
     price_entity: null,

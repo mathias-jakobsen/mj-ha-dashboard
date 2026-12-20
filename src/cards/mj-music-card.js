@@ -28,6 +28,7 @@ import {
   recordLastPlayedMusic,
   smartPlayOrPauseSpeaker,
 } from "./shared/music_playback.js";
+import { getNativeSliderCss, getReducedMotionCss } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   bindAxisLockedSlider,
@@ -655,7 +656,7 @@ class MjMusicCard extends HTMLElement {
         return;
       }
       const stripEl = this.shadowRoot.querySelector("#rooms-slot .rooms-strip");
-      const activeChip = stripEl?.querySelector(".room-chip.active");
+      const activeChip = stripEl?.querySelector(".room-chip.selected");
       if (activeChip && stripEl) {
         const targetLeft =
           activeChip.offsetLeft - Math.max(0, (stripEl.clientWidth - activeChip.offsetWidth) / 2);
@@ -779,6 +780,43 @@ class MjMusicCard extends HTMLElement {
     this._pendingTransport = null;
   }
 
+  _syncPendingPlaybackIndicators() {
+    const slot = this.shadowRoot?.getElementById("panel-slot");
+    if (!slot) {
+      return;
+    }
+    const pendingUri = this._pendingPlayback?.uri || "";
+
+    // Update grid tiles in-place (zero innerHTML wipe -> zero artwork flicker!).
+    slot.querySelectorAll(".lib-tile[data-item-uri]").forEach((tileEl) => {
+      const isLoading = Boolean(pendingUri && tileEl.getAttribute("data-item-uri") === pendingUri);
+      tileEl.classList.toggle("is-loading", isLoading);
+      const artBox = tileEl.querySelector(".lib-art-box");
+      if (!artBox) return;
+      const existingOverlay = artBox.querySelector(".lib-loading-overlay");
+      if (isLoading && !existingOverlay) {
+        const overlay = document.createElement("div");
+        overlay.className = "lib-loading-overlay";
+        overlay.innerHTML = `<span class="mj-spin-green" style="width:26px;height:26px;border-width:3px;"></span>`;
+        artBox.appendChild(overlay);
+      } else if (!isLoading && existingOverlay) {
+        existingOverlay.remove();
+      }
+    });
+
+    // Update list/search rows in-place.
+    slot.querySelectorAll(".result-row[data-item-uri]").forEach((rowEl) => {
+      const isLoading = Boolean(pendingUri && rowEl.getAttribute("data-item-uri") === pendingUri);
+      rowEl.classList.toggle("is-loading", isLoading);
+      const playBtn = rowEl.querySelector(".mini-action-btn.play");
+      if (playBtn) {
+        playBtn.innerHTML = isLoading
+          ? `<span class="mj-spin-green"></span>`
+          : `<ha-icon icon="mdi:play"></ha-icon>`;
+      }
+    });
+  }
+
   _clearPendingPlayback() {
     if (this._pendingClearTimer !== null) {
       window.clearTimeout(this._pendingClearTimer);
@@ -786,11 +824,7 @@ class MjMusicCard extends HTMLElement {
     }
     if (this._pendingPlayback) {
       this._pendingPlayback = null;
-      if (this._activeTab === "search") {
-        this._renderSearchResultsOnly();
-      } else if (this._activeTab === "library") {
-        this._renderActivePanel();
-      }
+      this._syncPendingPlaybackIndicators();
     }
   }
 
@@ -1080,11 +1114,7 @@ class MjMusicCard extends HTMLElement {
         this._renderAll(true);
       }, 10000);
       this._renderHero(activeSpeaker, speakers, language, true);
-      if (this._activeTab === "search") {
-        this._renderSearchResultsOnly();
-      } else if (this._activeTab === "library") {
-        this._renderActivePanel();
-      }
+      this._syncPendingPlaybackIndicators();
     }
 
     const serviceData = {
@@ -1663,15 +1693,16 @@ class MjMusicCard extends HTMLElement {
       <style>
         :host {
           display: block;
-          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif));
         }
         ha-card.music-shell {
           container-type: inline-size;
           container-name: musiccard;
           overflow: hidden;
-          border-radius: var(--ha-card-border-radius, 18px);
+          border-radius: var(--ha-card-border-radius, 12px);
           background: var(--ha-card-background, var(--card-background-color));
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          box-shadow: var(--ha-card-box-shadow, none);
           padding: 14px;
           display: flex;
           flex-direction: column;
@@ -2051,68 +2082,26 @@ class MjMusicCard extends HTMLElement {
           min-width: 34px;
           text-align: right;
         }
-        .mj-slider-track {
-          position: relative;
-          flex: 1;
-          width: 100%;
-          height: 40px;
-          border-radius: 10px;
-          display: flex;
-          align-items: center;
-          cursor: pointer;
-          touch-action: pan-y;
-          user-select: none;
-          -webkit-user-select: none;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .mj-slider-track.disabled {
-          opacity: 0.55;
-          cursor: default;
-        }
-        .mj-slider-rail {
-          position: relative;
-          width: 100%;
-          height: 100%;
-          border-radius: inherit;
-          background: rgba(76, 175, 80, 0.2);
-          overflow: hidden;
-          pointer-events: none;
-        }
-        .mj-slider-fill {
-          position: relative;
-          height: 100%;
-          width: calc(18px + (100% - 18px) * var(--slider-ratio, 0));
-          background: var(--green-color, #4caf50);
-          border-radius: 0 8px 8px 0;
-        }
-        .mj-slider-thumb {
-          position: absolute;
-          top: 50%;
-          right: 7px;
-          width: 4px;
-          height: 50%;
-          max-height: 20px;
-          border-radius: 999px;
-          transform: translateY(-50%);
-          background: #ffffff;
-          pointer-events: none;
-          transition: height 110ms ease, transform 110ms ease;
-        }
+        ${getNativeSliderCss({
+          defaultHeight: "var(--feature-height, 42px)",
+          compactHeight: "36px",
+        })}
         .mj-slider-track.dragging .mj-slider-thumb {
           height: 60%;
           transform: translateY(-50%) scaleX(1.15);
         }
         .mj-slider-track.mj-seek-slider {
-          height: 24px;
-          border-radius: 999px;
+          --mj-slider-height: 24px;
+          --mj-slider-radius: 999px;
         }
         .mj-slider-track.mj-seek-slider .mj-slider-rail {
           height: 4px;
           border-radius: 999px;
-          background: rgba(127, 127, 127, 0.28);
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.22);
         }
         .mj-slider-track.mj-seek-slider .mj-slider-fill {
           width: var(--slider-pct, 0%);
+          min-width: 0;
           border-radius: 999px;
         }
         .mj-slider-track.mj-seek-slider .mj-slider-thumb {
@@ -2396,6 +2385,57 @@ class MjMusicCard extends HTMLElement {
           padding-left: 8px;
           border-left: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
         }
+        @keyframes mjSkeletonPulse {
+          0% { background-position: 180% 0; }
+          100% { background-position: -80% 0; }
+        }
+        @keyframes mjLibItemEnter {
+          from {
+            opacity: 0;
+            transform: translateY(6px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+        #lib-body-slot {
+          min-height: 360px;
+        }
+        .skeleton-box {
+          background: linear-gradient(
+            90deg,
+            rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08) 25%,
+            rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.16) 50%,
+            rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08) 75%
+          );
+          background-size: 260% 100%;
+          animation: mjSkeletonPulse 1.35s ease-in-out infinite;
+        }
+        .lib-tile.is-skeleton {
+          pointer-events: none;
+          cursor: default;
+        }
+        .skeleton-line {
+          height: 11px;
+          border-radius: 999px;
+        }
+        .skeleton-line.short {
+          width: 62%;
+          height: 9px;
+          margin-top: 4px;
+        }
+        .result-row.is-skeleton {
+          pointer-events: none;
+          cursor: default;
+          min-height: 56px;
+        }
+        .skeleton-thumb {
+          width: 42px;
+          height: 42px;
+          border-radius: 9px;
+          flex-shrink: 0;
+        }
         .library-grid {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
@@ -2406,39 +2446,57 @@ class MjMusicCard extends HTMLElement {
           position: relative;
           display: flex;
           flex-direction: column;
-          border-radius: 14px;
+          border-radius: var(--ha-card-border-radius, 12px);
           overflow: hidden;
-          background: rgba(127, 127, 127, 0.08);
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
           cursor: pointer;
           transition: transform 120ms ease, border-color 140ms ease;
         }
+        .lib-tile.animate-in,
+        .result-row.animate-in {
+          animation: mjLibItemEnter 220ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+          animation-delay: calc(var(--stagger-idx, 0) * 18ms);
+        }
         .lib-tile:hover,
         .lib-tile.is-loading {
-          border-color: rgba(76, 175, 80, 0.5);
+          border-color: rgba(var(--rgb-green-color, 76, 175, 80), 0.5);
         }
         .lib-tile:active {
           transform: scale(0.97);
         }
         .lib-art-box {
           position: relative;
+          flex-shrink: 0;
           width: 100%;
           aspect-ratio: 1 / 1;
-          background: rgba(76, 175, 80, 0.12);
+          background: rgba(var(--rgb-green-color, 76, 175, 80), 0.12);
           display: flex;
           align-items: center;
           justify-content: center;
           overflow: hidden;
         }
         .lib-art-box img {
+          position: absolute;
+          inset: 0;
           width: 100%;
           height: 100%;
           object-fit: cover;
           display: block;
+          opacity: 0;
+          transition: opacity 200ms ease;
+        }
+        .lib-art-box img.is-loaded,
+        .item-thumb.is-loaded {
+          opacity: 1;
+        }
+        .item-thumb[data-fade-img] {
+          opacity: 0;
+          transition: opacity 200ms ease;
         }
         .lib-art-box > ha-icon,
         .lib-fallback ha-icon {
-          color: #4caf50;
+          color: var(--green-color, #4caf50);
           --mdc-icon-size: 36px;
         }
         .lib-loading-overlay {
@@ -2473,15 +2531,18 @@ class MjMusicCard extends HTMLElement {
           --mdc-icon-size: 15px;
         }
         .lib-queue-btn:hover {
-          background: rgba(76, 175, 80, 0.9);
+          background: var(--green-color, #4caf50);
         }
         .lib-queue-btn:active {
           transform: scale(0.9);
         }
         .lib-caption {
           padding: 8px 9px;
+          min-height: 46px;
+          box-sizing: border-box;
           display: flex;
           flex-direction: column;
+          justify-content: center;
           gap: 2px;
         }
         .lib-name {
@@ -2820,6 +2881,50 @@ class MjMusicCard extends HTMLElement {
         </div>
       </ha-card>
     `;
+    const reducedMotionStyle = document.createElement("style");
+    reducedMotionStyle.textContent = getReducedMotionCss();
+    this.shadowRoot.appendChild(reducedMotionStyle);
+  }
+
+  _buildLibrarySkeletonHtml(viewMode = "grid", count = 8) {
+    if (viewMode === "list") {
+      return `
+        <div class="results-list" style="margin-top:4px;" aria-busy="true">
+          ${Array.from({ length: count })
+            .map(
+              () => `
+                <div class="result-row is-skeleton">
+                  <div class="result-main">
+                    <span class="skeleton-thumb skeleton-box"></span>
+                    <div class="item-text">
+                      <div class="skeleton-line skeleton-box" style="width:72%;"></div>
+                      <div class="skeleton-line short skeleton-box"></div>
+                    </div>
+                  </div>
+                </div>
+              `
+            )
+            .join("")}
+        </div>
+      `;
+    }
+    return `
+      <div class="library-grid" aria-busy="true">
+        ${Array.from({ length: count })
+          .map(
+            () => `
+              <div class="lib-tile is-skeleton">
+                <div class="lib-art-box skeleton-box"></div>
+                <div class="lib-caption">
+                  <div class="skeleton-line skeleton-box" style="width:82%;"></div>
+                  <div class="skeleton-line short skeleton-box"></div>
+                </div>
+              </div>
+            `
+          )
+          .join("")}
+      </div>
+    `;
   }
 
   _attachImgFallbacks(container) {
@@ -2827,21 +2932,36 @@ class MjMusicCard extends HTMLElement {
       return;
     }
     container.querySelectorAll("img[data-fallback-icon]").forEach((imgEl) => {
-      imgEl.addEventListener("error", () => {
-        const src = imgEl.getAttribute("src");
-        if (src) {
-          if (FAILED_ARTWORK_URLS.size > 150) {
-            FAILED_ARTWORK_URLS.clear();
+      if (imgEl.complete && imgEl.naturalWidth > 0) {
+        imgEl.classList.add("is-loaded");
+      } else {
+        imgEl.addEventListener(
+          "load",
+          () => {
+            imgEl.classList.add("is-loaded");
+          },
+          { once: true }
+        );
+      }
+      imgEl.addEventListener(
+        "error",
+        () => {
+          const src = imgEl.getAttribute("src");
+          if (src) {
+            if (FAILED_ARTWORK_URLS.size > 150) {
+              FAILED_ARTWORK_URLS.clear();
+            }
+            FAILED_ARTWORK_URLS.add(src);
           }
-          FAILED_ARTWORK_URLS.add(src);
-        }
-        const iconName = imgEl.getAttribute("data-fallback-icon") || "mdi:music-note";
-        const fallbackClass = imgEl.getAttribute("data-fallback-class") || "item-thumb-icon";
-        const span = document.createElement("span");
-        span.className = fallbackClass;
-        span.innerHTML = `<ha-icon icon="${escapeHtml(iconName)}"></ha-icon>`;
-        imgEl.replaceWith(span);
-      });
+          const iconName = imgEl.getAttribute("data-fallback-icon") || "mdi:music-note";
+          const fallbackClass = imgEl.getAttribute("data-fallback-class") || "item-thumb-icon";
+          const span = document.createElement("span");
+          span.className = fallbackClass;
+          span.innerHTML = `<ha-icon icon="${escapeHtml(iconName)}"></ha-icon>`;
+          imgEl.replaceWith(span);
+        },
+        { once: true }
+      );
     });
   }
 
@@ -3660,8 +3780,6 @@ class MjMusicCard extends HTMLElement {
             this._libraryErrorMissingEntry = false;
             this._renderActivePanel();
           } else {
-            this._libraryLoading = true;
-            this._renderActivePanel();
             this._loadLibrary(false);
           }
         } else if (nextTab === "queue") {
@@ -3827,7 +3945,7 @@ class MjMusicCard extends HTMLElement {
     }
     const language = resolveLanguage(this._config, this._hass);
     if (this._searchLoading) {
-      resultsSlot.innerHTML = `<div class="status-msg">${escapeHtml(translate("search.loading", language))}</div>`;
+      resultsSlot.innerHTML = this._buildLibrarySkeletonHtml("list", 6);
       return;
     }
     if (this._searchError) {
@@ -3898,12 +4016,13 @@ class MjMusicCard extends HTMLElement {
             const typeBadge = translate(`badge.${item.mediaType}`, language);
             const fallbackIcon = resolveMediaTypeIcon(item.mediaType);
             const isItemLoading = Boolean(pendingUri && pendingUri === item.uri);
+            const staggerIdx = Math.min(idx, 10);
             return `
-              <div class="result-row ${isItemLoading ? "is-loading" : ""}">
+              <div class="result-row animate-in ${isItemLoading ? "is-loading" : ""}" data-item-uri="${escapeHtml(item.uri || "")}" style="--stagger-idx:${staggerIdx};">
                 <div class="result-main" data-play-idx="${idx}">
                   ${
                     item.image
-                      ? `<img class="item-thumb" src="${escapeHtml(item.image)}" alt="" data-fallback-icon="${fallbackIcon}" data-fallback-class="item-thumb-icon" />`
+                      ? `<img class="item-thumb" src="${escapeHtml(item.image)}" alt="" loading="lazy" decoding="async" data-fade-img="1" data-fallback-icon="${fallbackIcon}" data-fallback-class="item-thumb-icon" />`
                       : `<span class="item-thumb-icon"><ha-icon icon="${fallbackIcon}"></ha-icon></span>`
                   }
                   <div class="item-text">
@@ -3970,7 +4089,10 @@ class MjMusicCard extends HTMLElement {
 
     let bodyHtml = "";
     if (this._libraryLoading) {
-      bodyHtml = `<div class="status-msg">${escapeHtml(translate("library.loading", language))}</div>`;
+      bodyHtml = this._buildLibrarySkeletonHtml(
+        this._libraryViewMode,
+        this._libraryViewMode === "list" ? 7 : 8
+      );
     } else if (this._libraryError) {
       bodyHtml = `
         <div class="retry-wrap">
@@ -3990,12 +4112,13 @@ class MjMusicCard extends HTMLElement {
             .map((item, idx) => {
               const fallbackIcon = resolveMediaTypeIcon(item.mediaType);
               const isItemLoading = Boolean(pendingUri && pendingUri === item.uri);
+              const staggerIdx = Math.min(idx, 10);
               return `
-                <div class="result-row ${isItemLoading ? "is-loading" : ""}">
+                <div class="result-row animate-in ${isItemLoading ? "is-loading" : ""}" data-item-uri="${escapeHtml(item.uri || "")}" style="--stagger-idx:${staggerIdx};">
                   <div class="result-main" data-lib-idx="${idx}">
                     ${
                       item.image
-                        ? `<img class="item-thumb" src="${escapeHtml(item.image)}" alt="" data-fallback-icon="${fallbackIcon}" data-fallback-class="item-thumb-icon" />`
+                        ? `<img class="item-thumb" src="${escapeHtml(item.image)}" alt="" loading="lazy" decoding="async" data-fade-img="1" data-fallback-icon="${fallbackIcon}" data-fallback-class="item-thumb-icon" />`
                         : `<span class="item-thumb-icon"><ha-icon icon="${fallbackIcon}"></ha-icon></span>`
                     }
                     <div class="item-text">
@@ -4027,12 +4150,13 @@ class MjMusicCard extends HTMLElement {
             .map((item, idx) => {
               const fallbackIcon = resolveMediaTypeIcon(item.mediaType);
               const isItemLoading = Boolean(pendingUri && pendingUri === item.uri);
+              const staggerIdx = Math.min(idx, 10);
               return `
-                <div class="lib-tile ${isItemLoading ? "is-loading" : ""}" data-lib-idx="${idx}">
+                <div class="lib-tile animate-in ${isItemLoading ? "is-loading" : ""}" data-lib-idx="${idx}" data-item-uri="${escapeHtml(item.uri || "")}" style="--stagger-idx:${staggerIdx};">
                   <div class="lib-art-box">
                     ${
                       item.image
-                        ? `<img src="${escapeHtml(item.image)}" alt="" data-fallback-icon="${fallbackIcon}" data-fallback-class="lib-fallback" />`
+                        ? `<img src="${escapeHtml(item.image)}" alt="" loading="lazy" decoding="async" data-fallback-icon="${fallbackIcon}" data-fallback-class="lib-fallback" />`
                         : `<ha-icon icon="${fallbackIcon}"></ha-icon>`
                     }
                     ${
@@ -4557,7 +4681,7 @@ class MjMusicCard extends HTMLElement {
     const previousScrollTop = existingScrollEl ? existingScrollEl.scrollTop : 0;
 
     if (this._queueLoading) {
-      slot.innerHTML = `<div class="status-msg">${escapeHtml(translate("queue.loading", language))}</div>`;
+      slot.innerHTML = this._buildLibrarySkeletonHtml("list", 6);
       return;
     }
     if (this._queueError) {

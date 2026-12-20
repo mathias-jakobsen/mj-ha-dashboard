@@ -18,7 +18,10 @@ const { resolveStrategyOptions } = await import("../src/strategy/config/defaults
 const { generateDashboardConfig } = await import("../src/strategy/views/dashboard.js");
 const { generateHomeView } = await import("../src/strategy/views/home.js");
 const { generateRoomView } = await import("../src/strategy/views/room.js");
-const { generateMediaView } = await import("../src/strategy/views/secondary.js");
+const { generateClimateView, generateMediaView, generateWeatherView } = await import(
+  "../src/strategy/views/secondary.js"
+);
+const { buildEnergyPopup } = await import("../src/strategy/builders/popups.js");
 const { generateSystemDetailView, generateSystemView } = await import("../src/strategy/views/system.js");
 const { generateMoreView } = await import("../src/strategy/views/more.js");
 
@@ -200,4 +203,53 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(batteriesDetail.back_path, "/mj-home/system");
   assert.equal(systemView.back_path, "/mj-home/more");
   assert.equal(kitchenView.back_path, "/mj-home/home");
+
+  // Verify redundant headings are removed on updates & unavailable detail views.
+  const updatesDetail = generateSystemDetailView(options, hass, "updates");
+  const updatesHealthCard = updatesDetail.sections[0].cards[0];
+  assert.equal(updatesHealthCard.show_heading, false);
+
+  const unavailableDetail = generateSystemDetailView(options, hass, "unavailable");
+  const unavailableHealthCard = unavailableDetail.sections[0].cards[0];
+  assert.equal(unavailableHealthCard.show_heading, false);
+
+  // Verify climate cards are identical across Room and Climate views (columns: 6, features_position: bottom).
+  hass.entities["climate.living_room_thermostat"] = {
+    entity_id: "climate.living_room_thermostat",
+    area_id: "living_room",
+  };
+  hass.states["climate.living_room_thermostat"] = {
+    state: "heat",
+    attributes: { friendly_name: "Living room thermostat", supported_features: 1 },
+  };
+  const livingRoomView = generateRoomView(options, hass, "living_room");
+  const climateView = generateClimateView(options, hass);
+  const findClimateCard = (view) =>
+    view.sections
+      .flatMap((section) => section.cards || [])
+      .find((card) => card.entity === "climate.living_room_thermostat");
+  const roomClimateCard = findClimateCard(livingRoomView);
+  const climateViewCard = findClimateCard(climateView);
+  assert.equal(roomClimateCard.features_position, "bottom");
+  assert.deepEqual(roomClimateCard.grid_options, { columns: 6 });
+  assert.equal(climateViewCard.features_position, roomClimateCard.features_position);
+  assert.deepEqual(climateViewCard.grid_options, roomClimateCard.grid_options);
+
+  // Verify weather view wires show_radar into mj-weather-card.
+  const weatherView = generateWeatherView(options, hass);
+  const weatherCard = weatherView.sections[0].cards[0];
+  assert.equal(weatherCard.type, "custom:mj-weather-card");
+  assert.equal(weatherCard.show_radar, true);
+
+  // Verify #energy popup suppresses duplicate card title.
+  hass.entities["sensor.electricity_price"] = { entity_id: "sensor.electricity_price" };
+  hass.states["sensor.electricity_price"] = {
+    state: "1.45",
+    attributes: {
+      unit_of_measurement: "kr/kWh",
+      raw_today: [{ start: "2026-12-20T00:00:00Z", value: 1.45 }],
+    },
+  };
+  const energyPopup = buildEnergyPopup(hass, resolveStrategyOptions({ energy: { price_entity: "sensor.electricity_price" } }), "en");
+  assert.equal(energyPopup?.cards?.[0]?.show_title, false);
 });

@@ -4,6 +4,27 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta01] - 2026-12-20
+
+### Added
+- **Direct charge-limit preset menu on vehicle cards:** Charge limits are now always accessible from a tappable pill on the vehicle card (including while actively charging) that opens a native Top-Layer preset menu for 1-tap `number.*` and `select.*` charge-limit changes without shifting card height.
+- **Dynamic Weather manual refresh button:** Automatically discovers sibling weather refresh `button.*` entities on the weather device, surfaces a subtle refresh button on the weather hero card, and invalidates forecast caches so hourly and daily forecasts refresh immediately.
+- **Hybrid rain radar on the Weather view:** Displays auto-discovered or configured native Home Assistant `camera.*`/`image.*` radar entities (automatically excluding radar cameras from Security), or falls back to a coordinate-locked interactive Windy rain radar embed in the right column (configurable via `options.weather.show_radar`, `radar_entity`, and `radar_url`) inside a persistent slot that never reloads on state ticks.
+- **Vehicle climate 10-minute zone filter on Home overview:** Active vehicle climate only surfaces on Home overview once the vehicle has remained inside a defined zone for at least 10 minutes (`options.home.vehicle_climate_min_zone_minutes`), hiding climate while driving (`not_home`) and removing it immediately when the vehicle leaves or changes zone.
+
+### Improved
+- **Low battery navigation and Home overview tile clarity:** Tapping the low battery tile on Home overview (or System shortcuts) now opens the Batteries view pre-filtered to low batteries without overwriting your saved filter preference, and single-item Home overview tiles (low battery, unavailable, updates, alerts, heating, appliances, and camera activity) now display the device name and/or area cleanly.
+- **Dynamic vehicle card buttons and multi-brand EV detection:** Automatically hides the Charge button when the vehicle is reliably known to be unplugged across Tesla, Renault (`sensor.*_plug_state`), and generic EV integrations, surfaces Wake dynamically when asleep, supports separate Start/Stop charge buttons, and fills spare slots with Trunk, Defrost, or Frunk.
+- **Live auto-updates on the Weather view:** Added a 60-second live refresh timer and tab-visibility sync so the Sun arc (elevation, azimuth, progress), Moon card, active alerts, and hourly forecast slots stay continuously up to date while remaining on the Weather view, with smooth expand/collapse animations on daily rows and alert banners.
+- **Smooth Music card loading:** Added shimmer skeleton placeholders for Library, Search, and Queue, locked tile/image geometry with smooth artwork fade-in and subtle staggered reveals, and switched play-spinner feedback to in-place updates so all 24 covers no longer flash or jump when starting a track.
+- **Consistent views and cleaner page headers:** Standardized climate, fan, humidifier, and water heater cards across Room, Climate, Vehicle detail, and popup views to 2-column bottom-control tiles, aligned cover widths and short names, upgraded `#house-mode` scenes and `#security-perimeter` lock controls, and removed redundant headings on Updates, Unavailable, Security overview, Room devices shortcut, and the `#energy` popup.
+- **100% native Home Assistant visual fidelity and optimization:** Standardized sliders (`42px` standard / `36px` compact), control buttons, tile heights (`56px`), card border radii (`12px`), shadows, theme color variables, tactile press feedback, and `prefers-reduced-motion` across custom cards; eliminated permanent dual polling in the media player popup, added `set hass` throttling on cover/vehicle/scene cards, and removed unused legacy strategy helpers.
+
+### Fixed
+- **Batteries card filter persistence and vehicle battery alignment:** Fixed the "Healthy" filter failing to persist on reload and excluded vehicle batteries consistently from Home overview and System shortcut battery counters.
+- **Vehicle card safety priority and layout:** Prioritized the "Unlocked" status pill above "Charging" so an unlocked charging car is never hidden, excluded Ampere current limits from charge-limit discovery, prevented false "Unplugged" labels when plug sensors are unknown, and fixed single-vehicle overview column widths and build-time charging telemetry filtering.
+- **Music card speaker strip auto-scroll:** Fixed the selected speaker chip class lookup (`.room-chip.selected`) so auto-scrolling the active speaker chip into view works reliably.
+
 ## [v1.1.1-beta01] - 2026-12-14
 
 ### Fixed

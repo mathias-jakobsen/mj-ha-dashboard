@@ -136,9 +136,9 @@ export function buildEntityTileCard(hass, entityId, cardOptions = {}) {
     if (supportsClimateTargetTemperature(hass, entityId)) {
       features.push({ type: "target-temperature" });
     }
-    if (!compact && inlineControl) {
-      resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
-      resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+    if (!compact) {
+      resolvedFeaturesPosition = resolvedFeaturesPosition || "bottom";
+      resolvedGridOptions = resolvedGridOptions || { columns: 6 };
     }
   } else if (domain === "cover") {
     if (supportsCoverPosition(hass, entityId)) {
@@ -164,9 +164,9 @@ export function buildEntityTileCard(hass, entityId, cardOptions = {}) {
     } else if (supportsFanSpeed(hass, entityId)) {
       features.push({ type: "fan-speed" });
     }
-    if (!compact && inlineControl) {
-      resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
-      resolvedGridOptions = resolvedGridOptions || { columns: 12 };
+    if (!compact) {
+      resolvedFeaturesPosition = resolvedFeaturesPosition || "bottom";
+      resolvedGridOptions = resolvedGridOptions || { columns: 6 };
     }
   } else if (domain === "number" || domain === "input_number") {
     if (!compact) {
@@ -211,18 +211,14 @@ export function buildEntityTileCard(hass, entityId, cardOptions = {}) {
   } else if (domain === "water_heater") {
     if (!compact) {
       features.push({ type: "water-heater-operation-modes" });
-      if (inlineControl) {
-        resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
-        resolvedGridOptions = resolvedGridOptions || { columns: 12 };
-      }
+      resolvedFeaturesPosition = resolvedFeaturesPosition || "bottom";
+      resolvedGridOptions = resolvedGridOptions || { columns: 6 };
     }
   } else if (domain === "humidifier") {
     if (!compact) {
       features.push({ type: "target-humidity" });
-      if (inlineControl) {
-        resolvedFeaturesPosition = resolvedFeaturesPosition || "inline";
-        resolvedGridOptions = resolvedGridOptions || { columns: 12 };
-      }
+      resolvedFeaturesPosition = resolvedFeaturesPosition || "bottom";
+      resolvedGridOptions = resolvedGridOptions || { columns: 6 };
     }
   }
 
@@ -510,6 +506,12 @@ export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
     }
     if (cardOptions.name) {
       coverCard.name = cardOptions.name;
+    } else if (cardOptions.useEntityNameOnly !== false) {
+      const entityEntry = getEntityRegistryEntry(hass, coverEntityId);
+      const shortName = entityEntry?.name || entityEntry?.original_name;
+      if (shortName && String(shortName).trim()) {
+        coverCard.name = String(shortName).trim();
+      }
     }
     return coverCard;
   }

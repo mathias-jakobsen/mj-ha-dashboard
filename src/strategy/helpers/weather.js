@@ -687,11 +687,113 @@ function normalizeConfiguredLocations(rawLocations) {
         latitude: explicitCoordinates.latitude,
         longitude: explicitCoordinates.longitude,
         timezone: normalizeTimeZone(item.timezone || item.time_zone),
+        refreshEntity:
+          typeof item.refresh_entity === "string" && item.refresh_entity.trim()
+            ? item.refresh_entity.trim()
+            : null,
+        radarEntity:
+          typeof item.radar_entity === "string" && item.radar_entity.trim()
+            ? item.radar_entity.trim()
+            : null,
         alertEntities,
       });
     }
   }
   return normalized;
+}
+
+const DESTRUCTIVE_BUTTON_PATTERN = /\b(restart|reboot|reset|identify|siren|clear|delete|factory|erase)\b/i;
+const REFRESH_BUTTON_PATTERN = /\b(refresh|update|force_update|reload|sync|opdater|genindlaes|genindlæs)\b/i;
+const WEATHER_RADAR_PATTERN =
+  /(weather_radar|rain_radar|precip_radar|nedboer|nedbør|buienradar|rainviewer|dmi_radar|met_radar|radar|satellite_weather)/i;
+
+/**
+ * Checks whether a sibling button.* entity on a weather device is a manual refresh button
+ * (e.g. Dynamic Weather's manual refresh button entity) while excluding destructive buttons.
+ */
+export function isWeatherRefreshButtonCandidate(hass, entityId, entityEntry = null) {
+  if (!entityId || !entityId.startsWith("button.") || !hass?.states?.[entityId]) {
+    return false;
+  }
+  const entry = entityEntry || hass?.entities?.[entityId];
+  const stateObj = hass.states[entityId];
+  const haystack = [
+    entry?.translation_key || "",
+    entityId.split(".")[1] || "",
+    stateObj?.attributes?.friendly_name || "",
+  ]
+    .join(" ")
+    .replaceAll("_", " ")
+    .toLowerCase();
+  if (DESTRUCTIVE_BUTTON_PATTERN.test(haystack)) {
+    return false;
+  }
+  return REFRESH_BUTTON_PATTERN.test(haystack);
+}
+
+/**
+ * Identifies whether a camera.* or image.* entity is a weather/rain radar feed
+ * so it can be used by the Weather view and excluded from Security cameras.
+ */
+export function isWeatherRadarCameraEntity(hass, entityId, weatherDeviceIdSet = null) {
+  if (!entityId || (!entityId.startsWith("camera.") && !entityId.startsWith("image."))) {
+    return false;
+  }
+  const entry = hass?.entities?.[entityId];
+  const platformLower = String(entry?.platform || "").toLowerCase();
+  if (
+    platformLower === "dynamic_weather" ||
+    platformLower === "dmi" ||
+    platformLower === "buienradar" ||
+    platformLower === "rainviewer" ||
+    platformLower === "bom" ||
+    platformLower === "nws"
+  ) {
+    return true;
+  }
+  if (weatherDeviceIdSet && entry?.device_id && weatherDeviceIdSet.has(entry.device_id)) {
+    return true;
+  }
+  const stateObj = hass?.states?.[entityId];
+  const haystack = `${entityId} ${stateObj?.attributes?.friendly_name || ""}`.toLowerCase();
+  return WEATHER_RADAR_PATTERN.test(haystack);
+}
+
+/**
+ * Builds a coordinate-locked interactive Windy rain radar embed URL (zero API key required).
+ */
+export function buildWindyRadarEmbedUrl(latitude, longitude) {
+  const latNum = Number(latitude);
+  const lonNum = Number(longitude);
+  if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) {
+    return "";
+  }
+  const latStr = latNum.toFixed(3);
+  const lonStr = lonNum.toFixed(3);
+  const params = new URLSearchParams({
+    lat: latStr,
+    lon: lonStr,
+    detailLat: latStr,
+    detailLon: lonStr,
+    width: "650",
+    height: "420",
+    zoom: "8",
+    level: "surface",
+    overlay: "radar",
+    product: "radar",
+    menu: "",
+    message: "true",
+    marker: "true",
+    calendar: "now",
+    pressure: "",
+    type: "map",
+    location: "coordinates",
+    detail: "",
+    metricWind: "default",
+    metricTemp: "default",
+    radarRange: "-1",
+  });
+  return `https://embed.windy.com/embed2.html?${params.toString()}`;
 }
 
 /**
@@ -904,6 +1006,16 @@ export function discoverWeatherLocations(hass, config = {}) {
       longitude: resolvedCoords.longitude,
       timezone,
       uvEntityId: null,
+      refreshButtonEntityId:
+        configEntry?.refreshEntity &&
+        isEntityAllowed(hass, configEntry.refreshEntity, excludedEntities, excludedLabels)
+          ? configEntry.refreshEntity
+          : null,
+      radarEntityId:
+        configEntry?.radarEntity &&
+        isEntityAllowed(hass, configEntry.radarEntity, excludedEntities, excludedLabels)
+          ? configEntry.radarEntity
+          : null,
       alertEntityIds: [],
       activeAlerts: [],
       highestAlertLevel: "none",
@@ -1022,30 +1134,73 @@ export function discoverWeatherLocations(hass, config = {}) {
     }
   }
 
-  // Pair sibling UV index sensor on the same weather device (e.g. dynamic_weather sensor.<slug>_uv_index).
+  // Pair sibling UV index sensor, manual refresh button, and radar camera/image on the same weather device.
   if (locationByDeviceId.size > 0 && hass.entities) {
     for (const [entityId, entityEntry] of Object.entries(hass.entities)) {
-      if (!entityId.startsWith("sensor.") || !entityEntry?.device_id) {
+      if (!entityEntry?.device_id) {
         continue;
       }
       const ownerLocation = locationByDeviceId.get(entityEntry.device_id);
-      if (!ownerLocation || ownerLocation.uvEntityId) {
+      if (!ownerLocation) {
         continue;
       }
       if (!isEntityAllowed(hass, entityId, excludedEntities, excludedLabels)) {
         continue;
       }
-      const stateObj = hass.states?.[entityId];
-      const translationKeyLower = String(entityEntry.translation_key || "").toLowerCase();
-      const idLower = entityId.toLowerCase();
-      const unitLower = String(stateObj?.attributes?.unit_of_measurement || "").toLowerCase();
-      const isUvSensor =
-        translationKeyLower === "uv_index" ||
-        idLower.endsWith("_uv_index") ||
-        idLower.includes("uv_index") ||
-        unitLower === "uv index";
-      if (isUvSensor) {
-        ownerLocation.uvEntityId = entityId;
+
+      if (entityId.startsWith("sensor.") && !ownerLocation.uvEntityId) {
+        const stateObj = hass.states?.[entityId];
+        const translationKeyLower = String(entityEntry.translation_key || "").toLowerCase();
+        const idLower = entityId.toLowerCase();
+        const unitLower = String(stateObj?.attributes?.unit_of_measurement || "").toLowerCase();
+        const isUvSensor =
+          translationKeyLower === "uv_index" ||
+          idLower.endsWith("_uv_index") ||
+          idLower.includes("uv_index") ||
+          unitLower === "uv index";
+        if (isUvSensor) {
+          ownerLocation.uvEntityId = entityId;
+        }
+        continue;
+      }
+
+      if (entityId.startsWith("button.") && !ownerLocation.refreshButtonEntityId) {
+        if (isWeatherRefreshButtonCandidate(hass, entityId, entityEntry)) {
+          ownerLocation.refreshButtonEntityId = entityId;
+        }
+        continue;
+      }
+
+      if (
+        (entityId.startsWith("camera.") || entityId.startsWith("image.")) &&
+        !ownerLocation.radarEntityId
+      ) {
+        ownerLocation.radarEntityId = entityId;
+      }
+    }
+  }
+
+  // Fallback radar entity: explicit top-level radar_entity or standalone weather radar camera/image.
+  const explicitGlobalRadar =
+    typeof config?.radar_entity === "string" &&
+    config.radar_entity.trim() &&
+    isEntityAllowed(hass, config.radar_entity.trim(), excludedEntities, excludedLabels)
+      ? config.radar_entity.trim()
+      : null;
+  const standaloneRadarEntityId =
+    explicitGlobalRadar ||
+    Object.keys(hass.states || {}).find(
+      (entityId) =>
+        (entityId.startsWith("camera.") || entityId.startsWith("image.")) &&
+        isEntityAllowed(hass, entityId, excludedEntities, excludedLabels) &&
+        isWeatherRadarCameraEntity(hass, entityId, allWeatherDeviceIds)
+    ) ||
+    null;
+
+  if (standaloneRadarEntityId) {
+    for (const loc of rawLocations) {
+      if (!loc.radarEntityId) {
+        loc.radarEntityId = standaloneRadarEntityId;
       }
     }
   }

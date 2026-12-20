@@ -25,6 +25,7 @@ import {
   resolveEntityAreaId,
   resolveFloorIcon,
   resolveWeatherEntity,
+  sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
 import { buildDeviceCardUnavailableConfig } from "../helpers/system_health.js";
 import {
@@ -78,6 +79,9 @@ export function buildEnergyPopup(hass, options, language) {
   const chartCard = buildEnergyChartCard(hass, options, { fullWidth: true });
   if (!chartCard) {
     return null;
+  }
+  if (chartCard.type === "custom:mj-energy-price-card") {
+    chartCard.show_title = false;
   }
 
   return buildNativeStylePopup(
@@ -149,7 +153,12 @@ export function buildActiveLightsPopup(
     groupEntitiesByFloorAndArea(hass, houseLightEntities, options);
 
   const pushAreaLightsGroup = (areaGroup) => {
-    const areaActiveVisibility = anyEntityActiveVisibility(areaGroup.entities, ["on"]);
+    const orderedAreaLights = sortLightEntitiesByPriority(
+      hass,
+      areaGroup.entities,
+      options?.lighting?.priority_labels
+    );
+    const areaActiveVisibility = anyEntityActiveVisibility(orderedAreaLights, ["on"]);
     contentCards.push(
       buildAreaNavigationHeading(areaGroup.area, {
         headingStyle: "subtitle",
@@ -164,7 +173,7 @@ export function buildActiveLightsPopup(
       columns_lg: 4,
       square: false,
       visibility: areaActiveVisibility,
-      cards: areaGroup.entities.map((lightEntityId) =>
+      cards: orderedAreaLights.map((lightEntityId) =>
         buildEntityTileCard(hass, lightEntityId, {
           useEntityNameOnly: true,
           featuresPosition: "bottom",
@@ -631,7 +640,8 @@ export function buildVehiclePreheatPopup(hass, options, language, vehicles) {
       contentCards.push(
         buildEntityTileCard(hass, slots.climate, {
           useEntityNameOnly: true,
-          inlineControl: true,
+          featuresPosition: "bottom",
+          gridOptions: { columns: 6 },
         })
       );
     } else {
@@ -716,11 +726,10 @@ export function buildHouseModePopup(hass, options, language) {
       columns_md: 3,
       columns_lg: 3,
       square: false,
-      cards: quickScenes.map((sceneEntityId) =>
-        buildEntityTileCard(hass, sceneEntityId, {
-          compact: true,
-        })
-      ),
+      cards: quickScenes.map((sceneEntityId) => ({
+        type: "custom:mj-scene-card",
+        entity: sceneEntityId,
+      })),
     },
   ];
 
@@ -772,10 +781,12 @@ function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activ
     groupEntitiesByFloorAndArea(hass, entityIds, options);
   const cards = [];
 
-  const buildActiveTile = (entityId, useEntityNameOnly) =>
-    buildEntityTileCard(hass, entityId, {
+  const buildActiveTile = (entityId, useEntityNameOnly) => {
+    const isActionableControl = entityId.startsWith("lock.") || entityId.startsWith("valve.");
+    return buildEntityTileCard(hass, entityId, {
       useEntityNameOnly,
-      compact: true,
+      compact: !isActionableControl,
+      inlineControl: isActionableControl,
       color: tileColor,
       visibility: [
         activeStates.length === 1
@@ -783,6 +794,7 @@ function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activ
           : { condition: "state", entity: entityId, state: activeStates },
       ],
     });
+  };
 
   const pushAreaSecurityGroup = (areaGroup) => {
     const areaActiveVisibility = anyEntityActiveVisibility(areaGroup.entities, activeStates);

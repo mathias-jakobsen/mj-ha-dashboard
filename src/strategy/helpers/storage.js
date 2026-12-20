@@ -187,3 +187,39 @@ export function runStorageMaintenance() {
     // Ignore sessionStorage errors.
   }
 }
+
+const BATTERIES_FILTER_HANDOFF_KEY = "__mjBatteriesFilterHandoff";
+
+/**
+ * Sets a short-lived transient filter handoff (e.g. `"low"`) when navigating from a
+ * low-battery alert tile to the Batteries view, without overwriting the user's saved
+ * localStorage filter preference.
+ */
+export function setBatteriesFilterHandoff(filterValue, { ttlMs = 5000 } = {}) {
+  const normalizedFilter = String(filterValue || "").trim().toLowerCase();
+  if (!normalizedFilter || typeof window === "undefined") {
+    return;
+  }
+  window[BATTERIES_FILTER_HANDOFF_KEY] = {
+    filter: normalizedFilter,
+    expiresAt: Date.now() + Math.max(500, Number(ttlMs) || 5000),
+  };
+}
+
+/**
+ * Consumes and clears any unexpired transient Batteries filter handoff.
+ */
+export function consumeBatteriesFilterHandoff(nowMs = Date.now()) {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const pendingHandoff = window[BATTERIES_FILTER_HANDOFF_KEY];
+  delete window[BATTERIES_FILTER_HANDOFF_KEY];
+  if (!pendingHandoff || typeof pendingHandoff !== "object") {
+    return null;
+  }
+  if (Number(pendingHandoff.expiresAt) > 0 && nowMs > Number(pendingHandoff.expiresAt)) {
+    return null;
+  }
+  return pendingHandoff.filter ? String(pendingHandoff.filter) : null;
+}

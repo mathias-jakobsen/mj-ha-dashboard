@@ -11,6 +11,7 @@
  *   native Companion App haptic feedback, scroll-memory hook, full getConfigForm(), and en / da i18n.
  */
 
+import { getReducedMotionCss } from "./shared/card_styles.js";
 import {
   escapeHtml,
   navigateToDashboardPath,
@@ -1093,8 +1094,8 @@ class MjAreaCard extends HTMLElement {
           color: var(--warning-color, #ff9800);
         }
         .tone-orange {
-          background: rgba(255, 112, 67, 0.2);
-          color: #ff7043;
+          background: rgba(var(--rgb-deep-orange-color, 255, 112, 67), 0.2);
+          color: var(--deep-orange-color, var(--orange-color, #ff7043));
         }
         .tone-danger {
           background: rgba(var(--rgb-error-color, 244, 67, 54), 0.18);
@@ -1105,8 +1106,8 @@ class MjAreaCard extends HTMLElement {
           color: var(--success-color, #4caf50);
         }
         .tone-teal {
-          background: rgba(38, 166, 154, 0.2);
-          color: #26a69a;
+          background: rgba(var(--rgb-teal-color, 38, 166, 154), 0.2);
+          color: var(--teal-color, #26a69a);
         }
         .brightness-track {
           position: absolute;
@@ -1140,6 +1141,7 @@ class MjAreaCard extends HTMLElement {
             --mdc-icon-size: 12px;
           }
         }
+        ${getReducedMotionCss()}
       </style>
       <ha-card
         style="${cardInlineStyle}"

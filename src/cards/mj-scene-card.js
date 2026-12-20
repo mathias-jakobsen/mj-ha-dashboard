@@ -255,6 +255,10 @@ class MjSceneCard extends HTMLElement {
       window.clearTimeout(this._flashTimer);
       this._flashTimer = null;
     }
+    if (this._hassThrottleTimer !== null && this._hassThrottleTimer !== undefined) {
+      window.clearTimeout(this._hassThrottleTimer);
+      this._hassThrottleTimer = null;
+    }
   }
 
   static getConfigForm() {
@@ -302,9 +306,19 @@ class MjSceneCard extends HTMLElement {
     this._render();
   }
 
+  connectedCallback() {
+    if (this._hass && this._config?.entity) {
+      const nextSignature = this._computeSignature();
+      if (nextSignature !== this._lastRenderSignature) {
+        this._lastRenderSignature = nextSignature;
+        this._render();
+      }
+    }
+  }
+
   set hass(hass) {
     this._hass = hass;
-    if (!this._config?.entity) {
+    if (!this._config?.entity || !this.isConnected) {
       return;
     }
     const stateObj = hass?.states?.[this._config.entity];
@@ -312,11 +326,25 @@ class MjSceneCard extends HTMLElement {
     if (sceneId && sceneId !== this._loadedSceneId) {
       this._ensurePaletteLoaded();
     }
-    const nextSignature = this._computeSignature();
-    if (nextSignature !== this._lastRenderSignature) {
-      this._lastRenderSignature = nextSignature;
+    if (!this._lastRenderSignature) {
+      this._lastRenderSignature = this._computeSignature();
       this._render();
+      return;
     }
+    if (this._hassThrottleTimer !== null && this._hassThrottleTimer !== undefined) {
+      return;
+    }
+    this._hassThrottleTimer = window.setTimeout(() => {
+      this._hassThrottleTimer = null;
+      if (!this.isConnected || !this._hass || !this._config?.entity) {
+        return;
+      }
+      const nextSignature = this._computeSignature();
+      if (nextSignature !== this._lastRenderSignature) {
+        this._lastRenderSignature = nextSignature;
+        this._render();
+      }
+    }, 150);
   }
 
   getCardSize() {

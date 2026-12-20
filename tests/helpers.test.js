@@ -943,3 +943,210 @@ test("music_playback shared media helpers: cleans names, resolves icons/areas, f
     [["media_player.soundbar", "Soundbar (Music Assistant)"]]
   );
 });
+
+test("vehicles: enforces 10-minute zone dwell filter, tri-state plug/charging detection, and charge limit discovery", async () => {
+  const {
+    discoverVehicles,
+    evaluateVehicleClimateZoneEligibility,
+    resolveVehiclePlugAndChargeState,
+  } = await import("../src/strategy/helpers/vehicles.js");
+
+  const nowMs = Date.parse("2026-12-20T10:00:00Z");
+  const twelveMinAgo = new Date(nowMs - 12 * 60 * 1000).toISOString();
+  const fourMinAgo = new Date(nowMs - 4 * 60 * 1000).toISOString();
+  const thirtyMinAgo = new Date(nowMs - 30 * 60 * 1000).toISOString();
+
+  const hass = {
+    devices: {
+      dev_renault: { id: "dev_renault", name: "Renault Megane", labels: ["vehicle"], disabled_by: null },
+      dev_tesla: { id: "dev_tesla", name: "Tesla Model Y", labels: ["vehicle"], disabled_by: null },
+    },
+    entities: {
+      "device_tracker.renault_location": { entity_id: "device_tracker.renault_location", device_id: "dev_renault" },
+      "climate.renault_hvac": { entity_id: "climate.renault_hvac", device_id: "dev_renault" },
+      "sensor.renault_plug_state": { entity_id: "sensor.renault_plug_state", device_id: "dev_renault" },
+      "sensor.renault_charging_state": { entity_id: "sensor.renault_charging_state", device_id: "dev_renault" },
+      "number.renault_charge_current_limit": { entity_id: "number.renault_charge_current_limit", device_id: "dev_renault" },
+      "select.renault_charge_limit": {
+        entity_id: "select.renault_charge_limit",
+        device_id: "dev_renault",
+        entity_category: "config",
+      },
+      "button.renault_start_charge": { entity_id: "button.renault_start_charge", device_id: "dev_renault" },
+      "button.renault_stop_charge": { entity_id: "button.renault_stop_charge", device_id: "dev_renault" },
+      "device_tracker.tesla_location": { entity_id: "device_tracker.tesla_location", device_id: "dev_tesla" },
+      "binary_sensor.tesla_charge_cable": { entity_id: "binary_sensor.tesla_charge_cable", device_id: "dev_tesla" },
+      "sensor.tesla_charging": { entity_id: "sensor.tesla_charging", device_id: "dev_tesla" },
+      "cover.tesla_front_trunk": { entity_id: "cover.tesla_front_trunk", device_id: "dev_tesla" },
+      "cover.tesla_rear_trunk": { entity_id: "cover.tesla_rear_trunk", device_id: "dev_tesla" },
+    },
+    states: {
+      "device_tracker.renault_location": { state: "home", last_changed: twelveMinAgo, attributes: {} },
+      "climate.renault_hvac": { state: "heat", attributes: {} },
+      "sensor.renault_plug_state": { state: "unplugged", attributes: {} },
+      "sensor.renault_charging_state": { state: "not_in_charge", attributes: {} },
+      "number.renault_charge_current_limit": { state: "16", attributes: { unit_of_measurement: "A" } },
+      "select.renault_charge_limit": { state: "80%", attributes: { options: ["60%", "80%", "100%"] } },
+      "button.renault_start_charge": { state: "unknown", attributes: {} },
+      "button.renault_stop_charge": { state: "unknown", attributes: {} },
+      "device_tracker.tesla_location": { state: "not_home", last_changed: thirtyMinAgo, attributes: {} },
+      "binary_sensor.tesla_charge_cable": { state: "on", attributes: { device_class: "plug" } },
+      "sensor.tesla_charging": { state: "Charging", attributes: {} },
+      "cover.tesla_front_trunk": { state: "closed", attributes: {} },
+      "cover.tesla_rear_trunk": { state: "closed", attributes: {} },
+    },
+  };
+
+  // Vehicle climate zone dwell filter:
+  assert.deepEqual(
+    evaluateVehicleClimateZoneEligibility(hass, "device_tracker.renault_location", 10 * 60 * 1000, nowMs),
+    { isEligible: true, expiresAtMs: 0 }
+  );
+  // Driving ("not_home") for 30 min must NEVER show climate on Home overview!
+  assert.deepEqual(
+    evaluateVehicleClimateZoneEligibility(hass, "device_tracker.tesla_location", 10 * 60 * 1000, nowMs),
+    { isEligible: false, expiresAtMs: 0 }
+  );
+  // Recently arrived in a zone (4 min ago) must wait and return exact wake-up timestamp:
+  hass.states["device_tracker.renault_location"].last_changed = fourMinAgo;
+  const pendingResult = evaluateVehicleClimateZoneEligibility(
+    hass,
+    "device_tracker.renault_location",
+    10 * 60 * 1000,
+    nowMs
+  );
+  assert.equal(pendingResult.isEligible, false);
+  assert.equal(pendingResult.expiresAtMs, Date.parse(fourMinAgo) + 10 * 60 * 1000);
+
+  // Tri-state plug & charging detection across Renault sensor and Tesla binary_sensor:
+  assert.deepEqual(
+    resolveVehiclePlugAndChargeState(hass, {
+      plugEntityId: "sensor.renault_plug_state",
+      chargingEntityId: "sensor.renault_charging_state",
+    }),
+    { isCharging: false, isPluggedIn: false, plugStatus: "unplugged" }
+  );
+  assert.deepEqual(
+    resolveVehiclePlugAndChargeState(hass, {
+      plugEntityId: "binary_sensor.tesla_charge_cable",
+      chargingEntityId: "sensor.tesla_charging",
+    }),
+    { isCharging: true, isPluggedIn: true, plugStatus: "plugged" }
+  );
+  hass.states["sensor.renault_plug_state"].state = "unknown";
+  assert.deepEqual(
+    resolveVehiclePlugAndChargeState(hass, {
+      plugEntityId: "sensor.renault_plug_state",
+      chargingEntityId: "sensor.renault_charging_state",
+    }),
+    { isCharging: false, isPluggedIn: false, plugStatus: "unknown" }
+  );
+
+  // Discovery: select charge limit, exclude Ampere limit, separate start/stop buttons, rear trunk vs frunk:
+  const { vehicles } = discoverVehicles(hass, { vehicles: { label: "vehicle", items: [] } });
+  const renault = vehicles.find((v) => v.deviceId === "dev_renault");
+  const tesla = vehicles.find((v) => v.deviceId === "dev_tesla");
+  assert.equal(renault.slots.plug, "sensor.renault_plug_state");
+  assert.equal(renault.slots.charging, "sensor.renault_charging_state");
+  assert.equal(renault.slots.chargeLimitMax, "select.renault_charge_limit");
+  assert.equal(renault.slots.chargeStartButton, "button.renault_start_charge");
+  assert.equal(renault.slots.chargeStopButton, "button.renault_stop_charge");
+  assert.equal(tesla.slots.trunkCover, "cover.tesla_rear_trunk");
+  assert.equal(tesla.slots.frunkCover, "cover.tesla_front_trunk");
+});
+
+test("storage & weather helpers: batteries filter handoff, Dynamic Weather refresh button, and radar camera detection", async () => {
+  const { setBatteriesFilterHandoff, consumeBatteriesFilterHandoff } = await import(
+    "../src/strategy/helpers/storage.js"
+  );
+  const {
+    buildWindyRadarEmbedUrl,
+    discoverWeatherLocations,
+    isWeatherRadarCameraEntity,
+    isWeatherRefreshButtonCandidate,
+  } = await import("../src/strategy/helpers/weather.js");
+  const { formatDurationMinutes, resolveEntityDisplayName } = await import(
+    "../src/cards/shared/ui_helpers.js"
+  );
+
+  setBatteriesFilterHandoff("low", { ttlMs: 5000 });
+  assert.equal(consumeBatteriesFilterHandoff(), "low");
+  assert.equal(consumeBatteriesFilterHandoff(), null);
+
+  setBatteriesFilterHandoff("low", { ttlMs: 1000 });
+  assert.equal(consumeBatteriesFilterHandoff(Date.now() + 10000), null);
+
+  const weatherHass = {
+    config: { latitude: 55.676, longitude: 12.568, time_zone: "Europe/Copenhagen" },
+    user: { name: "Test" },
+    devices: {
+      dev_dw: { id: "dev_dw", name: "Dynamic Weather Home", disabled_by: null },
+      dev_cam: { id: "dev_cam", name: "Front Door", disabled_by: null },
+      dev_sensor: { id: "dev_sensor", name: "Motion Sensor", area_id: "hallway", disabled_by: null },
+    },
+    entities: {
+      "weather.home": { entity_id: "weather.home", device_id: "dev_dw", platform: "dynamic_weather" },
+      "button.home_refresh_weather": {
+        entity_id: "button.home_refresh_weather",
+        device_id: "dev_dw",
+        platform: "dynamic_weather",
+        translation_key: "refresh",
+      },
+      "button.home_restart": {
+        entity_id: "button.home_restart",
+        device_id: "dev_dw",
+        platform: "dynamic_weather",
+      },
+      "camera.dmi_rain_radar": {
+        entity_id: "camera.dmi_rain_radar",
+        platform: "generic",
+      },
+      "camera.front_door": {
+        entity_id: "camera.front_door",
+        device_id: "dev_cam",
+        platform: "reolink",
+      },
+      "sensor.hallway_battery": {
+        entity_id: "sensor.hallway_battery",
+        device_id: "dev_sensor",
+        area_id: "hallway",
+      },
+    },
+    states: {
+      "weather.home": {
+        state: "cloudy",
+        attributes: { friendly_name: "Home", latitude: 55.676, longitude: 12.568 },
+      },
+      "button.home_refresh_weather": { state: "unknown", attributes: { friendly_name: "Refresh weather" } },
+      "button.home_restart": { state: "unknown", attributes: { friendly_name: "Restart" } },
+      "camera.dmi_rain_radar": { state: "idle", attributes: { friendly_name: "Rain radar" } },
+      "camera.front_door": { state: "idle", attributes: { friendly_name: "Front door camera" } },
+      "sensor.hallway_battery": { state: "12", attributes: { friendly_name: "Hallway Motion Sensor Battery" } },
+    },
+  };
+
+  assert.equal(isWeatherRefreshButtonCandidate(weatherHass, "button.home_refresh_weather"), true);
+  assert.equal(isWeatherRefreshButtonCandidate(weatherHass, "button.home_restart"), false);
+  assert.equal(isWeatherRadarCameraEntity(weatherHass, "camera.dmi_rain_radar"), true);
+  assert.equal(isWeatherRadarCameraEntity(weatherHass, "camera.front_door"), false);
+
+  const discovered = discoverWeatherLocations(weatherHass, {});
+  assert.equal(discovered.locations.length, 1);
+  assert.equal(discovered.locations[0].refreshButtonEntityId, "button.home_refresh_weather");
+  assert.equal(discovered.locations[0].radarEntityId, "camera.dmi_rain_radar");
+
+  const windyUrl = buildWindyRadarEmbedUrl(55.676, 12.568);
+  assert.ok(windyUrl.includes("embed.windy.com/embed2.html"));
+  assert.ok(windyUrl.includes("lat=55.676"));
+  assert.ok(windyUrl.includes("overlay=radar"));
+
+  assert.equal(
+    resolveEntityDisplayName(weatherHass, "sensor.hallway_battery", "Hallway", {
+      stripBatterySuffix: true,
+      preferDeviceName: true,
+    }),
+    "Motion Sensor"
+  );
+  assert.equal(formatDurationMinutes(85, "da"), "1t 25m");
+  assert.equal(formatDurationMinutes(85, "en"), "1h 25m");
+});

@@ -18,6 +18,7 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
+import { getReducedMotionCss } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   escapeHtml,
@@ -1098,14 +1099,16 @@ class MjDevicesCard extends HTMLElement {
           appearance: none;
           box-sizing: border-box;
           width: 100%;
+          min-height: ${this._config.compact ? "48px" : "56px"};
           text-align: left;
           font-family: inherit;
           display: flex;
           align-items: center;
           gap: 12px;
           padding: ${this._config.compact ? "8px 10px" : "10px 12px"};
-          border-radius: var(--ha-card-border-radius, 14px);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          box-shadow: var(--ha-card-box-shadow, none);
           background: var(--ha-card-background, var(--card-background-color));
           cursor: pointer;
           color: var(--primary-text-color);
@@ -1202,11 +1205,12 @@ class MjDevicesCard extends HTMLElement {
         .empty-state {
           text-align: center;
           padding: 28px 16px;
-          border-radius: var(--ha-card-border-radius, 14px);
+          border-radius: var(--ha-card-border-radius, 12px);
           border: 1px dashed var(--divider-color, rgba(127, 127, 127, 0.28));
           font-size: 14px;
           color: var(--secondary-text-color);
         }
+        ${getReducedMotionCss()}
       </style>
       <div class="wrapper">
         ${titleText ? `<div class="card-title">${escapeHtml(titleText)}</div>` : ""}

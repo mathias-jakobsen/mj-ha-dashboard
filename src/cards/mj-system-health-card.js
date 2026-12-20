@@ -15,6 +15,7 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
+import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import {
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
@@ -1022,11 +1023,14 @@ class MjSystemHealthCard extends HTMLElement {
           align-items: center;
           gap: 12px;
           padding: 10px 12px;
-          transition: background-color 140ms ease;
+          transition: background-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
         ha-card.health-tile {
           cursor: pointer;
+        }
+        ha-card.health-tile:active {
+          transform: scale(0.985);
         }
         ha-card.health-tile:hover,
         ha-card.health-tile:focus-visible {
@@ -1118,6 +1122,9 @@ class MjSystemHealthCard extends HTMLElement {
       const navPath = tileEl.getAttribute("data-nav-path");
       const activate = () => {
         if (navPath) {
+          if (navPath === "system_batteries") {
+            setBatteriesFilterHandoff("low", { ttlMs: 5000 });
+          }
           navigateToTarget(navPath);
         } else if (entityId) {
           this._openMoreInfo(entityId);

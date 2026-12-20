@@ -280,21 +280,20 @@ export function generateRoomView(options, hass, areaId) {
       climateButtons.length >
     0
   ) {
-    const useTwoColumnClimate = climateEntities.length + fanEntities.length >= 2;
-    const climateTileOptions = useTwoColumnClimate
-      ? {
-          useEntityNameOnly: true,
-          inlineControl: false,
-          featuresPosition: "bottom",
-          gridOptions: { columns: 6 },
-        }
-      : { useEntityNameOnly: true, inlineControl: true };
+    const climateTileOptions = {
+      useEntityNameOnly: true,
+      featuresPosition: "bottom",
+      gridOptions: { columns: 6 },
+    };
 
     const climateCards = [
       buildSectionHeading(t("rooms.climate_and_comfort", language), "mdi:thermostat"),
       ...climateEntities.map((entityId) => buildEntityTileCard(hass, entityId, climateTileOptions)),
       ...coverEntities.map((entityId) =>
-        buildCoverCard(hass, entityId, { useEntityNameOnly: true })
+        buildCoverCard(hass, entityId, {
+          useEntityNameOnly: true,
+          gridOptions: { columns: 12 },
+        })
       ),
       ...fanEntities.map((entityId) => buildEntityTileCard(hass, entityId, climateTileOptions)),
       ...climateSiblingControls.map((entityId) => {
@@ -414,7 +413,6 @@ export function generateRoomView(options, hass, areaId) {
       sections.push({
         type: "grid",
         cards: [
-          buildSectionHeading(t("rooms.devices", language), "mdi:devices"),
           {
             type: "custom:mj-nav-tile-card",
             title: t("rooms.devices_in_area", language, { area: areaEntry.name }),

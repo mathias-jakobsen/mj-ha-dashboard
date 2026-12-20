@@ -8,8 +8,10 @@
  * - For stateful covers: displays true state / current_position % alongside native controls.
  */
 
+import { getReducedMotionCss } from "./shared/card_styles.js";
 import {
   escapeHtml,
+  openMoreInfo,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -62,7 +64,26 @@ class MjCoverCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._config = {};
     this._hass = null;
+    this._hassThrottleTimer = null;
     this._lastRenderSignature = "";
+  }
+
+  connectedCallback() {
+    if (this._hass && this._config?.entity) {
+      const snap = this._collectSnapshot();
+      const nextSignature = this._computeSignature(snap);
+      if (nextSignature !== this._lastRenderSignature) {
+        this._lastRenderSignature = nextSignature;
+        this._render(snap);
+      }
+    }
+  }
+
+  disconnectedCallback() {
+    if (this._hassThrottleTimer !== null) {
+      window.clearTimeout(this._hassThrottleTimer);
+      this._hassThrottleTimer = null;
+    }
   }
 
   static getConfigForm() {
@@ -106,15 +127,30 @@ class MjCoverCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._config?.entity) {
+    if (!this._config?.entity || !this.isConnected) {
       return;
     }
-    const snap = this._collectSnapshot();
-    const nextSignature = this._computeSignature(snap);
-    if (nextSignature !== this._lastRenderSignature) {
-      this._lastRenderSignature = nextSignature;
+    if (!this._lastRenderSignature) {
+      const snap = this._collectSnapshot();
+      this._lastRenderSignature = this._computeSignature(snap);
       this._render(snap);
+      return;
     }
+    if (this._hassThrottleTimer !== null) {
+      return;
+    }
+    this._hassThrottleTimer = window.setTimeout(() => {
+      this._hassThrottleTimer = null;
+      if (!this.isConnected || !this._hass || !this._config?.entity) {
+        return;
+      }
+      const snap = this._collectSnapshot();
+      const nextSignature = this._computeSignature(snap);
+      if (nextSignature !== this._lastRenderSignature) {
+        this._lastRenderSignature = nextSignature;
+        this._render(snap);
+      }
+    }, 120);
   }
 
   getCardSize() {
@@ -280,11 +316,11 @@ class MjCoverCard extends HTMLElement {
         }
         .ctrl-btn {
           appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
+          border: none;
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
           color: var(--primary-text-color);
-          border-radius: 10px;
-          height: 40px;
+          border-radius: var(--control-button-border-radius, var(--ha-border-radius-md, 10px));
+          height: var(--feature-height, 42px);
           padding: 0 6px;
           display: inline-flex;
           align-items: center;
@@ -332,9 +368,9 @@ class MjCoverCard extends HTMLElement {
             gap: 6px;
           }
           .ctrl-btn {
-            width: 36px;
-            min-width: 36px;
-            height: 36px;
+            width: 38px;
+            min-width: 38px;
+            height: 38px;
             padding: 0;
           }
           .ctrl-label {
@@ -351,6 +387,7 @@ class MjCoverCard extends HTMLElement {
             display: inline;
           }
         }
+        ${getReducedMotionCss()}
       </style>
       <ha-card>
         <div class="top-row" id="cover-header" role="button" tabindex="0">

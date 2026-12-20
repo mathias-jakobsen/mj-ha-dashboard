@@ -16,10 +16,13 @@ import {
 } from "../strategy/helpers/attention_seen.js";
 import {
   createUnavailableFilterContext,
+  createVehicleUnavailableMatcher,
   evaluateUnavailableCooldown,
+  isVehicleEntityForUnavailable,
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
+import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import {
   collectHomeRelevantWeatherAlerts,
   discoverWeatherLocations,
@@ -186,6 +189,7 @@ function computeLiveSystemMetrics(hass, config) {
   const minUnavailableMs = resolveUnavailableMinMs(config);
   const nowMs = Date.now();
   const unavailableContext = createUnavailableFilterContext(hass, config);
+  const vehicleMatcher = createVehicleUnavailableMatcher(hass, config);
 
   const excludedEntities = new Set(config?.excluded_entities || []);
   const excludedDevices = new Set(config?.excluded_devices || []);
@@ -258,12 +262,19 @@ function computeLiveSystemMetrics(hass, config) {
     if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
       pendingUpdatesCount += 1;
     }
-    if (entityId.startsWith("sensor.") && deviceClass === "battery") {
+    const isVehicleBattery = isVehicleEntityForUnavailable(
+      entityId,
+      entityEntry,
+      deviceChain,
+      vehicleMatcher
+    );
+    if (!isVehicleBattery && entityId.startsWith("sensor.") && deviceClass === "battery") {
       const numericLevel = Number(currentState);
       if (!Number.isNaN(numericLevel) && numericLevel <= lowThreshold) {
         lowBatteryCount += 1;
       }
     } else if (
+      !isVehicleBattery &&
       entityId.startsWith("binary_sensor.") &&
       deviceClass === "battery" &&
       currentState === "on"
@@ -792,8 +803,11 @@ class MjNavTileCard extends HTMLElement {
           gap: 12px;
           padding: 10px 12px;
           cursor: ${isClickable ? "pointer" : "default"};
-          transition: background-color 140ms ease;
+          transition: background-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
+        }
+        ha-card.clickable:active {
+          transform: scale(0.985);
         }
         ha-card.clickable:hover,
         ha-card.clickable:focus-visible {
@@ -926,6 +940,9 @@ class MjNavTileCard extends HTMLElement {
       const handleNavigate = () => {
         if (this._currentAttentionKey && this._currentAttentionFingerprint) {
           markAttentionSeen(this._currentAttentionKey, this._currentAttentionFingerprint);
+        }
+        if (this._config.live_metric === "low_batteries" && badgeCount > 0) {
+          setBatteriesFilterHandoff("low", { ttlMs: 5000 });
         }
         navigateToTarget(this._config.navigation_path);
       };

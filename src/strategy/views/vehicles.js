@@ -61,6 +61,9 @@ function buildPluggedOrChargingVisibility(hass, slots) {
       conditions.push(stateCondition(slots.plug, "on"));
     } else {
       conditions.push(stateCondition(slots.plug, "plugged"));
+      conditions.push(stateCondition(slots.plug, "plugged_in"));
+      conditions.push(stateCondition(slots.plug, "plugged_locked"));
+      conditions.push(stateCondition(slots.plug, "plugged_unlocked"));
       conditions.push(stateCondition(slots.plug, "connected"));
     }
   }
@@ -70,6 +73,8 @@ function buildPluggedOrChargingVisibility(hass, slots) {
     } else {
       conditions.push(stateCondition(slots.charging, "charging"));
       conditions.push(stateCondition(slots.charging, "Charging"));
+      conditions.push(stateCondition(slots.charging, "charge_in_progress"));
+      conditions.push(stateCondition(slots.charging, "starting"));
     }
   }
   if (conditions.length === 0) {
@@ -93,20 +98,37 @@ function buildVehicleCardConfig(hass, vehicleRecord, cardOptions = {}) {
   const slots = vehicleRecord.slots || {};
   const chargeLimitEntity =
     slots.chargeLimitMax ||
-    (slots.chargingNumbers || []).find((entityId) =>
-      /(limit|target)/i.test(entityId) && !/min/i.test(entityId)
-    );
+    (slots.chargingNumbers || []).find((entityId) => {
+      const unit = String(hass?.states?.[entityId]?.attributes?.unit_of_measurement || "")
+        .trim()
+        .toLowerCase();
+      if (unit === "a" || unit === "amp" || unit === "amps") {
+        return false;
+      }
+      return (
+        /(limit|target|soc)/i.test(entityId) &&
+        !/(min|amp|current)/i.test(entityId)
+      );
+    });
   const chargeLimitMinEntity = slots.chargeLimitMin || null;
   const preheatButtonEntity = (slots.climateControls || []).find(
     (entityId) => entityId.startsWith("button.") && hass?.states?.[entityId]
   );
-  const trunkEntity = (slots.securityCovers || []).find((entityId) =>
-    entityId.toLowerCase().includes("trunk")
-  );
+  const trunkEntity =
+    slots.trunkCover ||
+    (slots.securityCovers || []).find(
+      (entityId) =>
+        entityId.toLowerCase().includes("trunk") && !entityId.toLowerCase().includes("front_trunk")
+    );
+  const frunkEntity = slots.frunkCover || null;
+  const defrostEntity = slots.defrostSwitch || null;
   const wakeButtonEntity = (slots.remoteButtons || []).find((entityId) =>
     entityId.toLowerCase().includes("wake")
   );
   const mileageEntity = findMileageEntity(slots);
+  const primaryChargeSwitch = slots.primaryChargeSwitch || slots.chargingSwitches?.[0] || null;
+  const startChargeButton = slots.chargeStartButton || slots.chargingButtons?.[0] || null;
+  const stopChargeButton = slots.chargeStopButton || null;
 
   const cardConfig = {
     type: "custom:mj-vehicle-card",
@@ -123,6 +145,7 @@ function buildVehicleCardConfig(hass, vehicleRecord, cardOptions = {}) {
   if (chargeLimitMinEntity) cardConfig.charge_limit_min_entity = chargeLimitMinEntity;
   if (slots.charging) cardConfig.charging_entity = slots.charging;
   if (slots.plug) cardConfig.plug_entity = slots.plug;
+  if (slots.statusBinary) cardConfig.status_entity = slots.statusBinary;
   if (slots.chargePower) cardConfig.charge_power_entity = slots.chargePower;
   if (slots.chargeTimeRemaining) cardConfig.charge_time_entity = slots.chargeTimeRemaining;
   if (slots.location) cardConfig.location_entity = slots.location;
@@ -138,9 +161,12 @@ function buildVehicleCardConfig(hass, vehicleRecord, cardOptions = {}) {
   if (slots.securityDoorsAndWindows?.length > 0) {
     cardConfig.doors_windows_entities = slots.securityDoorsAndWindows;
   }
-  if (slots.chargingSwitches?.[0]) cardConfig.charge_switch_entity = slots.chargingSwitches[0];
-  if (slots.chargingButtons?.[0]) cardConfig.charge_button_entity = slots.chargingButtons[0];
+  if (primaryChargeSwitch) cardConfig.charge_switch_entity = primaryChargeSwitch;
+  if (startChargeButton) cardConfig.charge_button_entity = startChargeButton;
+  if (stopChargeButton) cardConfig.charge_stop_button_entity = stopChargeButton;
   if (trunkEntity) cardConfig.trunk_entity = trunkEntity;
+  if (frunkEntity) cardConfig.frunk_entity = frunkEntity;
+  if (defrostEntity) cardConfig.defrost_entity = defrostEntity;
   if (wakeButtonEntity) cardConfig.wake_button_entity = wakeButtonEntity;
 
   return cardConfig;
@@ -176,7 +202,7 @@ export function generateVehiclesView(options, hass) {
     });
   }
 
-  const overviewMaxColumns = vehicles.length === 2 ? 2 : 3;
+  const overviewMaxColumns = vehicles.length <= 1 ? 1 : vehicles.length === 2 ? 2 : 3;
 
   if (fleetTrackers.length > 0) {
     sections.push({
@@ -289,9 +315,9 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
 
   // 2. Charging section (limits, ports, conditional active charging telemetry; no duplicate Hero badges/battery).
   const chargingVisibility = buildPluggedOrChargingVisibility(hass, slots);
-  const validChargingSensors = (slots.chargingSensors || []).filter((entityId) =>
-    isKnownTelemetryState(hass, entityId)
-  );
+  const validChargingSensors = chargingVisibility
+    ? (slots.chargingSensors || []).filter((entityId) => Boolean(hass?.states?.[entityId]))
+    : (slots.chargingSensors || []).filter((entityId) => isKnownTelemetryState(hass, entityId));
   const mileageEntity = findMileageEntity(slots);
   const extraBatteryTelemetry = (slots.batterySectionEntities || []).filter(
     (entityId) => entityId !== mileageEntity && isKnownTelemetryState(hass, entityId)
@@ -349,7 +375,8 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
       climateCards.push(
         buildEntityTileCard(hass, slots.climate, {
           useEntityNameOnly: true,
-          inlineControl: true,
+          featuresPosition: "bottom",
+          gridOptions: { columns: 6 },
         })
       );
     }

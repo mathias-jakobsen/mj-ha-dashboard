@@ -16,6 +16,7 @@
  * - Inline multi-room speaker grouping (join/unjoin, per-speaker volume, queue transfer) + Queue panel.
  */
 
+import { getNativeSliderCss, getReducedMotionCss } from "./card_styles.js";
 import {
   clearPlayerActivityHistory,
   getPlayingSnapshot,
@@ -807,53 +808,10 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           --mdc-icon-size: 20px;
           flex-shrink: 0;
         }
-        .mj-slider-track {
-          position: relative;
-          flex: 1;
-          width: 100%;
-          height: 38px;
-          border-radius: 11px;
-          display: flex;
-          align-items: center;
-          cursor: pointer;
-          touch-action: pan-y;
-          user-select: none;
-          -webkit-user-select: none;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .mj-slider-track.is-compact {
-          height: 32px;
-          border-radius: 9px;
-        }
-        .mj-slider-rail {
-          position: relative;
-          width: 100%;
-          height: 100%;
-          border-radius: inherit;
-          background: rgba(76, 175, 80, 0.2);
-          overflow: hidden;
-          pointer-events: none;
-        }
-        .mj-slider-fill {
-          position: relative;
-          height: 100%;
-          width: calc(18px + (100% - 18px) * var(--slider-ratio, 0));
-          background: var(--green-color, #4caf50);
-          border-radius: 0 8px 8px 0;
-        }
-        .mj-slider-thumb {
-          position: absolute;
-          top: 50%;
-          right: 7px;
-          width: 4px;
-          height: 50%;
-          max-height: 18px;
-          border-radius: 999px;
-          transform: translateY(-50%);
-          background: #ffffff;
-          pointer-events: none;
-          transition: height 110ms ease, transform 110ms ease;
-        }
+        ${getNativeSliderCss({
+          defaultHeight: "var(--feature-height, 42px)",
+          compactHeight: "36px",
+        })}
         .mj-slider-track.dragging .mj-slider-thumb {
           height: 60%;
           transform: translateY(-50%) scaleX(1.15);
@@ -874,11 +832,11 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         }
         .mp-step-btn {
           appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
+          border: none;
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
           color: var(--primary-text-color);
-          height: 38px;
-          border-radius: 10px;
+          height: var(--feature-height, 42px);
+          border-radius: var(--control-button-border-radius, var(--ha-border-radius-md, 10px));
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -1314,6 +1272,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
             padding-right: 2px;
           }
         }
+        ${getReducedMotionCss()}
       </style>
       <div id="dialog-mount"></div>
     `;
@@ -1621,8 +1580,20 @@ class MjMediaPlayerDialogElement extends HTMLElement {
   _subscribeLiveState() {
     this._unsubscribeLiveState();
     const hass = this._getLiveHass();
+    const startFallbackPoll = () => {
+      if (this._hassPollTimer !== null || !this._isOpen) {
+        return;
+      }
+      this._hassPollTimer = window.setInterval(() => {
+        if (this._isOpen) {
+          this._refreshIfChanged();
+        }
+      }, 1000);
+    };
+
     if (hass?.connection && typeof hass.connection.subscribeEvents === "function") {
       const subscribeToken = this._openToken;
+      let pendingFrame = false;
       hass.connection
         .subscribeEvents((eventObj) => {
           if (!this._isOpen || subscribeToken !== this._openToken) {
@@ -1632,7 +1603,12 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           if (!changedEntityId || !changedEntityId.startsWith("media_player.")) {
             return;
           }
+          if (pendingFrame) {
+            return;
+          }
+          pendingFrame = true;
           window.requestAnimationFrame(() => {
+            pendingFrame = false;
             if (this._isOpen && subscribeToken === this._openToken) {
               this._refreshIfChanged();
             }
@@ -1650,15 +1626,11 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           this._stateUnsubscribe = unsubFn;
         })
         .catch(() => {
-          // Fall back to lightweight poll timer below.
+          startFallbackPoll();
         });
+    } else {
+      startFallbackPoll();
     }
-
-    this._hassPollTimer = window.setInterval(() => {
-      if (this._isOpen) {
-        this._refreshIfChanged();
-      }
-    }, 900);
   }
 
   _unsubscribeLiveState() {

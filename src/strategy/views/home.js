@@ -43,6 +43,7 @@ import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import {
   discoverWeatherLocations,
+  isWeatherRadarCameraEntity,
   resolveHomeStaticWeatherEntity,
 } from "../helpers/weather.js";
 
@@ -169,6 +170,7 @@ function buildDynamicHomeLauncherSection(hass, options, context) {
       kind: "vehicles_attention",
       vehicles: vehicleAttentionSpecs,
       low_battery_threshold: Number(options?.home?.ev_low_battery_threshold ?? 35),
+      climate_min_zone_minutes: Number(options?.home?.vehicle_climate_min_zone_minutes ?? 10),
       price_level_entity: energySetup.priceLevelEntity || null,
       in_cheapest_window_entity: energySetup.inCheapestWindowEntity || null,
     });
@@ -394,7 +396,9 @@ export function generateHomeView(options, hass) {
     }
   );
   const houseClimateEntities = getEntitiesByDomain(hass, "climate", options, filterOptions);
-  const houseCameraEntities = getEntitiesByDomain(hass, "camera", options, filterOptions);
+  const houseCameraEntities = getEntitiesByDomain(hass, "camera", options, filterOptions).filter(
+    (cameraId) => !isWeatherRadarCameraEntity(hass, cameraId)
+  );
   const cameraDetectionEntities = collectCameraDetectionEntities(
     hass,
     options,

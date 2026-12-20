@@ -8,6 +8,7 @@
  */
 
 import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
+import { getReducedMotionCss } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   escapeHtml,
@@ -777,16 +778,20 @@ class MjAutomationsCard extends HTMLElement {
           display: flex;
           align-items: center;
           gap: 12px;
-          min-height: 58px;
-          padding: 10px 14px;
+          min-height: 56px;
+          padding: 10px 12px;
           box-sizing: border-box;
           border-radius: var(--ha-card-border-radius, 12px);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          box-shadow: var(--ha-card-box-shadow, none);
           background: var(--ha-card-background, var(--card-background-color));
           cursor: pointer;
           min-width: 0;
-          transition: filter 120ms ease, border-color 160ms ease;
+          transition: background-color 140ms ease, border-color 160ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
+        }
+        .auto-row:active {
+          transform: scale(0.985);
         }
         .auto-row:hover {
           background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, var(--primary-text-color) 6%);
@@ -892,6 +897,7 @@ class MjAutomationsCard extends HTMLElement {
           padding: 20px 8px;
           text-align: center;
         }
+        ${getReducedMotionCss()}
       </style>
       <div class="wrapper">
         ${
