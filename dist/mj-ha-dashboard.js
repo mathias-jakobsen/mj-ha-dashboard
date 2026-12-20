@@ -2389,16 +2389,20 @@ function oi({defaultHeight:i="var(--feature-height, 42px)",compactHeight:e="36px
           justify-content: space-between;
           gap: 8px;
           flex-wrap: wrap;
-          padding: 8px 12px;
+          min-height: 38px;
+          box-sizing: border-box;
+          padding: 6px 12px;
           border-radius: 10px;
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
           font-size: 13px;
+          line-height: 1.25;
         }
         .inspect-main {
           display: flex;
           align-items: center;
           gap: 8px;
           flex-wrap: wrap;
+          min-height: 24px;
         }
         .inspect-dot {
           width: 10px;
@@ -2421,23 +2425,33 @@ function oi({defaultHeight:i="var(--feature-height, 42px)",compactHeight:e="36px
           font-variant-numeric: tabular-nums;
         }
         .inspect-tag {
+          display: inline-flex;
+          align-items: center;
+          height: 22px;
+          box-sizing: border-box;
           font-size: 11px;
           font-weight: 500;
-          padding: 2px 7px;
+          line-height: 1;
+          padding: 0 8px;
           border-radius: 999px;
           background: color-mix(in srgb, var(--primary-color) 14%, transparent);
           color: var(--primary-color);
         }
         .reset-btn {
           appearance: none;
+          display: inline-flex;
+          align-items: center;
+          height: 22px;
+          box-sizing: border-box;
           border: none;
           background: transparent;
           color: var(--primary-color);
           font-family: inherit;
           font-size: 12px;
           font-weight: 600;
+          line-height: 1;
           cursor: pointer;
-          padding: 2px 4px;
+          padding: 0 4px;
         }
         .chart-wrapper {
           width: 100%;
@@ -2738,6 +2752,7 @@ function oi({defaultHeight:i="var(--feature-height, 42px)",compactHeight:e="36px
         }
         .kpi-tile {
           appearance: none;
+          box-sizing: border-box;
           border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.06));
           border-radius: 12px;

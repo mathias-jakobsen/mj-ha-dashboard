@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta06] - 2026-12-20
+
+### Fixed
+- **Energy card height jump when hovering lowest/highest hours:** Locked `.inspect-bar`, `.inspect-main`, `.inspect-tag`, and `.reset-btn` to a fixed single-line height (`38px` bar with `22px` pills/buttons) so showing or hiding the "Lowest", "Highest", "Best window", or "Now" badges while hovering the chart never shifts the height of the Energy card.
+
 ## [v1.2.0-beta05] - 2026-12-20
 
 ### Improved
