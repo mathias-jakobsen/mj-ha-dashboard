@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.0-beta03] - 2026-12-20
+
+### Improved
+- **Balanced Media view TV & Other players layout:** Expanded the TV card to full width on mobile and tablet/foldable (`<= 1023px`) matching Room views and the Music card above it, while pairing TV (2/3 left) and Other players (1/3 right) side by side on wide desktop monitors (`>= 1024px`) with zero empty gap.
+
+### Fixed
+- **TV popup tab switch color flash:** Suppressed lingering `<ha-ripple>` overlays and background fade transitions on newly active segmented tabs in `getSegmentedTabsCss()` so switching between `Sources & apps` and `Remote` snaps cleanly into the dark active pill identically to the Media player popup.
+
 ## [v1.4.0-beta02] - 2026-12-20
 
 ### Improved

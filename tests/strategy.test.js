@@ -190,10 +190,25 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(mediaView.type, "sections");
   const allMediaCards = mediaView.sections.flatMap((section) => section.cards || []);
   assert.ok(allMediaCards.some((card) => card.type === "custom:mj-music-card"));
-  assert.ok(
-    allMediaCards.some(
-      (card) => card.type === "custom:mj-tv-card" && card.entity === "media_player.living_room_tv"
-    )
+  const mediaTvSections = mediaView.sections.filter((section) =>
+    section.cards?.some((card) => card.type === "custom:mj-tv-card")
+  );
+  assert.ok(mediaTvSections.length >= 2, "Media view must emit responsive desktop + mobile/tablet TV sections");
+  const desktopTvSection = mediaTvSections.find(
+    (section) => section.visibility?.[0]?.media_query === "(min-width: 1024px)"
+  );
+  const mobileTvSection = mediaTvSections.find(
+    (section) => section.visibility?.[0]?.media_query === "(max-width: 1023px)"
+  );
+  assert.equal(desktopTvSection?.column_span, 2);
+  assert.equal(mobileTvSection?.column_span, 3);
+  assert.equal(
+    desktopTvSection?.cards?.find((card) => card.type === "custom:mj-tv-card")?.grid_options?.columns,
+    "full"
+  );
+  assert.equal(
+    mobileTvSection?.cards?.find((card) => card.type === "custom:mj-tv-card")?.grid_options?.columns,
+    "full"
   );
 
   // Room view must deduplicate Music Assistant "Favorite current song" button entities.

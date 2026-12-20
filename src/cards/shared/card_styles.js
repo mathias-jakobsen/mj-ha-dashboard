@@ -368,6 +368,10 @@ export function getSegmentedTabsCss(
       color: var(--primary-text-color);
       font-weight: 600;
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+      transition: none;
+    }
+    ${tabSelector}.active > ha-ripple {
+      display: none;
     }
     ${tabSelector}.active ha-icon {
       color: ${resolvedAccent};

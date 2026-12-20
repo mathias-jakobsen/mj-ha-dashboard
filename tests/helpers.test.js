@@ -1435,7 +1435,10 @@ test("card_styles shared primitives: normalizes raw CSS var names in slider CSS,
   assert.ok(getInteractiveTileCss(".row").includes("scale(0.985)"));
   assert.ok(getIconButtonCss(".btn").includes("border-radius: 50%"));
   assert.ok(getDialogHeaderActionCss().includes(".header-icon-btn"));
-  assert.ok(getSegmentedTabsCss(".tabs", ".tab").includes(".tab.active"));
+  const segmentedCss = getSegmentedTabsCss(".tabs", ".tab");
+  assert.ok(segmentedCss.includes(".tab.active"));
+  assert.ok(segmentedCss.includes(".tab.active > ha-ripple"));
+  assert.ok(segmentedCss.includes("transition: none;"));
   assert.ok(getMotionTokensCss().includes("--mj-ease-standard"));
   assert.ok(getSharedKeyframesCss().includes("@keyframes mjSpin"));
   assert.ok(getDropdownTriggerCss(".picker").includes(".mj-dropdown-chevron"));
