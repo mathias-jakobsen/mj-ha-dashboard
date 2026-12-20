@@ -57,10 +57,10 @@ export function generateSystemView(options, hass) {
 
   const sections = [];
 
-  // 1. Live System health / Needs attention section (updates in real time from hass).
+  // 1. Live System health / Needs attention section (2/3 width left on desktop).
   sections.push({
     type: "grid",
-    column_span: 1,
+    column_span: 2,
     cards: [
       {
         type: "custom:mj-system-health-card",
@@ -239,7 +239,7 @@ export function generateSystemView(options, hass) {
     options,
     language,
     getNavbarFlags(hass, options, vehicles, vehicleDiscovery.vehicleEntityIdSet),
-    2
+    3
   );
   if (navbarSection) {
     sections.push(navbarSection);
@@ -254,7 +254,7 @@ export function generateSystemView(options, hass) {
     icon: "mdi:cog-outline",
     ...(useNavbar ? { subview: true, back_path: `${basePath}/more` } : {}),
     type: "sections",
-    max_columns: 2,
+    max_columns: 3,
     dense_section_placement: true,
     sections,
   };
@@ -347,7 +347,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
   if (detailMode === "updates") {
     sections.push({
       type: "grid",
-      column_span: 2,
+      column_span: 3,
       cards: [
         {
           type: "custom:mj-system-health-card",
@@ -358,7 +358,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
         },
       ],
     });
-    const updatesNavbar = buildNavbarSection(options, language, navbarFlags, 2);
+    const updatesNavbar = buildNavbarSection(options, language, navbarFlags, 3);
     if (updatesNavbar) {
       sections.push(updatesNavbar);
     }
@@ -369,14 +369,14 @@ export function generateSystemDetailView(options, hass, detailMode) {
       icon: "mdi:update",
       subview: true,
       type: "sections",
-      max_columns: 2,
+      max_columns: 3,
       sections,
     };
   }
 
   sections.push({
     type: "grid",
-    column_span: 2,
+    column_span: 3,
     cards: [
       {
         type: "custom:mj-system-health-card",
@@ -387,7 +387,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
       },
     ],
   });
-  const unavailableNavbar = buildNavbarSection(options, language, navbarFlags, 2);
+  const unavailableNavbar = buildNavbarSection(options, language, navbarFlags, 3);
   if (unavailableNavbar) {
     sections.push(unavailableNavbar);
   }
@@ -398,7 +398,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
     icon: "mdi:alert-circle-outline",
     subview: true,
     type: "sections",
-    max_columns: 2,
+    max_columns: 3,
     sections,
   };
 }

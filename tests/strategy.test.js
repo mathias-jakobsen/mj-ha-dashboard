@@ -246,9 +246,18 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const weatherPopup = buildWeatherPopup(hass, options, "en");
   assert.equal(weatherPopup?.cards?.[0]?.show_radar, true);
 
-  // Verify room view keeps the Devices section heading above the Devices shortcut tile.
+  // Verify room view uses balanced 2 + 1 desktop layout (Controls left, Environment/Devices right)
+  // and keeps the Devices section heading above the Devices shortcut tile.
+  assert.equal(livingRoomView.max_columns, 3);
+  assert.equal(livingRoomView.sections[0].column_span, 2);
+  assert.equal(livingRoomView.sections[1].column_span, 1);
   const kitchenCards = kitchenView.sections.flatMap((section) => section.cards || []);
   assert.ok(kitchenCards.some((card) => card.type === "heading" && card.icon === "mdi:devices"));
+
+  // Verify unified 3-column desktop canvas across Weather, System, and More views.
+  assert.equal(weatherView.max_columns, 3);
+  assert.equal(systemView.max_columns, 3);
+  assert.equal(moreView.max_columns, 3);
 
   // Verify #energy popup suppresses duplicate card title.
   hass.entities["sensor.electricity_price"] = { entity_id: "sensor.electricity_price" };

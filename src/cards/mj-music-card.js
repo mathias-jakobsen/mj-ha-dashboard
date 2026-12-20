@@ -2793,18 +2793,20 @@ class MjMusicCard extends HTMLElement {
             flex-direction: column;
             align-items: center;
             text-align: center;
+            gap: 6px;
           }
           .hero-top-actions {
-            position: absolute;
-            top: 10px;
-            right: 10px;
+            order: -1;
+            width: 100%;
+            justify-content: flex-end;
+            margin-bottom: -2px;
           }
           .hero-main-click {
             flex-direction: column;
             align-items: center;
             gap: 10px;
             width: 100%;
-            padding-top: 4px;
+            padding-top: 0;
           }
           .hero-art,
           .hero-art-fallback {
@@ -2862,12 +2864,12 @@ class MjMusicCard extends HTMLElement {
           }
           .music-deck,
           .music-browser {
-            height: 520px;
+            height: clamp(540px, calc(100dvh - 250px), 740px);
           }
           .hero-art,
           .hero-art-fallback {
-            width: 204px;
-            height: 204px;
+            width: 196px;
+            height: 196px;
           }
         }
       </style>

@@ -186,14 +186,12 @@ export function generateEnergyView(options, hass) {
     );
   }
 
+  const sidebarCards = [];
   if (highlightCards.length > 0) {
-    sections.push({
-      type: "grid",
-      cards: [
-        buildSectionHeading(t("energy.daily_highlights", language), "mdi:calendar-today"),
-        ...highlightCards,
-      ],
-    });
+    sidebarCards.push(
+      buildSectionHeading(t("energy.daily_highlights", language), "mdi:calendar-today"),
+      ...highlightCards
+    );
   }
 
   // 3. Price thresholds and related managed devices section.
@@ -225,12 +223,21 @@ export function generateEnergyView(options, hass) {
   }
 
   if (controlCards.length > 0) {
+    sidebarCards.push(
+      buildSectionHeading(t("energy.price_thresholds", language), "mdi:tune-vertical"),
+      ...controlCards
+    );
+  }
+
+  if (chartCard && sections.length > 0) {
+    sections[0].column_span = sidebarCards.length > 0 ? 2 : 3;
+  }
+
+  if (sidebarCards.length > 0) {
     sections.push({
       type: "grid",
-      cards: [
-        buildSectionHeading(t("energy.price_thresholds", language), "mdi:tune-vertical"),
-        ...controlCards,
-      ],
+      column_span: chartCard ? 1 : 3,
+      cards: sidebarCards,
     });
   }
 
@@ -239,7 +246,7 @@ export function generateEnergyView(options, hass) {
     if (fallbackEnergySensors.length > 0) {
       sections.push({
         type: "grid",
-        column_span: 2,
+        column_span: 3,
         cards: [
           buildSectionHeading(t("energy.power_and_energy", language), "mdi:flash"),
           ...fallbackEnergySensors.map((entityId) =>
@@ -250,12 +257,13 @@ export function generateEnergyView(options, hass) {
     } else {
       sections.push({
         type: "grid",
+        column_span: 3,
         cards: [buildEmptyStateCard(t("sections.electricity_prices", language), "mdi:flash-off")],
       });
     }
   }
 
-  const navbarSection = buildNavbarSection(options, language, { hasEnergy, hasVehicles }, 2);
+  const navbarSection = buildNavbarSection(options, language, { hasEnergy, hasVehicles }, 3);
   if (navbarSection) {
     sections.push(navbarSection);
   }
@@ -269,7 +277,7 @@ export function generateEnergyView(options, hass) {
     icon: "mdi:flash",
     ...(useNavbar ? { subview: true, back_path: `${basePath}/home` } : {}),
     type: "sections",
-    max_columns: 2,
+    max_columns: 3,
     dense_section_placement: true,
     sections,
   };

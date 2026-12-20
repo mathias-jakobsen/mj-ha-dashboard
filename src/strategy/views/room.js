@@ -219,7 +219,12 @@ export function generateRoomView(options, hass, areaId) {
     options?.lighting?.priority_labels
   );
 
-  const sections = [];
+  // Organize desktop into a balanced 2 + 1 layout (max_columns: 3):
+  // - Left section (column_span: 2): Interactive Controls (Lights, Climate & comfort, Media, Switches).
+  // - Right section (column_span: 1): Monitoring & Context (Cameras, Environment sensors, Devices).
+  // On mobile (1 column), Controls render first followed cleanly by Environment and Devices.
+  const leftControlCards = [];
+  const rightContextCards = [];
 
   if (orderedLightEntities.length > 0) {
     const lightHeadingBadges =
@@ -241,7 +246,7 @@ export function generateRoomView(options, hass, areaId) {
           ]
         : undefined;
 
-    const lightSectionCards = [
+    leftControlCards.push(
       buildSectionHeading(t("rooms.lights", language), "mdi:lightbulb-group-outline", {
         badges: lightHeadingBadges,
       }),
@@ -251,25 +256,17 @@ export function generateRoomView(options, hass, areaId) {
           featuresPosition: "bottom",
           gridOptions: { columns: 6 },
         })
-      ),
-    ];
+      )
+    );
 
     if (deduplicatedSceneAndModeEntities.length > 0) {
-      lightSectionCards.push(...buildRoomSceneAndModeCards(hass, deduplicatedSceneAndModeEntities));
+      leftControlCards.push(...buildRoomSceneAndModeCards(hass, deduplicatedSceneAndModeEntities));
     }
-
-    sections.push({
-      type: "grid",
-      cards: lightSectionCards,
-    });
   } else if (deduplicatedSceneAndModeEntities.length > 0) {
-    sections.push({
-      type: "grid",
-      cards: [
-        buildSectionHeading(t("lights.scenes", language), "mdi:palette-outline"),
-        ...buildRoomSceneAndModeCards(hass, deduplicatedSceneAndModeEntities),
-      ],
-    });
+    leftControlCards.push(
+      buildSectionHeading(t("lights.scenes", language), "mdi:palette-outline"),
+      ...buildRoomSceneAndModeCards(hass, deduplicatedSceneAndModeEntities)
+    );
   }
 
   if (
@@ -286,7 +283,7 @@ export function generateRoomView(options, hass, areaId) {
       gridOptions: { columns: 6 },
     };
 
-    const climateCards = [
+    leftControlCards.push(
       buildSectionHeading(t("rooms.climate_and_comfort", language), "mdi:thermostat"),
       ...climateEntities.map((entityId) => buildEntityTileCard(hass, entityId, climateTileOptions)),
       ...coverEntities.map((entityId) =>
@@ -311,16 +308,12 @@ export function generateRoomView(options, hass, areaId) {
           compact: true,
           gridOptions: { columns: 6 },
         })
-      ),
-    ];
-    sections.push({
-      type: "grid",
-      cards: climateCards,
-    });
+      )
+    );
   }
 
   if (mediaEntities.length + mediaButtons.length > 0) {
-    const mediaCards = [
+    leftControlCards.push(
       buildSectionHeading(t("rooms.media", language), "mdi:speaker"),
       ...mediaEntities.map((entityId) =>
         buildMediaPlayerCard(hass, entityId, {
@@ -334,12 +327,24 @@ export function generateRoomView(options, hass, areaId) {
           compact: true,
           gridOptions: { columns: 6 },
         })
+      )
+    );
+  }
+
+  if (remainingControlEntities.length > 0 || otherButtons.length > 0) {
+    leftControlCards.push(
+      buildSectionHeading(t("rooms.switches_and_controls", language), "mdi:toggle-switch-outline"),
+      ...remainingControlEntities.map((entityId) =>
+        buildEntityTileCard(hass, entityId, { useEntityNameOnly: true, inlineControl: true })
       ),
-    ];
-    sections.push({
-      type: "grid",
-      cards: mediaCards,
-    });
+      ...otherButtons.map((entityId) =>
+        buildEntityTileCard(hass, entityId, {
+          useEntityNameOnly: true,
+          compact: true,
+          gridOptions: { columns: 6 },
+        })
+      )
+    );
   }
 
   if (
@@ -353,7 +358,7 @@ export function generateRoomView(options, hass, areaId) {
         ? t("rooms.cameras_and_sensors", language)
         : t("rooms.environment", language);
 
-    const environmentCards = [
+    rightContextCards.push(
       buildSectionHeading(
         environmentHeading,
         cameraEntities.length > 0 ? "mdi:cctv" : "mdi:chart-line"
@@ -376,79 +381,68 @@ export function generateRoomView(options, hass, areaId) {
           compact: true,
           gridOptions: { columns: 6 },
         })
-      ),
-    ];
-
-    sections.push({
-      type: "grid",
-      cards: environmentCards,
-    });
+      )
+    );
   }
 
-  if (remainingControlEntities.length > 0 || otherButtons.length > 0) {
-    const controlCards = [
-      buildSectionHeading(t("rooms.switches_and_controls", language), "mdi:toggle-switch-outline"),
-      ...remainingControlEntities.map((entityId) =>
-        buildEntityTileCard(hass, entityId, { useEntityNameOnly: true, inlineControl: true })
-      ),
-      ...otherButtons.map((entityId) =>
-        buildEntityTileCard(hass, entityId, {
-          useEntityNameOnly: true,
-          compact: true,
-          gridOptions: { columns: 6 },
-        })
-      ),
-    ];
-    sections.push({
-      type: "grid",
-      cards: controlCards,
-    });
-  }
-
-  // Uniform tile-style Devices entry matching all other cards on the dashboard.
+  // Uniform tile-style Devices entry anchored cleanly at the bottom of the right context column.
   const areaDevices = getDevicesByArea(hass, areaId, options);
   const usePopups = isPopupsEnabled(options);
   if (options?.rooms?.show_device_shortcut !== false && areaDevices.length > 0) {
     if (usePopups) {
-      sections.push({
-        type: "grid",
-        cards: [
-          buildSectionHeading(t("rooms.devices", language), "mdi:devices"),
-          {
-            type: "custom:mj-nav-tile-card",
-            title: t("rooms.devices_in_area", language, { area: areaEntry.name }),
-            subtitle: t("system.devices_count", language, { count: areaDevices.length }),
-            icon: "mdi:devices",
-            color: "primary",
-            navigation_path: "#room-devices",
-            grid_options: { columns: 12 },
-          },
-        ],
-      });
+      rightContextCards.push(
+        buildSectionHeading(t("rooms.devices", language), "mdi:devices"),
+        {
+          type: "custom:mj-nav-tile-card",
+          title: t("rooms.devices_in_area", language, { area: areaEntry.name }),
+          subtitle: t("system.devices_count", language, { count: areaDevices.length }),
+          icon: "mdi:devices",
+          color: "primary",
+          navigation_path: "#room-devices",
+          grid_options: { columns: 12 },
+        }
+      );
     } else {
-      sections.push({
-        type: "grid",
-        cards: [
-          buildSectionHeading(t("rooms.devices", language), "mdi:devices"),
-          {
-            type: "custom:mj-devices-card",
-            area_id: areaEntry.area_id,
-            low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
-            show_filters: true,
-            show_manufacturer: true,
-            ...buildDeviceCardUnavailableConfig(options),
-            excluded_devices: options?.exclusions?.devices || [],
-            excluded_labels: options?.exclusions?.labels || [],
-            grid_options: { columns: 12 },
-          },
-        ],
-      });
+      rightContextCards.push(
+        buildSectionHeading(t("rooms.devices", language), "mdi:devices"),
+        {
+          type: "custom:mj-devices-card",
+          area_id: areaEntry.area_id,
+          low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
+          show_filters: true,
+          show_manufacturer: true,
+          ...buildDeviceCardUnavailableConfig(options),
+          excluded_devices: options?.exclusions?.devices || [],
+          excluded_labels: options?.exclusions?.labels || [],
+          grid_options: { columns: 12 },
+        }
+      );
     }
+  }
+
+  const sections = [];
+  const hasLeftColumn = leftControlCards.length > 0;
+  const hasRightColumn = rightContextCards.length > 0;
+
+  if (hasLeftColumn) {
+    sections.push({
+      type: "grid",
+      column_span: hasRightColumn ? 2 : 3,
+      cards: leftControlCards,
+    });
+  }
+  if (hasRightColumn) {
+    sections.push({
+      type: "grid",
+      column_span: hasLeftColumn ? 1 : 3,
+      cards: rightContextCards,
+    });
   }
 
   if (sections.length === 0) {
     sections.push({
       type: "grid",
+      column_span: 3,
       cards: [
         buildEmptyStateCard(t("rooms.no_entities", language), areaEntry.icon || "mdi:home-outline"),
       ],

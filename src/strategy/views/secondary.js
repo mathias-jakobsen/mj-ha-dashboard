@@ -443,6 +443,8 @@ export function generateMediaView(options, hass) {
     });
 
     if (nonMaMediaEntities.length > 0) {
+      const otherPlayerColumns =
+        nonMaMediaEntities.length === 1 ? "full" : nonMaMediaEntities.length === 2 ? 18 : 12;
       sections.push({
         type: "grid",
         column_span: 3,
@@ -450,7 +452,7 @@ export function generateMediaView(options, hass) {
           buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
           ...nonMaMediaEntities.map((entityId) =>
             buildMediaPlayerCard(hass, entityId, {
-              gridOptions: { columns: 12 },
+              gridOptions: { columns: otherPlayerColumns },
             })
           ),
         ],
@@ -728,12 +730,13 @@ export function generateSecurityView(options, hass) {
     }
     sections.push({
       type: "grid",
-      column_span: 2,
+      column_span: 3,
       cards: overviewCards,
     });
   }
 
-  // 2. Integrated Camera sections (each camera gets its own clean 1-col section -> 50/50 split for 2 cameras).
+  // 2. Integrated Camera feeds (column_span: 2 on desktop alongside Doors & safety sidebar, or full 3 if standalone).
+  const cameraCards = [];
   for (const cameraId of cameraEntities) {
     const cameraEntry = getEntityRegistryEntry(hass, cameraId);
     const deviceId = cameraEntry?.device_id;
@@ -769,24 +772,27 @@ export function generateSecurityView(options, hass) {
       });
     }
 
+    cameraCards.push(
+      buildSectionHeading(cameraTitle, "mdi:cctv", {
+        navigationPath: areaEntry ? `room_${areaEntry.area_id}` : undefined,
+        badges: headingBadges,
+      }),
+      buildCameraCard(cameraId)
+    );
+  }
+  if (cameraCards.length > 0) {
     sections.push({
       type: "grid",
-      column_span: cameraEntities.length === 1 ? 2 : 1,
-      cards: [
-        buildSectionHeading(cameraTitle, "mdi:cctv", {
-          navigationPath: areaEntry ? `room_${areaEntry.area_id}` : undefined,
-          badges: headingBadges,
-        }),
-        buildCameraCard(cameraId),
-      ],
+      column_span: perimeterSafetyIds.length > 0 ? 2 : 3,
+      cards: cameraCards,
     });
   }
 
-  // 3. Dedicated Doors, locks & safety section (qualified with Area · Device/Sensor so every tile is immediately clear).
+  // 3. Dedicated Doors, locks & safety section (1/3 sidebar beside cameras on desktop, or full 3 if no cameras).
   if (perimeterSafetyIds.length > 0) {
     sections.push({
       type: "grid",
-      column_span: 2,
+      column_span: cameraCards.length > 0 ? 1 : 3,
       cards: [
         buildSectionHeading(t("security.doors_and_safety", language), "mdi:shield-lock-outline"),
         ...perimeterSafetyIds.map((entityId) => {
@@ -819,7 +825,7 @@ export function generateSecurityView(options, hass) {
         {
           title: t("security.indoor_activity", language),
           icon: "mdi:motion-sensor",
-          columnSpan: 2,
+          columnSpan: 3,
         }
       )
     );
@@ -828,7 +834,7 @@ export function generateSecurityView(options, hass) {
   if (sections.length === 0) {
     sections.push({
       type: "grid",
-      column_span: 2,
+      column_span: 3,
       cards: [buildEmptyStateCard(t("security.no_devices", language), "mdi:shield-check-outline")],
     });
   }
@@ -842,14 +848,13 @@ export function generateSecurityView(options, hass) {
       buildNavbarCard(options, language, getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet)),
       ...securityPopups,
     ],
-    2
+    3
   );
   if (securityOverlayFooter) {
     sections.push(securityOverlayFooter);
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
     title: t("views.security", language),
@@ -857,7 +862,7 @@ export function generateSecurityView(options, hass) {
     icon: "mdi:shield-home-outline",
     ...(useNavbar ? { subview: true } : {}),
     type: "sections",
-    max_columns: 2,
+    max_columns: 3,
     dense_section_placement: true,
     sections,
   };
@@ -877,7 +882,7 @@ export function generateCalendarView(options, hass) {
   if (calendarEntities.length > 0) {
     sections.push({
       type: "grid",
-      column_span: todoEntities.length > 0 ? 1 : 2,
+      column_span: todoEntities.length > 0 ? 2 : 3,
       cards: [
         buildSectionHeading(t("calendar.schedule", language), "mdi:calendar-month-outline"),
         {
@@ -893,7 +898,7 @@ export function generateCalendarView(options, hass) {
   if (todoEntities.length > 0) {
     sections.push({
       type: "grid",
-      column_span: calendarEntities.length > 0 ? 1 : 2,
+      column_span: calendarEntities.length > 0 ? 1 : 3,
       cards: [
         buildSectionHeading(t("calendar.todo_lists", language), "mdi:checkbox-marked-outline"),
         ...todoEntities.map((todoEntityId) => ({
@@ -908,7 +913,7 @@ export function generateCalendarView(options, hass) {
   if (sections.length === 0) {
     sections.push({
       type: "grid",
-      column_span: 2,
+      column_span: 3,
       cards: [
         buildEmptyStateCard(t("calendar.no_calendars", language), "mdi:calendar-blank-outline"),
       ],
@@ -919,14 +924,13 @@ export function generateCalendarView(options, hass) {
     options,
     language,
     getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
-    2
+    3
   );
   if (navbarSection) {
     sections.push(navbarSection);
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
     title: t("views.calendar", language),
@@ -934,7 +938,7 @@ export function generateCalendarView(options, hass) {
     icon: "mdi:calendar-month-outline",
     ...(useNavbar ? { subview: true } : {}),
     type: "sections",
-    max_columns: 2,
+    max_columns: 3,
     dense_section_placement: true,
     sections,
   };
@@ -1048,7 +1052,7 @@ export function generateWeatherView(options, hass) {
   const sections = [
     {
       type: "grid",
-      column_span: 2,
+      column_span: 3,
       cards: [
         {
           type: "custom:mj-weather-card",
@@ -1074,14 +1078,13 @@ export function generateWeatherView(options, hass) {
     options,
     language,
     getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
-    2
+    3
   );
   if (navbarSection) {
     sections.push(navbarSection);
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
     title: t("views.weather", language),
@@ -1089,7 +1092,7 @@ export function generateWeatherView(options, hass) {
     icon: "mdi:weather-partly-cloudy",
     ...(useNavbar ? { subview: true } : {}),
     type: "sections",
-    max_columns: 2,
+    max_columns: 3,
     sections,
   };
 }

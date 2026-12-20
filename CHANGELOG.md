@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta03] - 2026-12-20
+
+### Improved
+- **Balanced 2 + 1 desktop layout on Room views:** Grouped each Room view into two cohesive Home Assistant sections across a 3-column canvas: interactive Controls (Lights, Climate & comfort, Media, Switches) in a 2/3 left column and Monitoring & Context (Cameras, Environment sensors, and Devices) in a 1/3 right column, eliminating sparse gaps on desktop while keeping Controls first on mobile.
+- **Unified wide 3-column desktop canvas across secondary views:** Upgraded Weather, Energy, System, More, Security, Calendar, Updates, and Unavailable views to `max_columns: 3` with balanced 2 + 1 primary/sidebar layouts so desktop screens use horizontal space consistently across every page.
+- **Desktop Media view proportions:** Increased Music card desktop height responsively (`clamp(540px, calc(100dvh - 250px), 740px)`) and balanced "TV & other players" evenly across the full 3-column width (50/50 for 2 players, 3-across for 3+).
+
+### Fixed
+- **Music card desktop header actions overlapping album artwork:** Moved the hero top-right action buttons (Favorite, Open Music Assistant, Power) into an in-flow header row above the cover image on tablet and desktop so they never overlap the artwork.
+
 ## [v1.2.0-beta02] - 2026-12-20
 
 ### Added
