@@ -198,3 +198,72 @@ test("custom cards: every mj-*-card registers cleanly and exposes valid getConfi
     assert.equal(typeof entry.description, "string");
   }
 });
+
+test("mj-tv-card: renders cleanly when TV is idle with a same-area passthrough soundbar (no Configuration error)", () => {
+  const TvCard = registeredElements.get("mj-tv-card");
+  assert.ok(TvCard, "mj-tv-card must be registered");
+  const card = new TvCard();
+  card.isConnected = true;
+  card.shadowRoot.getElementById = () => null;
+  card.setConfig({
+    type: "custom:mj-tv-card",
+    entity: "media_player.living_room_tv",
+    language: "da",
+  });
+  card.hass = {
+    language: "da",
+    locale: { language: "da" },
+    floors: {},
+    areas: { living_room: { area_id: "living_room", name: "Living room" } },
+    devices: {},
+    entities: {
+      "media_player.living_room_tv": {
+        entity_id: "media_player.living_room_tv",
+        area_id: "living_room",
+      },
+      "media_player.soundbar": {
+        entity_id: "media_player.soundbar",
+        area_id: "living_room",
+      },
+      "remote.living_room_tv": {
+        entity_id: "remote.living_room_tv",
+        area_id: "living_room",
+        platform: "androidtv_remote",
+      },
+    },
+    states: {
+      "media_player.living_room_tv": {
+        state: "idle",
+        attributes: {
+          device_class: "tv",
+          friendly_name: "Living room TV",
+          source: "Google TV",
+          source_list: ["HDMI 1", "Netflix", "Disney+"],
+          volume_level: 0.17,
+          supported_features: 23949,
+        },
+      },
+      "media_player.soundbar": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Living room soundbar",
+          source: "TV",
+          volume_level: 0.28,
+          is_volume_muted: false,
+          supported_features: 12,
+        },
+      },
+      "remote.living_room_tv": {
+        state: "on",
+        attributes: { current_activity: "com.google.android.apps.tv.launcherx" },
+      },
+    },
+  };
+  card.connectedCallback();
+  const html = card.shadowRoot.innerHTML;
+  assert.ok(html.includes("hero-box"), "Idle TV must render active inset hero-box");
+  assert.ok(html.includes("Sluk"), "Idle TV must expose Turn off (Sluk) button");
+  assert.ok(html.includes("28%"), "TV card must inherit passthrough soundbar volume (28%)");
+  assert.ok(html.includes("Living room soundbar"), "TV card must show passthrough soundbar label");
+  assert.ok(html.includes("mj-slider-fill"), "Volume slider fill must render");
+});

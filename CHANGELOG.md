@@ -4,6 +4,18 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta03] - 2026-12-20
+
+### Added
+- **Complete MJ Native UI Design System (`card_styles.js`):** Expanded shared primitives with unified motion tokens (`getMotionTokensCss`), shared keyframe animations (`getSharedKeyframesCss` for spin, heart-pop, attention ring, indeterminate bar, and fade-slide-in), interactive tile surfaces (`getInteractiveTileCss`), circular icon buttons (`getIconButtonCss`), dialog header actions (`getDialogHeaderActionCss`), segmented tabs (`getSegmentedTabsCss`), and unified filter chip markup (`renderFilterChipHtml`).
+
+### Improved
+- **Consistent native `<ha-ripple>` hover across every card, pill, and popup:** Rolled out the shared MJ Native UI Design System across all remaining cards and popups—including Batteries, Devices, Automations, Sensors, Activity, Weather (location pills, Forecast/Radar toggle, hourly pills, daily rows, and refresh button), Energy price (KPI tiles, period/chart/duration/threshold controls), Covers, Media player, Music, Vehicle, Popups, and Navigation bar—replacing ad-hoc `:hover` lift/border/opacity tweaks with Home Assistant's native `<ha-ripple>` state-layer tint and unified micro-animations.
+- **Unified media player controls:** Aligned `mj-media-player-card` source selector triggers, sliders, icon buttons, and favorite animations with the shared design system primitives.
+
+### Fixed
+- **TV card Configuration error with passthrough soundbars:** Fixed a runtime crash in `mj-tv-card` and `tv_remote_popup.js` where `findSameAreaPassthroughVolumeTarget` returned a string entity ID that was read as an object, causing a Configuration error whenever a TV was active or idle in the same area as a passthrough soundbar or receiver.
+
 ## [v1.3.0-beta02] - 2026-12-20
 
 ### Added

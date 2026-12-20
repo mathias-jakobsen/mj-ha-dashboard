@@ -26,7 +26,12 @@ import {
   resolveLocationContextLabel,
   setWeatherLocationHandoff,
 } from "../strategy/helpers/weather.js";
-import { getNativeRippleSurfaceCss, getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
+} from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   escapeHtml,
@@ -2074,6 +2079,7 @@ class MjWeatherCard extends HTMLElement {
                       data-hour-idx="${idx}"
                       data-hour-meta="${escapeHtml(formatHourMeta(hour))}"
                     >
+                      <ha-ripple></ha-ripple>
                       <span class="hour-time">${escapeHtml(label)}</span>
                       <ha-icon class="hour-icon" icon="${icon}"></ha-icon>
                       <span class="hour-temp">${escapeHtml(formatTemp(hour.temperature, tempUnit))}</span>
@@ -2171,6 +2177,7 @@ class MjWeatherCard extends HTMLElement {
         return `
           <div class="daily-item ${isExpanded ? "expanded" : ""}" data-day-item="${idx}">
             <button type="button" class="daily-row" data-day-idx="${idx}" aria-expanded="${isExpanded ? "true" : "false"}">
+              <ha-ripple></ha-ripple>
               <span class="daily-day">${escapeHtml(dayLabel)}</span>
               <div class="daily-icon-col">
                 <ha-icon icon="${icon}"></ha-icon>
@@ -2393,6 +2400,7 @@ class MjWeatherCard extends HTMLElement {
             data-location-entity="${escapeHtml(loc.entityId)}"
             aria-pressed="${isSelected ? "true" : "false"}"
           >
+            <ha-ripple></ha-ripple>
             ${
               loc.isCurrentUserDynamic
                 ? `<ha-icon class="loc-chip-icon" icon="mdi:crosshairs-gps"></ha-icon>`
@@ -2778,6 +2786,7 @@ class MjWeatherCard extends HTMLElement {
           title="${escapeHtml(translate("weather.refresh", language))}"
           aria-label="${escapeHtml(translate("weather.refresh", language))}"
         >
+          <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:refresh"></ha-icon>
         </button>
       `
@@ -3038,12 +3047,9 @@ class MjWeatherCard extends HTMLElement {
       <style>
         :host {
           display: block;
-          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif));
+          ${getMotionTokensCss()}
         }
-        @keyframes mjWeatherSpin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
+        ${getSharedKeyframesCss()}
         .hero-refresh-btn {
           appearance: none;
           border: none;
@@ -3061,15 +3067,12 @@ class MjWeatherCard extends HTMLElement {
           --mdc-icon-size: 17px;
           -webkit-tap-highlight-color: transparent;
         }
-        .hero-refresh-btn:hover {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
-          color: var(--primary-color, #03a9f4);
-        }
+        ${getNativeRippleSurfaceCss(".hero-refresh-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .hero-refresh-btn:active {
           transform: scale(0.92);
         }
         .hero-refresh-btn.is-refreshing ha-icon {
-          animation: mjWeatherSpin 0.9s linear infinite;
+          animation: mjSpin 0.9s linear infinite;
           color: var(--primary-color, #03a9f4);
         }
         .loc-chip:focus-visible,
@@ -3113,9 +3116,13 @@ class MjWeatherCard extends HTMLElement {
           padding: 0 9px;
           border-radius: 999px;
           cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           transition: background-color 140ms ease, color 140ms ease;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".radar-mode-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .radar-mode-btn.active {
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
@@ -3148,10 +3155,7 @@ class MjWeatherCard extends HTMLElement {
           --mdc-icon-size: 13px;
           transition: background-color 140ms ease, color 140ms ease;
         }
-        .radar-open-link:hover {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
-          color: var(--primary-color, #03a9f4);
-        }
+        ${getNativeRippleSurfaceCss(".radar-open-link", { hoverOpacity: "0.08", pressedOpacity: "0.14" })}
         .radar-frame-wrap {
           position: relative;
           width: 100%;
@@ -3314,13 +3318,14 @@ class MjWeatherCard extends HTMLElement {
           appearance: none;
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--ha-card-background, var(--card-background-color));
-          color: var(--secondary-text-color);
+          color: var(--primary-text-color);
           border-radius: 999px;
-          padding: 7px 13px;
+          height: 34px;
+          padding: 0 13px;
           font-family: inherit;
           font-size: 13px;
           font-weight: 500;
-          line-height: 1.2;
+          line-height: 1;
           display: inline-flex;
           align-items: center;
           gap: 6px;
@@ -3329,14 +3334,20 @@ class MjWeatherCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
         }
-        .loc-chip:hover {
-          color: var(--primary-text-color);
+        ${getNativeRippleSurfaceCss(".loc-chip", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        ${getNativeRippleSurfaceCss(".hour-pill", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        ${getNativeRippleSurfaceCss(".daily-row", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
+        .loc-chip-label {
+          line-height: 1;
+          text-box-trim: trim-both;
+          text-box-edge: cap alphabetic;
         }
         .loc-chip.selected {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.48);
-          color: var(--primary-text-color);
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.52);
+          color: var(--primary-color, #03a9f4);
           font-weight: 600;
+          --mj-ripple-color: var(--primary-color, #03a9f4);
         }
         .loc-chip-icon {
           --mdc-icon-size: 15px;
@@ -4352,8 +4363,8 @@ class MjWeatherCard extends HTMLElement {
       ? ""
       : `
         <div class="radar-mode-toggle" role="tablist">
-          <button type="button" class="radar-mode-btn ${radarMode === "rain" ? "active" : ""}" data-radar-mode="rain">${escapeHtml(translate("weather.radar_forecast", language))}</button>
-          <button type="button" class="radar-mode-btn ${radarMode === "radar" ? "active" : ""}" data-radar-mode="radar">${escapeHtml(translate("weather.radar_live_mode", language))}</button>
+          <button type="button" class="radar-mode-btn ${radarMode === "rain" ? "active" : ""}" data-radar-mode="rain"><ha-ripple></ha-ripple><span>${escapeHtml(translate("weather.radar_forecast", language))}</span></button>
+          <button type="button" class="radar-mode-btn ${radarMode === "radar" ? "active" : ""}" data-radar-mode="radar"><ha-ripple></ha-ripple><span>${escapeHtml(translate("weather.radar_live_mode", language))}</span></button>
         </div>
       `;
 
@@ -4373,6 +4384,7 @@ class MjWeatherCard extends HTMLElement {
               target="_blank"
               rel="noopener noreferrer"
             >
+              <ha-ripple></ha-ripple>
               <span>${escapeHtml(translate("weather.radar_open", language))}</span>
               <ha-icon icon="mdi:open-in-new"></ha-icon>
             </a>

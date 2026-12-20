@@ -18,7 +18,15 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
-import { getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getFilterChipCss,
+  getInteractiveTileCss,
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getStripOverflowFadeCss,
+  renderFilterChipHtml,
+} from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   escapeHtml,
@@ -707,13 +715,19 @@ class MjDevicesCard extends HTMLElement {
       ? `<div class="device-subtitle">${escapeHtml(record.subtitle)}</div>`
       : "";
 
+    const rippleStyle = record.needsAttention
+      ? `style="--mj-ripple-color:var(--warning-color, #ff9800);"`
+      : "";
+
     return `
       <button
         type="button"
         class="${rowClass}"
         data-device-id="${escapeHtml(record.id)}"
         aria-label="${escapeHtml(record.name)}"
+        ${rippleStyle}
       >
+        <ha-ripple></ha-ripple>
         <div class="${iconClass}">
           <ha-icon icon="${escapeHtml(record.icon)}"></ha-icon>
         </div>
@@ -837,21 +851,31 @@ class MjDevicesCard extends HTMLElement {
       ? `
         <div class="toolbar-row">
           <div class="filter-bar" role="tablist">
-            <button type="button" class="filter-chip ${this._activeFilter === "all" ? "active" : ""}" data-filter="all">
-              ${escapeHtml(translate("filter.all", language))} <span class="chip-count">${allRecords.length}</span>
-            </button>
+            ${renderFilterChipHtml({
+              label: translate("filter.all", language),
+              count: allRecords.length,
+              isActive: this._activeFilter === "all",
+              attrs: `data-filter="all"`,
+            })}
             ${
               batteryCount > 0
-                ? `<button type="button" class="filter-chip ${this._activeFilter === "battery" ? "active" : ""}" data-filter="battery">
-                    ${escapeHtml(translate("filter.battery", language))} <span class="chip-count">${batteryCount}</span>
-                  </button>`
+                ? renderFilterChipHtml({
+                    label: translate("filter.battery", language),
+                    count: batteryCount,
+                    isActive: this._activeFilter === "battery",
+                    attrs: `data-filter="battery"`,
+                  })
                 : ""
             }
             ${
               attentionCount > 0
-                ? `<button type="button" class="filter-chip ${this._activeFilter === "attention" ? "active" : ""}" data-filter="attention">
-                    ${escapeHtml(translate("filter.attention", language))} <span class="chip-count chip-alert">${attentionCount}</span>
-                  </button>`
+                ? renderFilterChipHtml({
+                    label: translate("filter.attention", language),
+                    count: attentionCount,
+                    isActive: this._activeFilter === "attention",
+                    attrs: `data-filter="attention"`,
+                    countClass: "chip-alert",
+                  })
                 : ""
             }
           </div>
@@ -861,6 +885,7 @@ class MjDevicesCard extends HTMLElement {
             id="toggle-search"
             aria-label="${escapeHtml(translate("search.toggle", language))}"
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:magnify"></ha-icon>
           </button>
         </div>
@@ -891,7 +916,7 @@ class MjDevicesCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
-          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+          ${getMotionTokensCss()}
         }
         .wrapper {
           display: flex;
@@ -923,18 +948,7 @@ class MjDevicesCard extends HTMLElement {
         .filter-bar::-webkit-scrollbar {
           display: none;
         }
-        .filter-bar.has-more-right {
-          -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-        }
-        .filter-bar.has-more-left {
-          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
-          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
-        }
-        .filter-bar.has-more-left.has-more-right {
-          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
-        }
+        ${getStripOverflowFadeCss(".filter-bar")}
         .search-toggle {
           appearance: none;
           width: 34px;
@@ -950,10 +964,12 @@ class MjDevicesCard extends HTMLElement {
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".search-toggle", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .search-toggle.active {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
           border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
           color: var(--primary-color, #03a9f4);
+          --mj-ripple-color: var(--primary-color, #03a9f4);
         }
         .search-toggle ha-icon {
           --mdc-icon-size: 18px;
@@ -994,41 +1010,10 @@ class MjDevicesCard extends HTMLElement {
           align-items: center;
           justify-content: center;
         }
-        .filter-chip {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--secondary-text-color);
-          border-radius: 999px;
-          padding: 6px 12px;
-          font-family: inherit;
-          font-size: 12.5px;
-          font-weight: 500;
-          white-space: nowrap;
-          flex-shrink: 0;
-          cursor: pointer;
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
-        }
-        .filter-chip.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
-          color: var(--primary-color, #03a9f4);
-          font-weight: 600;
-        }
-        .chip-count {
-          font-size: 11px;
-          font-weight: 700;
-          opacity: 0.85;
-          font-variant-numeric: tabular-nums;
-        }
+        ${getFilterChipCss()}
         .chip-alert {
           color: var(--warning-color, #ff9800);
-          font-weight: 700;
-          opacity: 1;
+          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.16);
         }
         .results-container {
           display: flex;
@@ -1121,14 +1106,7 @@ class MjDevicesCard extends HTMLElement {
             linear-gradient(135deg, rgba(255, 152, 0, 0.08), transparent 58%),
             var(--ha-card-background, var(--card-background-color));
         }
-        .device-row:active {
-          transform: scale(0.985);
-        }
-        .device-row:hover,
-        .device-row:focus-visible {
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.4);
-          outline: none;
-        }
+        ${getInteractiveTileCss(".device-row", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
         .device-icon {
           width: 36px;
           height: 36px;

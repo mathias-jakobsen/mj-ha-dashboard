@@ -20,11 +20,13 @@ import {
   resolveRemotePlatformCommands,
 } from "../../strategy/helpers/tv_remote.js";
 import {
-  HA_FONT_FAMILY,
+  getDialogHeaderActionCss,
   getFilterChipCss,
+  getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
+  getSegmentedTabsCss,
   renderNativeSliderHtml,
 } from "./card_styles.js";
 import {
@@ -544,14 +546,15 @@ class MjTvRemoteDialogElement extends HTMLElement {
     let volumeTargetLabel = "";
     let volumeFeatures = features;
     let volumeAttrs = attrs;
-    const passthroughTarget = isActive
+    const passthroughTargetId = isActive
       ? findSameAreaPassthroughVolumeTarget(hass, entityId)
       : null;
-    if (passthroughTarget) {
-      volumeEntityId = passthroughTarget.entityId;
-      volumeTargetLabel = passthroughTarget.friendlyName || "";
-      volumeFeatures = passthroughTarget.features;
-      volumeAttrs = passthroughTarget.attributes;
+    if (passthroughTargetId && hass?.states?.[passthroughTargetId]) {
+      const passthroughState = hass.states[passthroughTargetId];
+      volumeEntityId = passthroughTargetId;
+      volumeAttrs = passthroughState.attributes || {};
+      volumeFeatures = Number(volumeAttrs.supported_features || 0);
+      volumeTargetLabel = String(volumeAttrs.friendly_name || passthroughTargetId).trim();
     }
 
     const canVolumeSet = Boolean(volumeFeatures & FEATURE_VOLUME_SET);
@@ -1261,7 +1264,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
           inset: 0;
           z-index: 1000;
           pointer-events: none;
-          font-family: ${HA_FONT_FAMILY};
+          ${getMotionTokensCss()}
           --tv-accent: var(--primary-color, #03a9f4);
           --tv-accent-rgb: var(--rgb-primary-color, 3, 169, 244);
         }
@@ -1278,27 +1281,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
           align-items: center;
           gap: 4px;
         }
-        .header-icon-btn {
-          position: relative;
-          overflow: hidden;
-          appearance: none;
-          border: none;
-          width: 40px;
-          height: 40px;
-          border-radius: 50%;
-          background: transparent;
-          color: var(--secondary-text-color);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          --mdc-icon-size: 22px;
-          --ha-ripple-color: var(--primary-text-color);
-          --ha-ripple-hover-opacity: 0.08;
-          --ha-ripple-pressed-opacity: 0.14;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 140ms ease, color 140ms ease;
-        }
+        ${getDialogHeaderActionCss()}
         .header-icon-btn[hidden] {
           display: none;
         }
@@ -1316,47 +1299,9 @@ class MjTvRemoteDialogElement extends HTMLElement {
           flex: 1;
           box-sizing: border-box;
         }
+        ${getSegmentedTabsCss(".tvp-tabs", ".tvp-tab", { accentVar: "var(--tv-accent)" })}
         .tvp-tabs {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 4px;
-          padding: 4px;
-          border-radius: 14px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
           flex-shrink: 0;
-        }
-        .tvp-tab {
-          position: relative;
-          overflow: hidden;
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          height: 36px;
-          border-radius: 10px;
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 500;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
-          cursor: pointer;
-          --mdc-icon-size: 17px;
-          --ha-ripple-color: var(--primary-text-color);
-          --ha-ripple-hover-opacity: 0.06;
-          --ha-ripple-pressed-opacity: 0.12;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
-        }
-        .tvp-tab.active {
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--primary-text-color);
-          font-weight: 600;
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
-        }
-        .tvp-tab.active ha-icon {
-          color: var(--tv-accent);
         }
         .tvp-panel {
           display: flex;

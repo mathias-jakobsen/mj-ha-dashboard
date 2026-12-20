@@ -8,10 +8,13 @@
  * - For stateful covers: displays true state / current_position % alongside native controls.
  */
 
-import { getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+} from "./shared/card_styles.js";
 import {
   escapeHtml,
-  openMoreInfo,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -261,6 +264,7 @@ class MjCoverCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
+          ${getMotionTokensCss()}
         }
         ha-card {
           padding: 12px;
@@ -274,10 +278,14 @@ class MjCoverCard extends HTMLElement {
           align-items: center;
           gap: 10px;
           cursor: pointer;
+          border-radius: 10px;
+          padding: 4px;
+          margin: -4px;
           min-width: 0;
           flex: 1;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".top-row", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         .icon-badge {
           width: 36px;
           height: 36px;
@@ -334,16 +342,13 @@ class MjCoverCard extends HTMLElement {
           transition: background-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".ctrl-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .ctrl-btn ha-icon {
           --mdc-icon-size: 18px;
           flex-shrink: 0;
         }
-        .ctrl-btn:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
-        }
         .ctrl-btn:active {
           transform: scale(0.95);
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
         }
         @container (max-width: 309px) {
           .ctrl-label {
@@ -357,6 +362,7 @@ class MjCoverCard extends HTMLElement {
       </style>
       <ha-card>
         <div class="top-row" id="cover-header" role="button" tabindex="0">
+          <ha-ripple></ha-ripple>
           <span class="icon-badge" style="background: ${iconBg}; color: ${iconColor};">
             <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>
           </span>
@@ -370,6 +376,7 @@ class MjCoverCard extends HTMLElement {
             .map(
               (control) => `
                 <button type="button" class="ctrl-btn" data-cover-action="${control.action}" aria-label="${escapeHtml(control.label)}" title="${escapeHtml(control.label)}">
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="${control.icon}"></ha-icon>
                   <span class="ctrl-label">${escapeHtml(control.label)}</span>
                 </button>

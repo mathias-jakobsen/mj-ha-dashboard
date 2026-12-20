@@ -417,14 +417,15 @@ class MjTvCard extends HTMLElement {
     let volumeTargetLabel = "";
     let volumeFeatures = features;
     let volumeAttrs = attrs;
-    const passthroughTarget = isActive
+    const passthroughTargetId = isActive
       ? findSameAreaPassthroughVolumeTarget(hass, entityId)
       : null;
-    if (passthroughTarget) {
-      volumeEntityId = passthroughTarget.entityId;
-      volumeTargetLabel = passthroughTarget.friendlyName || "";
-      volumeFeatures = passthroughTarget.features;
-      volumeAttrs = passthroughTarget.attributes;
+    if (passthroughTargetId && hass?.states?.[passthroughTargetId]) {
+      const passthroughState = hass.states[passthroughTargetId];
+      volumeEntityId = passthroughTargetId;
+      volumeAttrs = passthroughState.attributes || {};
+      volumeFeatures = Number(volumeAttrs.supported_features || 0);
+      volumeTargetLabel = String(volumeAttrs.friendly_name || passthroughTargetId).trim();
     }
 
     const canVolumeSet = Boolean(volumeFeatures & FEATURE_VOLUME_SET);

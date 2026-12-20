@@ -1410,9 +1410,20 @@ test("tv_remote helper: discovers explicit, device, Universal Media Player activ
   assert.ok(enrichedCatalog.find((i) => i.value === "Disney+")?.customSvg.includes("D+"));
 });
 
-test("card_styles shared primitives: normalizes raw CSS var names in slider CSS and nests thumb inside fill", async () => {
-  const { getNativeSliderCss, renderNativeSliderHtml, getNativeRippleSurfaceCss, getDropdownTriggerCss } =
-    await import("../src/cards/shared/card_styles.js");
+test("card_styles shared primitives: normalizes raw CSS var names in slider CSS, nests thumb inside fill, and exports full design system", async () => {
+  const {
+    getNativeSliderCss,
+    renderNativeSliderHtml,
+    getNativeRippleSurfaceCss,
+    getInteractiveTileCss,
+    getIconButtonCss,
+    getDialogHeaderActionCss,
+    getSegmentedTabsCss,
+    getMotionTokensCss,
+    getSharedKeyframesCss,
+    getDropdownTriggerCss,
+    renderFilterChipHtml,
+  } = await import("../src/cards/shared/card_styles.js");
 
   const css = getNativeSliderCss({ accentVar: "--tv-accent", accentRgbVar: "--tv-accent-rgb" });
   assert.ok(css.includes("--mj-slider-accent: var(--tv-accent);"));
@@ -1421,5 +1432,16 @@ test("card_styles shared primitives: normalizes raw CSS var names in slider CSS 
   const sliderHtml = renderNativeSliderHtml({ id: "vol", value: 40, ariaLabel: "Volume" });
   assert.ok(sliderHtml.includes(`<div class="mj-slider-fill">\n          <div class="mj-slider-thumb"></div>\n        </div>`));
   assert.ok(getNativeRippleSurfaceCss("ha-card").includes("--ha-ripple-hover-opacity"));
+  assert.ok(getInteractiveTileCss(".row").includes("scale(0.985)"));
+  assert.ok(getIconButtonCss(".btn").includes("border-radius: 50%"));
+  assert.ok(getDialogHeaderActionCss().includes(".header-icon-btn"));
+  assert.ok(getSegmentedTabsCss(".tabs", ".tab").includes(".tab.active"));
+  assert.ok(getMotionTokensCss().includes("--mj-ease-standard"));
+  assert.ok(getSharedKeyframesCss().includes("@keyframes mjSpin"));
   assert.ok(getDropdownTriggerCss(".picker").includes(".mj-dropdown-chevron"));
+
+  const chipHtml = renderFilterChipHtml({ label: "All", count: 7, isActive: true, attrs: 'data-filter="all"' });
+  assert.ok(chipHtml.includes("<ha-ripple></ha-ripple>"));
+  assert.ok(chipHtml.includes("filter-chip-label"));
+  assert.ok(chipHtml.includes(`<span class="chip-count ">7</span>`));
 });

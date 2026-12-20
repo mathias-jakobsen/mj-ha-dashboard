@@ -8,7 +8,15 @@
  */
 
 import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
-import { getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getFilterChipCss,
+  getInteractiveTileCss,
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getStripOverflowFadeCss,
+  renderFilterChipHtml,
+} from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   escapeHtml,
@@ -350,8 +358,11 @@ class MjAutomationsCard extends HTMLElement {
             )}</span>`
           : "";
 
+      const rowRipple =
+        record.runningCount > 0 ? `style="--mj-ripple-color:var(--success-color, #4caf50);"` : "";
       return `
-        <div class="auto-row ${record.isOn ? "is-on" : "is-off"} ${record.runningCount > 0 ? "is-running" : ""}" data-entity-id="${escapeHtml(record.entityId)}">
+        <div class="auto-row ${record.isOn ? "is-on" : "is-off"} ${record.runningCount > 0 ? "is-running" : ""}" data-entity-id="${escapeHtml(record.entityId)}" ${rowRipple}>
+          <ha-ripple></ha-ripple>
           <span class="auto-icon">
             <ha-icon icon="${escapeHtml(record.runningCount > 0 ? "mdi:play-circle-outline" : record.icon)}"></ha-icon>
           </span>
@@ -577,6 +588,7 @@ class MjAutomationsCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
+          ${getMotionTokensCss()}
         }
         .wrapper {
           display: flex;
@@ -602,18 +614,7 @@ class MjAutomationsCard extends HTMLElement {
         .filter-strip::-webkit-scrollbar {
           display: none;
         }
-        .filter-strip.has-more-right {
-          -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-        }
-        .filter-strip.has-more-left {
-          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
-          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
-        }
-        .filter-strip.has-more-left.has-more-right {
-          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
-        }
+        ${getStripOverflowFadeCss(".filter-strip")}
         .search-toggle {
           appearance: none;
           width: 34px;
@@ -678,41 +679,20 @@ class MjAutomationsCard extends HTMLElement {
           flex-direction: column;
           gap: 14px;
         }
-        .filter-chip {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--primary-text-color);
-          border-radius: 999px;
-          height: 34px;
-          padding: 0 13px;
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          flex-shrink: 0;
-          cursor: pointer;
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 500;
-          -webkit-tap-highlight-color: transparent;
-        }
+        ${getNativeRippleSurfaceCss(".search-toggle", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getFilterChipCss()}
         .filter-chip.running-active {
           border-color: rgba(var(--rgb-success-color, 76, 175, 80), 0.45);
           color: var(--success-color, #4caf50);
-        }
-        .filter-chip.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
-          color: var(--primary-color, #03a9f4);
+          --ha-ripple-color: var(--success-color, #4caf50);
         }
         .filter-chip.active.running-active {
           background: rgba(var(--rgb-success-color, 76, 175, 80), 0.18);
           border-color: rgba(var(--rgb-success-color, 76, 175, 80), 0.5);
           color: var(--success-color, #4caf50);
         }
-        .chip-count {
-          font-size: 11px;
-          opacity: 0.8;
+        .filter-chip.active.running-active .chip-count {
+          background: rgba(var(--rgb-success-color, 76, 175, 80), 0.24);
         }
         .floor-section {
           display: flex;
@@ -790,12 +770,7 @@ class MjAutomationsCard extends HTMLElement {
           transition: background-color 140ms ease, border-color 160ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
-        .auto-row:active {
-          transform: scale(0.985);
-        }
-        .auto-row:hover {
-          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, var(--primary-text-color) 6%);
-        }
+        ${getInteractiveTileCss(".auto-row", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
         .auto-row.is-off {
           opacity: 0.72;
         }
@@ -906,13 +881,14 @@ class MjAutomationsCard extends HTMLElement {
               <div class="toolbar-row">
                 <div class="filter-strip">
                   ${filterChips
-                    .map(
-                      (chip) => `
-                        <button type="button" class="filter-chip ${chip.tone} ${this._activeFilter === chip.key ? "active" : ""}" data-filter="${chip.key}">
-                          <span>${escapeHtml(chip.label)}</span>
-                          <span class="chip-count">${chip.count}</span>
-                        </button>
-                      `
+                    .map((chip) =>
+                      renderFilterChipHtml({
+                        label: chip.label,
+                        count: chip.count,
+                        isActive: this._activeFilter === chip.key,
+                        extraClass: chip.tone,
+                        attrs: `data-filter="${chip.key}"`,
+                      })
                     )
                     .join("")}
                 </div>
@@ -922,6 +898,7 @@ class MjAutomationsCard extends HTMLElement {
                   id="toggle-search"
                   aria-label="${escapeHtml(translate("search.toggle", language))}"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:magnify"></ha-icon>
                 </button>
               </div>

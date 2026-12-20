@@ -19,11 +19,17 @@ import {
   readValidatedStorageString,
   writeStorageString,
 } from "../strategy/helpers/storage.js";
-import { getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getFilterChipCss,
+  getInteractiveTileCss,
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getStripOverflowFadeCss,
+} from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   escapeHtml,
-  openMoreInfo,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
 } from "./shared/ui_helpers.js";
@@ -390,8 +396,15 @@ class MjBatteriesCard extends HTMLElement {
       record.numericLevel !== null
         ? `${record.numericLevel}%`
         : translate(record.isBinaryLow ? "state.low" : "state.ok", language);
+    const rippleColor =
+      record.bucket === "low"
+        ? "var(--red-color, var(--error-color, #ef5350))"
+        : record.bucket === "medium"
+          ? "var(--warning-color, #ff9800)"
+          : "var(--primary-text-color)";
     return `
-      <button type="button" class="batt-card bucket-${record.bucket}" data-entity-id="${escapeHtml(record.entityId)}">
+      <button type="button" class="batt-card bucket-${record.bucket}" data-entity-id="${escapeHtml(record.entityId)}" style="--mj-ripple-color:${rippleColor};">
+        <ha-ripple></ha-ripple>
         <div class="batt-top">
           <span class="batt-icon">
             <ha-icon icon="${escapeHtml(record.icon)}"></ha-icon>
@@ -431,7 +444,7 @@ class MjBatteriesCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
-          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+          ${getMotionTokensCss()}
         }
         .wrapper {
           display: flex;
@@ -462,62 +475,34 @@ class MjBatteriesCard extends HTMLElement {
         .filter-strip::-webkit-scrollbar {
           display: none;
         }
-        .filter-strip.has-more-right {
-          -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-        }
-        .filter-strip.has-more-left {
-          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
-          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
-        }
-        .filter-strip.has-more-left.has-more-right {
-          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
-        }
-        .filter-chip {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--secondary-text-color);
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          padding: 6px 12px;
-          border-radius: 999px;
-          font-family: inherit;
-          font-size: 12.5px;
-          font-weight: 500;
-          white-space: nowrap;
-          cursor: pointer;
-          flex-shrink: 0;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .filter-chip.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
-          color: var(--primary-color, #03a9f4);
-          font-weight: 600;
-        }
+        ${getStripOverflowFadeCss(".filter-strip")}
+        ${getFilterChipCss()}
         .filter-chip.chip-low.active {
-          background: rgba(244, 67, 54, 0.18);
-          border-color: rgba(244, 67, 54, 0.45);
+          background: rgba(244, 67, 54, 0.16);
+          border-color: rgba(244, 67, 54, 0.48);
           color: var(--error-color, #ef5350);
+          --ha-ripple-color: var(--error-color, #ef5350);
+        }
+        .filter-chip.chip-low.active .chip-count {
+          background: rgba(244, 67, 54, 0.22);
         }
         .filter-chip.chip-medium.active {
-          background: rgba(255, 152, 0, 0.18);
-          border-color: rgba(255, 152, 0, 0.45);
+          background: rgba(255, 152, 0, 0.16);
+          border-color: rgba(255, 152, 0, 0.48);
           color: var(--warning-color, #ff9800);
+          --ha-ripple-color: var(--warning-color, #ff9800);
+        }
+        .filter-chip.chip-medium.active .chip-count {
+          background: rgba(255, 152, 0, 0.22);
         }
         .filter-chip.chip-healthy.active {
-          background: rgba(76, 175, 80, 0.18);
-          border-color: rgba(76, 175, 80, 0.45);
-          color: #4caf50;
+          background: rgba(76, 175, 80, 0.16);
+          border-color: rgba(76, 175, 80, 0.48);
+          color: var(--green-color, #4caf50);
+          --ha-ripple-color: var(--green-color, #4caf50);
         }
-        .chip-count {
-          font-size: 11px;
-          font-weight: 700;
-          opacity: 0.85;
-          font-variant-numeric: tabular-nums;
+        .filter-chip.chip-healthy.active .chip-count {
+          background: rgba(76, 175, 80, 0.22);
         }
         .toolbar-actions {
           display: inline-flex;
@@ -533,14 +518,18 @@ class MjBatteriesCard extends HTMLElement {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          padding: 6px 12px;
+          height: 34px;
+          padding: 0 12px;
           border-radius: 999px;
           font-family: inherit;
-          font-size: 12.5px;
+          font-size: 13px;
           font-weight: 500;
+          line-height: 1;
           cursor: pointer;
           --mdc-icon-size: 16px;
+          -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".sort-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .search-toggle {
           appearance: none;
           width: 34px;
@@ -554,10 +543,13 @@ class MjBatteriesCard extends HTMLElement {
           justify-content: center;
           cursor: pointer;
           --mdc-icon-size: 18px;
+          -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".search-toggle", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .search-toggle.active {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
           border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+          --mj-ripple-color: var(--primary-color, #03a9f4);
           color: var(--primary-color, #03a9f4);
         }
         .search-bar {
@@ -677,9 +669,7 @@ class MjBatteriesCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           transition: transform 100ms ease, border-color 140ms ease;
         }
-        .batt-card:active {
-          transform: scale(0.98);
-        }
+        ${getInteractiveTileCss(".batt-card", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
         .batt-card.bucket-low {
           border-color: rgba(244, 67, 54, 0.42);
           background:
@@ -790,7 +780,8 @@ class MjBatteriesCard extends HTMLElement {
               .map(
                 (key) => `
                   <button type="button" class="filter-chip chip-${key}" data-filter="${key}">
-                    <span class="chip-label"></span>
+                    <ha-ripple></ha-ripple>
+                    <span class="filter-chip-label chip-label"></span>
                     <span class="chip-count">0</span>
                   </button>
                 `
@@ -799,10 +790,12 @@ class MjBatteriesCard extends HTMLElement {
           </div>
           <div class="toolbar-actions">
             <button type="button" class="sort-btn" id="batt-sort-btn">
+              <ha-ripple></ha-ripple>
               <ha-icon id="batt-sort-icon" icon="mdi:sort-ascending"></ha-icon>
-              <span id="batt-sort-label"></span>
+              <span class="filter-chip-label" id="batt-sort-label"></span>
             </button>
             <button type="button" class="search-toggle" id="batt-search-toggle">
+              <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:magnify"></ha-icon>
             </button>
           </div>

@@ -9,7 +9,12 @@
  * - Full EN / DA i18n and `options.localization` display-name support.
  */
 
-import { getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getFilterChipCss,
+  getInteractiveTileCss,
+  getReducedMotionCss,
+  renderFilterChipHtml,
+} from "./shared/card_styles.js";
 import {
   escapeHtml,
   navigateToDashboardPath,
@@ -362,7 +367,9 @@ class MjActivityCard extends HTMLElement {
           type="button"
           class="sensor-tile ${active ? "is-active" : ""}"
           data-entity-id="${escapeHtml(entityId)}"
+          ${active ? `style="--mj-ripple-color:var(--act-accent);"` : ""}
         >
+          <ha-ripple></ha-ripple>
           <span class="sensor-icon">
             <ha-icon icon="${escapeHtml(icon)}"></ha-icon>
           </span>
@@ -503,48 +510,19 @@ class MjActivityCard extends HTMLElement {
         .filter-bar::-webkit-scrollbar {
           display: none;
         }
-        .filter-chip {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--secondary-text-color);
-          border-radius: 999px;
-          padding: 6px 12px;
-          font-family: inherit;
-          font-size: 12.5px;
-          font-weight: 500;
-          white-space: nowrap;
-          flex-shrink: 0;
-          cursor: pointer;
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 90ms ease;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .filter-chip:active {
-          transform: scale(0.97);
-        }
-        .filter-chip.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
-          color: var(--primary-color, #03a9f4);
-          font-weight: 600;
-        }
+        ${getFilterChipCss()}
         .filter-chip.chip-active.active {
-          background: rgba(var(--act-accent-rgb), 0.18);
-          border-color: rgba(var(--act-accent-rgb), 0.45);
+          background: rgba(var(--act-accent-rgb), 0.16);
+          border-color: rgba(var(--act-accent-rgb), 0.48);
           color: var(--act-accent);
+          --ha-ripple-color: var(--act-accent);
         }
-        .chip-count {
-          font-size: 11px;
-          font-weight: 700;
-          opacity: 0.85;
-          font-variant-numeric: tabular-nums;
+        .filter-chip.chip-active.active .chip-count {
+          background: rgba(var(--act-accent-rgb), 0.22);
         }
         .chip-count.has-active {
           color: var(--act-accent);
-          opacity: 1;
+          background: rgba(var(--act-accent-rgb), 0.16);
         }
         .floor-group {
           display: flex;
@@ -639,9 +617,7 @@ class MjActivityCard extends HTMLElement {
           background: rgba(var(--act-accent-rgb), 0.14);
           border-color: rgba(var(--act-accent-rgb), 0.45);
         }
-        .sensor-tile:active {
-          transform: scale(0.97);
-        }
+        ${getInteractiveTileCss(".sensor-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
         .sensor-icon {
           width: 36px;
           height: 36px;
@@ -699,12 +675,20 @@ class MjActivityCard extends HTMLElement {
       </style>
       <div class="activity-shell">
         <div class="filter-bar" role="tablist">
-          <button type="button" class="filter-chip chip-active ${effectiveFilter === "active" ? "active" : ""}" data-filter="active">
-            ${escapeHtml(translate("filter.active", language))} <span class="chip-count ${activeCount > 0 ? "has-active" : ""}">${activeCount}</span>
-          </button>
-          <button type="button" class="filter-chip ${effectiveFilter === "all" ? "active" : ""}" data-filter="all">
-            ${escapeHtml(translate("filter.all", language))} <span class="chip-count">${entityIds.length}</span>
-          </button>
+          ${renderFilterChipHtml({
+            label: translate("filter.active", language),
+            count: activeCount,
+            isActive: effectiveFilter === "active",
+            extraClass: "chip-active",
+            attrs: `data-filter="active"`,
+            countClass: activeCount > 0 ? "has-active" : "",
+          })}
+          ${renderFilterChipHtml({
+            label: translate("filter.all", language),
+            count: entityIds.length,
+            isActive: effectiveFilter === "all",
+            attrs: `data-filter="all"`,
+          })}
         </div>
         ${bodyHtml}
       </div>

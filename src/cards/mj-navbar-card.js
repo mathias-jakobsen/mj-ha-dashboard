@@ -38,7 +38,12 @@ import {
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import { discoverGroupablePeers as discoverSharedGroupablePeers } from "./shared/music_playback.js";
-import { getNativeSliderCss, getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getNativeSliderCss,
+  getReducedMotionCss,
+} from "./shared/card_styles.js";
 import {
   THEME_CSS_VARS,
   bindAxisLockedSlider,
@@ -1918,6 +1923,7 @@ const NavbarPortalManager = {
             aria-label="${escapeHtml(translate("media.expand", language))}"
             title="${escapeHtml(primaryPlayer.title)}"
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:speaker-play"></ha-icon>
             ${
               playingPlayers.length > 1
@@ -2174,6 +2180,7 @@ const NavbarPortalManager = {
                         title="${escapeHtml(translate("media.group", language))}"
                         aria-label="${escapeHtml(translate("media.group", language))}"
                       >
+                        <ha-ripple></ha-ripple>
                         <ha-icon icon="mdi:speaker-multiple"></ha-icon>
                         ${
                           primaryPlayer.groupedMembersCount > 1
@@ -2194,6 +2201,7 @@ const NavbarPortalManager = {
                         title="${escapeHtml(translate("media.volume", language))}"
                         aria-label="${escapeHtml(translate("media.volume", language))}"
                       >
+                        <ha-ripple></ha-ripple>
                         <ha-icon icon="${volumeIcon}"></ha-icon>
                       </button>
                     `
@@ -2206,6 +2214,7 @@ const NavbarPortalManager = {
                   title="${escapeHtml(primaryControlLabel)}"
                   aria-label="${escapeHtml(primaryControlLabel)}"
                 >
+                  <ha-ripple></ha-ripple>
                   ${primaryControlInner}
                 </button>
                 ${
@@ -2218,6 +2227,7 @@ const NavbarPortalManager = {
                         title="${escapeHtml(translate("media.next", language))}"
                         aria-label="${escapeHtml(translate("media.next", language))}"
                       >
+                        <ha-ripple></ha-ripple>
                         <ha-icon icon="mdi:skip-next"></ha-icon>
                       </button>
                     `
@@ -2230,6 +2240,7 @@ const NavbarPortalManager = {
                   title="${escapeHtml(translate("media.minimize", language))}"
                   aria-label="${escapeHtml(translate("media.minimize", language))}"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:chevron-down"></ha-icon>
                 </button>
               </div>
@@ -2254,7 +2265,7 @@ const NavbarPortalManager = {
       this.styleEl.textContent = `
         :host {
           all: initial;
-          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+          ${getMotionTokensCss()}
         }
         .media-pill {
           position: fixed;
@@ -2698,14 +2709,17 @@ const NavbarPortalManager = {
           background: rgba(76, 175, 80, 0.22);
           color: var(--success-color, var(--green-color, #4caf50));
           --mdc-icon-size: 24px;
+          --mj-ripple-color: var(--success-color, var(--green-color, #4caf50));
         }
         .media-btn-active {
           background: rgba(76, 175, 80, 0.24);
           color: var(--success-color, var(--green-color, #4caf50));
+          --mj-ripple-color: var(--success-color, var(--green-color, #4caf50));
         }
         .media-btn-muted {
           background: rgba(244, 67, 54, 0.2);
           color: var(--error-color, #ef5350);
+          --mj-ripple-color: var(--error-color, #ef5350);
         }
         .btn-mini-badge {
           position: absolute;
@@ -2724,13 +2738,8 @@ const NavbarPortalManager = {
           align-items: center;
           justify-content: center;
         }
-        .media-btn:hover {
-          background: rgba(127, 127, 127, 0.26);
-        }
-        .media-btn-primary:hover,
-        .media-btn-active:hover {
-          background: rgba(76, 175, 80, 0.34);
-        }
+        ${getNativeRippleSurfaceCss(".media-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getNativeRippleSurfaceCss(".media-fab", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
         .media-btn:active,
         .media-fab:active {
           transform: scale(0.92);
@@ -3046,6 +3055,7 @@ const NavbarPortalManager = {
         }
         .icon-pill {
           position: relative;
+          overflow: hidden;
           width: 48px;
           height: 30px;
           border-radius: 999px;
@@ -3054,15 +3064,14 @@ const NavbarPortalManager = {
           justify-content: center;
           transition: background-color 160ms ease;
         }
+        ${getNativeRippleSurfaceCss(".icon-pill", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
         .desktop-rail .icon-pill {
           width: 44px;
           height: 30px;
         }
         .nav-btn.selected .icon-pill {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
-        }
-        .nav-btn:hover:not(.selected) .icon-pill {
-          background: rgba(127, 127, 127, 0.12);
+          --mj-ripple-color: var(--primary-color, #03a9f4);
         }
         .icon-pill ha-icon {
           --mdc-icon-size: 22px;
@@ -3436,6 +3445,7 @@ const NavbarPortalManager = {
                 aria-label="${escapeHtml(route.label)}"
               >
                 <span class="icon-pill">
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="${escapeHtml(route.icon)}"></ha-icon>
                   ${route.hasBadge ? `<span class="badge-dot" style="background:${escapeHtml(route.badgeColor)};"></span>` : ""}
                 </span>

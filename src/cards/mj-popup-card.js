@@ -13,6 +13,7 @@
  * - Lazy child card creation via `window.loadCardHelpers()` with live HA visibility evaluation.
  */
 
+import { getDialogHeaderActionCss } from "./shared/card_styles.js";
 import { markAttentionSeenForDestination } from "../strategy/helpers/attention_seen.js";
 import {
   evaluatePausedOrIdlePlayer,
@@ -394,51 +395,7 @@ class MjPopupCard extends HTMLElement {
         .dialog-header-actions > .header-icon-btn:last-child {
           margin-right: -6px;
         }
-        .header-text-btn {
-          appearance: none;
-          border: none;
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
-          color: var(--primary-color, #03a9f4);
-          height: 32px;
-          padding: 0 12px;
-          border-radius: 999px;
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          cursor: pointer;
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 500;
-          --mdc-icon-size: 17px;
-          -webkit-tap-highlight-color: transparent;
-          transition: filter 120ms ease, transform 90ms ease;
-        }
-        .header-text-btn:hover {
-          filter: brightness(1.1);
-        }
-        .header-text-btn:active {
-          transform: scale(0.95);
-        }
-        .header-icon-btn {
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          width: 40px;
-          height: 40px;
-          border-radius: 50%;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          --mdc-icon-size: 22px;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 120ms ease, color 120ms ease;
-        }
-        .header-icon-btn:hover {
-          background: rgba(127, 127, 127, 0.14);
-          color: var(--primary-text-color);
-        }
+        ${getDialogHeaderActionCss()}
         .popup-content-root {
           container-type: inline-size;
           width: 100%;
@@ -603,7 +560,7 @@ class MjPopupCard extends HTMLElement {
         btnEl.className = showName ? "header-text-btn" : "header-icon-btn";
         btnEl.setAttribute("aria-label", subButton.name || "");
         btnEl.title = subButton.name || "";
-        btnEl.innerHTML = `${showIcon ? `<ha-icon icon="${escapeHtml(subButton.icon)}"></ha-icon>` : ""}${
+        btnEl.innerHTML = `<ha-ripple></ha-ripple>${showIcon ? `<ha-icon icon="${escapeHtml(subButton.icon)}"></ha-icon>` : ""}${
           showName ? `<span>${escapeHtml(subButton.name)}</span>` : ""
         }`;
         if (subButton.visibility) {

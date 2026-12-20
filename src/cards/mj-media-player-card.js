@@ -23,7 +23,15 @@ import {
   pressFavoriteCurrentSong,
   resolveMediaPlayerIcon as resolvePlayerIcon,
 } from "./shared/music_playback.js";
-import { getNativeSliderCss, getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getDropdownTriggerCss,
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getNativeSliderCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
+  renderNativeSliderHtml,
+} from "./shared/card_styles.js";
 import {
   bindAxisLockedSlider,
   escapeHtml,
@@ -665,6 +673,7 @@ class MjMediaPlayerCard extends HTMLElement {
                   aria-label="${escapeHtml(translate("action.turn_on", snap.language))}"
                   title="${escapeHtml(translate("action.turn_on", snap.language))}"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:power"></ha-icon>
                 </button>
               `
@@ -711,6 +720,7 @@ class MjMediaPlayerCard extends HTMLElement {
                   aria-label="${escapeHtml(translate("action.turn_off", snap.language))}"
                   title="${escapeHtml(translate("action.turn_off", snap.language))}"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:power"></ha-icon>
                 </button>
               `
@@ -734,6 +744,7 @@ class MjMediaPlayerCard extends HTMLElement {
                                 id="prev-btn"
                                 aria-label="${escapeHtml(translate("action.previous", snap.language))}"
                               >
+                                <ha-ripple></ha-ripple>
                                 <ha-icon icon="mdi:skip-previous"></ha-icon>
                               </button>
                             `
@@ -745,6 +756,7 @@ class MjMediaPlayerCard extends HTMLElement {
                           id="play-pause-btn"
                           aria-label="${escapeHtml(playbackButtonLabel)}"
                         >
+                          <ha-ripple></ha-ripple>
                           <ha-icon icon="${playbackButtonIcon}"></ha-icon>
                         </button>
                         ${
@@ -756,6 +768,7 @@ class MjMediaPlayerCard extends HTMLElement {
                                 id="next-btn"
                                 aria-label="${escapeHtml(translate("action.next", snap.language))}"
                               >
+                                <ha-ripple></ha-ripple>
                                 <ha-icon icon="mdi:skip-next"></ha-icon>
                               </button>
                             `
@@ -771,6 +784,7 @@ class MjMediaPlayerCard extends HTMLElement {
                                 aria-label="${escapeHtml(translate(snap.isCurrentFavorited ? "action.favorited" : "action.favorite", snap.language))}"
                                 title="${escapeHtml(translate(snap.isCurrentFavorited ? "action.favorited" : "action.favorite", snap.language))}"
                               >
+                                <ha-ripple></ha-ripple>
                                 <ha-icon icon="${snap.isCurrentFavorited ? "mdi:heart" : "mdi:heart-outline"}"></ha-icon>
                               </button>
                             `
@@ -791,9 +805,10 @@ class MjMediaPlayerCard extends HTMLElement {
                         aria-expanded="false"
                         aria-label="${escapeHtml(translate("action.source", snap.language))}"
                       >
+                        <ha-ripple></ha-ripple>
                         <ha-icon class="source-lead-icon" icon="mdi:import"></ha-icon>
-                        <span class="source-trigger-label">${escapeHtml(snap.currentSourceLabel || translate("action.source", snap.language))}</span>
-                        <ha-icon class="source-chevron" icon="mdi:chevron-down"></ha-icon>
+                        <span class="mj-dropdown-label source-trigger-label">${escapeHtml(snap.currentSourceLabel || translate("action.source", snap.language))}</span>
+                        <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
                       </button>
                     `
                     : ""
@@ -815,27 +830,19 @@ class MjMediaPlayerCard extends HTMLElement {
                         id="mute-btn"
                         aria-label="${escapeHtml(translate(snap.isMuted ? "action.unmute" : "action.mute", snap.language))}"
                       >
+                        <ha-ripple></ha-ripple>
                         <ha-icon icon="${volumeIcon}"></ha-icon>
                       </button>
                     `
                     : `<span class="vol-static-icon"><ha-icon icon="${volumeIcon}"></ha-icon></span>`
                 }
-                <div
-                  class="mj-slider-track"
-                  id="volume-slider"
-                  role="slider"
-                  tabindex="0"
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                  aria-valuenow="${snap.volumePercent}"
-                  aria-label="${escapeHtml(translate("action.volume", snap.language))}"
-                  data-value="${snap.volumePercent}"
-                  style="--slider-pct:${snap.volumePercent}%;--slider-ratio:${(snap.volumePercent / 100).toFixed(4)};"
-                >
-                  <div class="mj-slider-rail">
-                    <div class="mj-slider-fill"><div class="mj-slider-thumb"></div></div>
-                  </div>
-                </div>
+                ${renderNativeSliderHtml({
+                  id: "volume-slider",
+                  value: snap.volumePercent,
+                  min: 0,
+                  max: 100,
+                  ariaLabel: translate("action.volume", snap.language),
+                })}
                 <span class="vol-pct" id="vol-pct">${snap.volumePercent}%</span>
               </div>
             `
@@ -848,6 +855,7 @@ class MjMediaPlayerCard extends HTMLElement {
                     id="vol-down-btn"
                     aria-label="${escapeHtml(translate("action.volume_down", snap.language))}"
                   >
+                    <ha-ripple></ha-ripple>
                     <ha-icon icon="mdi:volume-minus"></ha-icon>
                   </button>
                   ${
@@ -859,6 +867,7 @@ class MjMediaPlayerCard extends HTMLElement {
                           id="mute-btn"
                           aria-label="${escapeHtml(translate(snap.isMuted ? "action.unmute" : "action.mute", snap.language))}"
                         >
+                          <ha-ripple></ha-ripple>
                           <ha-icon icon="${snap.isMuted ? "mdi:volume-off" : "mdi:volume-mute"}"></ha-icon>
                         </button>
                       `
@@ -870,6 +879,7 @@ class MjMediaPlayerCard extends HTMLElement {
                     id="vol-up-btn"
                     aria-label="${escapeHtml(translate("action.volume_up", snap.language))}"
                   >
+                    <ha-ripple></ha-ripple>
                     <ha-icon icon="mdi:volume-plus"></ha-icon>
                   </button>
                 </div>
@@ -883,7 +893,9 @@ class MjMediaPlayerCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
         ha-card {
           padding: 12px 14px;
           box-sizing: border-box;
@@ -892,6 +904,7 @@ class MjMediaPlayerCard extends HTMLElement {
           gap: 12px;
           transition: border-color 180ms ease, background 180ms ease;
         }
+        ${getNativeRippleSurfaceCss("ha-card:not(.is-active)", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         ha-card.is-active {
           background:
             linear-gradient(135deg, rgba(76, 175, 80, 0.11) 0%, rgba(76, 175, 80, 0.02) 55%, transparent 100%),
@@ -1020,9 +1033,7 @@ class MjMediaPlayerCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           transition: background-color 140ms ease, transform 90ms ease, color 140ms ease;
         }
-        .icon-btn:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.15);
-        }
+        ${getNativeRippleSurfaceCss(".icon-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .icon-btn:active {
           transform: scale(0.92);
         }
@@ -1037,10 +1048,7 @@ class MjMediaPlayerCard extends HTMLElement {
         .power-off-btn {
           background: rgba(76, 175, 80, 0.16);
           color: var(--green-color, #4caf50);
-        }
-        .power-off-btn:hover {
-          background: rgba(244, 67, 54, 0.16);
-          color: var(--error-color, #ef5350);
+          --mj-ripple-color: var(--green-color, #4caf50);
         }
         .play-btn {
           width: 40px;
@@ -1048,26 +1056,21 @@ class MjMediaPlayerCard extends HTMLElement {
           background: rgba(76, 175, 80, 0.2);
           color: var(--green-color, #4caf50);
           --mdc-icon-size: 22px;
-        }
-        .play-btn:hover {
-          background: rgba(76, 175, 80, 0.3);
+          --mj-ripple-color: var(--green-color, #4caf50);
         }
         .icon-btn.is-muted,
         .step-btn.is-muted {
           background: rgba(244, 67, 54, 0.18);
           color: var(--error-color, #ef5350);
+          --mj-ripple-color: var(--error-color, #ef5350);
         }
         .icon-btn.is-favorited {
           background: rgba(233, 30, 99, 0.18);
           color: #e91e63;
+          --mj-ripple-color: #e91e63;
         }
         .icon-btn.fav-pop ha-icon {
-          animation: mjTileHeartPop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
-        }
-        @keyframes mjTileHeartPop {
-          0% { transform: scale(0.75); }
-          50% { transform: scale(1.28); }
-          100% { transform: scale(1); }
+          animation: mjHeartPop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
         }
         .controls-row {
           display: flex;
@@ -1081,35 +1084,13 @@ class MjMediaPlayerCard extends HTMLElement {
           align-items: center;
           gap: 8px;
         }
+        ${getDropdownTriggerCss(".source-trigger", {
+          height: "36px",
+          accentVar: "var(--green-color, #4caf50)",
+          accentRgbVar: "var(--rgb-green-color, 76, 175, 80)",
+        })}
         .source-trigger {
-          appearance: none;
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          height: 36px;
-          padding: 0 10px 0 11px;
-          border-radius: 999px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
-          color: var(--primary-text-color);
-          font-family: inherit;
-          font-size: 12.5px;
-          font-weight: 500;
-          max-width: 100%;
-          min-width: 0;
-          cursor: pointer;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
-        }
-        .source-trigger:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
-        }
-        .source-trigger:active {
-          transform: scale(0.96);
-        }
-        .source-trigger.is-open {
-          border-color: rgba(76, 175, 80, 0.45);
-          background: rgba(76, 175, 80, 0.14);
         }
         .source-lead-icon {
           --mdc-icon-size: 16px;
@@ -1118,18 +1099,6 @@ class MjMediaPlayerCard extends HTMLElement {
         }
         .source-trigger-label {
           max-width: 148px;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .source-chevron {
-          --mdc-icon-size: 16px;
-          color: var(--secondary-text-color);
-          flex-shrink: 0;
-          transition: transform 160ms ease;
-        }
-        .source-trigger.is-open .source-chevron {
-          transform: rotate(180deg);
         }
         .volume-row {
           display: flex;
@@ -1183,15 +1152,14 @@ class MjMediaPlayerCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           transition: background-color 140ms ease, transform 90ms ease;
         }
-        .step-btn:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.13);
-        }
+        ${getNativeRippleSurfaceCss(".step-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .step-btn:active {
           transform: scale(0.95);
         }
         ${getReducedMotionCss()}
       </style>
       <ha-card class="${snap.isActive ? "is-active" : ""}">
+        ${!snap.isActive ? `<ha-ripple></ha-ripple>` : ""}
         ${cardBodyHtml}
       </ha-card>
     `;

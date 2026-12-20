@@ -14,7 +14,11 @@
  */
 
 import { resolveVehiclePlugAndChargeState } from "../strategy/helpers/vehicles.js";
-import { getNativeSliderCss, getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getNativeRippleSurfaceCss,
+  getNativeSliderCss,
+  getReducedMotionCss,
+} from "./shared/card_styles.js";
 import {
   bindAxisLockedSlider,
   dispatchNativeHassAction,
@@ -664,11 +668,8 @@ class MjVehicleCard extends HTMLElement {
         .pop-more-btn ha-icon {
           color: var(--secondary-text-color);
         }
-        @media (any-hover: hover) {
-          .pop-more-btn:hover {
-            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
-          }
-        }
+        ${getNativeRippleSurfaceCss(".pop-preset-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getNativeRippleSurfaceCss(".pop-more-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
       </style>
       <div class="limit-popover" role="dialog" aria-label="${escapeHtml(translate("limit.menu_aria", language))}">
         ${
@@ -678,7 +679,7 @@ class MjVehicleCard extends HTMLElement {
                 ${quickPresets
                   .map(
                     (pct) => `
-                      <button type="button" class="pop-preset-btn ${activeVal === pct ? "active" : ""}" data-preset="${pct}">${pct}%</button>
+                      <button type="button" class="pop-preset-btn ${activeVal === pct ? "active" : ""}" data-preset="${pct}"><ha-ripple></ha-ripple><span>${pct}%</span></button>
                     `
                   )
                   .join("")}
@@ -708,6 +709,7 @@ class MjVehicleCard extends HTMLElement {
         </div>
         <div class="pop-footer">
           <button type="button" class="pop-more-btn" id="pop-more-btn">
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:tune"></ha-icon>
             <span>${escapeHtml(translate("limit.custom_more_info", language))}</span>
           </button>
@@ -1549,6 +1551,7 @@ class MjVehicleCard extends HTMLElement {
         .status-pill:active {
           transform: scale(0.96);
         }
+        ${getNativeRippleSurfaceCss(".status-pill", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .status-pill ha-icon {
           --mdc-icon-size: 13px;
         }
@@ -1644,10 +1647,7 @@ class MjVehicleCard extends HTMLElement {
           transition: background-color 140ms ease, color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
-        .limit-pill:hover {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
-          color: var(--primary-text-color);
-        }
+        ${getNativeRippleSurfaceCss(".limit-pill", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .limit-pill:active {
           transform: scale(0.96);
         }
@@ -1706,9 +1706,7 @@ class MjVehicleCard extends HTMLElement {
           transition: background-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
-        .detail-chip:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.14);
-        }
+        ${getNativeRippleSurfaceCss(".detail-chip", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .detail-chip:active {
           transform: scale(0.96);
         }
@@ -1760,9 +1758,7 @@ class MjVehicleCard extends HTMLElement {
           text-overflow: ellipsis;
           max-width: 100%;
         }
-        .action-btn:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.11);
-        }
+        ${getNativeRippleSurfaceCss(".action-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .action-btn:active {
           transform: scale(0.96);
         }
@@ -1818,13 +1814,13 @@ class MjVehicleCard extends HTMLElement {
     // Prioritize safety alert (Unlocked) above Charging so an unlocked charging car is never hidden.
     let statusPillHtml = "";
     if (snap.etaText) {
-      statusPillHtml = `<button type="button" class="status-pill indigo" data-more-info="${escapeHtml(snap.etaEntity || "")}" aria-label="${escapeHtml(snap.etaText)}"><ha-icon icon="mdi:navigation-variant"></ha-icon>${escapeHtml(snap.etaText)}</button>`;
+      statusPillHtml = `<button type="button" class="status-pill indigo" data-more-info="${escapeHtml(snap.etaEntity || "")}" aria-label="${escapeHtml(snap.etaText)}"><ha-ripple></ha-ripple><ha-icon icon="mdi:navigation-variant"></ha-icon><span>${escapeHtml(snap.etaText)}</span></button>`;
     } else if (snap.isUnlocked) {
-      statusPillHtml = `<button type="button" class="status-pill orange" data-more-info="${escapeHtml(snap.lockEntity || "")}" aria-label="${escapeHtml(translate("status.unlocked", snap.language))}"><ha-icon icon="mdi:lock-open-variant"></ha-icon>${escapeHtml(translate("status.unlocked", snap.language))}</button>`;
+      statusPillHtml = `<button type="button" class="status-pill orange" data-more-info="${escapeHtml(snap.lockEntity || "")}" aria-label="${escapeHtml(translate("status.unlocked", snap.language))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:lock-open-variant"></ha-icon><span>${escapeHtml(translate("status.unlocked", snap.language))}</span></button>`;
     } else if (snap.isCharging) {
-      statusPillHtml = `<button type="button" class="status-pill green" data-more-info="${escapeHtml(snap.chargingEntity || "")}" aria-label="${escapeHtml(translate("status.charging", snap.language))}"><ha-icon icon="mdi:lightning-bolt"></ha-icon>${escapeHtml(translate("status.charging", snap.language))}</button>`;
+      statusPillHtml = `<button type="button" class="status-pill green" data-more-info="${escapeHtml(snap.chargingEntity || "")}" aria-label="${escapeHtml(translate("status.charging", snap.language))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:lightning-bolt"></ha-icon><span>${escapeHtml(translate("status.charging", snap.language))}</span></button>`;
     } else if (snap.isLocked) {
-      statusPillHtml = `<button type="button" class="status-pill neutral" data-more-info="${escapeHtml(snap.lockEntity || "")}" aria-label="${escapeHtml(translate("status.locked", snap.language))}"><ha-icon icon="mdi:lock"></ha-icon>${escapeHtml(translate("status.locked", snap.language))}</button>`;
+      statusPillHtml = `<button type="button" class="status-pill neutral" data-more-info="${escapeHtml(snap.lockEntity || "")}" aria-label="${escapeHtml(translate("status.locked", snap.language))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:lock"></ha-icon><span>${escapeHtml(translate("status.locked", snap.language))}</span></button>`;
     }
 
     const chevronHtml = snap.navigationPath
@@ -1885,6 +1881,7 @@ class MjVehicleCard extends HTMLElement {
               aria-label="${escapeHtml(pill.title || pill.label)}"
               aria-haspopup="dialog"
             >
+              <ha-ripple></ha-ripple>
               ${pill.icon ? `<ha-icon class="limit-pill-icon" icon="${escapeHtml(pill.icon)}"></ha-icon>` : ""}
               <span>${escapeHtml(pill.label)}</span>
               <ha-icon icon="mdi:chevron-down"></ha-icon>
@@ -1964,6 +1961,7 @@ class MjVehicleCard extends HTMLElement {
                       class="detail-chip tone-${chip.tone}"
                       data-more-info="${escapeHtml(chip.entityId || "")}"
                     >
+                      <ha-ripple></ha-ripple>
                       <ha-icon icon="${escapeHtml(chip.icon)}"></ha-icon>
                       <span>${escapeHtml(chip.text)}</span>
                     </button>
@@ -1992,6 +1990,7 @@ class MjVehicleCard extends HTMLElement {
                       aria-label="${escapeHtml(actionItem.label)}"
                       aria-pressed="${actionItem.active ? "true" : "false"}"
                     >
+                      <ha-ripple></ha-ripple>
                       <ha-icon icon="${escapeHtml(actionItem.icon)}"></ha-icon>
                       <span>${escapeHtml(actionItem.label)}</span>
                     </button>

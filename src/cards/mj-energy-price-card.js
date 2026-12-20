@@ -15,6 +15,10 @@ import {
   discoverEnergyPriceSetup,
   discoverEnergyPriceSiblings,
 } from "../strategy/helpers/energy.js";
+import {
+  getInteractiveTileCss,
+  getNativeRippleSurfaceCss,
+} from "./shared/card_styles.js";
 import { escapeHtml, guardHorizontalTouchGesture } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -2383,6 +2387,7 @@ class MjEnergyPriceCard extends HTMLElement {
             rangeMinSlot
               ? `
             <button type="button" class="kpi-tile ${isTileSelected(rangeMinSlot) ? "active" : ""}" data-slot-key="${rangeMinSlot.key}">
+              <ha-ripple></ha-ripple>
               <div class="kpi-label">
                 <ha-icon icon="mdi:arrow-down-bold-circle-outline" style="color: ${this._tierColorCss(rangeMinSlot.tier)};"></ha-icon>
                 <span>${translate("kpi.lowest", language)}</span>
@@ -2397,6 +2402,7 @@ class MjEnergyPriceCard extends HTMLElement {
             rangeMaxSlot
               ? `
             <button type="button" class="kpi-tile ${isTileSelected(rangeMaxSlot) ? "active" : ""}" data-slot-key="${rangeMaxSlot.key}">
+              <ha-ripple></ha-ripple>
               <div class="kpi-label">
                 <ha-icon icon="mdi:arrow-up-bold-circle-outline" style="color: ${this._tierColorCss(rangeMaxSlot.tier)};"></ha-icon>
                 <span>${translate("kpi.highest", language)}</span>
@@ -2411,6 +2417,7 @@ class MjEnergyPriceCard extends HTMLElement {
             effectiveRange !== "tomorrow" && remainingLowestSlot
               ? `
             <button type="button" class="kpi-tile ${isTileSelected(remainingLowestSlot) ? "active" : ""}" data-slot-key="${remainingLowestSlot.key}">
+              <ha-ripple></ha-ripple>
               <div class="kpi-label">
                 <ha-icon icon="mdi:clock-check-outline" style="color: ${this._tierColorCss(remainingLowestSlot.tier)};"></ha-icon>
                 <span>${translate("kpi.remaining_lowest", language)}</span>
@@ -2482,7 +2489,8 @@ class MjEnergyPriceCard extends HTMLElement {
               .map(
                 (hours) => `
               <button type="button" class="dur-btn ${this._windowHours === hours ? "active" : ""}" data-window-hours="${hours}">
-                ${hours}${translate("unit.hour_short", language)}
+                <ha-ripple></ha-ripple>
+                <span>${hours}${translate("unit.hour_short", language)}</span>
               </button>
             `
               )
@@ -2517,6 +2525,7 @@ class MjEnergyPriceCard extends HTMLElement {
                     class="period-chip ${isPeriodActive ? "active" : ""}"
                     data-period-id="${period.id}"
                   >
+                    <ha-ripple></ha-ripple>
                     <span class="period-dot" style="background-color: ${this._tierColorCss(period.tier)};"></span>
                     <span class="period-text">
                       <span class="period-time">${periodDayPrefix}${formatHourShort(period.start)}–${formatHourShort(period.end)}</span>
@@ -2596,10 +2605,12 @@ class MjEnergyPriceCard extends HTMLElement {
                       </span>
                       <div class="threshold-stepper">
                         <button type="button" class="step-btn" data-threshold-entity="${escapeHtml(entry.entityId)}" data-threshold-delta="${(-step).toString()}" aria-label="-">
+                          <ha-ripple></ha-ripple>
                           <ha-icon icon="mdi:minus"></ha-icon>
                         </button>
                         <span class="threshold-val">${displayVal}</span>
                         <button type="button" class="step-btn" data-threshold-entity="${escapeHtml(entry.entityId)}" data-threshold-delta="${step.toString()}" aria-label="+">
+                          <ha-ripple></ha-ripple>
                           <ha-icon icon="mdi:plus"></ha-icon>
                         </button>
                       </div>
@@ -2639,10 +2650,12 @@ class MjEnergyPriceCard extends HTMLElement {
             <div class="header-actions">
               <div class="segmented-control" role="tablist">
                 <button type="button" class="seg-btn ${this._viewMode === "chart" ? "active" : ""}" data-view="chart">
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:chart-bar"></ha-icon>
                   <span>${translate("view.chart", language)}</span>
                 </button>
                 <button type="button" class="seg-btn ${this._viewMode === "timeline" ? "active" : ""}" data-view="timeline">
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:view-week-outline"></ha-icon>
                   <span>${translate("view.timeline", language)}</span>
                 </button>
@@ -2658,6 +2671,7 @@ class MjEnergyPriceCard extends HTMLElement {
                       aria-label="${escapeHtml(translate("thresholds.title", language))}"
                       aria-expanded="${this._thresholdsOpen ? "true" : "false"}"
                     >
+                      <ha-ripple></ha-ripple>
                       <ha-icon icon="mdi:tune-vertical"></ha-icon>
                     </button>
                   `
@@ -2671,13 +2685,16 @@ class MjEnergyPriceCard extends HTMLElement {
           <div class="controls-row">
             <div class="range-pills">
               <button type="button" class="pill-btn ${effectiveRange === "today" ? "active" : ""}" data-range="today">
-                ${translate("status.today", language)}
+                <ha-ripple></ha-ripple>
+                <span>${translate("status.today", language)}</span>
               </button>
               <button type="button" class="pill-btn ${effectiveRange === "tomorrow" ? "active" : ""} ${!hasTomorrow ? "disabled" : ""}" data-range="tomorrow" ${!hasTomorrow ? "disabled" : ""}>
-                ${translate("status.tomorrow", language)}
+                <ha-ripple></ha-ripple>
+                <span>${translate("status.tomorrow", language)}</span>
               </button>
               <button type="button" class="pill-btn ${effectiveRange === "both" ? "active" : ""}" data-range="both">
-                ${translate("status.both_days", language)}
+                <ha-ripple></ha-ripple>
+                <span>${translate("status.both_days", language)}</span>
               </button>
             </div>
             ${
@@ -2928,6 +2945,11 @@ class MjEnergyPriceCard extends HTMLElement {
           display: inline-flex;
           gap: 6px;
         }
+        ${getNativeRippleSurfaceCss(".step-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getNativeRippleSurfaceCss(".seg-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        ${getNativeRippleSurfaceCss(".thresholds-toggle-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getNativeRippleSurfaceCss(".pill-btn:not(.disabled)", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        ${getNativeRippleSurfaceCss(".dur-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .pill-btn,
         .dur-btn {
           appearance: none;
@@ -2937,11 +2959,22 @@ class MjEnergyPriceCard extends HTMLElement {
           font-family: inherit;
           font-size: 12px;
           font-weight: 500;
-          padding: 5px 11px;
+          line-height: 1;
+          height: 30px;
+          padding: 0 11px;
           border-radius: 999px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           cursor: pointer;
           transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
+        }
+        .pill-btn span,
+        .dur-btn span {
+          line-height: 1;
+          text-box-trim: trim-both;
+          text-box-edge: cap alphabetic;
         }
         .pill-btn:active:not(.disabled),
         .dur-btn:active {
@@ -3288,16 +3321,13 @@ class MjEnergyPriceCard extends HTMLElement {
           text-align: left;
           font-family: inherit;
           outline: none;
-          transition: border-color 0.15s ease, background 0.15s ease;
+          transition: border-color 0.15s ease, background 0.15s ease, transform 90ms ease;
         }
-        @media (hover: hover) and (pointer: fine) {
-          .period-chip:hover {
-            border-color: var(--primary-color);
-          }
-        }
+        ${getInteractiveTileCss(".period-chip", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
         .period-chip.active {
           border-color: var(--primary-color);
           background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+          --mj-ripple-color: var(--primary-color, #03a9f4);
         }
         .period-dot {
           width: 10px;
@@ -3344,19 +3374,16 @@ class MjEnergyPriceCard extends HTMLElement {
           font-family: inherit;
           cursor: pointer;
           outline: none;
-          transition: border-color 0.15s ease, background 0.15s ease;
+          transition: border-color 0.15s ease, background 0.15s ease, transform 90ms ease;
         }
+        ${getInteractiveTileCss(".kpi-tile:not(.static)", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
         .kpi-tile.static {
           cursor: default;
-        }
-        @media (hover: hover) and (pointer: fine) {
-          .kpi-tile:not(.static):hover {
-            border-color: var(--primary-color);
-          }
         }
         .kpi-tile.active {
           border-color: var(--primary-color);
           background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+          --mj-ripple-color: var(--primary-color, #03a9f4);
         }
         .kpi-label {
           display: flex;

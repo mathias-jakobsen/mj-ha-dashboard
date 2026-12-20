@@ -28,7 +28,13 @@ import {
   recordLastPlayedMusic,
   smartPlayOrPauseSpeaker,
 } from "./shared/music_playback.js";
-import { getNativeSliderCss, getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getNativeSliderCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
+} from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   bindAxisLockedSlider,
@@ -1751,8 +1757,9 @@ class MjMusicCard extends HTMLElement {
       <style>
         :host {
           display: block;
-          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif));
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
         ha-card.music-shell {
           container-type: inline-size;
           container-name: musiccard;
@@ -2015,17 +2022,14 @@ class MjMusicCard extends HTMLElement {
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
+          --mj-ripple-color: var(--success-color, var(--green-color, #4caf50));
         }
-        .hero-pill-btn:hover {
-          background: rgba(var(--rgb-success-color, 76, 175, 80), 0.25);
-        }
+        ${getNativeRippleSurfaceCss(".hero-pill-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .hero-pill-source {
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
           border-color: var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.28)));
           color: var(--primary-text-color);
-        }
-        .hero-pill-source:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.16);
+          --mj-ripple-color: var(--primary-text-color);
         }
         .hero-pill-source.is-open .source-chevron {
           transform: rotate(180deg);
@@ -2073,9 +2077,7 @@ class MjMusicCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           transition: background-color 120ms ease, transform 90ms ease, color 120ms ease;
         }
-        .ctrl-btn:hover {
-          background: rgba(127, 127, 127, 0.24);
-        }
+        ${getNativeRippleSurfaceCss(".ctrl-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
         .ctrl-btn:active {
           transform: scale(0.92);
         }
@@ -2086,6 +2088,7 @@ class MjMusicCard extends HTMLElement {
         .ctrl-btn.ghost.active {
           color: #4caf50;
           background: rgba(76, 175, 80, 0.16);
+          --mj-ripple-color: #4caf50;
         }
         .ctrl-btn.sm {
           width: 38px;
@@ -2098,10 +2101,8 @@ class MjMusicCard extends HTMLElement {
           background: #4caf50;
           color: #0b1f0d;
           --mdc-icon-size: 26px;
+          --mj-ripple-color: #ffffff;
           box-shadow: 0 4px 14px rgba(76, 175, 80, 0.35);
-        }
-        .ctrl-btn.play-primary:hover {
-          background: #5bc05f;
         }
         .ctrl-btn.muted {
           background: rgba(244, 67, 54, 0.2);
@@ -2214,6 +2215,9 @@ class MjMusicCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           transition: background-color 140ms ease, color 140ms ease;
         }
+        ${getNativeRippleSurfaceCss(".room-chip", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        ${getNativeRippleSurfaceCss(".tab-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        ${getNativeRippleSurfaceCss(".filter-chip", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .tab-btn.active {
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
@@ -2347,10 +2351,7 @@ class MjMusicCard extends HTMLElement {
           border: 1px solid transparent;
           transition: background-color 120ms ease, border-color 120ms ease;
         }
-        .result-row:hover {
-          background: rgba(127, 127, 127, 0.14);
-          border-color: rgba(76, 175, 80, 0.22);
-        }
+        ${getNativeRippleSurfaceCss(".result-row:not(.is-skeleton)", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         .result-row.is-loading {
           border-color: rgba(76, 175, 80, 0.45);
           background: rgba(76, 175, 80, 0.1);
@@ -2454,13 +2455,9 @@ class MjMusicCard extends HTMLElement {
         .mini-action-btn.fav-active {
           background: rgba(233, 30, 99, 0.2);
           color: #e91e63;
+          --mj-ripple-color: #e91e63;
         }
-        .mini-action-btn:hover:not(:disabled) {
-          background: rgba(127, 127, 127, 0.25);
-        }
-        .mini-action-btn.fav-active:hover:not(:disabled) {
-          background: rgba(233, 30, 99, 0.28);
-        }
+        ${getNativeRippleSurfaceCss(".mini-action-btn:not(:disabled)", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .lib-toolbar {
           display: flex;
           align-items: center;
@@ -2552,12 +2549,12 @@ class MjMusicCard extends HTMLElement {
           animation: mjLibItemEnter 220ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
           animation-delay: calc(var(--stagger-idx, 0) * 18ms);
         }
-        .lib-tile:hover,
         .lib-tile.is-loading {
           border-color: rgba(var(--rgb-green-color, 76, 175, 80), 0.5);
         }
+        ${getNativeRippleSurfaceCss(".lib-tile:not(.is-skeleton)", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
         .lib-tile:active {
-          transform: scale(0.97);
+          transform: scale(0.985);
         }
         .lib-art-box {
           position: relative;
@@ -3241,6 +3238,7 @@ class MjMusicCard extends HTMLElement {
                 class="room-chip ${isSelected ? "selected" : ""} ${speaker.isPlaying ? "playing" : ""} ${isGroupedChip && !isSelected ? "grouped-member" : ""}"
                 data-speaker-id="${escapeHtml(speaker.entityId)}"
               >
+                <ha-ripple></ha-ripple>
                 ${
                   speaker.isPlaying
                     ? `<span class="room-dot"></span>`
@@ -3422,6 +3420,7 @@ class MjMusicCard extends HTMLElement {
                         aria-expanded="false"
                         aria-label="${escapeHtml(translate("player.select_source", language))}"
                       >
+                        <ha-ripple></ha-ripple>
                         <ha-icon icon="${escapeHtml(this._resolveSourceIcon(speaker.currentSource))}"></ha-icon>
                         <span>${escapeHtml(speaker.currentSource || translate("player.source", language))}</span>
                         <ha-icon class="source-chevron" icon="mdi:chevron-down"></ha-icon>
@@ -3433,6 +3432,7 @@ class MjMusicCard extends HTMLElement {
                   groupedNames.length > 1
                     ? `
                       <button type="button" class="hero-pill hero-pill-btn" id="hero-group-pill" aria-label="${escapeHtml(translate("player.manage_group", language))}">
+                        <ha-ripple></ha-ripple>
                         <ha-icon icon="mdi:speaker-multiple"></ha-icon>
                         <span>${escapeHtml(groupedNames.join(" + "))}</span>
                       </button>
@@ -3453,6 +3453,7 @@ class MjMusicCard extends HTMLElement {
                     aria-label="${escapeHtml(translate(isCurrentFavorited ? "player.favorited" : "player.favorite", language))}"
                     title="${escapeHtml(translate(isCurrentFavorited ? "player.favorited" : "player.favorite", language))}"
                   >
+                    <ha-ripple></ha-ripple>
                     <ha-icon icon="${isCurrentFavorited ? "mdi:heart" : "mdi:heart-outline"}"></ha-icon>
                   </button>
                 `
@@ -3462,6 +3463,7 @@ class MjMusicCard extends HTMLElement {
               maPanelPath
                 ? `
                   <button type="button" class="ctrl-btn ghost sm" id="hero-open-ma-btn" aria-label="${escapeHtml(translate("player.open_ma", language))}" title="${escapeHtml(translate("player.open_ma", language))}">
+                    <ha-ripple></ha-ripple>
                     <ha-icon icon="mdi:open-in-new"></ha-icon>
                   </button>
                 `
@@ -3471,6 +3473,7 @@ class MjMusicCard extends HTMLElement {
               canShowPowerOff
                 ? `
                   <button type="button" class="ctrl-btn ghost sm" id="hero-power-btn" aria-label="${escapeHtml(translate("player.power_off", language))}" title="${escapeHtml(translate("player.power_off", language))}">
+                    <ha-ripple></ha-ripple>
                     <ha-icon icon="mdi:power"></ha-icon>
                   </button>
                 `
@@ -3509,6 +3512,7 @@ class MjMusicCard extends HTMLElement {
             speaker.supportsShuffle
               ? `
                 <button type="button" class="ctrl-btn ghost ${speaker.shuffle ? "active" : ""}" id="hero-shuffle-btn" aria-label="${escapeHtml(translate("player.shuffle", language))}">
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:shuffle"></ha-icon>
                 </button>
               `
@@ -3518,12 +3522,14 @@ class MjMusicCard extends HTMLElement {
             speaker.supportsPrev
               ? `
                 <button type="button" class="ctrl-btn" id="hero-prev-btn" aria-label="${escapeHtml(translate("player.previous", language))}">
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:skip-previous"></ha-icon>
                 </button>
               `
               : ""
           }
           <button type="button" class="ctrl-btn play-primary" id="hero-play-btn" aria-label="${escapeHtml(translate("player.play_pause", language))}">
+            <ha-ripple></ha-ripple>
             ${
               isLoadingTrack
                 ? `<span class="mj-spin"></span>`
@@ -3534,6 +3540,7 @@ class MjMusicCard extends HTMLElement {
             speaker.supportsNext
               ? `
                 <button type="button" class="ctrl-btn" id="hero-next-btn" aria-label="${escapeHtml(translate("player.next", language))}">
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:skip-next"></ha-icon>
                 </button>
               `
@@ -3543,6 +3550,7 @@ class MjMusicCard extends HTMLElement {
             speaker.supportsRepeat
               ? `
                 <button type="button" class="ctrl-btn ghost ${speaker.repeat !== "off" ? "active" : ""}" id="hero-repeat-btn" aria-label="${escapeHtml(translate("player.repeat", language))}">
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="${repeatIcon}"></ha-icon>
                 </button>
               `
@@ -3554,6 +3562,7 @@ class MjMusicCard extends HTMLElement {
             ? `
               <div class="volume-row">
                 <button type="button" class="ctrl-btn sm ${speaker.isMuted ? "muted" : "ghost"}" id="hero-mute-btn" aria-label="${escapeHtml(translate("player.mute", language))}">
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="${volumeIcon}"></ha-icon>
                 </button>
                 <div
@@ -3577,6 +3586,7 @@ class MjMusicCard extends HTMLElement {
                   speaker.supportsGrouping && speakers.length > 1
                     ? `
                       <button type="button" class="ctrl-btn sm ghost ${groupedNames.length > 1 ? "active" : ""}" id="hero-group-btn" aria-label="${escapeHtml(translate("player.manage_group", language))}">
+                        <ha-ripple></ha-ripple>
                         <ha-icon icon="mdi:speaker-multiple"></ha-icon>
                         ${groupedNames.length > 1 ? `<span class="btn-count-dot">${groupedNames.length}</span>` : ""}
                       </button>
@@ -3862,6 +3872,7 @@ class MjMusicCard extends HTMLElement {
                 class="tab-btn ${this._activeTab === tab.id ? "active" : ""}"
                 data-tab="${tab.id}"
               >
+                <ha-ripple></ha-ripple>
                 <ha-icon icon="${tab.icon}"></ha-icon>
                 <span>${escapeHtml(tab.label)}</span>
               </button>
@@ -3961,12 +3972,14 @@ class MjMusicCard extends HTMLElement {
             .map(
               (typeDef) => `
                 <button type="button" class="filter-chip ${this._searchTypeFilter === typeDef.id ? "active" : ""}" data-search-type="${typeDef.id}">
+                  <ha-ripple></ha-ripple>
                   <span>${escapeHtml(typeDef.label)}</span>
                 </button>
               `
             )
             .join("")}
           <button type="button" class="filter-chip ${this._searchLibraryOnly ? "active" : ""}" id="search-lib-only-btn">
+            <ha-ripple></ha-ripple>
             <ha-icon icon="${this._searchLibraryOnly ? "mdi:check" : "mdi:bookshelf"}"></ha-icon>
             <span>${escapeHtml(translate("search.library_only", language))}</span>
           </button>
@@ -4271,6 +4284,7 @@ class MjMusicCard extends HTMLElement {
               const staggerIdx = Math.min(idx, 10);
               return `
                 <div class="lib-tile animate-in ${isItemLoading ? "is-loading" : ""}" data-lib-idx="${idx}" data-item-uri="${escapeHtml(item.uri || "")}" style="--stagger-idx:${staggerIdx};">
+                  <ha-ripple></ha-ripple>
                   <div class="lib-art-box">
                     ${
                       item.image
@@ -4316,6 +4330,7 @@ class MjMusicCard extends HTMLElement {
                 .map(
                   (cat) => `
                     <button type="button" class="filter-chip ${this._libraryMediaType === cat.id ? "active" : ""}" data-lib-type="${cat.id}">
+                      <ha-ripple></ha-ripple>
                       <ha-icon icon="${cat.icon}"></ha-icon>
                       <span>${escapeHtml(cat.label)}</span>
                     </button>

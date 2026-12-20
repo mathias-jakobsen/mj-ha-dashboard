@@ -16,7 +16,14 @@
  * - Inline multi-room speaker grouping (join/unjoin, per-speaker volume, queue transfer) + Queue panel.
  */
 
-import { getNativeSliderCss, getReducedMotionCss } from "./card_styles.js";
+import {
+  getDialogHeaderActionCss,
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getNativeSliderCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
+} from "./card_styles.js";
 import {
   clearPlayerActivityHistory,
   getPlayingSnapshot,
@@ -392,8 +399,9 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           inset: 0;
           pointer-events: none;
           z-index: 8;
-          font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif);
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
         ha-adaptive-dialog,
         ha-dialog {
           pointer-events: auto;
@@ -408,23 +416,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           gap: 2px;
           padding-right: 6px;
         }
-        .header-icon-btn {
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          width: 40px;
-          height: 40px;
-          border-radius: 50%;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          --mdc-icon-size: 21px;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 120ms ease, color 120ms ease;
-        }
-        .header-icon-btn:hover,
+        ${getDialogHeaderActionCss()}
         .header-icon-btn.is-open {
           background: rgba(127, 127, 127, 0.14);
           color: var(--primary-text-color);
@@ -747,9 +739,9 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           transition: background-color 140ms ease, color 140ms ease, transform 90ms ease;
         }
-        .mp-icon-btn:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.18);
-        }
+        ${getNativeRippleSurfaceCss(".mp-icon-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getNativeRippleSurfaceCss(".mp-step-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getNativeRippleSurfaceCss(".mp-picker-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .mp-icon-btn:active {
           transform: scale(0.93);
         }
@@ -763,6 +755,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         .mp-icon-btn.is-active-toggle {
           background: rgba(76, 175, 80, 0.2);
           color: var(--green-color, #4caf50);
+          --mj-ripple-color: var(--green-color, #4caf50);
         }
         .mp-icon-btn.is-primary {
           width: 58px;
@@ -770,11 +763,8 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           background: var(--green-color, #4caf50);
           color: #ffffff;
           --mdc-icon-size: 28px;
+          --mj-ripple-color: #ffffff;
           box-shadow: 0 5px 16px rgba(76, 175, 80, 0.34);
-        }
-        .mp-icon-btn.is-primary:hover {
-          filter: brightness(1.06);
-          background: var(--green-color, #4caf50);
         }
         .mp-icon-btn.is-muted,
         .mp-step-btn.is-muted {
@@ -845,9 +835,6 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           transition: background-color 140ms ease, transform 90ms ease;
         }
-        .mp-step-btn:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.14);
-        }
         .mp-step-btn:active {
           transform: scale(0.95);
         }
@@ -875,9 +862,6 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           min-width: 0;
           -webkit-tap-highlight-color: transparent;
           transition: background-color 140ms ease, border-color 140ms ease;
-        }
-        .mp-picker-btn:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.11);
         }
         .mp-picker-btn.is-open {
           border-color: rgba(76, 175, 80, 0.5);
@@ -2026,7 +2010,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       const openMediaLabel = translate("action.open_media_view", snap.language);
       openMediaBtn.setAttribute("aria-label", openMediaLabel);
       openMediaBtn.title = openMediaLabel;
-      openMediaBtn.innerHTML = `<ha-icon icon="mdi:music-box-multiple-outline"></ha-icon>`;
+      openMediaBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:music-box-multiple-outline"></ha-icon>`;
       openMediaBtn.addEventListener("click", () => {
         triggerHaptic("selection");
         this._openMediaViewForSpeaker(snap.entityId);
@@ -2042,7 +2026,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     moreMenuBtn.setAttribute("aria-haspopup", "listbox");
     moreMenuBtn.setAttribute("aria-expanded", "false");
     moreMenuBtn.title = moreLabel;
-    moreMenuBtn.innerHTML = `<ha-icon icon="mdi:dots-vertical"></ha-icon>`;
+    moreMenuBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:dots-vertical"></ha-icon>`;
     moreMenuBtn.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
       triggerHaptic("selection");
@@ -2879,6 +2863,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                 aria-label="${escapeHtml(translate(snap.isCurrentFavorited ? "action.favorited" : "action.favorite", language))}"
                 title="${escapeHtml(translate(snap.isCurrentFavorited ? "action.favorited" : "action.favorite", language))}"
               >
+                <ha-ripple></ha-ripple>
                 <ha-icon icon="${snap.isCurrentFavorited ? "mdi:heart" : "mdi:heart-outline"}"></ha-icon>
               </button>
             `
@@ -2894,6 +2879,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                 aria-label="${escapeHtml(translate("action.turn_off", language))}"
                 title="${escapeHtml(translate("action.turn_off", language))}"
               >
+                <ha-ripple></ha-ripple>
                 <ha-icon icon="mdi:power"></ha-icon>
               </button>
             `
@@ -2975,6 +2961,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                   id="mp-shuffle-btn"
                   aria-label="${escapeHtml(translate("action.shuffle", language))}"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:shuffle"></ha-icon>
                 </button>
               `
@@ -2989,6 +2976,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                   id="mp-prev-btn"
                   aria-label="${escapeHtml(translate("action.previous", language))}"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:skip-previous"></ha-icon>
                 </button>
               `
@@ -3003,6 +2991,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                   id="mp-play-pause-btn"
                   aria-label="${escapeHtml(playPauseLabel)}"
                 >
+                  <ha-ripple></ha-ripple>
                   ${snap.isLoadingTrack ? `<span class="mp-spin"></span>` : `<ha-icon icon="${playPauseIcon}"></ha-icon>`}
                 </button>
               `
@@ -3017,6 +3006,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                   id="mp-next-btn"
                   aria-label="${escapeHtml(translate("action.next", language))}"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:skip-next"></ha-icon>
                 </button>
               `
@@ -3031,6 +3021,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                   id="mp-repeat-btn"
                   aria-label="${escapeHtml(translate("action.repeat", language))}"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="${repeatIcon}"></ha-icon>
                 </button>
               `
@@ -3058,6 +3049,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                     id="mp-mute-btn"
                     aria-label="${escapeHtml(translate(snap.isMuted ? "action.unmute" : "action.mute", language))}"
                   >
+                    <ha-ripple></ha-ripple>
                     <ha-icon icon="${volumeIcon}"></ha-icon>
                   </button>
                 `
@@ -3088,17 +3080,17 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         <div class="mp-step-row">
           ${
             snap.supportsVolumeStep
-              ? `<button type="button" class="mp-step-btn" id="mp-vol-down-btn" aria-label="${escapeHtml(translate("action.volume_down", language))}"><ha-icon icon="mdi:volume-minus"></ha-icon></button>`
+              ? `<button type="button" class="mp-step-btn" id="mp-vol-down-btn" aria-label="${escapeHtml(translate("action.volume_down", language))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:volume-minus"></ha-icon></button>`
               : ""
           }
           ${
             snap.supportsVolumeMute
-              ? `<button type="button" class="mp-step-btn ${snap.isMuted ? "is-muted" : ""}" id="mp-mute-btn" aria-label="${escapeHtml(translate(snap.isMuted ? "action.unmute" : "action.mute", language))}"><ha-icon icon="${snap.isMuted ? "mdi:volume-off" : "mdi:volume-mute"}"></ha-icon></button>`
+              ? `<button type="button" class="mp-step-btn ${snap.isMuted ? "is-muted" : ""}" id="mp-mute-btn" aria-label="${escapeHtml(translate(snap.isMuted ? "action.unmute" : "action.mute", language))}"><ha-ripple></ha-ripple><ha-icon icon="${snap.isMuted ? "mdi:volume-off" : "mdi:volume-mute"}"></ha-icon></button>`
               : ""
           }
           ${
             snap.supportsVolumeStep
-              ? `<button type="button" class="mp-step-btn" id="mp-vol-up-btn" aria-label="${escapeHtml(translate("action.volume_up", language))}"><ha-icon icon="mdi:volume-plus"></ha-icon></button>`
+              ? `<button type="button" class="mp-step-btn" id="mp-vol-up-btn" aria-label="${escapeHtml(translate("action.volume_up", language))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:volume-plus"></ha-icon></button>`
               : ""
           }
         </div>
@@ -3121,6 +3113,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                     aria-haspopup="listbox"
                     aria-expanded="false"
                   >
+                    <ha-ripple></ha-ripple>
                     <span class="mp-picker-main">
                       <ha-icon class="mp-picker-icon" icon="mdi:import"></ha-icon>
                       <span class="mp-picker-text">
@@ -3143,6 +3136,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                     aria-haspopup="listbox"
                     aria-expanded="false"
                   >
+                    <ha-ripple></ha-ripple>
                     <span class="mp-picker-main">
                       <ha-icon class="mp-picker-icon" icon="mdi:equalizer"></ha-icon>
                       <span class="mp-picker-text">

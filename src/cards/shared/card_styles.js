@@ -7,6 +7,14 @@
 export const HA_FONT_FAMILY =
   "var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif))";
 
+function escapeAttrText(rawText) {
+  return String(rawText ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 function normalizeCssVarExpr(rawExpr, fallbackExpr) {
   const trimmed = String(rawExpr || "").trim();
   if (!trimmed) {
@@ -16,6 +24,81 @@ function normalizeCssVarExpr(rawExpr, fallbackExpr) {
     return `var(${trimmed})`;
   }
   return trimmed;
+}
+
+/**
+ * Shared Material 3 / Home Assistant motion & typography tokens for `:host`.
+ */
+export function getMotionTokensCss() {
+  return `
+    --mj-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --mj-ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+    --mj-dur-fast: 120ms;
+    --mj-dur-base: 180ms;
+    --mj-dur-enter: 220ms;
+    font-family: ${HA_FONT_FAMILY};
+  `;
+}
+
+/**
+ * Unified micro-animation keyframes shared across all cards and popups:
+ * - `mjSpin`: smooth 720ms circular loading spinner
+ * - `mjHeartPop`: subtle favorite toggle pop
+ * - `mjAttentionRing`: calm breathing pulse ring for active attention badges
+ * - `mjIndeterminateBar`: smooth horizontal loading shimmer bar
+ * - `mjFadeSlideIn`: crisp 4px fade-in for entering tiles/tabs/panels
+ */
+export function getSharedKeyframesCss() {
+  return `
+    @keyframes mjSpin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @keyframes mjHeartPop {
+      0% {
+        transform: scale(0.76);
+      }
+      50% {
+        transform: scale(1.26);
+      }
+      100% {
+        transform: scale(1);
+      }
+    }
+    @keyframes mjAttentionRing {
+      0%, 100% {
+        opacity: 0.15;
+        transform: scale(1);
+      }
+      45% {
+        opacity: 0.74;
+        transform: scale(1.16);
+      }
+      75% {
+        opacity: 0;
+        transform: scale(1.24);
+      }
+    }
+    @keyframes mjIndeterminateBar {
+      0% {
+        transform: translateX(-100%);
+      }
+      100% {
+        transform: translateX(360%);
+      }
+    }
+    @keyframes mjFadeSlideIn {
+      from {
+        opacity: 0;
+        transform: translateY(4px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+  `;
 }
 
 /**
@@ -44,6 +127,268 @@ export function getNativeRippleSurfaceCss(
     ${selector} > ha-ripple {
       pointer-events: none;
     }
+  `;
+}
+
+/**
+ * Standardized interactive tile/row surface (`.batt-card`, `.device-row`, `.auto-row`,
+ * `.sensor-tile`, `.fallback-tile`, etc.) with native `<ha-ripple>`, uniform focus ring,
+ * and subtle press feedback.
+ */
+export function getInteractiveTileCss(
+  selector = ".mj-tile",
+  {
+    hoverOpacity = "0.05",
+    pressedOpacity = "0.12",
+    activeScale = "0.985",
+  } = {}
+) {
+  return `
+    ${getNativeRippleSurfaceCss(selector, { hoverOpacity, pressedOpacity })}
+    ${selector}:active {
+      transform: scale(${activeScale});
+    }
+    ${selector}:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
+  `;
+}
+
+/**
+ * Standardized circular icon action button with native `<ha-ripple>` and subtle press scale.
+ */
+export function getIconButtonCss(
+  selector = ".mj-icon-btn",
+  {
+    size = "38px",
+    iconSize = "20px",
+    variant = "subtle",
+    hoverOpacity = "0.08",
+    pressedOpacity = "0.16",
+  } = {}
+) {
+  const bg =
+    variant === "ghost"
+      ? "transparent"
+      : variant === "accent"
+        ? "rgba(var(--rgb-primary-color, 3, 169, 244), 0.16)"
+        : "rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08)";
+  const color =
+    variant === "ghost"
+      ? "var(--secondary-text-color)"
+      : variant === "accent"
+        ? "var(--primary-color, #03a9f4)"
+        : "var(--primary-text-color)";
+  const ripple = variant === "accent" ? "var(--primary-color, #03a9f4)" : "var(--primary-text-color)";
+  return `
+    ${selector} {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      border: none;
+      width: ${size};
+      height: ${size};
+      border-radius: 50%;
+      background: ${bg};
+      color: ${color};
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+      --mdc-icon-size: ${iconSize};
+      --ha-ripple-color: ${ripple};
+      --ha-ripple-hover-color: ${ripple};
+      --ha-ripple-pressed-color: ${ripple};
+      --ha-ripple-hover-opacity: ${hoverOpacity};
+      --ha-ripple-pressed-opacity: ${pressedOpacity};
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color var(--mj-dur-fast, 120ms) ease, color var(--mj-dur-fast, 120ms) ease, transform 90ms ease;
+    }
+    ${selector} > ha-ripple {
+      pointer-events: none;
+    }
+    ${selector}:active {
+      transform: scale(0.93);
+    }
+    ${selector}:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
+  `;
+}
+
+/**
+ * Standardized native `<ha-adaptive-dialog>` header action buttons (`.header-icon-btn`, `.header-text-btn`).
+ */
+export function getDialogHeaderActionCss() {
+  return `
+    .header-icon-btn {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--secondary-text-color);
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      --mdc-icon-size: 22px;
+      --ha-ripple-color: var(--primary-text-color);
+      --ha-ripple-hover-color: var(--primary-text-color);
+      --ha-ripple-pressed-color: var(--primary-text-color);
+      --ha-ripple-hover-opacity: 0.08;
+      --ha-ripple-pressed-opacity: 0.16;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 120ms ease, color 120ms ease, transform 90ms ease;
+    }
+    .header-icon-btn > ha-ripple,
+    .header-text-btn > ha-ripple {
+      pointer-events: none;
+    }
+    .header-icon-btn:active {
+      transform: scale(0.93);
+    }
+    .header-icon-btn:focus-visible,
+    .header-text-btn:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
+    .header-text-btn {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      border: none;
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      color: var(--primary-color, #03a9f4);
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      font-family: ${HA_FONT_FAMILY};
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1;
+      --mdc-icon-size: 17px;
+      --ha-ripple-color: var(--primary-color, #03a9f4);
+      --ha-ripple-hover-color: var(--primary-color, #03a9f4);
+      --ha-ripple-pressed-color: var(--primary-color, #03a9f4);
+      --ha-ripple-hover-opacity: 0.08;
+      --ha-ripple-pressed-opacity: 0.16;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 120ms ease, transform 90ms ease;
+    }
+    .header-text-btn:active {
+      transform: scale(0.96);
+    }
+  `;
+}
+
+/**
+ * Standardized segmented tab strip with native `<ha-ripple>` hover feedback.
+ */
+export function getSegmentedTabsCss(
+  trackSelector = ".mj-tabs",
+  tabSelector = ".mj-tab",
+  {
+    accentVar = "var(--primary-color, #03a9f4)",
+  } = {}
+) {
+  const resolvedAccent = normalizeCssVarExpr(accentVar, "var(--primary-color, #03a9f4)");
+  return `
+    ${trackSelector} {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+      padding: 4px;
+      border-radius: 14px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
+    }
+    ${tabSelector} {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--secondary-text-color);
+      height: 36px;
+      border-radius: 10px;
+      font-family: ${HA_FONT_FAMILY};
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      --mdc-icon-size: 17px;
+      --ha-ripple-color: var(--primary-text-color);
+      --ha-ripple-hover-color: var(--primary-text-color);
+      --ha-ripple-pressed-color: var(--primary-text-color);
+      --ha-ripple-hover-opacity: 0.06;
+      --ha-ripple-pressed-opacity: 0.12;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    }
+    ${tabSelector} > ha-ripple {
+      pointer-events: none;
+    }
+    ${tabSelector}.active {
+      background: var(--ha-card-background, var(--card-background-color));
+      color: var(--primary-text-color);
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+    }
+    ${tabSelector}.active ha-icon {
+      color: ${resolvedAccent};
+    }
+  `;
+}
+
+/**
+ * Canonical filter-chip button markup guaranteeing `<ha-ripple>`, optically centered label,
+ * and uniform numeric count badge across all cards.
+ */
+export function renderFilterChipHtml({
+  label = "",
+  count = null,
+  icon = "",
+  isActive = false,
+  extraClass = "",
+  id = "",
+  attrs = "",
+  countClass = "",
+} = {}) {
+  const classes = ["filter-chip", isActive ? "active" : "", extraClass].filter(Boolean).join(" ");
+  const iconHtml = icon ? `<ha-icon icon="${escapeAttrText(icon)}"></ha-icon>` : "";
+  const countHtml =
+    count !== null && count !== undefined && String(count) !== ""
+      ? `<span class="chip-count ${countClass}">${escapeAttrText(count)}</span>`
+      : "";
+  return `
+    <button
+      type="button"
+      class="${classes}"
+      ${id ? `id="${escapeAttrText(id)}"` : ""}
+      ${attrs}
+    >
+      <ha-ripple></ha-ripple>
+      ${iconHtml}
+      <span class="filter-chip-label">${escapeAttrText(label)}</span>
+      ${countHtml}
+    </button>
   `;
 }
 

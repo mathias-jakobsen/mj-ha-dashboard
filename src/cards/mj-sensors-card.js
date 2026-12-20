@@ -12,6 +12,15 @@
  * - 250 ms hass throttle + in-place `tileEl.hass` propagation (zero graph refetch on state ticks).
  */
 
+import {
+  getFilterChipCss,
+  getInteractiveTileCss,
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getStripOverflowFadeCss,
+  renderFilterChipHtml,
+} from "./shared/card_styles.js";
+
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Sensors card",
@@ -780,6 +789,7 @@ class MjSensorsCard extends HTMLElement {
             data-entity-id="${escapeHtml(rec.entityId)}"
             title="${escapeHtml(rec.friendlyName)}"
           >
+            <ha-ripple></ha-ripple>
             <span class="metric-row-icon" style="color:${rec.color};">
               <ha-icon icon="${escapeHtml(rec.icon)}"></ha-icon>
             </span>
@@ -871,6 +881,7 @@ class MjSensorsCard extends HTMLElement {
     buttonEl.className = "fallback-tile";
     const tileTitle = this._resolveTileTitle(record, showArea);
     buttonEl.innerHTML = `
+      <ha-ripple></ha-ripple>
       <span class="fallback-icon" style="background: ${record.bg}; color: ${record.color};">
         <ha-icon icon="${escapeHtml(record.icon)}"></ha-icon>
       </span>
@@ -1105,20 +1116,20 @@ class MjSensorsCard extends HTMLElement {
               ${availableFilters
                 .map((filterKey) => {
                   const count = filterKey === "all" ? allRecords.length : categoryCounts.get(filterKey) || 0;
-                  const activeClass = this._activeFilter === filterKey ? "active" : "";
-                  return `
-                    <button type="button" class="filter-chip ${activeClass}" data-filter="${filterKey}">
-                      <span>${escapeHtml(translate(`filter.${filterKey}`, language))}</span>
-                      <span class="chip-count">${count}</span>
-                    </button>
-                  `;
+                  return renderFilterChipHtml({
+                    label: translate(`filter.${filterKey}`, language),
+                    count,
+                    isActive: this._activeFilter === filterKey,
+                    attrs: `data-filter="${filterKey}"`,
+                  });
                 })
                 .join("")}
             </div>
             <div class="toolbar-actions">
               <button type="button" class="sort-btn" id="toggle-sort">
+                <ha-ripple></ha-ripple>
                 <ha-icon icon="${this._sortMode === "value" ? "mdi:sort-numeric-descending" : "mdi:floor-plan"}"></ha-icon>
-                <span>${escapeHtml(translate(this._sortMode === "value" ? "sort.by_value" : "sort.by_area", language))}</span>
+                <span class="filter-chip-label">${escapeHtml(translate(this._sortMode === "value" ? "sort.by_value" : "sort.by_area", language))}</span>
               </button>
               <button
                 type="button"
@@ -1126,6 +1137,7 @@ class MjSensorsCard extends HTMLElement {
                 id="toggle-search"
                 aria-label="${escapeHtml(translate("search.toggle", language))}"
               >
+                <ha-ripple></ha-ripple>
                 <ha-icon icon="mdi:magnify"></ha-icon>
               </button>
             </div>
@@ -1157,6 +1169,7 @@ class MjSensorsCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
+          ${getMotionTokensCss()}
         }
         .wrapper {
           display: flex;
@@ -1189,18 +1202,7 @@ class MjSensorsCard extends HTMLElement {
         .filter-strip::-webkit-scrollbar {
           display: none;
         }
-        .filter-strip.has-more-right {
-          -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-        }
-        .filter-strip.has-more-left {
-          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
-          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
-        }
-        .filter-strip.has-more-left.has-more-right {
-          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
-        }
+        ${getStripOverflowFadeCss(".filter-strip")}
         .search-toggle {
           appearance: none;
           width: 34px;
@@ -1216,10 +1218,12 @@ class MjSensorsCard extends HTMLElement {
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".search-toggle", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .search-toggle.active {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
           border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
           color: var(--primary-color, #03a9f4);
+          --mj-ripple-color: var(--primary-color, #03a9f4);
         }
         .search-toggle ha-icon {
           --mdc-icon-size: 18px;
@@ -1260,7 +1264,8 @@ class MjSensorsCard extends HTMLElement {
           align-items: center;
           justify-content: center;
         }
-        .filter-chip {
+        ${getFilterChipCss()}
+        .sort-btn {
           appearance: none;
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--ha-card-background, var(--card-background-color));
@@ -1271,40 +1276,15 @@ class MjSensorsCard extends HTMLElement {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          flex-shrink: 0;
           cursor: pointer;
           font-family: inherit;
           font-size: 13px;
           font-weight: 500;
-          transition: background-color 140ms ease, border-color 140ms ease;
+          line-height: 1;
+          flex-shrink: 0;
           -webkit-tap-highlight-color: transparent;
         }
-        .filter-chip.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
-          color: var(--primary-color, #03a9f4);
-        }
-        .chip-count {
-          font-size: 11px;
-          opacity: 0.78;
-        }
-        .sort-btn {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--secondary-text-color);
-          border-radius: 999px;
-          height: 34px;
-          padding: 0 12px;
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          cursor: pointer;
-          font-family: inherit;
-          font-size: 12px;
-          font-weight: 500;
-          flex-shrink: 0;
-        }
+        ${getNativeRippleSurfaceCss(".sort-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .sort-btn ha-icon {
           --mdc-icon-size: 16px;
         }
@@ -1400,9 +1380,7 @@ class MjSensorsCard extends HTMLElement {
           transition: transform 90ms ease, background-color 140ms ease;
           -webkit-tap-highlight-color: transparent;
         }
-        .fallback-tile:active {
-          transform: scale(0.985);
-        }
+        ${getInteractiveTileCss(".fallback-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
         .fallback-icon {
           width: 36px;
           height: 36px;
@@ -1495,14 +1473,14 @@ class MjSensorsCard extends HTMLElement {
           text-align: left;
           cursor: pointer;
           min-width: 0;
+          border-radius: 8px;
           -webkit-tap-highlight-color: transparent;
           transition: background-color 120ms ease;
         }
-        .metric-row:hover,
+        ${getNativeRippleSurfaceCss(".metric-row", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .metric-row:focus-visible {
-          background: rgba(127, 127, 127, 0.08);
-          border-radius: 8px;
-          outline: none;
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: -2px;
         }
         .metric-row-icon {
           display: inline-flex;
