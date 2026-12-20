@@ -843,15 +843,6 @@ class MjTvCard extends HTMLElement {
         </button>
       `);
     }
-    if (snap.canStop) {
-      const label = translate("action.stop", snap.language);
-      buttons.push(`
-        <button type="button" class="transport-btn" id="btn-stop" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
-          <ha-ripple></ha-ripple>
-          <ha-icon icon="mdi:stop"></ha-icon>
-        </button>
-      `);
-    }
     if (buttons.length === 0) {
       return "";
     }
@@ -946,22 +937,31 @@ class MjTvCard extends HTMLElement {
       cardBodyHtml = `
         <div class="active-shell">
           ${tvSwitcherHtml}
-          <div class="hero-box">
-            <div class="hero-top">
-              <button type="button" class="hero-media-btn" id="open-more-info">
-                <span class="art-box" ${artStyle}>${artContentHtml}</span>
-                <span class="header-text">
-                  <span class="title-line">
-                    <span class="tv-name">${escapeHtml(snap.name)}</span>
-                    <span class="status-pill"><span>${escapeHtml(snap.stateLabel)}</span></span>
-                  </span>
-                  ${
-                    snap.secondaryLine
-                      ? `<span class="tv-sub">${escapeHtml(snap.secondaryLine)}</span>`
-                      : ""
-                  }
+          <div class="hero-top">
+            <button type="button" class="hero-media-btn" id="open-more-info">
+              <ha-ripple></ha-ripple>
+              <span class="art-box" ${artStyle}>${artContentHtml}</span>
+              <span class="header-text">
+                <span class="title-line">
+                  <span class="tv-name">${escapeHtml(snap.name)}</span>
+                  <span class="status-pill"><span>${escapeHtml(snap.stateLabel)}</span></span>
                 </span>
-              </button>
+                ${
+                  snap.secondaryLine
+                    ? `<span class="tv-sub">${escapeHtml(snap.secondaryLine)}</span>`
+                    : ""
+                }
+              </span>
+            </button>
+            <div class="hero-actions">
+              ${
+                hasRemotePopupControls
+                  ? `<button type="button" class="round-btn remote-btn" id="btn-open-remote" title="${escapeHtml(remoteLabel)}" aria-label="${escapeHtml(remoteLabel)}">
+                      <ha-ripple></ha-ripple>
+                      <ha-icon icon="mdi:remote-tv"></ha-icon>
+                    </button>`
+                  : ""
+              }
               ${
                 snap.canTurnOff
                   ? `<button type="button" class="round-btn power-btn is-on" id="btn-power" title="${escapeHtml(powerLabel)}" aria-label="${escapeHtml(powerLabel)}">
@@ -971,34 +971,23 @@ class MjTvCard extends HTMLElement {
                   : ""
               }
             </div>
-
-            <div class="action-bar">
-              ${this._renderTransportRowHtml(snap)}
-              <div class="pill-actions">
-                ${
-                  snap.canSelectSource
-                    ? `<button type="button" class="mj-dropdown-trigger tv-source-btn" id="btn-source-menu" aria-haspopup="listbox" aria-expanded="false" title="${escapeHtml(translate("action.source", language))}">
-                        <ha-ripple></ha-ripple>
-                        <ha-icon icon="mdi:import"></ha-icon>
-                        <span class="mj-dropdown-label">${escapeHtml(sourcePillLabel)}</span>
-                        <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
-                      </button>`
-                    : ""
-                }
-                ${
-                  hasRemotePopupControls
-                    ? `<button type="button" class="remote-pill" id="btn-open-remote" title="${escapeHtml(remoteLabel)}">
-                        <ha-ripple></ha-ripple>
-                        <ha-icon icon="mdi:remote-tv"></ha-icon>
-                        <span class="remote-pill-label">${escapeHtml(remoteLabel)}</span>
-                      </button>`
-                    : ""
-                }
-              </div>
-            </div>
-
-            ${this._renderVolumeBarHtml(snap)}
           </div>
+
+          <div class="action-bar">
+            ${this._renderTransportRowHtml(snap)}
+            ${
+              snap.canSelectSource
+                ? `<button type="button" class="mj-dropdown-trigger tv-source-btn" id="btn-source-menu" aria-haspopup="listbox" aria-expanded="false" title="${escapeHtml(translate("action.source", language))}">
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:import"></ha-icon>
+                    <span class="mj-dropdown-label">${escapeHtml(sourcePillLabel)}</span>
+                    <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
+                  </button>`
+                : ""
+            }
+          </div>
+
+          ${this._renderVolumeBarHtml(snap)}
         </div>
       `;
     }
@@ -1019,6 +1008,17 @@ class MjTvCard extends HTMLElement {
           background: var(--ha-card-background, var(--card-background-color));
           overflow: hidden;
           transition: border-color 180ms ease;
+        }
+        ha-card.is-active {
+          border-color: rgba(var(--tv-accent-rgb), 0.28);
+          background:
+            linear-gradient(
+              135deg,
+              rgba(var(--tv-accent-rgb), 0.11) 0%,
+              rgba(var(--tv-accent-rgb), 0.03) 58%,
+              transparent 100%
+            ),
+            var(--ha-card-background, var(--card-background-color));
         }
 
         /* Multi-TV switcher pills */
@@ -1064,9 +1064,7 @@ class MjTvCard extends HTMLElement {
           transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
         }
         .tv-chip-label {
-          line-height: 1;
-          text-box-trim: trim-both;
-          text-box-edge: cap alphabetic;
+          line-height: 1.3;
         }
         .tv-chip-dot {
           width: 6px;
@@ -1186,31 +1184,13 @@ class MjTvCard extends HTMLElement {
           --ha-ripple-color: var(--tv-accent);
         }
 
-        /* Active TV console: inset rounded .hero-box matching mj-music-card */
+        /* Active TV card: clean single-surface layout matching mj-media-player-card */
         .active-shell {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-          padding: 12px;
-          box-sizing: border-box;
-        }
-        .hero-box {
-          position: relative;
-          overflow: hidden;
           display: flex;
           flex-direction: column;
           gap: 12px;
           padding: 14px;
-          border-radius: 16px;
-          background:
-            linear-gradient(
-              135deg,
-              rgba(var(--tv-accent-rgb), 0.12) 0%,
-              rgba(var(--tv-accent-rgb), 0.03) 58%,
-              transparent 100%
-            ),
-            rgba(127, 127, 127, 0.05);
-          border: 1px solid rgba(var(--tv-accent-rgb), 0.22);
+          box-sizing: border-box;
         }
         .hero-top {
           display: flex;
@@ -1218,9 +1198,23 @@ class MjTvCard extends HTMLElement {
           justify-content: space-between;
           gap: 10px;
         }
+        .hero-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+        .round-btn.remote-btn {
+          background: rgba(var(--tv-accent-rgb), 0.12);
+          color: var(--tv-accent);
+          --ha-ripple-color: var(--tv-accent);
+        }
         .hero-media-btn {
+          position: relative;
+          overflow: hidden;
           appearance: none;
           border: none;
+          border-radius: 12px;
           background: transparent;
           color: inherit;
           font-family: inherit;
@@ -1230,10 +1224,16 @@ class MjTvCard extends HTMLElement {
           gap: 12px;
           flex: 1;
           min-width: 0;
-          padding: 0;
+          padding: 4px 6px;
+          margin: -4px -6px;
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".hero-media-btn", {
+          hoverOpacity: "0.05",
+          pressedOpacity: "0.12",
+          includePosition: false,
+        })}
         .art-box {
           width: 56px;
           height: 56px;
@@ -1312,12 +1312,13 @@ class MjTvCard extends HTMLElement {
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-          flex-wrap: wrap;
+          flex-wrap: nowrap;
         }
         .transport-group {
           display: inline-flex;
           align-items: center;
           gap: 6px;
+          flex-shrink: 0;
         }
         .transport-btn {
           position: relative;
@@ -1351,53 +1352,18 @@ class MjTvCard extends HTMLElement {
           --mdc-icon-size: 22px;
           --ha-ripple-color: #ffffff;
         }
-        .pill-actions {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          flex-wrap: wrap;
-          margin-left: auto;
-        }
         ${getDropdownTriggerCss(".tv-source-btn", {
           height: "36px",
+          fontSize: "var(--ha-font-size-s, 13px)",
+          fontWeight: "var(--ha-font-weight-medium, 500)",
           accentVar: "var(--tv-accent)",
           accentRgbVar: "var(--tv-accent-rgb)",
         })}
         .tv-source-btn {
-          max-width: 200px;
-        }
-        .remote-pill {
-          position: relative;
-          overflow: hidden;
-          appearance: none;
-          border: 1px solid rgba(var(--tv-accent-rgb), 0.36);
-          background: rgba(var(--tv-accent-rgb), 0.14);
-          color: var(--tv-accent);
-          height: 36px;
-          padding: 0 13px;
-          border-radius: 999px;
-          display: inline-flex;
-          align-items: center;
-          gap: 7px;
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 600;
-          line-height: 1;
-          cursor: pointer;
-          --mdc-icon-size: 17px;
-          --ha-ripple-color: var(--tv-accent);
-          --ha-ripple-hover-opacity: 0.1;
-          --ha-ripple-pressed-opacity: 0.18;
-          -webkit-tap-highlight-color: transparent;
-          transition: transform 90ms ease;
-        }
-        .remote-pill:active {
-          transform: scale(0.97);
-        }
-        .remote-pill-label {
-          line-height: 1;
-          text-box-trim: trim-both;
-          text-box-edge: cap alphabetic;
+          margin-left: auto;
+          flex: 0 1 auto;
+          min-width: 0;
+          max-width: 190px;
         }
 
         /* Volume bar (100% native 42px slider via shared card_styles) */
@@ -1563,12 +1529,6 @@ class MjTvCard extends HTMLElement {
     });
     this.shadowRoot.getElementById("btn-next")?.addEventListener("click", () => {
       this._handleNextOrFastForward(snap);
-    });
-    this.shadowRoot.getElementById("btn-stop")?.addEventListener("click", () => {
-      if (this._hass) {
-        triggerHaptic("light");
-        this._hass.callService("media_player", "media_stop", { entity_id: snap.entityId });
-      }
     });
 
     this.shadowRoot.getElementById("btn-mute")?.addEventListener("click", () => {

@@ -592,13 +592,13 @@ export function openTopLayerDropdownMenu({
         background: transparent;
         color: var(--primary-text-color);
         font-family: inherit;
-        font-size: ${isNativeMenu ? "14px" : "13px"};
-        font-weight: ${isNativeMenu ? "400" : "500"};
-        line-height: 1.25;
+        font-size: var(--ha-font-size-m, 14px);
+        font-weight: var(--ha-font-weight-normal, 400);
+        line-height: 1.35;
         text-align: left;
         width: 100%;
-        min-height: ${isNativeMenu ? "44px" : "38px"};
-        padding: ${isNativeMenu ? "0 16px" : "7px 10px"};
+        min-height: ${isNativeMenu ? "44px" : "40px"};
+        padding: ${isNativeMenu ? "0 16px" : "7px 12px"};
         border-radius: ${isNativeMenu ? "0" : "10px"};
         display: flex;
         align-items: center;
@@ -621,7 +621,7 @@ export function openTopLayerDropdownMenu({
       .dropdown-option.is-selected {
         background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
         color: var(--primary-color, #03a9f4);
-        font-weight: 600;
+        font-weight: var(--ha-font-weight-medium, 500);
         --ha-ripple-color: var(--primary-color, #03a9f4);
       }
       .dropdown-option-main {
@@ -1359,4 +1359,99 @@ export function bindAxisLockedSlider(trackElement, options = {}) {
       options.onCommit?.(next);
     }
   });
+}
+
+/**
+ * Enables smooth mouse click-and-drag horizontal scrolling on desktop browsers for overflow strips
+ * (such as hourly weather forecasts and pill bars), without interfering with native touch scrolling
+ * or normal clicks on child items.
+ *
+ * Returns a cleanup function that detaches listeners.
+ */
+export function attachMouseDragScroll(scrollElement, { threshold = 5 } = {}) {
+  if (!scrollElement || scrollElement.__mjMouseDragScrollAttached) {
+    return () => {};
+  }
+  scrollElement.__mjMouseDragScrollAttached = true;
+
+  let isMouseDown = false;
+  let hasDragged = false;
+  let suppressNextClick = false;
+  let startX = 0;
+  let startScrollLeft = 0;
+
+  const stopDragging = () => {
+    if (!isMouseDown) {
+      return;
+    }
+    isMouseDown = false;
+    scrollElement.classList.remove("is-dragging");
+    if (hasDragged) {
+      suppressNextClick = true;
+      window.setTimeout(() => {
+        suppressNextClick = false;
+      }, 60);
+    }
+    hasDragged = false;
+    window.removeEventListener("pointermove", onPointerMove, true);
+    window.removeEventListener("pointerup", onPointerUp, true);
+    window.removeEventListener("pointercancel", onPointerUp, true);
+  };
+
+  const onPointerMove = (pointerEvent) => {
+    if (!isMouseDown) {
+      return;
+    }
+    const deltaX = pointerEvent.clientX - startX;
+    if (!hasDragged && Math.abs(deltaX) >= threshold) {
+      hasDragged = true;
+      scrollElement.classList.add("is-dragging");
+    }
+    if (hasDragged) {
+      pointerEvent.preventDefault();
+      scrollElement.scrollLeft = startScrollLeft - deltaX;
+    }
+  };
+
+  const onPointerUp = () => {
+    stopDragging();
+  };
+
+  const onPointerDown = (pointerEvent) => {
+    if (pointerEvent.pointerType !== "mouse" || pointerEvent.button !== 0) {
+      return;
+    }
+    if (scrollElement.scrollWidth <= scrollElement.clientWidth + 2) {
+      return;
+    }
+    const target = pointerEvent.target;
+    if (target?.closest?.("input, textarea, select, [role='slider']")) {
+      return;
+    }
+    isMouseDown = true;
+    hasDragged = false;
+    startX = pointerEvent.clientX;
+    startScrollLeft = scrollElement.scrollLeft;
+    window.addEventListener("pointermove", onPointerMove, true);
+    window.addEventListener("pointerup", onPointerUp, true);
+    window.addEventListener("pointercancel", onPointerUp, true);
+  };
+
+  const onClickCapture = (clickEvent) => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      clickEvent.preventDefault();
+      clickEvent.stopPropagation();
+    }
+  };
+
+  scrollElement.addEventListener("pointerdown", onPointerDown);
+  scrollElement.addEventListener("click", onClickCapture, true);
+
+  return () => {
+    stopDragging();
+    scrollElement.removeEventListener("pointerdown", onPointerDown);
+    scrollElement.removeEventListener("click", onClickCapture, true);
+    delete scrollElement.__mjMouseDragScrollAttached;
+  };
 }

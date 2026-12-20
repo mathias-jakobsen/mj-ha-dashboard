@@ -325,13 +325,15 @@ export function getSegmentedTabsCss(
       height: 36px;
       border-radius: 10px;
       font-family: ${HA_FONT_FAMILY};
-      font-size: 13px;
-      font-weight: 500;
-      line-height: 1;
+      font-size: var(--ha-font-size-s, 13px);
+      font-weight: var(--ha-font-weight-medium, 500);
+      line-height: 1.25;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
+      padding: 0 10px;
+      box-sizing: border-box;
       cursor: pointer;
       --mdc-icon-size: 17px;
       --ha-ripple-color: var(--primary-text-color);
@@ -341,6 +343,20 @@ export function getSegmentedTabsCss(
       --ha-ripple-pressed-opacity: 0.12;
       -webkit-tap-highlight-color: transparent;
       transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    }
+    ${tabSelector} ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    ${tabSelector} > span {
+      display: inline-block;
+      line-height: 1.25;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     ${tabSelector} > ha-ripple {
       pointer-events: none;
@@ -548,6 +564,8 @@ export function getDropdownTriggerCss(
   selector = ".mj-dropdown-trigger",
   {
     height = "36px",
+    fontSize = "var(--ha-font-size-m, 14px)",
+    fontWeight = "var(--ha-font-weight-normal, 400)",
     accentVar = "var(--primary-color, #03a9f4)",
     accentRgbVar = "var(--rgb-primary-color, 3, 169, 244)",
   } = {}
@@ -576,9 +594,9 @@ export function getDropdownTriggerCss(
       max-width: 100%;
       cursor: pointer;
       font-family: ${HA_FONT_FAMILY};
-      font-size: 13px;
-      font-weight: 500;
-      line-height: 1;
+      font-size: ${fontSize};
+      font-weight: ${fontWeight};
+      line-height: 1.35;
       box-sizing: border-box;
       --mdc-icon-size: 17px;
       --ha-ripple-color: var(--primary-text-color);
@@ -603,9 +621,8 @@ export function getDropdownTriggerCss(
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      line-height: 1;
-      text-box-trim: trim-both;
-      text-box-edge: cap alphabetic;
+      line-height: 1.35;
+      padding: 1px 0;
     }
     ${selector} .mj-dropdown-chevron {
       --mdc-icon-size: 16px;

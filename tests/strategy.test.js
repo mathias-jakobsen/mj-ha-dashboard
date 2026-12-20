@@ -370,7 +370,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(enCover?.type, "custom:mj-cover-card");
   assert.equal(enCover?.name, "Roller blind");
   assert.equal(enTv?.type, "custom:mj-tv-card");
-  assert.equal(enTv?.name, "Living room TV");
+  assert.equal(enTv?.name, "TV");
 
   // Verify Security view omits duplicate inline Doors, locks & safety tiles when popups are enabled,
   // and keeps them as fallback only when popups are disabled.

@@ -877,7 +877,7 @@ export function generateSecurityView(options, hass) {
     });
   }
 
-  // 2. Primary left column (column_span: 2 on desktop): Alarm panel (if present) + Integrated Camera feeds (50/50 for 2+).
+  // 2. Primary left column (column_span: 2 on desktop): Alarm panel (if present) + Integrated Camera feeds (one per row).
   const primaryCards = [
     ...alarmEntities.map((alarmId) => ({
       type: "alarm-panel",
@@ -885,12 +885,11 @@ export function generateSecurityView(options, hass) {
       grid_options: { columns: 12 },
     })),
   ];
-  const hasMultipleCameras = cameraEntities.length > 1;
   for (const cameraId of cameraEntities) {
     primaryCards.push(
       buildIntegratedCameraCard(hass, cameraId, options, language, {
         extras: cameraExtras,
-        gridOptions: { columns: hasMultipleCameras ? 12 : "full" },
+        gridOptions: { columns: "full" },
       })
     );
   }

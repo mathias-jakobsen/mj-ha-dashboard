@@ -1063,6 +1063,8 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           flex-shrink: 0;
         }
         .mp-transfer-btn {
+          position: relative;
+          overflow: hidden;
           appearance: none;
           border: 1px solid rgba(76, 175, 80, 0.35);
           background: rgba(76, 175, 80, 0.12);
@@ -1078,11 +1080,10 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           cursor: pointer;
           flex-shrink: 0;
           --mdc-icon-size: 14px;
+          --mj-ripple-color: var(--green-color, #4caf50);
           -webkit-tap-highlight-color: transparent;
         }
-        .mp-transfer-btn:hover {
-          background: rgba(76, 175, 80, 0.22);
-        }
+        ${getNativeRippleSurfaceCss(".mp-transfer-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
         .mp-peer-vol {
           display: flex;
           align-items: center;
@@ -1112,13 +1113,12 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           transition: background-color 120ms ease, border-color 120ms ease;
         }
         .mp-queue-row.is-clickable {
+          position: relative;
+          overflow: hidden;
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
-        .mp-queue-row.is-clickable:hover {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.13);
-          border-color: rgba(76, 175, 80, 0.24);
-        }
+        ${getNativeRippleSurfaceCss(".mp-queue-row.is-clickable", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
         .mp-queue-row.is-now {
           border-color: rgba(76, 175, 80, 0.3);
           background: rgba(76, 175, 80, 0.1);
@@ -1988,6 +1988,8 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     dialogEl.setAttribute("flexcontent", "");
     dialogEl.setAttribute("header-title", snap.displayName);
     dialogEl.headerTitle = snap.displayName;
+    dialogEl.setAttribute("header-subtitle-position", "above");
+    dialogEl.headerSubtitlePosition = "above";
     if (snap.areaName) {
       dialogEl.setAttribute("header-subtitle", snap.areaName);
       dialogEl.headerSubtitle = snap.areaName;
@@ -2599,6 +2601,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                         data-transfer-id="${escapeHtml(peer.entityId)}"
                         data-transfer-name="${escapeHtml(peer.friendlyName)}"
                       >
+                        <ha-ripple></ha-ripple>
                         <ha-icon icon="mdi:swap-horizontal"></ha-icon>
                         <span>${escapeHtml(translate("group.move_here", language))}</span>
                       </button>
@@ -2727,6 +2730,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
             class="mp-queue-row ${isNow ? "is-now" : ""} ${isClickable ? "is-clickable" : ""} ${isLoadingRow ? "is-loading" : ""}"
             ${isClickable ? `data-queue-play-idx="${queueIdx}" role="button" tabindex="0" aria-label="${escapeHtml(translate("action.play", language))}: ${escapeHtml(title)}"` : ""}
           >
+            ${isClickable ? "<ha-ripple></ha-ripple>" : ""}
             ${
               image
                 ? `<img class="mp-queue-thumb" src="${escapeHtml(image)}" alt="" data-fallback="1" />`

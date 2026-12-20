@@ -1466,9 +1466,14 @@ class MjVehicleCard extends HTMLElement {
           border-radius: 10px;
         }
         .header-row.clickable {
+          position: relative;
+          overflow: hidden;
+          padding: 6px;
+          margin: -6px;
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".header-row.clickable", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
         .header-row:focus-visible,
         .status-pill:focus-visible,
         .detail-chip:focus-visible,
@@ -1835,6 +1840,7 @@ class MjVehicleCard extends HTMLElement {
           id="vehicle-header"
           ${snap.navigationPath ? 'role="button" tabindex="0"' : ""}
         >
+          ${snap.navigationPath ? "<ha-ripple></ha-ripple>" : ""}
           <div class="identity">
             <span class="vehicle-badge" style="background: ${snap.batteryAccentBg}; color: ${snap.batteryColor};">
               <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>

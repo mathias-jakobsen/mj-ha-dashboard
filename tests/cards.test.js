@@ -261,7 +261,10 @@ test("mj-tv-card: renders cleanly when TV is idle with a same-area passthrough s
   };
   card.connectedCallback();
   const html = card.shadowRoot.innerHTML;
-  assert.ok(html.includes("hero-box"), "Idle TV must render active inset hero-box");
+  assert.ok(html.includes("active-shell"), "Idle TV must render active single-surface card");
+  assert.ok(!html.includes("hero-box"), "TV card must not wrap content in an inner hero-box");
+  assert.ok(!html.includes("btn-stop"), "TV card must not render a redundant Stop button");
+  assert.ok(html.includes("btn-open-remote"), "TV card must expose header Remote icon button");
   assert.ok(html.includes("Sluk"), "Idle TV must expose Turn off (Sluk) button");
   assert.ok(html.includes("28%"), "TV card must inherit passthrough soundbar volume (28%)");
   assert.ok(html.includes("Living room soundbar"), "TV card must show passthrough soundbar label");

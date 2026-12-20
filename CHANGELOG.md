@@ -4,6 +4,23 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta04] - 2026-12-20
+
+### Added
+- **Desktop mouse drag-to-scroll on Weather forecast (`attachMouseDragScroll`):** Added a reusable desktop mouse click-and-drag horizontal scrolling helper in `ui_helpers.js` and enabled it on `mj-weather-card` hourly forecast and location strips with `grab`/`grabbing` cursors and click-guard protection.
+
+### Improved
+- **Native Home Assistant dropdown typography & descender fix:** Upgraded `openTopLayerDropdownMenu()` and `getDropdownTriggerCss()` to Home Assistant's native typography tokens (`14px` / `400`, selected `500`, `line-height: 1.35`) and removed `text-box-trim` clipping on truncated labels so letters like `g`, `p`, and `y` never get cut off.
+- **Native popup header ordering (`header-subtitle-position="above"`):** Aligned `media_player_popup.js` and `tv_remote_popup.js` headers with Home Assistant's native entity more-info dialog so the area subtitle sits above the entity title.
+- **Streamlined TV card and TV Remote popup:** Removed the nested inner card box from `mj-tv-card` to match `mj-media-player-card`'s clean single-surface look, moved the Remote trigger to a header icon button next to Power, removed the redundant Stop button so transport and Source stay on one line, stripped redundant area prefixes in Room views (e.g. `Living room TV` -> `TV`), and redesigned `tv_remote_popup.js` with passive borderless header actions, centered tab text, and clean divider-free volume spacing.
+- **Security view desktop camera layout:** Placed each camera in the Security view on its own full row (`columns: "full"`) within the left 2/3 desktop column while keeping Overview in the right 1/3 sidebar.
+- **Scene card height alignment:** Matched `mj-scene-card` height (`rows: 2`, `height: 100%`) to native light tiles so scenes and lights sit flush in Room grids.
+- **Consistent pointer cursor and native `<ha-ripple>` hover audit:** Added missing `cursor: pointer` and `<ha-ripple>` feedback to clickable headers, artwork surfaces, queue rows, and buttons across `mj-media-player-card`, `mj-music-card`, `mj-tv-card`, `mj-vehicle-card`, `mj-weather-card`, `mj-navbar-card`, and `media_player_popup.js`.
+
+### Fixed
+- **Energy price card `Best` label offset on 1-hour edge slots:** Centered the `Best` badge directly above the highlight cap across the full SVG header lane so 1-hour slots near the left or right chart edge no longer shift off-center.
+- **Mini media player stale flash on view navigation:** Always read live `hass` from Home Assistant's root element when mounting/reconnecting cached dashboard views in `mj-navbar-card` and render route changes immediately without waiting for the 300ms throttle timer.
+
 ## [v1.3.0-beta03] - 2026-12-20
 
 ### Added

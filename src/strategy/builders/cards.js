@@ -734,6 +734,36 @@ export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
   });
 }
 
+function stripAreaPrefixFromEntityName(hass, entityId, rawName, locOptions = null, locLanguage = "en") {
+  const trimmed = String(rawName || "").trim();
+  if (!trimmed) {
+    return trimmed;
+  }
+  const areaId = resolveEntityAreaId(hass, entityId);
+  if (!areaId) {
+    return trimmed;
+  }
+  const rawAreaName = String(hass?.areas?.[areaId]?.name || "").trim();
+  const localizedAreaName =
+    rawAreaName && locOptions
+      ? String(localizeAreaName(areaId, rawAreaName, locOptions, locLanguage) || "").trim()
+      : "";
+  const candidates = [localizedAreaName, rawAreaName]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  const lowerTrimmed = trimmed.toLowerCase();
+  for (const prefix of candidates) {
+    const lowerPrefix = prefix.toLowerCase();
+    if (lowerTrimmed.startsWith(lowerPrefix) && trimmed.length > prefix.length) {
+      const rest = trimmed.slice(prefix.length).replace(/^[\s\-–—:·]+/, "").trim();
+      if (rest) {
+        return rest;
+      }
+    }
+  }
+  return trimmed;
+}
+
 /**
  * Builds our state-aware first-party media player card (custom:mj-media-player-card):
  * calm single-row card with Power button when off, rich playback + source + volume card when active.
@@ -764,9 +794,16 @@ export function buildMediaPlayerCard(hass, entityId, cardOptions = {}) {
         ""
     ).trim();
     if (shortName) {
-      cardConfig.name = locOptions
+      const localized = locOptions
         ? localizeEntityName(entityId, shortName, locOptions, locLanguage)
         : shortName;
+      cardConfig.name = stripAreaPrefixFromEntityName(
+        hass,
+        entityId,
+        localized,
+        locOptions,
+        locLanguage
+      );
     }
   } else if (locOptions && pickCardLocalizationConfig(locOptions)) {
     const rawName = String(hass?.states?.[entityId]?.attributes?.friendly_name || "").trim();
@@ -839,9 +876,16 @@ export function buildTvCard(hass, entityIdOrIds, cardOptions = {}) {
           ""
       ).trim();
       if (shortName) {
-        cardConfig.name = locOptions
+        const localized = locOptions
           ? localizeEntityName(primaryId, shortName, locOptions, locLanguage)
           : shortName;
+        cardConfig.name = stripAreaPrefixFromEntityName(
+          hass,
+          primaryId,
+          localized,
+          locOptions,
+          locLanguage
+        );
       }
     } else if (locOptions && cardLoc) {
       const rawName = String(hass?.states?.[primaryId]?.attributes?.friendly_name || "").trim();

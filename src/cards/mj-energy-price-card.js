@@ -1426,13 +1426,15 @@ class MjEnergyPriceCard extends HTMLElement {
       const bandWidth =
         (bestSpan.endIndex - bestSpan.startIndex + 1) * slotWidth;
       const rawCenterX = bandX + bandWidth / 2;
+      const badgeText = translate("planner.badge", language);
+      const halfBadgeWidth = Math.max(16, badgeText.length * 3.6);
       let labelX = rawCenterX;
       let labelAnchor = "middle";
-      if (rawCenterX > svgWidth - paddingRight - 14) {
-        labelX = svgWidth - paddingRight - 2;
+      if (rawCenterX + halfBadgeWidth > svgWidth - 4) {
+        labelX = svgWidth - 4;
         labelAnchor = "end";
-      } else if (rawCenterX < paddingLeft + 14) {
-        labelX = paddingLeft + 2;
+      } else if (rawCenterX - halfBadgeWidth < 4) {
+        labelX = 4;
         labelAnchor = "start";
       }
       bestBadgeX = labelX;
@@ -1456,10 +1458,10 @@ class MjEnergyPriceCard extends HTMLElement {
           />
           <text
             x="${labelX.toFixed(1)}"
-            y="${(paddingTop - 16).toFixed(1)}"
+            y="${(paddingTop - 10).toFixed(1)}"
             text-anchor="${labelAnchor}"
             class="best-window-label"
-          >${translate("planner.badge", language)}</text>
+          >${badgeText}</text>
         </g>
       `;
     }

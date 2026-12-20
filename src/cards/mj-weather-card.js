@@ -33,6 +33,7 @@ import {
   getSharedKeyframesCss,
 } from "./shared/card_styles.js";
 import {
+  attachMouseDragScroll,
   attachStripOverflowFade,
   escapeHtml,
   openMoreInfo,
@@ -1705,6 +1706,7 @@ class MjWeatherCard extends HTMLElement {
       return;
     }
     this._overflowObservers.push(attachStripOverflowFade(scrollEl));
+    this._overflowObservers.push(attachMouseDragScroll(scrollEl));
   }
 
   _resolveLocationsModel() {
@@ -2476,6 +2478,7 @@ class MjWeatherCard extends HTMLElement {
                   data-alert-toggle="${escapeHtml(alertKey)}"
                   aria-expanded="${isExpanded ? "true" : "false"}"
                 >
+                  <ha-ripple></ha-ripple>
                   <div class="alert-icon"><ha-icon icon="${escapeHtml(alertIcon)}"></ha-icon></div>
                   <div class="alert-body">
                     <div class="alert-meta">${escapeHtml(metaLine)}</div>
@@ -3508,6 +3511,15 @@ class MjWeatherCard extends HTMLElement {
           -webkit-overflow-scrolling: touch;
           margin: 0 -4px;
           padding: 0 4px;
+          cursor: grab;
+          user-select: none;
+          -webkit-user-select: none;
+        }
+        .hourly-scroll.is-dragging {
+          cursor: grabbing;
+        }
+        .hourly-scroll.is-dragging * {
+          cursor: grabbing !important;
         }
         .hourly-scroll::-webkit-scrollbar {
           display: none;
@@ -3956,9 +3968,12 @@ class MjWeatherCard extends HTMLElement {
           box-sizing: border-box;
         }
         .alert-toggle-btn {
+          position: relative;
+          overflow: hidden;
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".alert-toggle-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
         .alert-icon {
           width: 36px;
           height: 36px;

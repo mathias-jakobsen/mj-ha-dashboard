@@ -70,6 +70,7 @@ const TRANSLATIONS = {
     "state.unavailable": "Unavailable",
     "state.unknown": "Unknown",
     "action.close": "Close",
+    "action.entity_details": "Details",
     "action.turn_on": "Turn on",
     "action.turn_off": "Turn off",
     "action.remote": "Remote",
@@ -112,6 +113,7 @@ const TRANSLATIONS = {
     "state.unavailable": "Utilgængelig",
     "state.unknown": "Ukendt",
     "action.close": "Luk",
+    "action.entity_details": "Detaljer",
     "action.turn_on": "Tænd",
     "action.turn_off": "Sluk",
     "action.remote": "Fjernbetjening",
@@ -177,6 +179,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._hass = null;
+    this._originHost = null;
     this._entityId = "";
     this._options = {};
     this._isOpen = false;
@@ -267,6 +270,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const token = this._openToken;
 
     this._hass = hass || getLiveHomeAssistantObject(null);
+    this._originHost = hostElement || null;
     this._entityId = entityId;
     this._options = options || {};
     this._isOpen = true;
@@ -581,8 +585,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       Boolean(remoteAvailable && remoteCommands.fast_forward);
 
     const stateLabel = translate(`state.${rawState}`, language) || rawState;
-    const subtitleParts = [areaName, stateLabel, isActive ? currentAppLabel : ""].filter(Boolean);
-    const headerSubtitle = subtitleParts.join(" · ");
+    const headerSubtitle = areaName || stateLabel;
 
     return {
       language,
@@ -784,14 +787,18 @@ class MjTvRemoteDialogElement extends HTMLElement {
     if (this._activeDialogEl) {
       this._activeDialogEl.setAttribute("header-title", snap.displayName);
       this._activeDialogEl.headerTitle = snap.displayName;
-      this._activeDialogEl.setAttribute("header-subtitle", snap.headerSubtitle);
-      this._activeDialogEl.headerSubtitle = snap.headerSubtitle;
+      if (snap.headerSubtitle) {
+        this._activeDialogEl.setAttribute("header-subtitle", snap.headerSubtitle);
+        this._activeDialogEl.headerSubtitle = snap.headerSubtitle;
+      } else {
+        this._activeDialogEl.removeAttribute("header-subtitle");
+        this._activeDialogEl.headerSubtitle = "";
+      }
     }
 
     if (this._headerPowerBtn) {
       const canShowPower = snap.isActive ? snap.canTurnOff : snap.canTurnOn;
       this._headerPowerBtn.hidden = !canShowPower;
-      this._headerPowerBtn.classList.toggle("is-power-on", snap.isActive);
       const powerLabel = translate(
         snap.isActive ? "action.turn_off" : "action.turn_on",
         snap.language
@@ -799,6 +806,26 @@ class MjTvRemoteDialogElement extends HTMLElement {
       this._headerPowerBtn.title = powerLabel;
       this._headerPowerBtn.setAttribute("aria-label", powerLabel);
     }
+  }
+
+  _openNativeMoreInfo() {
+    const targetEntityId = this._entityId;
+    const originHost = this._originHost;
+    this._closeInternal({ popHistory: true, animate: false });
+    if (!targetEntityId) {
+      return;
+    }
+    window.setTimeout(() => {
+      const target =
+        originHost?.isConnected ? originHost : document.querySelector("home-assistant");
+      target?.dispatchEvent(
+        new CustomEvent("hass-more-info", {
+          detail: { entityId: targetEntityId },
+          bubbles: true,
+          composed: true,
+        })
+      );
+    }, 30);
   }
 
   _updateContent(snap, force = false) {
@@ -1285,16 +1312,12 @@ class MjTvRemoteDialogElement extends HTMLElement {
         .header-icon-btn[hidden] {
           display: none;
         }
-        .header-icon-btn.is-power-on {
-          background: rgba(var(--tv-accent-rgb), 0.16);
-          color: var(--tv-accent);
-          --ha-ripple-color: var(--tv-accent);
-        }
         .tvp-body {
           display: flex;
           flex-direction: column;
-          gap: 16px;
-          padding-top: 4px;
+          gap: 18px;
+          padding-top: 6px;
+          padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
           min-height: 0;
           flex: 1;
           box-sizing: border-box;
@@ -1613,8 +1636,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
         }
         .tvp-bottom {
           flex-shrink: 0;
-          padding-top: 8px;
-          border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+          padding-top: 6px;
         }
         .tvp-bottom:empty {
           display: none;
@@ -1730,8 +1752,12 @@ class MjTvRemoteDialogElement extends HTMLElement {
     dialogEl.setAttribute("flexcontent", "");
     dialogEl.setAttribute("header-title", snap.displayName);
     dialogEl.headerTitle = snap.displayName;
-    dialogEl.setAttribute("header-subtitle", snap.headerSubtitle);
-    dialogEl.headerSubtitle = snap.headerSubtitle;
+    dialogEl.setAttribute("header-subtitle-position", "above");
+    dialogEl.headerSubtitlePosition = "above";
+    if (snap.headerSubtitle) {
+      dialogEl.setAttribute("header-subtitle", snap.headerSubtitle);
+      dialogEl.headerSubtitle = snap.headerSubtitle;
+    }
     dialogEl.width = "medium";
     dialogEl.flexcontent = true;
     if (this._hass) {
@@ -1744,7 +1770,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
 
     const powerBtn = document.createElement("button");
     powerBtn.type = "button";
-    powerBtn.className = `header-icon-btn ${snap.isActive ? "is-power-on" : ""}`;
+    powerBtn.className = "header-icon-btn";
     const powerLabel = translate(
       snap.isActive ? "action.turn_off" : "action.turn_on",
       snap.language
@@ -1758,6 +1784,19 @@ class MjTvRemoteDialogElement extends HTMLElement {
     });
     actionsSlot.appendChild(powerBtn);
     this._headerPowerBtn = powerBtn;
+
+    const detailsBtn = document.createElement("button");
+    detailsBtn.type = "button";
+    detailsBtn.className = "header-icon-btn";
+    const detailsLabel = translate("action.entity_details", snap.language);
+    detailsBtn.title = detailsLabel;
+    detailsBtn.setAttribute("aria-label", detailsLabel);
+    detailsBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:information-outline"></ha-icon>`;
+    detailsBtn.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._openNativeMoreInfo();
+    });
+    actionsSlot.appendChild(detailsBtn);
 
     dialogEl.appendChild(actionsSlot);
     dialogEl.appendChild(this._contentContainer);
@@ -1808,14 +1847,16 @@ class MjTvRemoteDialogElement extends HTMLElement {
       "display:flex;align-items:center;justify-content:space-between;gap:12px;";
     headerRow.innerHTML = `
       <div style="min-width:0;">
-        <div style="font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(snap.displayName)}</div>
-        <div style="font-size:12.5px;color:var(--secondary-text-color);">${escapeHtml(snap.headerSubtitle)}</div>
+        ${snap.headerSubtitle ? `<div style="font-size:12px;color:var(--secondary-text-color);">${escapeHtml(snap.headerSubtitle)}</div>` : ""}
+        <div style="font-size:18px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(snap.displayName)}</div>
       </div>
       <div class="dialog-header-actions">
-        <button type="button" class="header-icon-btn ${snap.isActive ? "is-power-on" : ""}" id="fallback-power-btn">
+        <button type="button" class="header-icon-btn" id="fallback-power-btn">
+          <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:power"></ha-icon>
         </button>
         <button type="button" class="header-icon-btn" id="fallback-close-btn">
+          <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:close"></ha-icon>
         </button>
       </div>

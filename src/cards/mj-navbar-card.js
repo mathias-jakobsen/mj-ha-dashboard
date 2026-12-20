@@ -1437,13 +1437,29 @@ const NavbarPortalManager = {
     this.panelRect = { left: 0, width: window.innerWidth };
   },
 
+  getLiveHass(hostElement = this.currentHost) {
+    try {
+      const haRoot = document.querySelector("home-assistant");
+      if (haRoot?.hass?.states) {
+        return haRoot.hass;
+      }
+    } catch {
+      // Ignore DOM access errors.
+    }
+    return this.lastHass || hostElement?._hass || null;
+  },
+
   registerHost(hostElement) {
     if (this.unmountHideTimer !== null) {
       window.clearTimeout(this.unmountHideTimer);
       this.unmountHideTimer = null;
     }
-    if (hostElement?._hass) {
-      this.lastHass = hostElement._hass;
+    const liveHass = this.getLiveHass(hostElement);
+    if (liveHass) {
+      this.lastHass = liveHass;
+      if (hostElement) {
+        hostElement._hass = liveHass;
+      }
     }
     this.activeHosts.add(hostElement);
     this.currentHost = hostElement;
@@ -1556,7 +1572,7 @@ const NavbarPortalManager = {
 
     const host = this.currentHost;
     const config = host._config || {};
-    const hass = host._hass || this.lastHass || null;
+    const hass = this.getLiveHass(host);
     if (hass) {
       this.lastHass = hass;
     }
@@ -2055,6 +2071,7 @@ const NavbarPortalManager = {
                       id="media-mute-btn"
                       aria-label="${escapeHtml(translate("media.mute", language))}"
                     >
+                      <ha-ripple></ha-ripple>
                       <ha-icon icon="${volumeIcon}"></ha-icon>
                     </button>
                   `
@@ -2074,6 +2091,7 @@ const NavbarPortalManager = {
                 id="media-volume-close-btn"
                 aria-label="${escapeHtml(translate("media.close_volume", language))}"
               >
+                <ha-ripple></ha-ripple>
                 <ha-icon icon="mdi:close"></ha-icon>
               </button>
             </div>
@@ -2147,6 +2165,7 @@ const NavbarPortalManager = {
               tabindex="0"
               aria-label="${escapeHtml(primaryPlayer.title)}"
             >
+              <ha-ripple></ha-ripple>
               <span class="media-art-slot" id="media-art-slot">
                 ${
                   primaryPlayer.pictureUrl
@@ -2294,6 +2313,7 @@ const NavbarPortalManager = {
           will-change: transform, opacity;
           transition: transform 240ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity 180ms ease, border-color 140ms ease, left 180ms ease, width 180ms ease;
         }
+        ${getNativeRippleSurfaceCss(".media-pill", { hoverOpacity: "0.04", pressedOpacity: "0.1", includePosition: false })}
         .media-pill.swipe-ready {
           border-color: rgba(76, 175, 80, 0.78);
           box-shadow: 0 6px 20px rgba(76, 175, 80, 0.22);
@@ -2309,10 +2329,6 @@ const NavbarPortalManager = {
         @media (any-hover: hover) {
           .media-btn-minimize {
             display: inline-flex;
-          }
-          .media-btn-minimize:hover {
-            background: rgba(127, 127, 127, 0.16);
-            color: var(--primary-text-color);
           }
         }
         .media-pill.media-desktop .media-btn-minimize {
@@ -4596,7 +4612,9 @@ class MjNavbarCard extends HTMLElement {
     if (!this.isConnected) {
       return;
     }
-    if (isFirstHass && !NavbarPortalManager.hasRenderedWithHass) {
+    const pathnameChanged =
+      (window.location.pathname || "/") !== NavbarPortalManager.lastRenderedPathname;
+    if ((isFirstHass && !NavbarPortalManager.hasRenderedWithHass) || pathnameChanged) {
       if (this._hassThrottleTimer !== null) {
         window.clearTimeout(this._hassThrottleTimer);
         this._hassThrottleTimer = null;

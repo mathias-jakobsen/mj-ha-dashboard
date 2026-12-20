@@ -349,13 +349,15 @@ class MjSceneCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 1;
+    return 2;
   }
 
   getGridOptions() {
     return {
       columns: 6,
       min_columns: 4,
+      rows: 2,
+      min_rows: 2,
     };
   }
 
@@ -583,12 +585,14 @@ class MjSceneCard extends HTMLElement {
       <style>
         :host {
           display: block;
+          height: 100%;
         }
         ha-card {
           position: relative;
           overflow: hidden;
+          height: 100%;
           padding: 12px 14px;
-          min-height: 76px;
+          min-height: 112px;
           box-sizing: border-box;
           display: flex;
           flex-direction: column;

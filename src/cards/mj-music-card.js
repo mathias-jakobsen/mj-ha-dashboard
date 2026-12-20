@@ -1932,13 +1932,20 @@ class MjMusicCard extends HTMLElement {
           flex-shrink: 0;
         }
         .hero-main-click {
+          position: relative;
+          overflow: hidden;
           display: flex;
           align-items: center;
           gap: 12px;
           flex: 1;
           min-width: 0;
+          padding: 8px;
+          margin: -8px;
+          border-radius: 14px;
           cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".hero-main-click", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
         .hero-art-slot {
           flex-shrink: 0;
         }
@@ -1997,7 +2004,7 @@ class MjMusicCard extends HTMLElement {
           box-sizing: border-box;
           font-size: 11px;
           font-weight: 600;
-          line-height: normal;
+          line-height: 1.35;
           padding: 0 10px;
           border-radius: 999px;
           background: rgba(var(--rgb-success-color, 76, 175, 80), 0.16);
@@ -2009,10 +2016,12 @@ class MjMusicCard extends HTMLElement {
           max-width: 100%;
           --mdc-icon-size: 13px;
         }
-        .hero-pill,
         .hero-pill span {
-          text-box-trim: trim-both;
-          text-box-edge: cap alphabetic;
+          line-height: 1.35;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
         .hero-pill-btn {
           appearance: none;
@@ -3397,6 +3406,7 @@ class MjMusicCard extends HTMLElement {
         }
         <div class="hero-top">
           <div class="hero-main-click" id="hero-more-info" role="button" tabindex="0" aria-label="${escapeHtml(translate("player.more_info", language))}">
+            <ha-ripple></ha-ripple>
             <span class="hero-art-slot">
               ${
                 displayArt
