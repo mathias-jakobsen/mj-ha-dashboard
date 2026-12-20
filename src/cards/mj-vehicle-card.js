@@ -14,8 +14,9 @@
  */
 
 import { resolveVehiclePlugAndChargeState } from "../strategy/helpers/vehicles.js";
-import { getReducedMotionCss } from "./shared/card_styles.js";
+import { getNativeSliderCss, getReducedMotionCss } from "./shared/card_styles.js";
 import {
+  bindAxisLockedSlider,
   dispatchNativeHassAction,
   escapeHtml,
   formatDurationMinutes,
@@ -398,38 +399,36 @@ class MjVehicleCard extends HTMLElement {
     const language = resolveLanguage(this._config, this._hass);
     const vehicleName = this._config.name || translate("default.vehicle_name", language);
     const domain = entityId.split(".")[0];
-    const currentRaw = String(
-      currentValue !== null && currentValue !== undefined
-        ? currentValue
-        : this._hass.states[entityId]?.state || ""
-    );
-    const menuItems = buildChargeLimitMenuItems(this._hass, entityId, language, {
-      currentValue,
-      minBound,
-      maxBound,
-    });
-    if (menuItems.length === 0) {
-      openMoreInfo(this, entityId);
-      return;
-    }
+    const st = this._hass.states[entityId];
 
-    triggerHaptic("selection");
-    this._closeLimitMenu = openTopLayerDropdownMenu({
-      hostElement: this,
-      triggerElement,
-      items: menuItems,
-      selectedValue: currentRaw,
-      ariaLabel: translate("limit.menu_aria", language),
-      onSelect: (chosenVal) => {
-        if (!chosenVal) {
-          return;
-        }
-        if (chosenVal === "__more_info__") {
-          openMoreInfo(this, entityId);
-          return;
-        }
-        triggerHaptic("light");
-        if (domain === "select" || domain === "input_select") {
+    // For select.* limits, use the native Top-Layer option list.
+    if (domain === "select" || domain === "input_select") {
+      const currentRaw = String(
+        currentValue !== null && currentValue !== undefined ? currentValue : st?.state || ""
+      );
+      const menuItems = buildChargeLimitMenuItems(this._hass, entityId, language, {
+        currentValue,
+        minBound,
+        maxBound,
+      });
+      if (menuItems.length === 0) {
+        openMoreInfo(this, entityId);
+        return;
+      }
+      triggerHaptic("selection");
+      this._closeLimitMenu = openTopLayerDropdownMenu({
+        hostElement: this,
+        triggerElement,
+        items: menuItems,
+        selectedValue: currentRaw,
+        ariaLabel: translate("limit.menu_aria", language),
+        onSelect: (chosenVal) => {
+          if (!chosenVal) return;
+          if (chosenVal === "__more_info__") {
+            openMoreInfo(this, entityId);
+            return;
+          }
+          triggerHaptic("light");
           Promise.resolve(
             this._hass?.callService(domain, "select_option", {
               entity_id: entityId,
@@ -437,50 +436,359 @@ class MjVehicleCard extends HTMLElement {
             })
           )
             .then(() => {
-              showHassToast(
-                this,
-                translate("toast.charge_limit_set", language, { value: chosenVal }),
-                2600
-              );
+              showHassToast(this, translate("toast.charge_limit_set", language, { value: chosenVal }), 2600);
             })
             .catch(() => {
-              showHassToast(
-                this,
-                translate("toast.action_failed", language, { name: vehicleName }),
-                3500
-              );
+              showHassToast(this, translate("toast.action_failed", language, { name: vehicleName }), 3500);
             });
-        } else {
-          const numericTarget = Number(chosenVal);
-          if (Number.isNaN(numericTarget)) {
-            return;
-          }
-          Promise.resolve(
-            this._hass?.callService(domain, "set_value", {
-              entity_id: entityId,
-              value: numericTarget,
-            })
-          )
-            .then(() => {
-              showHassToast(
-                this,
-                translate("toast.charge_limit_set", language, { value: `${numericTarget}%` }),
-                2600
-              );
-            })
-            .catch(() => {
-              showHassToast(
-                this,
-                translate("toast.action_failed", language, { name: vehicleName }),
-                3500
-              );
-            });
+        },
+        onClose: () => {
+          this._closeLimitMenu = null;
+        },
+      });
+      return;
+    }
+
+    // For number.* / input_number.* limits: sleek Top-Layer popover with 3 quick pills (50/80/100%),
+    // smooth native-style slider, and a compact More info action.
+    const rawMin = Number(st?.attributes?.min);
+    const rawMax = Number(st?.attributes?.max);
+    const rawStep = Number(st?.attributes?.step);
+    const baseMin = Number.isFinite(rawMin) ? rawMin : 20;
+    const baseMax = Number.isFinite(rawMax) ? rawMax : 100;
+    const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : 1;
+    const effectiveMin =
+      minBound !== null && minBound !== undefined ? Math.max(baseMin, Number(minBound) + step) : baseMin;
+    const effectiveMax =
+      maxBound !== null && maxBound !== undefined ? Math.min(baseMax, Number(maxBound) - step) : baseMax;
+    const clampedMin = Math.min(effectiveMin, effectiveMax);
+    const clampedMax = Math.max(effectiveMin, effectiveMax);
+    const initialNumeric = Number(
+      currentValue !== null && currentValue !== undefined ? currentValue : st?.state
+    );
+    let activeVal = Number.isFinite(initialNumeric)
+      ? Math.max(clampedMin, Math.min(clampedMax, Math.round(initialNumeric)))
+      : Math.round((clampedMin + clampedMax) / 2);
+
+    const quickPresets = [50, 80, 100].filter((pct) => pct >= clampedMin && pct <= clampedMax);
+
+    const commitNumericLimit = (targetPercent, closeAfter = false) => {
+      const snapped = Math.max(
+        clampedMin,
+        Math.min(clampedMax, Math.round(targetPercent / step) * step)
+      );
+      activeVal = snapped;
+      triggerHaptic("light");
+      Promise.resolve(
+        this._hass?.callService(domain, "set_value", {
+          entity_id: entityId,
+          value: snapped,
+        })
+      )
+        .then(() => {
+          showHassToast(
+            this,
+            translate("toast.charge_limit_set", language, { value: `${snapped}%` }),
+            2400
+          );
+        })
+        .catch(() => {
+          showHassToast(
+            this,
+            translate("toast.action_failed", language, { name: vehicleName }),
+            3500
+          );
+        });
+      if (closeAfter) {
+        cleanupPopover();
+      }
+    };
+
+    const popoverEl = document.createElement("div");
+    popoverEl.setAttribute("popover", "manual");
+    popoverEl.style.cssText =
+      "position:fixed;inset:auto;margin:0;padding:0;border:none;background:transparent;overflow:visible;z-index:9999;";
+    const popShadow = popoverEl.attachShadow({ mode: "open" });
+
+    // Copy active HA theme tokens onto the Top-Layer popover so dark/light themes match 100%.
+    const computedHost = window.getComputedStyle(this);
+    const themeTokens = [
+      "--ha-card-background",
+      "--card-background-color",
+      "--primary-background-color",
+      "--secondary-background-color",
+      "--primary-text-color",
+      "--secondary-text-color",
+      "--divider-color",
+      "--ha-card-border-color",
+      "--primary-color",
+      "--rgb-primary-color",
+      "--rgb-primary-text-color",
+      "--ha-card-border-radius",
+    ];
+    for (const token of themeTokens) {
+      const val = computedHost.getPropertyValue(token).trim();
+      if (val) {
+        popoverEl.style.setProperty(token, val);
+      }
+    }
+
+    const initialPct =
+      clampedMax > clampedMin
+        ? Math.max(0, Math.min(100, ((activeVal - clampedMin) / (clampedMax - clampedMin)) * 100))
+        : 0;
+
+    popShadow.innerHTML = `
+      <style>
+        :host {
+          font-family: var(--ha-font-family-body, Roboto, system-ui, -apple-system, sans-serif);
         }
-      },
-      onClose: () => {
-        this._closeLimitMenu = null;
-      },
+        .limit-popover {
+          width: 248px;
+          box-sizing: border-box;
+          padding: 12px;
+          border-radius: 16px;
+          background: var(--ha-card-background, var(--card-background-color, #ffffff));
+          color: var(--primary-text-color);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.1);
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          animation: mjPopIn 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
+        }
+        @keyframes mjPopIn {
+          from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .pop-presets {
+          display: grid;
+          grid-template-columns: repeat(${Math.max(1, quickPresets.length)}, minmax(0, 1fr));
+          gap: 6px;
+        }
+        .pop-preset-btn {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.05);
+          color: var(--primary-text-color);
+          height: 32px;
+          border-radius: 999px;
+          font-family: inherit;
+          font-size: 12.5px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          cursor: pointer;
+          transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 90ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .pop-preset-btn.active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          border-color: var(--primary-color, #03a9f4);
+          color: var(--primary-color, #03a9f4);
+        }
+        .pop-preset-btn:active {
+          transform: scale(0.95);
+        }
+        .pop-slider-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          font-size: 12px;
+          color: var(--secondary-text-color);
+        }
+        .pop-slider-val {
+          font-size: 13.5px;
+          font-weight: 700;
+          color: var(--primary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        ${getNativeSliderCss({
+          defaultHeight: "38px",
+          accentColor: "var(--primary-color, #03a9f4)",
+        })}
+        .mj-slider-track {
+          touch-action: none;
+        }
+        .pop-footer {
+          display: flex;
+          justify-content: flex-end;
+          padding-top: 2px;
+        }
+        .pop-more-btn {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          font-family: inherit;
+          font-size: 12px;
+          font-weight: 500;
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 4px 6px;
+          border-radius: 8px;
+          cursor: pointer;
+          --mdc-icon-size: 15px;
+          -webkit-tap-highlight-color: transparent;
+        }
+        @media (any-hover: hover) {
+          .pop-more-btn:hover {
+            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+            color: var(--primary-text-color);
+          }
+        }
+      </style>
+      <div class="limit-popover" role="dialog" aria-label="${escapeHtml(translate("limit.menu_aria", language))}">
+        ${
+          quickPresets.length > 0
+            ? `
+              <div class="pop-presets">
+                ${quickPresets
+                  .map(
+                    (pct) => `
+                      <button type="button" class="pop-preset-btn ${activeVal === pct ? "active" : ""}" data-preset="${pct}">${pct}%</button>
+                    `
+                  )
+                  .join("")}
+              </div>
+            `
+            : ""
+        }
+        <div class="pop-slider-head">
+          <span>${escapeHtml(translate("limit.menu_aria", language))}</span>
+          <span class="pop-slider-val" id="pop-val-label">${activeVal}%</span>
+        </div>
+        <div
+          class="mj-slider-track"
+          id="pop-limit-slider"
+          role="slider"
+          tabindex="0"
+          aria-valuemin="${clampedMin}"
+          aria-valuemax="${clampedMax}"
+          aria-valuenow="${activeVal}"
+          style="--slider-pct:${initialPct.toFixed(1)}%;"
+        >
+          <div class="mj-slider-rail"></div>
+          <div class="mj-slider-fill"></div>
+          <div class="mj-slider-thumb"></div>
+        </div>
+        <div class="pop-footer">
+          <button type="button" class="pop-more-btn" id="pop-more-btn">
+            <ha-icon icon="mdi:tune"></ha-icon>
+            <span>${escapeHtml(translate("limit.custom_more_info", language))}</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(popoverEl);
+    try {
+      popoverEl.showPopover?.();
+    } catch {
+      // Fallback if Popover API unavailable
+    }
+
+    const triggerRect = triggerElement.getBoundingClientRect();
+    const popWidth = 248;
+    const popHeight = popoverEl.getBoundingClientRect().height || 176;
+    const left = Math.max(
+      10,
+      Math.min(window.innerWidth - popWidth - 10, triggerRect.right - popWidth)
+    );
+    const fitsBelow = triggerRect.bottom + 8 + popHeight <= window.innerHeight - 10;
+    const top = fitsBelow
+      ? triggerRect.bottom + 8
+      : Math.max(10, triggerRect.top - popHeight - 8);
+    popoverEl.style.left = `${Math.round(left)}px`;
+    popoverEl.style.top = `${Math.round(top)}px`;
+
+    triggerElement.classList.add("is-open");
+    triggerHaptic("selection");
+
+    let isClosed = false;
+    const handleOutsidePointerDown = (evt) => {
+      const path = typeof evt.composedPath === "function" ? evt.composedPath() : [];
+      if (path.includes(popoverEl) || path.includes(triggerElement)) {
+        return;
+      }
+      evt.stopPropagation();
+      cleanupPopover();
+      const swallowClick = (clickEvt) => {
+        clickEvt.preventDefault();
+        clickEvt.stopPropagation();
+      };
+      window.addEventListener("click", swallowClick, { capture: true, once: true });
+      window.setTimeout(() => window.removeEventListener("click", swallowClick, { capture: true }), 400);
+    };
+    const handleKeyDown = (evt) => {
+      if (evt.key === "Escape") {
+        cleanupPopover();
+      }
+    };
+    const cleanupPopover = () => {
+      if (isClosed) return;
+      isClosed = true;
+      triggerElement.classList.remove("is-open");
+      window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
+      window.removeEventListener("keydown", handleKeyDown, true);
+      try {
+        popoverEl.hidePopover?.();
+      } catch {
+        // Ignore
+      }
+      popoverEl.remove();
+      this._closeLimitMenu = null;
+    };
+
+    window.addEventListener("pointerdown", handleOutsidePointerDown, true);
+    window.addEventListener("keydown", handleKeyDown, true);
+
+    const valLabel = popShadow.getElementById("pop-val-label");
+    const sliderEl = popShadow.getElementById("pop-limit-slider");
+    const syncPresetsUi = (nextVal) => {
+      if (valLabel) valLabel.textContent = `${nextVal}%`;
+      popShadow.querySelectorAll("[data-preset]").forEach((btn) => {
+        btn.classList.toggle("active", Number(btn.getAttribute("data-preset")) === nextVal);
+      });
+    };
+
+    if (sliderEl) {
+      bindAxisLockedSlider(sliderEl, {
+        min: clampedMin,
+        max: clampedMax,
+        step,
+        onInput: (val) => {
+          const rounded = Math.round(val / step) * step;
+          syncPresetsUi(rounded);
+        },
+        onCommit: (val) => {
+          const rounded = Math.round(val / step) * step;
+          syncPresetsUi(rounded);
+          commitNumericLimit(rounded, false);
+        },
+      });
+    }
+
+    popShadow.querySelectorAll("[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const chosen = Number(btn.getAttribute("data-preset"));
+        if (!Number.isFinite(chosen)) return;
+        const pct =
+          clampedMax > clampedMin
+            ? ((chosen - clampedMin) / (clampedMax - clampedMin)) * 100
+            : 0;
+        sliderEl?.style.setProperty("--slider-pct", `${pct.toFixed(1)}%`);
+        syncPresetsUi(chosen);
+        commitNumericLimit(chosen, true);
+      });
     });
+
+    popShadow.getElementById("pop-more-btn")?.addEventListener("click", () => {
+      cleanupPopover();
+      openMoreInfo(this, entityId);
+    });
+
+    this._closeLimitMenu = cleanupPopover;
   }
 
   _collectSnapshot() {
@@ -979,13 +1287,15 @@ class MjVehicleCard extends HTMLElement {
       subtitleParts.push(translate("status.unplugged", language));
     }
 
-    // Build interactive charge limit pills (always visible even during charging!).
+    // Build compact interactive charge limit pills (always visible even during charging!).
     const limitPills = [];
     if (chargeLimitMinEntity && chargeLimitMin !== null) {
       limitPills.push({
         kind: "min",
+        icon: "mdi:battery-arrow-down-outline",
         entityId: chargeLimitMinEntity,
-        label: translate("status.min_limit", language, { percent: chargeLimitMin }),
+        label: `${chargeLimitMin}%`,
+        title: translate("status.min_limit", language, { percent: chargeLimitMin }),
         currentValue: chargeLimitMin,
         minBound: null,
         maxBound: chargeLimit,
@@ -994,8 +1304,10 @@ class MjVehicleCard extends HTMLElement {
     if (chargeLimitEntity && chargeLimitDisplay) {
       limitPills.push({
         kind: "max",
+        icon: "mdi:target",
         entityId: chargeLimitEntity,
-        label:
+        label: chargeLimit !== null ? `${chargeLimit}%` : chargeLimitDisplay,
+        title:
           chargeLimit !== null
             ? translate("status.limit", language, { percent: chargeLimit })
             : chargeLimitDisplay,
@@ -1288,15 +1600,16 @@ class MjVehicleCard extends HTMLElement {
           align-items: center;
           gap: 3px;
           height: 24px;
-          padding: 0 8px;
+          padding: 0 7px;
           border-radius: 999px;
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.09);
           color: var(--secondary-text-color);
           font-family: inherit;
           font-size: 11.5px;
-          font-weight: 500;
+          font-weight: 600;
           font-variant-numeric: tabular-nums;
           white-space: nowrap;
+          --mdc-icon-size: 13px;
           cursor: pointer;
           transition: background-color 140ms ease, color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
@@ -1538,9 +1851,11 @@ class MjVehicleCard extends HTMLElement {
               type="button"
               class="limit-pill"
               data-limit-index="${idx}"
-              aria-label="${escapeHtml(pill.label)}"
-              aria-haspopup="listbox"
+              title="${escapeHtml(pill.title || pill.label)}"
+              aria-label="${escapeHtml(pill.title || pill.label)}"
+              aria-haspopup="dialog"
             >
+              ${pill.icon ? `<ha-icon class="limit-pill-icon" icon="${escapeHtml(pill.icon)}"></ha-icon>` : ""}
               <span>${escapeHtml(pill.label)}</span>
               <ha-icon icon="mdi:chevron-down"></ha-icon>
             </button>

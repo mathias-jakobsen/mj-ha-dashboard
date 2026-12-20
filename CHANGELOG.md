@@ -4,6 +4,20 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta11] - 2026-12-20
+
+### Added
+- **Music Assistant per-user library & private playlist scoping:** Automatically passes the logged-in Home Assistant user's `username` to `music_assistant.get_library` and `music_assistant.search` whenever the installed Music Assistant integration exposes the `username` parameter (isolating library caches per user), with automatic graceful fallback if a username is not matched on the Music Assistant server.
+- **Interactive Vehicle charge-limit slider & quick presets popover:** Replaced the text-only charge-limit menu for `number.*` limits with a Top-Layer popover featuring 3 horizontal quick-preset pills (`50%`, `80%`, `100%`), a smooth axis-locked percentage slider, and a compact "Custom / More info" shortcut.
+
+### Improved
+- **Native To-do list wrapper (`custom:mj-todo-card`):** Rebuilt `mj-todo-card` to wrap Home Assistant's native `todo-list` card directly beneath a sleek Top-Layer list switcher dropdown, preserving 100% native typography, item editing, due dates, and drag-and-drop reordering.
+- **Compact Vehicle charge-limit pill:** Shortened the charge-limit pill on `mj-vehicle-card` to a compact icon + percentage badge (e.g. `80%`) with full tooltip text.
+- **Mobile Energy card header alignment:** Expanded `Chart` and `Timeline` buttons 50/50 across full width on narrow mobile screens (`<= 480px`) with the `Price thresholds` toggle button anchored neatly on the right.
+
+### Fixed
+- **To-do list dropdown menu opening:** Fixed the `openTopLayerDropdownMenu` options call in `mj-todo-card` so tapping the list switcher opens the dropdown reliably.
+
 ## [v1.2.0-beta10] - 2026-12-20
 
 ### Added

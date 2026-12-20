@@ -2704,6 +2704,7 @@ class MjEnergyPriceCard extends HTMLElement {
       <style>
         :host {
           display: block;
+          container-type: inline-size;
           --energy-tier-low: var(--success-color, #43a047);
           --energy-tier-medium: var(--warning-color, #ffa600);
           --energy-tier-high: var(--error-color, #db4437);
@@ -2769,6 +2770,22 @@ class MjEnergyPriceCard extends HTMLElement {
           display: inline-flex;
           align-items: center;
           gap: 6px;
+        }
+        @container (max-width: 480px) {
+          .header-actions {
+            width: 100%;
+          }
+          .segmented-control {
+            flex: 1;
+            display: flex;
+          }
+          .seg-btn {
+            flex: 1;
+            justify-content: center;
+          }
+          .thresholds-toggle-btn {
+            flex-shrink: 0;
+          }
         }
         .thresholds-toggle-btn {
           appearance: none;

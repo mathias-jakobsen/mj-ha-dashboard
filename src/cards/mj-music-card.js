@@ -539,6 +539,7 @@ class MjMusicCard extends HTMLElement {
     }
     this._libraryViewMode = savedLibraryView;
     this._libraryCache = new Map();
+    this._unsupportedMaUsernames = new Set();
     this._libraryLoading = false;
     this._libraryError = "";
     this._libraryErrorMissingEntry = false;
@@ -1272,9 +1273,25 @@ class MjMusicCard extends HTMLElement {
     if (this._searchTypeFilter !== "all") {
       serviceData.media_type = [this._searchTypeFilter];
     }
+    const scopedUsername = this._resolveMaUsername("search");
+    if (scopedUsername) {
+      serviceData.username = scopedUsername;
+    }
 
     try {
-      const response = await this._callMaServiceWithResponse("search", serviceData);
+      let response;
+      try {
+        response = await this._callMaServiceWithResponse("search", serviceData);
+      } catch (firstError) {
+        if (serviceData.username) {
+          this._unsupportedMaUsernames.add(serviceData.username);
+          const fallbackData = { ...serviceData };
+          delete fallbackData.username;
+          response = await this._callMaServiceWithResponse("search", fallbackData);
+        } else {
+          throw firstError;
+        }
+      }
       if (requestSeq !== this._searchRequestSeq) {
         return;
       }
@@ -1293,11 +1310,35 @@ class MjMusicCard extends HTMLElement {
     this._renderSearchResultsOnly();
   }
 
+  _resolveMaUsername(serviceName = "get_library") {
+    const serviceFields = this._hass?.services?.music_assistant?.[serviceName]?.fields || {};
+    if (!("username" in serviceFields)) {
+      return "";
+    }
+    const explicitUsername = String(this._config?.username || "").trim();
+    if (explicitUsername) {
+      return this._unsupportedMaUsernames.has(explicitUsername) ? "" : explicitUsername;
+    }
+    if (this._config?.scope_to_user === false) {
+      return "";
+    }
+    const haUserName = String(this._hass?.user?.name || "").trim();
+    if (!haUserName || this._unsupportedMaUsernames.has(haUserName)) {
+      return "";
+    }
+    return haUserName;
+  }
+
+  _getLibraryCacheKey() {
+    const userScope = this._resolveMaUsername("get_library") || "*";
+    return `${userScope}|${this._libraryMediaType}:${this._libraryFavoritesOnly ? 1 : 0}`;
+  }
+
   async _loadLibrary(force = false) {
     if (!this._hass) {
       return;
     }
-    const cacheKey = `${this._libraryMediaType}:${this._libraryFavoritesOnly ? 1 : 0}`;
+    const cacheKey = this._getLibraryCacheKey();
     if (!force && this._libraryCache.has(cacheKey)) {
       this._libraryLoading = false;
       this._libraryError = "";
@@ -1349,6 +1390,10 @@ class MjMusicCard extends HTMLElement {
       media_type: this._libraryMediaType,
       limit: 24,
     };
+    const scopedUsername = this._resolveMaUsername("get_library");
+    if (scopedUsername) {
+      serviceData.username = scopedUsername;
+    }
     if (this._libraryFavoritesOnly) {
       const serviceFields = this._hass?.services?.music_assistant?.get_library?.fields || {};
       if ("favorite" in serviceFields) {
@@ -1361,7 +1406,19 @@ class MjMusicCard extends HTMLElement {
     }
 
     try {
-      const response = await this._callMaServiceWithResponse("get_library", serviceData);
+      let response;
+      try {
+        response = await this._callMaServiceWithResponse("get_library", serviceData);
+      } catch (firstError) {
+        if (serviceData.username) {
+          this._unsupportedMaUsernames.add(serviceData.username);
+          const fallbackData = { ...serviceData };
+          delete fallbackData.username;
+          response = await this._callMaServiceWithResponse("get_library", fallbackData);
+        } else {
+          throw firstError;
+        }
+      }
       if (requestSeq !== this._libraryRequestSeq) {
         return;
       }
@@ -1376,7 +1433,8 @@ class MjMusicCard extends HTMLElement {
           favorite: rawItem?.favorite === true,
         }))
         .filter((item) => item.uri);
-      this._libraryCache.set(cacheKey, items);
+      const effectiveCacheKey = this._getLibraryCacheKey();
+      this._libraryCache.set(effectiveCacheKey, items);
       this._libraryLoading = false;
       this._libraryError = "";
       this._libraryErrorMissingEntry = false;
@@ -3097,7 +3155,7 @@ class MjMusicCard extends HTMLElement {
       (this._activeTab === "library" && this._libraryError && this._libraryErrorMissingEntry)
     ) {
       if (this._activeTab === "library") {
-        const cacheKey = `${this._libraryMediaType}:${this._libraryFavoritesOnly ? 1 : 0}`;
+        const cacheKey = this._getLibraryCacheKey();
         const hasResolvedEntry = Boolean(
           this._resolvedConfigEntryId || speakers.some((speaker) => speaker.configEntryId)
         );
@@ -3833,7 +3891,7 @@ class MjMusicCard extends HTMLElement {
         const activeLanguage = resolveLanguage(this._config, this._hass);
         this._renderTabs(activeLanguage, true);
         if (nextTab === "library") {
-          const cacheKey = `${this._libraryMediaType}:${this._libraryFavoritesOnly ? 1 : 0}`;
+          const cacheKey = this._getLibraryCacheKey();
           if (this._libraryCache.has(cacheKey)) {
             this._libraryLoading = false;
             this._libraryError = "";
@@ -4143,7 +4201,7 @@ class MjMusicCard extends HTMLElement {
       { id: "artist", label: translate("type.artist", language), icon: "mdi:account-music" },
       { id: "podcast", label: translate("type.podcast", language), icon: "mdi:podcast" },
     ];
-    const cacheKey = `${this._libraryMediaType}:${this._libraryFavoritesOnly ? 1 : 0}`;
+    const cacheKey = this._getLibraryCacheKey();
     const items = this._libraryCache.get(cacheKey) || [];
     const pendingUri = this._pendingPlayback?.uri || "";
 
