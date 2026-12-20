@@ -580,51 +580,103 @@ test("mj-media-player-card: collapses to calm single-row TV audio mode when same
   assert.ok(musicHtml.includes("Midnight City"), "Expanded soundbar must show active track title");
 });
 
-test("mj-energy-thresholds-dialog: registers and renders native slider controls with live spectrum preview", () => {
-  const DialogClass = registeredElements.get("mj-energy-thresholds-dialog");
-  assert.ok(DialogClass, "mj-energy-thresholds-dialog must be registered");
+test("openEnergyThresholdsPopover: opens anchored Top-Layer slider popover and closes cleanly on toggle", async () => {
+  const { openEnergyThresholdsPopover } = await import(
+    pathToFileURL(path.resolve(__dirname, "../src/cards/shared/energy_thresholds_popup.js")).href
+  );
 
-  const dialog = new DialogClass();
-  dialog._contentContainer = {
-    innerHTML: "",
-    querySelector() {
-      return null;
-    },
-    querySelectorAll() {
-      return [];
-    },
-  };
-  dialog._hass = {
-    language: "en",
-    locale: { language: "en" },
-    states: {
-      "number.energy_low": {
-        state: "1.5",
-        attributes: { min: 0, max: 10, step: 0.05, unit_of_measurement: "DKK/kWh" },
-      },
-      "number.energy_medium": {
-        state: "2.5",
-        attributes: { min: 0, max: 10, step: 0.05, unit_of_measurement: "DKK/kWh" },
-      },
-      "number.energy_high": {
-        state: "3.5",
-        attributes: { min: 0, max: 10, step: 0.05, unit_of_measurement: "DKK/kWh" },
-      },
-    },
-  };
-  dialog._thresholds = [
-    { key: "low", tier: "low", entityId: "number.energy_low", label: "Low threshold" },
-    { key: "medium", tier: "medium", entityId: "number.energy_medium", label: "Medium threshold" },
-    { key: "high", tier: "high", entityId: "number.energy_high", label: "High threshold" },
-  ];
-  dialog._unit = "DKK/kWh";
-  dialog._language = "en";
-  dialog._renderDialogContent();
+  const appendedPopovers = [];
+  const originalAppendChild = globalThis.document.body.appendChild;
+  const originalCreateElement = globalThis.document.createElement;
+  const originalGetComputedStyle = globalThis.window.getComputedStyle;
 
-  const html = dialog._contentContainer.innerHTML;
-  assert.ok(html.includes("etp-spectrum-bar"), "Threshold popup must render live color-spectrum preview bar");
-  assert.ok(html.includes("etp-slider-low"), "Threshold popup must render native low slider");
-  assert.ok(html.includes("etp-slider-medium"), "Threshold popup must render native medium slider");
-  assert.ok(html.includes("etp-slider-high"), "Threshold popup must render native high slider");
-  assert.ok(html.includes("1.50 DKK/kWh"), "Threshold popup must format threshold values cleanly");
+  try {
+    globalThis.document.body.appendChild = (node) => {
+      appendedPopovers.push(node);
+    };
+    globalThis.document.createElement = () => {
+      const node = new globalThis.HTMLElement();
+      node.style.cssText = "";
+      node.getBoundingClientRect = () => ({ left: 100, right: 380, top: 80, bottom: 320, width: 280, height: 240 });
+      node.remove = () => {
+        const index = appendedPopovers.indexOf(node);
+        if (index >= 0) {
+          appendedPopovers.splice(index, 1);
+        }
+      };
+      return node;
+    };
+    globalThis.window.getComputedStyle = () => ({ getPropertyValue: () => "" });
+
+    const classes = new Set();
+    const attrs = new Map();
+    const triggerEl = {
+      classList: {
+        toggle: (name, force) => (force ? classes.add(name) : classes.delete(name)),
+        contains: (name) => classes.has(name),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      getBoundingClientRect: () => ({ left: 320, right: 354, top: 40, bottom: 74, width: 34, height: 34 }),
+    };
+
+    const mockHass = {
+      language: "en",
+      locale: { language: "en" },
+      states: {
+        "number.energy_low": {
+          state: "1.5",
+          attributes: { min: 0, max: 10, step: 0.05, unit_of_measurement: "DKK/kWh" },
+        },
+        "number.energy_medium": {
+          state: "2.5",
+          attributes: { min: 0, max: 10, step: 0.05, unit_of_measurement: "DKK/kWh" },
+        },
+        "number.energy_high": {
+          state: "3.5",
+          attributes: { min: 0, max: 10, step: 0.05, unit_of_measurement: "DKK/kWh" },
+        },
+      },
+      callService() {},
+    };
+
+    let closedCount = 0;
+    const controller = openEnergyThresholdsPopover({
+      hostElement: null,
+      triggerElement: triggerEl,
+      hass: mockHass,
+      thresholds: [
+        { key: "low", tier: "low", entityId: "number.energy_low", label: "Low threshold" },
+        { key: "medium", tier: "medium", entityId: "number.energy_medium", label: "Medium threshold" },
+        { key: "high", tier: "high", entityId: "number.energy_high", label: "High threshold" },
+      ],
+      unit: "DKK/kWh",
+      language: "en",
+      onClose: () => {
+        closedCount += 1;
+      },
+    });
+
+    assert.ok(controller, "openEnergyThresholdsPopover must return a controller");
+    assert.equal(appendedPopovers.length, 1, "Popover must mount to document.body");
+    assert.equal(triggerEl.classList.contains("active"), true);
+    assert.equal(attrs.get("aria-expanded"), "true");
+
+    const html = appendedPopovers[0].shadowRoot.innerHTML;
+    assert.ok(html.includes("etp-popover"), "Popover must render anchored surface");
+    assert.ok(html.includes("etp-slider-low"), "Popover must render low threshold slider");
+    assert.ok(html.includes("etp-slider-medium"), "Popover must render medium threshold slider");
+    assert.ok(html.includes("etp-slider-high"), "Popover must render high threshold slider");
+    assert.ok(html.includes("1.50 DKK/kWh"), "Popover must format threshold value cleanly");
+
+    controller.close();
+    assert.equal(appendedPopovers.length, 0, "Closing popover must remove it from DOM");
+    assert.equal(triggerEl.classList.contains("active"), false);
+    assert.equal(attrs.get("aria-expanded"), "false");
+    assert.equal(closedCount, 1);
+  } finally {
+    globalThis.document.body.appendChild = originalAppendChild;
+    globalThis.document.createElement = originalCreateElement;
+    globalThis.window.getComputedStyle = originalGetComputedStyle;
+  }
 });

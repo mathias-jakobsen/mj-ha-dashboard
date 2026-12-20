@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.0-beta02] - 2026-12-20
+
+### Improved
+- **Consistent anchored Top-Layer popover for Energy price thresholds:** Switched the Energy price thresholds adjuster from a full modal dialog to an anchored Top-Layer popover (matching the Vehicle card's charge-limit slider popover and Top-Layer dropdowns) with no dimmed backdrop so the electricity price chart and dotted threshold lines update live in view while sliding.
+
+### Fixed
+- **Energy price thresholds button not opening:** Fixed a click-handler error in `mj-energy-price-card` when resolving the active language and wired clean trigger toggling and live state sync.
+
 ## [v1.4.0-beta01] - 2026-12-20
 
 ### Added

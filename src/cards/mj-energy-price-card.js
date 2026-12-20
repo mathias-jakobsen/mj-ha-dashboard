@@ -19,7 +19,7 @@ import {
   getInteractiveTileCss,
   getNativeRippleSurfaceCss,
 } from "./shared/card_styles.js";
-import { openEnergyThresholdsPopup } from "./shared/energy_thresholds_popup.js";
+import { openEnergyThresholdsPopover } from "./shared/energy_thresholds_popup.js";
 import { escapeHtml, guardHorizontalTouchGesture, triggerHaptic } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -231,6 +231,7 @@ class MjEnergyPriceCard extends HTMLElement {
     this._chartWidthPx = 0;
     this._controllableThresholds = [];
     this._currencySuffix = "";
+    this._thresholdsPopover = null;
     this._resizeObserver = null;
     this._resizeRafId = null;
     this._refreshTimerId = null;
@@ -263,6 +264,10 @@ class MjEnergyPriceCard extends HTMLElement {
     }
     this._isScrubbing = false;
     this._hasDeferredRender = false;
+    if (this._thresholdsPopover) {
+      this._thresholdsPopover.close();
+      this._thresholdsPopover = null;
+    }
   }
 
   _startResizeObserver() {
@@ -722,6 +727,7 @@ class MjEnergyPriceCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this._thresholdsPopover?.syncHass(hass);
     if (!this.isConnected) {
       return;
     }
@@ -2627,11 +2633,12 @@ class MjEnergyPriceCard extends HTMLElement {
                   ? `
                     <button
                       type="button"
-                      class="thresholds-toggle-btn"
+                      class="thresholds-toggle-btn ${this._thresholdsPopover ? "active" : ""}"
                       data-open-thresholds="true"
                       title="${escapeHtml(translate("thresholds.title", language))}"
                       aria-label="${escapeHtml(translate("thresholds.title", language))}"
                       aria-haspopup="dialog"
+                      aria-expanded="${this._thresholdsPopover ? "true" : "false"}"
                     >
                       <ha-ripple></ha-ripple>
                       <ha-icon icon="mdi:tune-vertical"></ha-icon>
@@ -2779,6 +2786,11 @@ class MjEnergyPriceCard extends HTMLElement {
           --mdc-icon-size: 18px;
           transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
           -webkit-tap-highlight-color: transparent;
+        }
+        .thresholds-toggle-btn.active {
+          background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+          border-color: var(--primary-color);
+          color: var(--primary-color);
         }
         .segmented-control {
           display: inline-flex;
@@ -3614,16 +3626,28 @@ class MjEnergyPriceCard extends HTMLElement {
     });
 
     root.querySelectorAll("[data-open-thresholds]").forEach((button) => {
-      button.addEventListener("click", () => {
+      button.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
+        if (this._thresholdsPopover) {
+          this._thresholdsPopover.close();
+          this._thresholdsPopover = null;
+          return;
+        }
         if (!Array.isArray(this._controllableThresholds) || this._controllableThresholds.length === 0) {
           return;
         }
         triggerHaptic("selection");
-        openEnergyThresholdsPopup(this, this._hass, {
+        this._thresholdsPopover = openEnergyThresholdsPopover({
+          hostElement: this,
+          triggerElement: button,
+          hass: this._hass,
           thresholds: this._controllableThresholds,
           unit: this._currencySuffix || "",
-          language: this._resolveLanguage(),
+          language: resolveLanguage(this._config, this._hass),
           formatPrice: formatPriceValue,
+          onClose: () => {
+            this._thresholdsPopover = null;
+          },
         });
       });
     });
