@@ -445,6 +445,7 @@ export function openTopLayerDropdownMenu({
   selectedValue = "",
   variant = "default",
   align = "auto",
+  placement = "auto",
   minWidth = 200,
   maxWidth = 280,
   maxHeight = 300,
@@ -494,6 +495,7 @@ export function openTopLayerDropdownMenu({
 
   const isNativeMenu = variant === "native-menu";
   const triggerRect = resolvedTrigger.getBoundingClientRect();
+  const anchorRect = anchorElement ? anchorElement.getBoundingClientRect() : triggerRect;
   const resolvedMinWidth = isNativeMenu ? 184 : Math.max(180, Number(minWidth) || 200);
   const resolvedMaxWidth = isNativeMenu ? 248 : Math.max(resolvedMinWidth, Number(maxWidth) || 280);
   const resolvedMaxHeight = Math.max(160, Number(maxHeight) || 300);
@@ -504,9 +506,14 @@ export function openTopLayerDropdownMenu({
         Math.min(resolvedMaxWidth, Math.round(triggerRect.width + 56), Math.round(window.innerWidth - 24))
       );
   const estimatedHeight = Math.min(resolvedMaxHeight, items.length * (isNativeMenu ? 44 : 42) + 16);
-  const spaceBelow = window.innerHeight - triggerRect.bottom - 16;
-  const spaceAbove = triggerRect.top - 16;
-  const shouldOpenUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+  const spaceBelow = window.innerHeight - anchorRect.bottom - 16;
+  const spaceAbove = anchorRect.top - 16;
+  const shouldOpenUpward =
+    placement === "top"
+      ? true
+      : placement === "bottom"
+        ? false
+        : spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
 
   const resolvedAlign =
     align === "left" || align === "right"
@@ -530,11 +537,11 @@ export function openTopLayerDropdownMenu({
   const originHorizontal = resolvedAlign === "left" && !isNativeMenu ? "left" : "right";
   const positionCss = isNativeMenu
     ? shouldOpenUpward
-      ? `right:${clampedRight}px;bottom:${Math.max(12, Math.round(window.innerHeight - triggerRect.top + 4))}px;min-width:184px;max-width:248px;`
-      : `right:${clampedRight}px;top:${Math.max(12, Math.round(triggerRect.bottom + 4))}px;min-width:184px;max-width:248px;`
+      ? `right:${clampedRight}px;bottom:${Math.max(12, Math.round(window.innerHeight - anchorRect.top + 4))}px;min-width:184px;max-width:248px;`
+      : `right:${clampedRight}px;top:${Math.max(12, Math.round(anchorRect.bottom + 4))}px;min-width:184px;max-width:248px;`
     : shouldOpenUpward
-      ? `left:${clampedLeft}px;bottom:${Math.max(12, Math.round(window.innerHeight - triggerRect.top + 6))}px;width:${menuWidth}px;`
-      : `left:${clampedLeft}px;top:${Math.max(12, Math.round(triggerRect.bottom + 6))}px;width:${menuWidth}px;`;
+      ? `left:${clampedLeft}px;bottom:${Math.max(12, Math.round(window.innerHeight - anchorRect.top + 8))}px;width:${menuWidth}px;`
+      : `left:${clampedLeft}px;top:${Math.max(12, Math.round(anchorRect.bottom + 6))}px;width:${menuWidth}px;`;
 
   const shadow = portalElement.attachShadow({ mode: "open" });
   shadow.innerHTML = `

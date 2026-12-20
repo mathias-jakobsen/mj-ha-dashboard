@@ -86,77 +86,113 @@ export function generateMoreView(options, hass) {
   const maintenance = getSystemMaintenanceCollections(hass, options, vehicleDiscovery);
   const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
 
-  // 1. Left column (column_span: 2): Explore navigation tiles + optional extra_links + hidden navbar routes.
-  const exploreTiles = [
-    buildMoreTile(
-      t("views.lights", language),
-      t("more.lights_summary", language, { count: lightsCount }),
-      "mdi:lightbulb-group-outline",
-      "amber",
-      "lights"
-    ),
-    buildMoreTile(
-      t("views.climate", language),
-      t("more.climate_summary", language, { count: climateCount }),
-      "mdi:thermostat",
-      "red",
-      "climate"
-    ),
-    buildMoreTile(
-      t("views.security", language),
-      t("more.security_summary", language, { count: securityCount }),
-      "mdi:shield-home-outline",
-      "blue",
-      "security"
-    ),
-    buildMoreTile(
-      t("views.sensors", language),
-      t("more.sensors_summary", language, { count: sensorsCount }),
-      "mdi:chart-box-outline",
-      "teal",
-      "sensors"
-    ),
-    buildMoreTile(
-      t("views.calendar", language),
-      t("more.calendar_summary", language),
-      "mdi:calendar-month-outline",
-      "purple",
-      "calendar"
-    ),
-    buildMoreTile(
-      t("views.automations", language),
-      t("more.automations_summary", language, { count: automationsCount }),
-      "mdi:robot-outline",
-      "primary",
-      "automations"
-    ),
-  ];
-
+  // 1. Left column (column_span: 1): Dynamic Explore grid that automatically hides whichever
+  //    pages are currently pinned to the device's navbar and immediately surfaces unpinned ones.
   const weatherEntityId = resolveWeatherEntity(hass, options);
-  if (weatherEntityId) {
-    exploreTiles.push(
-      buildMoreTile(
-        t("views.weather", language),
-        t("more.weather_summary", language),
-        "mdi:weather-partly-cloudy",
-        "blue",
-        "weather",
-        6,
-        {
-          liveMetric: "weather",
-          liveConfig: {
-            weather_entity: weatherEntityId,
-            home_weather_entity: options?.weather?.entity || null,
-            locations: options?.weather?.locations || [],
-            home_alert_min_level: options?.weather?.home_alert_min_level || "yellow",
-            excluded_entities: options?.exclusions?.entities || [],
-            excluded_labels: options?.exclusions?.labels || [],
-            vehicle_label: options?.vehicles?.label || "vehicle",
+  const exploreCatalog = [
+    {
+      id: "lights",
+      title: t("views.lights", language),
+      subtitle: t("more.lights_summary", language, { count: lightsCount }),
+      icon: "mdi:lightbulb-group-outline",
+      color: "amber",
+      navigation_path: "lights",
+    },
+    {
+      id: "climate",
+      title: t("views.climate", language),
+      subtitle: t("more.climate_summary", language, { count: climateCount }),
+      icon: "mdi:thermostat",
+      color: "red",
+      navigation_path: "climate",
+    },
+    {
+      id: "security",
+      title: t("views.security", language),
+      subtitle: t("more.security_summary", language, { count: securityCount }),
+      icon: "mdi:shield-home-outline",
+      color: "blue",
+      navigation_path: "security",
+    },
+    {
+      id: "sensors",
+      title: t("views.sensors", language),
+      subtitle: t("more.sensors_summary", language, { count: sensorsCount }),
+      icon: "mdi:chart-box-outline",
+      color: "teal",
+      navigation_path: "sensors",
+    },
+    {
+      id: "calendar",
+      title: t("views.calendar", language),
+      subtitle: t("more.calendar_summary", language),
+      icon: "mdi:calendar-month-outline",
+      color: "purple",
+      navigation_path: "calendar",
+    },
+    {
+      id: "automations",
+      title: t("views.automations", language),
+      subtitle: t("more.automations_summary", language, { count: automationsCount }),
+      icon: "mdi:robot-outline",
+      color: "primary",
+      navigation_path: "automations",
+    },
+    ...(weatherEntityId
+      ? [
+          {
+            id: "weather",
+            title: t("views.weather", language),
+            subtitle: t("more.weather_summary", language),
+            icon: "mdi:weather-partly-cloudy",
+            color: "blue",
+            navigation_path: "weather",
+            live_metric: "weather",
+            live_config: {
+              weather_entity: weatherEntityId,
+              home_weather_entity: options?.weather?.entity || null,
+              locations: options?.weather?.locations || [],
+              home_alert_min_level: options?.weather?.home_alert_min_level || "yellow",
+              excluded_entities: options?.exclusions?.entities || [],
+              excluded_labels: options?.exclusions?.labels || [],
+              vehicle_label: options?.vehicles?.label || "vehicle",
+            },
           },
-        }
-      )
-    );
-  }
+        ]
+      : []),
+    {
+      id: "media",
+      title: t("views.media", language),
+      subtitle: "",
+      icon: "mdi:speaker-multiple",
+      color: "green",
+      navigation_path: "media",
+    },
+    ...(hasEnergy
+      ? [
+          {
+            id: "energy",
+            title: t("views.energy", language),
+            subtitle: "",
+            icon: "mdi:flash-outline",
+            color: "amber",
+            navigation_path: "energy",
+          },
+        ]
+      : []),
+    ...(hasVehicles
+      ? [
+          {
+            id: "vehicles",
+            title: t("views.vehicles", language),
+            subtitle: "",
+            icon: "mdi:car-electric-outline",
+            color: "blue",
+            navigation_path: "vehicles",
+          },
+        ]
+      : []),
+  ];
 
   // Optional user-defined extra navigation links (`options.more.extra_links`) for future expansion.
   const rawExtraLinks = Array.isArray(options?.more?.extra_links)
@@ -168,74 +204,32 @@ export function generateMoreView(options, hass) {
     if (!navPath || !title) {
       continue;
     }
-    exploreTiles.push(
-      buildMoreTile(
-        title,
-        resolveOptionalLocalizedText(link?.subtitle, language),
-        String(link?.icon || "mdi:compass-outline"),
-        String(link?.color || "primary"),
-        navPath,
-        6
-      )
-    );
+    exploreCatalog.push({
+      id: "",
+      title,
+      subtitle: resolveOptionalLocalizedText(link?.subtitle, language),
+      icon: String(link?.icon || "mdi:compass-outline"),
+      color: String(link?.color || "primary"),
+      navigation_path: navPath,
+    });
   }
 
-  // Keep the 2-column grid visually balanced when there is an odd number of Explore tiles.
-  if (exploreTiles.length % 2 === 1 && exploreTiles.length > 0) {
-    exploreTiles[exploreTiles.length - 1].grid_options = { columns: 12 };
-  }
+  const defaultNavbarIds = [
+    "media",
+    ...(hasEnergy ? ["energy"] : []),
+    ...(hasVehicles ? ["vehicles"] : []),
+  ];
 
   const exploreCards = [
     buildSectionHeading(t("more.sections_title", language), "mdi:view-grid-outline"),
-    ...exploreTiles,
-  ];
-
-  // Surface any primary navbar routes (Media, Energy, Vehicles) that the user removed via
-  // Customize navigation so they always remain 1 tap away under Explore.
-  if (options?.navigation?.use_navbar !== false) {
-    const hiddenNavCatalog = [
-      {
-        id: "media",
-        title: t("views.media", language),
-        subtitle: "",
-        icon: "mdi:speaker-multiple",
-        color: "green",
-        navigation_path: "media",
-      },
-      ...(hasEnergy
-        ? [
-            {
-              id: "energy",
-              title: t("views.energy", language),
-              subtitle: "",
-              icon: "mdi:flash-outline",
-              color: "amber",
-              navigation_path: "energy",
-            },
-          ]
-        : []),
-      ...(hasVehicles
-        ? [
-            {
-              id: "vehicles",
-              title: t("views.vehicles", language),
-              subtitle: "",
-              icon: "mdi:car-electric-outline",
-              color: "blue",
-              navigation_path: "vehicles",
-            },
-          ]
-        : []),
-    ];
-    const defaultNavbarIds = hiddenNavCatalog.map((item) => item.id);
-    exploreCards.push({
+    {
       type: "custom:mj-nav-tile-card",
       mode: "hidden_nav_grid",
-      routes_catalog: hiddenNavCatalog,
-      default_navbar_ids: defaultNavbarIds,
+      routes_catalog: exploreCatalog,
+      default_navbar_ids: options?.navigation?.use_navbar !== false ? defaultNavbarIds : [],
       grid_options: { columns: "full" },
-    });
-  }
+    },
+  ];
 
   // 2. Right column (column_span: 1): Conditional Needs attention + merged System & tools.
   const rightCards = [

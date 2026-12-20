@@ -1464,17 +1464,54 @@ const NavbarPortalManager = {
     return this.lastHass || hostElement?._hass || null;
   },
 
-  syncDynamicSubviewBackPath(pathname, basePath) {
+  clearTopLevelHeaderOverride() {
+    try {
+      const panel = findLovelacePanelElement();
+      const huiRoot = panel?.shadowRoot?.querySelector("hui-root");
+      if (huiRoot) {
+        huiRoot.removeAttribute("data-mj-top-level");
+        const menuBtn = huiRoot.shadowRoot?.getElementById("mj-top-level-menu-btn");
+        if (menuBtn) {
+          menuBtn.hidden = true;
+        }
+      }
+    } catch {
+      // Ignore shadow DOM access errors.
+    }
+  },
+
+  syncDynamicSubviewBackPath(pathname, basePath, effective = null, hass = null) {
     const cleanBase = String(basePath || "").replace(/\/+$/, "");
     const cleanPath = String(pathname || "").replace(/\/+$/, "") || "/";
     if (!cleanBase || (cleanPath !== cleanBase && !cleanPath.startsWith(`${cleanBase}/`))) {
+      this.clearTopLevelHeaderOverride();
       return;
     }
     const homePath = `${cleanBase}/home`;
     const normalizedPath = cleanPath === cleanBase ? homePath : cleanPath;
+    const viewSlug = normalizedPath.startsWith(`${cleanBase}/`)
+      ? normalizedPath.slice(cleanBase.length + 1)
+      : "";
 
-    if (normalizedPath === homePath) {
-      this.routeHistory = [homePath];
+    const activeTopLevelSlugs = new Set(["home", "more"]);
+    if (Array.isArray(effective?.middleIds)) {
+      for (const routeId of effective.middleIds) {
+        if (routeId) {
+          activeTopLevelSlugs.add(routeId);
+        }
+      }
+    } else if (Array.isArray(effective?.routes)) {
+      for (const route of effective.routes) {
+        if (route?.id) {
+          activeTopLevelSlugs.add(route.id);
+        }
+      }
+    }
+
+    const isTopLevelNavbarView = !viewSlug || activeTopLevelSlugs.has(viewSlug);
+
+    if (isTopLevelNavbarView) {
+      this.routeHistory = [normalizedPath];
     } else {
       const history = this.routeHistory;
       const top = history[history.length - 1];
@@ -1493,13 +1530,6 @@ const NavbarPortalManager = {
       }
     }
 
-    const viewSlug = normalizedPath.startsWith(`${cleanBase}/`)
-      ? normalizedPath.slice(cleanBase.length + 1)
-      : "";
-    if (!viewSlug || viewSlug === "home") {
-      return;
-    }
-
     const previousPath =
       this.routeHistory.length >= 2
         ? this.routeHistory[this.routeHistory.length - 2]
@@ -1508,42 +1538,103 @@ const NavbarPortalManager = {
     try {
       const panel = findLovelacePanelElement();
       const huiRoot = panel?.shadowRoot?.querySelector("hui-root");
-      if (huiRoot?.shadowRoot && !huiRoot.shadowRoot.__mjDynamicBackBound) {
-        huiRoot.shadowRoot.__mjDynamicBackBound = true;
-        huiRoot.shadowRoot.addEventListener(
-          "click",
-          (clickEvent) => {
-            const path =
-              typeof clickEvent.composedPath === "function" ? clickEvent.composedPath() : [];
-            const backBtn = path.find(
-              (node) => node?.tagName === "HA-ICON-BUTTON-ARROW-PREV"
-            );
-            if (!backBtn) {
-              return;
+      if (huiRoot?.shadowRoot) {
+        // Ensure top-level header style + native hamburger button exist for non-home pinned navbar views.
+        if (!huiRoot.shadowRoot.getElementById("mj-top-level-header-style")) {
+          const styleEl = document.createElement("style");
+          styleEl.id = "mj-top-level-header-style";
+          styleEl.textContent = `
+            :host([data-mj-top-level="1"]) ha-icon-button-arrow-prev {
+              display: none !important;
             }
-            if (this.routeHistory.length >= 2) {
-              clickEvent.preventDefault();
-              clickEvent.stopImmediatePropagation();
-              clickEvent.stopPropagation();
-              this.routeHistory.pop();
-              const targetBackPath = this.routeHistory[this.routeHistory.length - 1];
-              if (targetBackPath) {
-                navigateToDashboardPath(targetBackPath, { haptic: "selection" });
+            #mj-top-level-menu-btn[hidden] {
+              display: none !important;
+            }
+          `;
+          huiRoot.shadowRoot.appendChild(styleEl);
+        }
+
+        const ensureInjectedMenuBtn = () => {
+          let btn = huiRoot.shadowRoot.getElementById("mj-top-level-menu-btn");
+          if (!btn) {
+            const backBtn = huiRoot.shadowRoot.querySelector("ha-icon-button-arrow-prev");
+            if (backBtn?.parentNode) {
+              btn = document.createElement("ha-menu-button");
+              btn.id = "mj-top-level-menu-btn";
+              btn.setAttribute("slot", "navigationIcon");
+              backBtn.parentNode.insertBefore(btn, backBtn);
+            }
+          }
+          if (btn) {
+            if (hass) {
+              btn.hass = hass;
+            }
+            if ("narrow" in huiRoot) {
+              btn.narrow = Boolean(huiRoot.narrow);
+            }
+            btn.hidden = false;
+          }
+          return btn;
+        };
+
+        const shouldShowTopLevelMenu = isTopLevelNavbarView && viewSlug && viewSlug !== "home";
+        let injectedMenuBtn = huiRoot.shadowRoot.getElementById("mj-top-level-menu-btn");
+        if (shouldShowTopLevelMenu) {
+          huiRoot.setAttribute("data-mj-top-level", "1");
+          injectedMenuBtn = ensureInjectedMenuBtn();
+          if (!injectedMenuBtn) {
+            window.requestAnimationFrame(() => {
+              if (huiRoot.getAttribute("data-mj-top-level") === "1") {
+                ensureInjectedMenuBtn();
               }
+            });
+          }
+        } else {
+          huiRoot.removeAttribute("data-mj-top-level");
+          if (injectedMenuBtn) {
+            injectedMenuBtn.hidden = true;
+          }
+        }
+
+        if (!huiRoot.shadowRoot.__mjDynamicBackBound) {
+          huiRoot.shadowRoot.__mjDynamicBackBound = true;
+          huiRoot.shadowRoot.addEventListener(
+            "click",
+            (clickEvent) => {
+              const path =
+                typeof clickEvent.composedPath === "function" ? clickEvent.composedPath() : [];
+              const backBtn = path.find(
+                (node) => node?.tagName === "HA-ICON-BUTTON-ARROW-PREV"
+              );
+              if (!backBtn) {
+                return;
+              }
+              if (this.routeHistory.length >= 2) {
+                clickEvent.preventDefault();
+                clickEvent.stopImmediatePropagation();
+                clickEvent.stopPropagation();
+                this.routeHistory.pop();
+                const targetBackPath = this.routeHistory[this.routeHistory.length - 1];
+                if (targetBackPath) {
+                  navigateToDashboardPath(targetBackPath, { haptic: "selection" });
+                }
+              }
+            },
+            true
+          );
+        }
+      }
+
+      if (!isTopLevelNavbarView && viewSlug) {
+        const views = huiRoot?.lovelace?.config?.views;
+        if (Array.isArray(views)) {
+          const currentView = views.find((v) => String(v?.path || "") === viewSlug);
+          if (currentView && currentView.subview && currentView.back_path !== previousPath) {
+            currentView.back_path = previousPath;
+            if (typeof huiRoot.requestUpdate === "function") {
+              huiRoot.requestUpdate();
             }
-          },
-          true
-        );
-      }
-      const views = huiRoot?.lovelace?.config?.views;
-      if (!Array.isArray(views)) {
-        return;
-      }
-      const currentView = views.find((v) => String(v?.path || "") === viewSlug);
-      if (currentView && currentView.subview && currentView.back_path !== previousPath) {
-        currentView.back_path = previousPath;
-        if (typeof huiRoot.requestUpdate === "function") {
-          huiRoot.requestUpdate();
+          }
         }
       }
     } catch {
@@ -2050,12 +2141,13 @@ const NavbarPortalManager = {
       this.wasMediaPillVisible = false;
       this.wasMediaFabVisible = false;
       this.wasGroupDrawerOpen = false;
+      this.clearTopLevelHeaderOverride();
       this.clearExitLayer();
       this.clearMediaTimers();
       return;
     }
     this.portalEl.style.display = "block";
-    this.syncDynamicSubviewBackPath(pathname, basePath);
+    this.syncDynamicSubviewBackPath(pathname, basePath, effective, hass);
 
     const desktopMinWidth = Number(config.desktop_min_width ?? 1024);
     const isDesktop = window.innerWidth >= desktopMinWidth;
@@ -4293,10 +4385,14 @@ const NavbarPortalManager = {
               return;
             }
             triggerHaptic("selection");
+            const pillAnchor = this.shadowRoot?.getElementById("media-pill") || switcherBtn;
             this.closeSwitcherDropdown = openTopLayerDropdownMenu({
               hostElement: host,
               mountContainer: this.shadowRoot,
               triggerElement: switcherBtn,
+              anchorElement: pillAnchor,
+              placement: "top",
+              align: "left",
               selectedValue: primaryPlayer.entityId,
               minWidth: 230,
               maxWidth: 300,

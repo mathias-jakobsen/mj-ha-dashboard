@@ -750,6 +750,7 @@ class MjNavTileCard extends HTMLElement {
     const defaultIds = Array.isArray(this._config.default_navbar_ids)
       ? this._config.default_navbar_ids
       : [];
+    const language = resolveLanguage(this._config, this._hass);
     let activeMiddleIds = defaultIds;
     try {
       const raw = window.localStorage?.getItem("mj_navbar_custom_routes_v1");
@@ -763,14 +764,68 @@ class MjNavTileCard extends HTMLElement {
       // Fall back to default navbar route IDs.
     }
     const activeSet = new Set(activeMiddleIds);
-    const hiddenEntries = catalog.filter((entry) => entry?.id && !activeSet.has(entry.id));
-    const sig = `hidden_nav_grid|${hiddenEntries.map((e) => `${e.id}:${e.title}:${e.subtitle || ""}`).join(",")}`;
+    const visibleEntries = catalog
+      .filter((entry) => !entry?.id || !activeSet.has(entry.id))
+      .map((entry) => {
+        let subtitle = entry.subtitle || "";
+        let icon = entry.icon || "mdi:chevron-right";
+        let color = entry.color || "primary";
+        let showBadge = false;
+        let badgeColor = "";
+        let badgeIcon = "";
+
+        if (entry.live_metric === "weather" && this._hass) {
+          const weatherCfg = entry.live_config || {};
+          const weatherEntityId =
+            weatherCfg.home_weather_entity ||
+            weatherCfg.weather_entity ||
+            Object.keys(this._hass.states || {}).find((id) => id.startsWith("weather."));
+          const weatherState = weatherEntityId ? this._hass.states?.[weatherEntityId] : null;
+          if (weatherState) {
+            const cond = String(weatherState.state || "");
+            const condLabel = translate(`weather.${cond}`, language);
+            const tempVal = weatherState.attributes?.temperature;
+            const tempUnit = weatherState.attributes?.temperature_unit || "°C";
+            const tempText =
+              tempVal != null && !Number.isNaN(Number(tempVal))
+                ? `${Number(tempVal).toFixed(1)} ${tempUnit}`
+                : "";
+            subtitle = [condLabel, tempText].filter(Boolean).join(" · ") || subtitle;
+            icon = WEATHER_ICON_MAP[cond] || "mdi:weather-partly-cloudy";
+            color = cond === "sunny" ? "amber" : cond === "clear-night" ? "purple" : "blue";
+
+            const alertSummary = collectHomeRelevantWeatherAlerts(this._hass, weatherCfg);
+            if (alertSummary.warnings.length > 0) {
+              const highestLevel = alertSummary.highestLevel || "yellow";
+              showBadge = true;
+              badgeColor =
+                highestLevel === "red"
+                  ? "red"
+                  : highestLevel === "orange"
+                    ? "orange"
+                    : "yellow";
+              badgeIcon = "mdi:exclamation";
+            }
+          }
+        }
+        return {
+          ...entry,
+          subtitle,
+          icon,
+          color,
+          showBadge,
+          badgeColor,
+          badgeIcon,
+        };
+      });
+
+    const sig = `hidden_nav_grid|${visibleEntries.map((e) => `${e.id || e.navigation_path}:${e.title}:${e.subtitle}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`).join(",")}`;
     if (!force && sig === this._lastSignature) {
       return;
     }
     this._lastSignature = sig;
 
-    if (hiddenEntries.length === 0) {
+    if (visibleEntries.length === 0) {
       this.hidden = true;
       this.style.display = "none";
       this.shadowRoot.innerHTML = "";
@@ -779,6 +834,7 @@ class MjNavTileCard extends HTMLElement {
 
     this.hidden = false;
     this.style.display = "";
+    const isOddCount = visibleEntries.length % 2 === 1;
     this.shadowRoot.innerHTML = `
       <style>
         :host {
@@ -805,6 +861,9 @@ class MjNavTileCard extends HTMLElement {
           transition: background-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
+        ha-card.hidden-nav-tile.span-full {
+          grid-column: 1 / -1;
+        }
         ${getNativeRippleSurfaceCss("ha-card.hidden-nav-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         ha-card.hidden-nav-tile:active {
           transform: scale(0.985);
@@ -814,6 +873,7 @@ class MjNavTileCard extends HTMLElement {
           outline-offset: 2px;
         }
         .icon-circle {
+          position: relative;
           width: 36px;
           height: 36px;
           border-radius: 50%;
@@ -822,6 +882,19 @@ class MjNavTileCard extends HTMLElement {
           justify-content: center;
           flex-shrink: 0;
           --mdc-icon-size: 20px;
+        }
+        .icon-badge {
+          position: absolute;
+          top: -3px;
+          right: -3px;
+          width: 16px;
+          height: 16px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          --mdc-icon-size: 11px;
+          box-shadow: 0 0 0 2px var(--ha-card-background, var(--card-background-color));
         }
         .tile-body {
           display: flex;
@@ -854,12 +927,17 @@ class MjNavTileCard extends HTMLElement {
         }
       </style>
       <div class="hidden-nav-grid">
-        ${hiddenEntries
-          .map((entry) => {
+        ${visibleEntries
+          .map((entry, idx) => {
             const colorSpec = COLOR_TOKENS[entry.color] || COLOR_TOKENS.primary;
+            const spanFull = isOddCount && idx === visibleEntries.length - 1;
+            const badgeToken = COLOR_TOKENS[entry.badgeColor] || COLOR_TOKENS.yellow;
+            const badgeHtml = entry.showBadge
+              ? `<span class="icon-badge" style="background: ${badgeToken.fg}; color: ${badgeToken.onFg || "#ffffff"};"><ha-icon icon="${escapeHtml(entry.badgeIcon || "mdi:exclamation")}"></ha-icon></span>`
+              : "";
             return `
               <ha-card
-                class="hidden-nav-tile"
+                class="hidden-nav-tile ${spanFull ? "span-full" : ""}"
                 data-nav-path="${escapeHtml(entry.navigation_path || "")}"
                 role="button"
                 tabindex="0"
@@ -868,6 +946,7 @@ class MjNavTileCard extends HTMLElement {
                 <ha-ripple></ha-ripple>
                 <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
                   <ha-icon icon="${escapeHtml(entry.icon || "mdi:chevron-right")}"></ha-icon>
+                  ${badgeHtml}
                 </span>
                 <div class="tile-body">
                   <div class="tile-title">${escapeHtml(entry.title || "")}</div>

@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta09] - 2026-12-20
+
+### Improved
+- **Live top-level vs. subview navigation headers:** Active navbar views (*Home*, *More*, and whichever 1–4 shortcuts are pinned in *Customize navigation*) now automatically act as true top-level views—displaying Home Assistant's native sidebar menu button (`≡` on mobile, clean title on desktop) with no redundant back arrow and resetting the navigation history stack—without enabling Home Assistant's native top tab bar. Changing shortcuts in *Customize navigation* updates both the header mode and *Explore* tiles live with zero reload.
+- **Zero-duplicate dynamic Explore grid on More:** All *Explore* pages (*Lights*, *Climate*, *Security*, *Sensors*, *Calendar*, *Automations*, *Weather* with live condition/temperature/alerts, *Media*, *Energy*, *Vehicles*, plus `options.more.extra_links`) now dynamically hide whichever routes are currently pinned to the navbar and immediately surface unpinned routes while keeping odd counts visually balanced.
+- **Mini media player `1/2` dropdown opens above the player:** Added explicit `placement: "top"` and `anchorElement` support to `openTopLayerDropdownMenu()` so the active-player switcher menu always opens cleanly above the mini media player pill.
+
 ## [v1.3.0-beta08] - 2026-12-20
 
 ### Improved
