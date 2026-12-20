@@ -2772,7 +2772,7 @@ const NavbarPortalManager = {
           border-color: rgba(76, 175, 80, 0.78);
           box-shadow: 0 6px 20px rgba(76, 175, 80, 0.22);
         }
-        .media-btn-minimize {
+        .media-btn.media-btn-minimize {
           display: none;
           width: 30px;
           height: 30px;
@@ -2780,8 +2780,10 @@ const NavbarPortalManager = {
           color: var(--secondary-text-color);
           --mdc-icon-size: 20px;
         }
-        .media-pill.media-desktop .media-btn-minimize {
-          display: inline-flex;
+        @media (hover: hover) and (pointer: fine) {
+          .media-btn.media-btn-minimize {
+            display: inline-flex;
+          }
         }
         .media-swipe-hint {
           position: fixed;
@@ -3249,6 +3251,45 @@ const NavbarPortalManager = {
           --mdc-icon-size: 24px;
           -webkit-tap-highlight-color: transparent;
           transition: transform 140ms ease, box-shadow 140ms ease;
+        }
+        @media (max-width: 480px) {
+          .media-pill {
+            height: 68px;
+            padding: 10px 12px;
+            gap: 8px;
+          }
+          .media-art,
+          .media-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            --mdc-icon-size: 22px;
+          }
+          .media-title {
+            font-size: 14px;
+          }
+          .media-subtitle {
+            font-size: 12px;
+          }
+          .media-switcher {
+            height: 20px;
+            font-size: 10.5px;
+            padding: 0 4px 0 6px;
+            --mdc-icon-size: 13px;
+          }
+          .media-controls {
+            gap: 5px;
+          }
+          .media-btn {
+            width: 35px;
+            height: 35px;
+            --mdc-icon-size: 19px;
+          }
+          .media-btn-primary {
+            width: 40px;
+            height: 40px;
+            --mdc-icon-size: 22px;
+          }
         }
         .media-fab.media-mobile-docked {
           bottom: max(96px, calc(86px + env(safe-area-inset-bottom, 0px)));
@@ -4254,6 +4295,7 @@ const NavbarPortalManager = {
             triggerHaptic("selection");
             this.closeSwitcherDropdown = openTopLayerDropdownMenu({
               hostElement: host,
+              mountContainer: this.shadowRoot,
               triggerElement: switcherBtn,
               selectedValue: primaryPlayer.entityId,
               minWidth: 230,

@@ -419,11 +419,11 @@ export function generateMoreView(options, hass) {
   );
 
   const sections = [
-    { type: "grid", column_span: 2, cards: exploreCards },
+    { type: "grid", column_span: 1, cards: exploreCards },
     { type: "grid", column_span: 1, cards: rightCards },
   ];
 
-  const navbarSection = buildNavbarSection(options, language, { hasEnergy, hasVehicles }, 3);
+  const navbarSection = buildNavbarSection(options, language, { hasEnergy, hasVehicles }, 2);
   if (navbarSection) {
     sections.push(navbarSection);
   }
@@ -436,7 +436,7 @@ export function generateMoreView(options, hass) {
     icon: "mdi:dots-horizontal-circle-outline",
     ...(useNavbar ? { subview: true } : {}),
     type: "sections",
-    max_columns: 3,
+    max_columns: 2,
     dense_section_placement: true,
     sections,
   };

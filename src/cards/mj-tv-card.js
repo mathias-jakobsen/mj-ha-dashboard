@@ -1344,12 +1344,12 @@ class MjTvCard extends HTMLElement {
           transform: scale(0.93);
         }
         .transport-btn.transport-primary {
-          width: 42px;
-          height: 42px;
-          background: var(--tv-accent);
-          color: var(--text-primary-color, #ffffff);
+          width: 40px;
+          height: 40px;
+          background: rgba(var(--tv-accent-rgb), 0.2);
+          color: var(--tv-accent);
           --mdc-icon-size: 22px;
-          --ha-ripple-color: #ffffff;
+          --ha-ripple-color: var(--tv-accent);
         }
         ${getDropdownTriggerCss(".tv-source-btn", {
           height: "36px",
@@ -1363,6 +1363,9 @@ class MjTvCard extends HTMLElement {
           flex: 0 1 auto;
           min-width: 0;
           max-width: 190px;
+        }
+        .tv-source-btn > ha-icon:first-of-type {
+          color: var(--tv-accent);
         }
 
         /* Volume bar (100% native 42px slider via shared card_styles) */

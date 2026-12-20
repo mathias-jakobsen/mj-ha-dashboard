@@ -276,10 +276,12 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const kitchenCards = kitchenView.sections.flatMap((section) => section.cards || []);
   assert.ok(kitchenCards.some((card) => card.type === "heading" && card.icon === "mdi:devices"));
 
-  // Verify unified 3-column desktop canvas across Weather, System, and More views.
+  // Verify Weather and System use 3-column desktop canvas while merged More hub uses balanced 1 + 1 (max_columns: 2).
   assert.equal(weatherView.max_columns, 3);
   assert.equal(systemView.max_columns, 3);
-  assert.equal(moreView.max_columns, 3);
+  assert.equal(moreView.max_columns, 2);
+  assert.equal(moreView.sections[0].column_span, 1);
+  assert.equal(moreView.sections[1].column_span, 1);
 
   // Verify #energy popup suppresses duplicate card title and uses passive icon button for Full view.
   hass.entities["sensor.electricity_price"] = { entity_id: "sensor.electricity_price" };

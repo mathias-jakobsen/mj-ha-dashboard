@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta08] - 2026-12-20
+
+### Improved
+- **Balanced 1 + 1 More hub on foldable, tablet, and desktop:** Switched the merged More view to `max_columns: 2` with two equal `column_span: 1` columns (*Explore* on the left, *Needs attention* + *Maintenance & tools* on the right) so foldables and tablets render symmetrically with full-width readable tiles and zero empty right-hand gap.
+- **Spacious mobile mini media player title:** Compacted artwork, button sizes, and gaps below `480px` width in `mj-navbar-card.js` so track titles remain readable even when multiple players and controls are active.
+- **1:1 TV and Media player card button & source colors:** Matched `mj-tv-card` source dropdown icon color and soft-green Play/Pause button styling identically to `mj-media-player-card`.
+
+### Fixed
+- **Mini media player `1/2` switcher dropdown not opening:** Mounted the Top-Layer dropdown inside the visible navbar portal shadow root (`mountContainer: this.shadowRoot`) instead of the hidden host card so clicking `1/2` opens the player picker immediately.
+- **Mini media player minimize button showing on touch devices:** Fixed CSS specificity so `.media-btn.media-btn-minimize` stays hidden by default and only appears when a real mouse or touchpad is connected (`@media (hover: hover) and (pointer: fine)` in desktop mode).
+
 ## [v1.3.0-beta07] - 2026-12-20
 
 ### Added
