@@ -568,14 +568,14 @@ class MjVehicleCard extends HTMLElement {
           font-family: var(--ha-font-family-body, Roboto, system-ui, -apple-system, sans-serif);
         }
         .limit-popover {
-          width: 248px;
+          width: 256px;
           box-sizing: border-box;
-          padding: 12px;
-          border-radius: 16px;
+          padding: 12px 12px 6px;
+          border-radius: 14px;
           background: var(--ha-card-background, var(--card-background-color, #ffffff));
           color: var(--primary-text-color);
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.1);
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.1);
           display: flex;
           flex-direction: column;
           gap: 10px;
@@ -637,31 +637,36 @@ class MjVehicleCard extends HTMLElement {
           touch-action: none;
         }
         .pop-footer {
-          display: flex;
-          justify-content: flex-end;
-          padding-top: 2px;
+          border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.16));
+          margin: 2px -6px 0;
+          padding-top: 4px;
         }
         .pop-more-btn {
           appearance: none;
           border: none;
           background: transparent;
-          color: var(--secondary-text-color);
+          color: var(--primary-text-color);
+          width: 100%;
+          height: 36px;
           font-family: inherit;
-          font-size: 12px;
+          font-size: 13px;
           font-weight: 500;
-          display: inline-flex;
+          display: flex;
           align-items: center;
-          gap: 5px;
-          padding: 4px 6px;
-          border-radius: 8px;
+          gap: 10px;
+          padding: 0 10px;
+          border-radius: 10px;
           cursor: pointer;
-          --mdc-icon-size: 15px;
+          --mdc-icon-size: 18px;
+          transition: background-color 120ms ease;
           -webkit-tap-highlight-color: transparent;
+        }
+        .pop-more-btn ha-icon {
+          color: var(--secondary-text-color);
         }
         @media (any-hover: hover) {
           .pop-more-btn:hover {
             background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
-            color: var(--primary-text-color);
           }
         }
       </style>

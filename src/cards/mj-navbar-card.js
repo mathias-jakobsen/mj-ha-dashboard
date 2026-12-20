@@ -883,6 +883,27 @@ const CUSTOM_ROUTES_STORAGE_KEY = "mj_navbar_custom_routes_v1";
 const CUSTOMIZE_NAVBAR_HASH = "#customize-navbar";
 const MAX_CUSTOM_MIDDLE_ROUTES = 4;
 
+const ROUTE_ACCENT_COLORS = {
+  home: { fg: "var(--primary-color, #03a9f4)", bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.15)" },
+  media: { fg: "var(--green-color, var(--success-color, #4caf50))", bg: "rgba(var(--rgb-green-color, 76, 175, 80), 0.16)" },
+  energy: { fg: "var(--amber-color, var(--warning-color, #ff9800))", bg: "rgba(var(--rgb-amber-color, 255, 193, 7), 0.18)" },
+  vehicles: { fg: "var(--info-color, #03a9f4)", bg: "rgba(var(--rgb-info-color, 3, 169, 244), 0.15)" },
+  lights: { fg: "var(--amber-color, var(--warning-color, #ff9800))", bg: "rgba(var(--rgb-amber-color, 255, 193, 7), 0.18)" },
+  climate: { fg: "var(--error-color, #f44336)", bg: "rgba(var(--rgb-error-color, 244, 67, 54), 0.15)" },
+  security: { fg: "var(--blue-color, #2196f3)", bg: "rgba(var(--rgb-blue-color, 33, 150, 243), 0.15)" },
+  weather: { fg: "var(--info-color, #03a9f4)", bg: "rgba(var(--rgb-info-color, 3, 169, 244), 0.15)" },
+  calendar: { fg: "var(--purple-color, #9c27b0)", bg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.15)" },
+  sensors: { fg: "#26a69a", bg: "rgba(38, 166, 154, 0.16)" },
+  automations: { fg: "var(--primary-color, #03a9f4)", bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.15)" },
+  system: { fg: "var(--green-color, var(--success-color, #4caf50))", bg: "rgba(var(--rgb-green-color, 76, 175, 80), 0.16)" },
+  more: { fg: "var(--secondary-text-color)", bg: "rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1)" },
+};
+
+function getRouteAccentStyle(routeId) {
+  const accent = ROUTE_ACCENT_COLORS[routeId] || ROUTE_ACCENT_COLORS.more;
+  return `background:${accent.bg};color:${accent.fg};`;
+}
+
 function readStoredCustomRouteIds() {
   try {
     const raw = window.localStorage?.getItem(CUSTOM_ROUTES_STORAGE_KEY);
@@ -3117,12 +3138,28 @@ const NavbarPortalManager = {
           color: var(--secondary-text-color);
           line-height: 1.4;
         }
+        .nav-cust-section-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          margin-top: 2px;
+        }
         .nav-cust-section-title {
           font-size: 11.5px;
           font-weight: 700;
           text-transform: uppercase;
           letter-spacing: 0.4px;
           color: var(--secondary-text-color);
+        }
+        .nav-cust-counter {
+          font-size: 11.5px;
+          font-weight: 600;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.13);
+          color: var(--primary-color, #03a9f4);
+          font-variant-numeric: tabular-nums;
         }
         .nav-cust-list {
           display: flex;
@@ -3134,22 +3171,34 @@ const NavbarPortalManager = {
           align-items: center;
           justify-content: space-between;
           gap: 10px;
-          padding: 8px 10px;
-          border-radius: 12px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.05);
+          height: 52px;
+          padding: 0 10px;
+          box-sizing: border-box;
+          border-radius: 13px;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
         }
         .nav-cust-row.is-locked {
-          opacity: 0.72;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.025);
+          border-style: dashed;
         }
         .nav-cust-row-left {
           display: inline-flex;
           align-items: center;
-          gap: 10px;
+          gap: 11px;
           min-width: 0;
           font-size: 13.5px;
           font-weight: 500;
-          --mdc-icon-size: 20px;
+        }
+        .nav-cust-icon-badge {
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          --mdc-icon-size: 18px;
         }
         .nav-cust-row-actions {
           display: inline-flex;
@@ -3158,35 +3207,54 @@ const NavbarPortalManager = {
           flex-shrink: 0;
         }
         .nav-cust-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          height: 24px;
+          padding: 0 9px;
+          border-radius: 999px;
           font-size: 11px;
           font-weight: 600;
-          padding: 2px 8px;
-          border-radius: 999px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1);
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.09);
           color: var(--secondary-text-color);
+          --mdc-icon-size: 12px;
         }
         .nav-cust-icon-btn {
           appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          background: var(--ha-card-background, var(--card-background-color));
+          border: none;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
           color: var(--primary-text-color);
-          width: 30px;
-          height: 30px;
-          border-radius: 8px;
+          width: 32px;
+          height: 32px;
+          border-radius: 50%;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           cursor: pointer;
-          --mdc-icon-size: 17px;
+          --mdc-icon-size: 18px;
+          transition: background-color 120ms ease, transform 90ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .nav-cust-icon-btn:active:not(:disabled) {
+          transform: scale(0.92);
+        }
+        @media (any-hover: hover) {
+          .nav-cust-icon-btn:hover:not(:disabled) {
+            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.16);
+          }
         }
         .nav-cust-icon-btn:disabled {
-          opacity: 0.35;
+          opacity: 0.32;
           cursor: default;
         }
         .nav-cust-icon-btn.primary {
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.4);
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
           color: var(--primary-color, #03a9f4);
+        }
+        @media (any-hover: hover) {
+          .nav-cust-icon-btn.primary:hover:not(:disabled) {
+            background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.24);
+          }
         }
         .nav-cust-footer {
           display: flex;
@@ -3239,14 +3307,22 @@ const NavbarPortalManager = {
             </div>
             <div class="nav-cust-body">
               <div class="nav-cust-hint">${escapeHtml(translate("nav.customize_hint", language))}</div>
-              <div class="nav-cust-section-title">${escapeHtml(translate("nav.active_section", language))}</div>
+              <div class="nav-cust-section-row">
+                <span class="nav-cust-section-title">${escapeHtml(translate("nav.active_section", language))}</span>
+                <span class="nav-cust-counter">${effective.middleIds.length} / ${MAX_CUSTOM_MIDDLE_ROUTES}</span>
+              </div>
               <div class="nav-cust-list">
                 <div class="nav-cust-row is-locked">
                   <span class="nav-cust-row-left">
-                    <ha-icon icon="${escapeHtml(homeEntry.icon_selected || homeEntry.icon)}"></ha-icon>
+                    <span class="nav-cust-icon-badge" style="${getRouteAccentStyle("home")}">
+                      <ha-icon icon="${escapeHtml(homeEntry.icon_selected || homeEntry.icon)}"></ha-icon>
+                    </span>
                     <span>${escapeHtml(homeEntry.label)}</span>
                   </span>
-                  <span class="nav-cust-pill">${escapeHtml(translate("nav.pinned", language))}</span>
+                  <span class="nav-cust-pill">
+                    <ha-icon icon="mdi:lock-outline"></ha-icon>
+                    <span>${escapeHtml(translate("nav.pinned", language))}</span>
+                  </span>
                 </div>
                 ${effective.middleIds
                   .map((routeId, idx) => {
@@ -3255,7 +3331,9 @@ const NavbarPortalManager = {
                     return `
                       <div class="nav-cust-row">
                         <span class="nav-cust-row-left">
-                          <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                          <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(routeId)}">
+                            <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                          </span>
                           <span>${escapeHtml(entry.label)}</span>
                         </span>
                         <span class="nav-cust-row-actions">
@@ -3275,23 +3353,32 @@ const NavbarPortalManager = {
                   .join("")}
                 <div class="nav-cust-row is-locked">
                   <span class="nav-cust-row-left">
-                    <ha-icon icon="${escapeHtml(moreEntry.icon_selected || moreEntry.icon)}"></ha-icon>
+                    <span class="nav-cust-icon-badge" style="${getRouteAccentStyle("more")}">
+                      <ha-icon icon="${escapeHtml(moreEntry.icon_selected || moreEntry.icon)}"></ha-icon>
+                    </span>
                     <span>${escapeHtml(moreEntry.label)}</span>
                   </span>
-                  <span class="nav-cust-pill">${escapeHtml(translate("nav.pinned", language))}</span>
+                  <span class="nav-cust-pill">
+                    <ha-icon icon="mdi:lock-outline"></ha-icon>
+                    <span>${escapeHtml(translate("nav.pinned", language))}</span>
+                  </span>
                 </div>
               </div>
               ${
                 unselectedRoutes.length > 0
                   ? `
-                    <div class="nav-cust-section-title">${escapeHtml(translate("nav.available_section", language))}</div>
+                    <div class="nav-cust-section-row">
+                      <span class="nav-cust-section-title">${escapeHtml(translate("nav.available_section", language))}</span>
+                    </div>
                     <div class="nav-cust-list">
                       ${unselectedRoutes
                         .map(
                           (entry) => `
                             <div class="nav-cust-row">
                               <span class="nav-cust-row-left">
-                                <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                                <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(entry.id)}">
+                                  <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                                </span>
                                 <span>${escapeHtml(entry.label)}</span>
                               </span>
                               <button type="button" class="nav-cust-icon-btn primary" data-nav-add="${escapeHtml(entry.id)}" ${canAddMore ? "" : "disabled"} title="${escapeHtml(translate("nav.add", language))}">

@@ -129,6 +129,7 @@ const TRANSLATIONS = {
     "live.perimeter_clear": "All closed",
     "live.perimeter_open": "{count} open",
     "live.presence": "Indoor activity",
+    "live.outdoor_activity": "Outdoor activity",
     "live.presence_quiet": "Quiet",
     "live.presence_active": "{count} active",
     "live.indoor_air": "Indoor air",
@@ -223,6 +224,7 @@ const TRANSLATIONS = {
     "live.perimeter_clear": "Alt lukket",
     "live.perimeter_open": "{count} åbne",
     "live.presence": "Indendørs aktivitet",
+    "live.outdoor_activity": "Udendørs aktivitet",
     "live.presence_quiet": "Stille",
     "live.presence_active": "{count} aktive",
     "live.indoor_air": "Indeklima",
@@ -1998,6 +2000,31 @@ class MjQuickLauncherCard extends HTMLElement {
       };
     }
 
+    if (kind === "security_outdoor") {
+      const candidateIds = (rawItem.entities || []).filter((entityId) =>
+        isEntityVisible(hass, entityId, excludedSet)
+      );
+      if (candidateIds.length === 0) {
+        return null;
+      }
+      const activeIds = candidateIds.filter((entityId) => hass.states[entityId]?.state === "on");
+      const hasActive = activeIds.length > 0;
+      return {
+        name: rawItem.name || translate("live.outdoor_activity", language),
+        subtitle: hasActive
+          ? translate("live.presence_active", language, { count: activeIds.length })
+          : translate("live.presence_quiet", language),
+        icon: hasActive ? "mdi:motion-sensor" : "mdi:cctv",
+        color: hasActive ? "amber" : "neutral",
+        isActive: hasActive,
+        tapAction: rawItem.navigation_path
+          ? { type: "navigate", navigationPath: rawItem.navigation_path }
+          : activeIds.length === 1
+            ? { type: "more-info", entityId: activeIds[0] }
+            : undefined,
+      };
+    }
+
     if (kind === "indoor_air") {
       const sensorIds = (rawItem.entities || []).filter((entityId) =>
         isEntityVisible(hass, entityId, excludedSet)
@@ -2999,6 +3026,9 @@ class MjQuickLauncherCard extends HTMLElement {
       "vehicle_preheat",
       "indoor_air",
       "active_appliances",
+      "security_perimeter",
+      "security_presence",
+      "security_outdoor",
     ]);
 
     const isPostOpenSettled =

@@ -588,6 +588,7 @@ class MjPopupCard extends HTMLElement {
 
     // Add clean borderless native header action items matching HA's More Info dialog.
     const subButtons = Array.isArray(this._config.sub_buttons) ? this._config.sub_buttons : [];
+    this._subButtonEntries = [];
     if (subButtons.length > 0) {
       const actionsSlot = document.createElement("div");
       actionsSlot.setAttribute("slot", "headerActionItems");
@@ -604,6 +605,10 @@ class MjPopupCard extends HTMLElement {
         btnEl.innerHTML = `${showIcon ? `<ha-icon icon="${escapeHtml(subButton.icon)}"></ha-icon>` : ""}${
           showName ? `<span>${escapeHtml(subButton.name)}</span>` : ""
         }`;
+        if (subButton.visibility) {
+          btnEl.hidden = !isCardVisible(this._hass, subButton.visibility);
+          this._subButtonEntries.push({ element: btnEl, visibility: subButton.visibility });
+        }
         btnEl.addEventListener("click", () => {
           if (subButton.tap_action) {
             this._runSubButtonAction(subButton.tap_action, subButton.name || "", language);
@@ -827,6 +832,7 @@ class MjPopupCard extends HTMLElement {
       }
       this._activeDialogEl = null;
     }
+    this._subButtonEntries = [];
     if (this._fallbackPortal) {
       document.body.style.overflow = this._previousBodyOverflow;
       if (this._fallbackPortal.parentNode) {
@@ -870,12 +876,30 @@ class MjPopupCard extends HTMLElement {
       }
       const [domain, service] = String(tapAction.perform_action).split(".");
       if (domain && service) {
+        let resolvedTarget = tapAction.target ? { ...tapAction.target } : undefined;
+        if (
+          Array.isArray(tapAction.only_active_states) &&
+          tapAction.only_active_states.length > 0 &&
+          resolvedTarget?.entity_id
+        ) {
+          const allowedStates = new Set(tapAction.only_active_states);
+          const candidateIds = Array.isArray(resolvedTarget.entity_id)
+            ? resolvedTarget.entity_id
+            : [resolvedTarget.entity_id];
+          const activeIds = candidateIds.filter((entityId) =>
+            allowedStates.has(this._hass?.states?.[entityId]?.state)
+          );
+          if (activeIds.length === 0) {
+            return;
+          }
+          resolvedTarget.entity_id = activeIds;
+        }
         triggerHaptic("medium");
         this._hass.callService(
           domain,
           service,
           tapAction.data || {},
-          tapAction.target || undefined
+          resolvedTarget
         );
         if (label) {
           this.dispatchEvent(
@@ -1031,6 +1055,12 @@ class MjPopupCard extends HTMLElement {
 
     if (this._emptyStateEl) {
       this._emptyStateEl.hidden = visibleCount > 0;
+    }
+
+    if (Array.isArray(this._subButtonEntries)) {
+      for (const subEntry of this._subButtonEntries) {
+        subEntry.element.hidden = !isCardVisible(this._hass, subEntry.visibility);
+      }
     }
   }
 }

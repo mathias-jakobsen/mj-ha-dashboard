@@ -1,7 +1,12 @@
 /**
  * MJ Activity Card
- * Compact, native-look sensor activity overview card for Security popups (#security-activity).
- * Features an Active / All segmented filter bar and clean 2-column (3-col desktop) area-grouped tiles.
+ * Unified, native-typography security & activity card for #security-perimeter, #security-activity,
+ * and #security-outdoor popups.
+ * Features:
+ * - Active / All segmented filter bar with live badge counts.
+ * - Full Floor -> Area hierarchy matching Home Assistant's native heading typography (title/subtitle).
+ * - Compact 2-column (3-column desktop) tile grid with semantic colors, icons, and more-info click.
+ * - Full EN / DA i18n and `options.localization` display-name support.
  */
 
 import { getReducedMotionCss } from "./shared/card_styles.js";
@@ -11,56 +16,117 @@ import {
   openMoreInfo,
   resolveCardLanguage as resolveLanguage,
   resolveEntityDisplayName,
+  resolveFloorIcon,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
-import { localizeAreaName, localizeEntityName } from "../strategy/helpers/localization.js";
+import {
+  localizeAreaName,
+  localizeEntityName,
+  localizeFloorName,
+} from "../strategy/helpers/localization.js";
 
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Activity card",
-    "card.description": "Compact Active / All motion and presence overview grouped cleanly by area.",
+    "card.description": "Compact Active / All security and activity overview grouped by Floor and Area.",
     "filter.active": "Active",
     "filter.all": "All",
     "state.detected": "Detected",
     "state.clear": "Clear",
+    "state.open": "Open",
+    "state.closed": "Closed",
+    "state.unlocked": "Unlocked",
+    "state.locked": "Locked",
     "state.unavailable": "Unavailable",
     "empty.all_quiet": "No active motion or presence right now",
-    "empty.no_sensors": "No indoor sensors found",
-    "group.other": "Other areas",
-    "editor.entities": "Sensors",
+    "empty.all_secured": "All doors, locks & safety sensors are clear",
+    "empty.outdoor_quiet": "No outdoor activity detected right now",
+    "empty.no_sensors": "No sensors found",
+    "group.other_areas": "Other areas",
+    "editor.entities": "Entities",
+    "editor.mode": "Mode",
   },
   da: {
     "card.name": "MJ Aktivitetskort",
-    "card.description": "Kompakt Aktiv / Alle oversigt over bevægelse og tilstedeværelse grupperet pr. rum.",
+    "card.description": "Kompakt Aktiv / Alle oversigt over sikkerhed og aktivitet grupperet pr. etage og rum.",
     "filter.active": "Aktive",
     "filter.all": "Alle",
     "state.detected": "Registreret",
     "state.clear": "Klar",
+    "state.open": "Åben",
+    "state.closed": "Lukket",
+    "state.unlocked": "Ulåst",
+    "state.locked": "Låst",
     "state.unavailable": "Utilgængelig",
     "empty.all_quiet": "Ingen aktiv bevægelse eller tilstedeværelse lige nu",
-    "empty.no_sensors": "Ingen indendørs sensorer fundet",
-    "group.other": "Øvrige områder",
-    "editor.entities": "Sensorer",
+    "empty.all_secured": "Alle døre, låse og sikkerhedssensorer er sikrede",
+    "empty.outdoor_quiet": "Ingen udendørs aktivitet registreret lige nu",
+    "empty.no_sensors": "Ingen sensorer fundet",
+    "group.other_areas": "Øvrige områder",
+    "editor.entities": "Entiteter",
+    "editor.mode": "Tilstand",
   },
 };
+
+const PERIMETER_ACTIVE_STATES = new Set(["on", "open", "unlocked"]);
+const OPENING_CLASSES = new Set(["door", "window", "garage_door", "opening"]);
 
 function translate(key, language) {
   const dict = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dict[key] || TRANSLATIONS.en[key] || key;
 }
 
-function resolveSensorIcon(stateObj, isActive) {
+function isEntityActive(stateObj, mode) {
+  const raw = String(stateObj?.state || "").toLowerCase();
+  if (mode === "perimeter") {
+    return PERIMETER_ACTIVE_STATES.has(raw);
+  }
+  return raw === "on";
+}
+
+function resolveEntityIcon(entityId, stateObj, isActive) {
   if (stateObj?.attributes?.icon) {
     return stateObj.attributes.icon;
   }
+  const domain = entityId.split(".")[0];
   const deviceClass = String(stateObj?.attributes?.device_class || "").toLowerCase();
+  if (domain === "lock") {
+    return isActive ? "mdi:lock-open-variant" : "mdi:lock";
+  }
+  if (domain === "valve") {
+    return isActive ? "mdi:valve-open" : "mdi:valve-closed";
+  }
+  if (deviceClass === "door") return isActive ? "mdi:door-open" : "mdi:door-closed";
+  if (deviceClass === "window") return isActive ? "mdi:window-open-variant" : "mdi:window-closed-variant";
+  if (deviceClass === "garage_door") return isActive ? "mdi:garage-open" : "mdi:garage";
+  if (deviceClass === "vibration") return "mdi:vibrate";
+  if (deviceClass === "smoke") return "mdi:smoke-detector";
+  if (deviceClass === "moisture") return isActive ? "mdi:water-alert" : "mdi:water-check";
   if (deviceClass === "occupancy" || deviceClass === "presence") {
     return isActive ? "mdi:home-account" : "mdi:home-outline";
   }
-  if (deviceClass === "sound") {
-    return isActive ? "mdi:volume-high" : "mdi:volume-off";
-  }
+  if (deviceClass === "sound") return isActive ? "mdi:volume-high" : "mdi:volume-off";
+  const lowerId = entityId.toLowerCase();
+  if (lowerId.endsWith("_person")) return "mdi:walk";
+  if (lowerId.endsWith("_vehicle")) return "mdi:car";
+  if (lowerId.endsWith("_animal")) return "mdi:paw";
   return isActive ? "mdi:motion-sensor" : "mdi:motion-sensor-off";
+}
+
+function resolveEntityStateLabel(entityId, stateObj, isActive, language) {
+  const raw = String(stateObj?.state || "").toLowerCase();
+  if (raw === "unavailable" || raw === "unknown" || raw === "") {
+    return translate("state.unavailable", language);
+  }
+  const domain = entityId.split(".")[0];
+  const deviceClass = String(stateObj?.attributes?.device_class || "").toLowerCase();
+  if (domain === "lock") {
+    return isActive ? translate("state.unlocked", language) : translate("state.locked", language);
+  }
+  if (domain === "valve" || OPENING_CLASSES.has(deviceClass)) {
+    return isActive ? translate("state.open", language) : translate("state.closed", language);
+  }
+  return isActive ? translate("state.detected", language) : translate("state.clear", language);
 }
 
 function resolveEntityAreaId(hass, entityId) {
@@ -80,11 +146,77 @@ function resolveEntityAreaId(hass, entityId) {
   return null;
 }
 
+function buildFloorAreaTree(hass, entityIds, config, language) {
+  const areaBuckets = new Map();
+  const unassignedEntities = [];
+
+  for (const entityId of entityIds) {
+    const areaId = resolveEntityAreaId(hass, entityId);
+    const areaEntry = areaId ? hass.areas?.[areaId] : null;
+    if (areaEntry) {
+      if (!areaBuckets.has(areaId)) {
+        areaBuckets.set(areaId, {
+          area: areaEntry,
+          name: localizeAreaName(areaEntry, config, language),
+          icon: areaEntry.icon || "mdi:home-outline",
+          floorId: areaEntry.floor_id || null,
+          entities: [],
+        });
+      }
+      areaBuckets.get(areaId).entities.push(entityId);
+    } else {
+      unassignedEntities.push(entityId);
+    }
+  }
+
+  // Sort floors by explicit floor_order -> registry level -> name.
+  const floorOrder = Array.isArray(config?.floor_order) ? config.floor_order : [];
+  const floorRank = new Map(floorOrder.map((id, idx) => [id, idx]));
+  const allFloors = Object.values(hass?.floors || {}).sort((a, b) => {
+    const rankA = floorRank.has(a.floor_id) ? floorRank.get(a.floor_id) : Number.MAX_SAFE_INTEGER;
+    const rankB = floorRank.has(b.floor_id) ? floorRank.get(b.floor_id) : Number.MAX_SAFE_INTEGER;
+    if (rankA !== rankB) return rankA - rankB;
+    const lvlA = a.level ?? Number.MAX_SAFE_INTEGER;
+    const lvlB = b.level ?? Number.MAX_SAFE_INTEGER;
+    if (lvlA !== lvlB) return lvlA - lvlB;
+    return String(a.name || "").localeCompare(String(b.name || ""));
+  });
+
+  const floorSections = [];
+  const assignedAreaIds = new Set();
+  for (const floorEntry of allFloors) {
+    const floorAreas = [];
+    for (const [areaId, bucket] of areaBuckets.entries()) {
+      if (bucket.floorId === floorEntry.floor_id) {
+        floorAreas.push(bucket);
+        assignedAreaIds.add(areaId);
+      }
+    }
+    if (floorAreas.length > 0) {
+      floorSections.push({
+        floor: floorEntry,
+        name: localizeFloorName(floorEntry, config, language),
+        icon: resolveFloorIcon(floorEntry),
+        areas: floorAreas,
+      });
+    }
+  }
+
+  const unassignedAreas = [];
+  for (const [areaId, bucket] of areaBuckets.entries()) {
+    if (!assignedAreaIds.has(areaId)) {
+      unassignedAreas.push(bucket);
+    }
+  }
+
+  return { floorSections, unassignedAreas, unassignedEntities };
+}
+
 class MjActivityCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._config = { entities: [] };
+    this._config = { entities: [], mode: "activity" };
     this._hass = null;
     this._filterMode = null; // null = auto (active if any active, else all)
     this._lastSig = "";
@@ -95,10 +227,22 @@ class MjActivityCard extends HTMLElement {
     return {
       schema: [
         {
+          name: "mode",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "activity", label: "Indoor activity" },
+                { value: "outdoor", label: "Outdoor activity" },
+                { value: "perimeter", label: "Doors, locks & safety" },
+              ],
+            },
+          },
+        },
+        {
           name: "entities",
           selector: {
             entity: {
-              domain: "binary_sensor",
               multiple: true,
             },
           },
@@ -116,6 +260,7 @@ class MjActivityCard extends HTMLElement {
 
   static getStubConfig(_hass, entities = []) {
     return {
+      mode: "activity",
       entities: entities.filter((id) => id.startsWith("binary_sensor.")).slice(0, 6),
     };
   }
@@ -123,6 +268,8 @@ class MjActivityCard extends HTMLElement {
   setConfig(config) {
     this._config = {
       entities: Array.isArray(config?.entities) ? config.entities.filter(Boolean) : [],
+      mode: config?.mode || "activity",
+      floor_order: Array.isArray(config?.floor_order) ? config.floor_order : [],
       localization: config?.localization,
       language: config?.language,
     };
@@ -182,10 +329,13 @@ class MjActivityCard extends HTMLElement {
     }
     const hass = this._hass;
     const language = resolveLanguage(this._config, hass);
+    const mode = this._config.mode || "activity";
+    const isPerimeter = mode === "perimeter";
     const entityIds = (this._config.entities || []).filter((id) => Boolean(hass.states?.[id]));
 
     const sig = [
       language,
+      mode,
       this._filterMode || "auto",
       entityIds.map((id) => `${id}:${hass.states[id]?.state || ""}`).join("|"),
     ].join("#");
@@ -194,61 +344,23 @@ class MjActivityCard extends HTMLElement {
     }
     this._lastSig = sig;
 
-    const activeCount = entityIds.filter((id) => hass.states[id]?.state === "on").length;
+    const activeIds = entityIds.filter((id) => isEntityActive(hass.states[id], mode));
+    const activeCount = activeIds.length;
     const effectiveFilter = this._filterMode || (activeCount > 0 ? "active" : "all");
-    const visibleIds =
-      effectiveFilter === "active"
-        ? entityIds.filter((id) => hass.states[id]?.state === "on")
-        : entityIds;
+    const visibleIds = effectiveFilter === "active" ? activeIds : entityIds;
 
-    // Group visible sensors cleanly by area (preserving HA registry order).
-    const areaGroupsMap = new Map();
-    const unassigned = [];
-    for (const entityId of visibleIds) {
-      const areaId = resolveEntityAreaId(hass, entityId);
-      const areaEntry = areaId ? hass.areas?.[areaId] : null;
-      if (areaEntry) {
-        if (!areaGroupsMap.has(areaId)) {
-          areaGroupsMap.set(areaId, {
-            area: areaEntry,
-            name: localizeAreaName(areaEntry, this._config, language),
-            icon: areaEntry.icon || "mdi:home-outline",
-            entities: [],
-          });
-        }
-        areaGroupsMap.get(areaId).entities.push(entityId);
-      } else {
-        unassigned.push(entityId);
-      }
-    }
-
-    const groups = Array.from(areaGroupsMap.values());
-    if (unassigned.length > 0) {
-      groups.push({
-        area: null,
-        name: translate("group.other", language),
-        icon: "mdi:home-group",
-        entities: unassigned,
-      });
-    }
-
-    const renderSensorTile = (entityId, areaName) => {
+    const renderSensorTile = (entityId, rawAreaName) => {
       const stateObj = hass.states[entityId];
-      const isActive = stateObj?.state === "on";
-      const isUnavailable = stateObj?.state === "unavailable" || stateObj?.state === "unknown";
-      const rawDisplay = resolveEntityDisplayName(hass, entityId, areaName);
+      const active = isEntityActive(stateObj, mode);
+      const rawDisplay = resolveEntityDisplayName(hass, entityId, rawAreaName);
       const displayName = localizeEntityName(entityId, rawDisplay, this._config, language);
-      const icon = resolveSensorIcon(stateObj, isActive);
-      const stateLabel = isUnavailable
-        ? translate("state.unavailable", language)
-        : isActive
-          ? translate("state.detected", language)
-          : translate("state.clear", language);
+      const icon = resolveEntityIcon(entityId, stateObj, active);
+      const stateLabel = resolveEntityStateLabel(entityId, stateObj, active, language);
 
       return `
         <button
           type="button"
-          class="sensor-tile ${isActive ? "is-active" : ""}"
+          class="sensor-tile ${active ? "is-active" : ""}"
           data-entity-id="${escapeHtml(entityId)}"
         >
           <span class="sensor-icon">
@@ -262,54 +374,123 @@ class MjActivityCard extends HTMLElement {
       `;
     };
 
+    const renderAreaBlock = (areaBucket) => `
+      <div class="area-group">
+        <button
+          type="button"
+          class="area-heading is-clickable"
+          data-nav-area="room_${escapeHtml(areaBucket.area.area_id)}"
+        >
+          <ha-icon icon="${escapeHtml(areaBucket.icon)}"></ha-icon>
+          <span>${escapeHtml(areaBucket.name)}</span>
+          <ha-icon class="area-chevron" icon="mdi:chevron-right"></ha-icon>
+        </button>
+        <div class="sensor-grid">
+          ${areaBucket.entities.map((id) => renderSensorTile(id, areaBucket.area.name || "")).join("")}
+        </div>
+      </div>
+    `;
+
     let bodyHtml = "";
     if (entityIds.length === 0) {
       bodyHtml = `
         <div class="empty-pill">
-          <ha-icon icon="mdi:motion-sensor-off"></ha-icon>
+          <ha-icon icon="${isPerimeter ? "mdi:shield-check-outline" : "mdi:motion-sensor-off"}"></ha-icon>
           <span>${escapeHtml(translate("empty.no_sensors", language))}</span>
         </div>
       `;
     } else if (visibleIds.length === 0) {
+      const emptyKey = isPerimeter
+        ? "empty.all_secured"
+        : mode === "outdoor"
+          ? "empty.outdoor_quiet"
+          : "empty.all_quiet";
       bodyHtml = `
         <div class="empty-pill">
-          <ha-icon icon="mdi:check-circle-outline"></ha-icon>
-          <span>${escapeHtml(translate("empty.all_quiet", language))}</span>
+          <ha-icon icon="${isPerimeter ? "mdi:shield-check" : "mdi:check-circle-outline"}"></ha-icon>
+          <span>${escapeHtml(translate(emptyKey, language))}</span>
         </div>
       `;
     } else {
-      bodyHtml = groups
-        .map(
-          (group) => `
-            <div class="area-group">
-              <button
-                type="button"
-                class="area-heading ${group.area ? "is-clickable" : ""}"
-                ${group.area ? `data-nav-area="room_${escapeHtml(group.area.area_id)}"` : ""}
-              >
-                <ha-icon icon="${escapeHtml(group.icon)}"></ha-icon>
-                <span>${escapeHtml(group.name)}</span>
-                ${group.area ? `<ha-icon class="area-chevron" icon="mdi:chevron-right"></ha-icon>` : ""}
-              </button>
-              <div class="sensor-grid">
-                ${group.entities.map((id) => renderSensorTile(id, group.area?.name || "")).join("")}
-              </div>
+      const { floorSections, unassignedAreas, unassignedEntities } = buildFloorAreaTree(
+        hass,
+        visibleIds,
+        this._config,
+        language
+      );
+      const showFloorHeadings = floorSections.length > 0;
+      const parts = [];
+
+      for (const floorSection of floorSections) {
+        parts.push(`
+          <div class="floor-group">
+            <div class="floor-heading">
+              <ha-icon icon="${escapeHtml(floorSection.icon)}"></ha-icon>
+              <span>${escapeHtml(floorSection.name)}</span>
             </div>
-          `
-        )
-        .join("");
+            <div class="floor-areas">
+              ${floorSection.areas.map(renderAreaBlock).join("")}
+            </div>
+          </div>
+        `);
+      }
+
+      if (unassignedAreas.length > 0) {
+        parts.push(`
+          <div class="floor-group">
+            ${
+              showFloorHeadings
+                ? `
+                  <div class="floor-heading">
+                    <ha-icon icon="mdi:home-group"></ha-icon>
+                    <span>${escapeHtml(translate("group.other_areas", language))}</span>
+                  </div>
+                `
+                : ""
+            }
+            <div class="floor-areas">
+              ${unassignedAreas.map(renderAreaBlock).join("")}
+            </div>
+          </div>
+        `);
+      }
+
+      if (unassignedEntities.length > 0) {
+        parts.push(`
+          <div class="floor-group">
+            <div class="floor-heading">
+              <ha-icon icon="mdi:home-outline"></ha-icon>
+              <span>${escapeHtml(translate("group.other_areas", language))}</span>
+            </div>
+            <div class="sensor-grid">
+              ${unassignedEntities.map((id) => renderSensorTile(id, "")).join("")}
+            </div>
+          </div>
+        `);
+      }
+
+      bodyHtml = parts.join("");
     }
+
+    const accentColor = isPerimeter
+      ? "var(--error-color, #f44336)"
+      : "var(--warning-color, #ff9800)";
+    const accentRgb = isPerimeter
+      ? "var(--rgb-error-color, 244, 67, 54)"
+      : "var(--rgb-warning-color, 255, 152, 0)";
 
     this.shadowRoot.innerHTML = `
       <style>
         :host {
           display: block;
           container-type: inline-size;
+          --act-accent: ${accentColor};
+          --act-accent-rgb: ${accentRgb};
         }
         .activity-shell {
           display: flex;
           flex-direction: column;
-          gap: 12px;
+          gap: 14px;
         }
         .filter-bar {
           display: grid;
@@ -359,27 +540,53 @@ class MjActivityCard extends HTMLElement {
           font-variant-numeric: tabular-nums;
         }
         .filter-count.has-active {
-          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.2);
-          color: var(--warning-color, #ff9800);
+          background: rgba(var(--act-accent-rgb), 0.2);
+          color: var(--act-accent);
+        }
+        .floor-group {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+        .floor-areas {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+        /* Native Home Assistant hui-heading-card title typography */
+        .floor-heading {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          color: var(--primary-text-color);
+          font-size: 16px;
+          font-weight: 500;
+          line-height: 24px;
+          letter-spacing: 0.1px;
+          padding: 2px 2px 0;
+          --mdc-icon-size: 18px;
         }
         .area-group {
           display: flex;
           flex-direction: column;
           gap: 6px;
         }
+        /* Native Home Assistant hui-heading-card subtitle typography */
         .area-heading {
           appearance: none;
           border: none;
           background: transparent;
-          padding: 2px 2px;
+          padding: 0 2px;
           display: inline-flex;
           align-items: center;
           gap: 6px;
           width: fit-content;
           color: var(--secondary-text-color);
           font-family: inherit;
-          font-size: 12.5px;
-          font-weight: 600;
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 20px;
+          letter-spacing: 0.1px;
           --mdc-icon-size: 16px;
           cursor: default;
         }
@@ -392,8 +599,8 @@ class MjActivityCard extends HTMLElement {
           }
         }
         .area-chevron {
-          --mdc-icon-size: 15px;
-          opacity: 0.7;
+          --mdc-icon-size: 16px;
+          opacity: 0.72;
         }
         .sensor-grid {
           display: grid;
@@ -409,12 +616,13 @@ class MjActivityCard extends HTMLElement {
           appearance: none;
           display: flex;
           align-items: center;
-          gap: 9px;
-          min-height: 52px;
+          gap: 10px;
+          min-height: 56px;
           padding: 8px 10px;
           box-sizing: border-box;
-          border-radius: 12px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
           text-align: left;
@@ -425,15 +633,15 @@ class MjActivityCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
         }
         .sensor-tile.is-active {
-          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.14);
-          border-color: rgba(var(--rgb-warning-color, 255, 152, 0), 0.45);
+          background: rgba(var(--act-accent-rgb), 0.14);
+          border-color: rgba(var(--act-accent-rgb), 0.45);
         }
         .sensor-tile:active {
           transform: scale(0.97);
         }
         .sensor-icon {
-          width: 32px;
-          height: 32px;
+          width: 36px;
+          height: 36px;
           border-radius: 50%;
           display: inline-flex;
           align-items: center;
@@ -441,34 +649,36 @@ class MjActivityCard extends HTMLElement {
           flex-shrink: 0;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
           color: var(--secondary-text-color);
-          --mdc-icon-size: 18px;
+          --mdc-icon-size: 20px;
         }
         .sensor-tile.is-active .sensor-icon {
-          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.22);
-          color: var(--warning-color, #ff9800);
+          background: rgba(var(--act-accent-rgb), 0.22);
+          color: var(--act-accent);
         }
         .sensor-text {
           display: flex;
           flex-direction: column;
           min-width: 0;
-          gap: 1px;
+          gap: 2px;
         }
+        /* Native Home Assistant hui-tile-card title / state typography */
         .sensor-name {
-          font-size: 13px;
+          font-size: 14px;
           font-weight: 500;
-          line-height: 1.2;
+          line-height: 1.25;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
         }
         .sensor-state {
-          font-size: 11.5px;
+          font-size: 12px;
+          font-weight: 400;
           color: var(--secondary-text-color);
-          line-height: 1.2;
+          line-height: 1.25;
         }
         .sensor-tile.is-active .sensor-state {
-          color: var(--warning-color, #ff9800);
-          font-weight: 600;
+          color: var(--act-accent);
+          font-weight: 500;
         }
         .empty-pill {
           display: flex;
@@ -479,7 +689,7 @@ class MjActivityCard extends HTMLElement {
           border-radius: 14px;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
           color: var(--secondary-text-color);
-          font-size: 13px;
+          font-size: 13.5px;
           --mdc-icon-size: 20px;
         }
         ${getReducedMotionCss()}
@@ -539,7 +749,7 @@ if (!window.customCards.some((card) => card.type === "mj-activity-card")) {
   window.customCards.push({
     type: "mj-activity-card",
     name: "MJ Activity card",
-    description: "Compact Active / All indoor motion and presence overview grouped by area.",
+    description: "Compact Active / All security and activity overview grouped by Floor and Area.",
     preview: true,
   });
 }

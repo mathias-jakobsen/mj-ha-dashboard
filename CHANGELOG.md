@@ -4,6 +4,19 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta13] - 2026-12-20
+
+### Added
+- **Outdoor activity overview and popup on Security:** Added a dedicated `Outdoor activity` (`Udendørs aktivitet`) live status tile on Security aggregating camera AI detections and outdoor motion sensors, opening `#security-outdoor` powered by `mj-activity-card`.
+
+### Improved
+- **Unified Floor -> Area Security popups with native HA typography:** Upgraded `mj-activity-card` to group sensors across the full Floor -> Area hierarchy using Home Assistant's exact native heading typography (`16px` title / `14px` subtitle) and native `56px` tile sizing across `#security-perimeter`, `#security-activity`, and `#security-outdoor`.
+- **Polished Customize navigation dialog:** Standardized all rows (`Pinned`, active, and available) to an equal `52px` height with colored circular semantic icon badges matching the More hub, a live `N / 4` counter badge, lock indicator on pinned items, and clean round action buttons.
+- **Unified Vehicle charge-limit popover styling:** Aligned the charge-limit popover (`14px` radius, matching shadow, and full-width left-aligned `Custom / More info` row separated by a hairline divider) with `openTopLayerDropdownMenu`.
+
+### Fixed
+- **Active media popup Pause button visibility and Cast error:** Added live `visibility` evaluation and `only_active_states` target filtering to `mj-popup-card` header action buttons so the `Pause` button hides automatically when no player is playing/buffering (and `All off` hides when all lights are off), and `media_player.media_pause` is sent strictly to actively playing players so idle Cast devices never throw errors.
+
 ## [v1.2.0-beta12] - 2026-12-20
 
 ### Added

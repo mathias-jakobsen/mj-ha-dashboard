@@ -19,6 +19,7 @@ import {
   buildActiveLightsPopup,
   buildOverlayFooterSection,
   buildSecurityActivityPopup,
+  buildSecurityOutdoorPopup,
   buildSecurityPerimeterPopup,
   isPopupsEnabled,
 } from "../builders/popups.js";
@@ -753,12 +754,22 @@ export function generateSecurityView(options, hass) {
     return Boolean(floorId && outdoorFloorIdSet.has(floorId));
   };
 
-  // Indoor activity strictly excludes camera AI sensors (shown on camera cards) and outdoor areas/floors.
+  // Indoor activity strictly excludes camera AI sensors and outdoor areas/floors.
   const indoorPresenceIds = safetyMotionEntities.filter(
     (sensorId) =>
       !cameraAssignedSensorSet.has(sensorId) &&
       !perimeterSafetyIds.includes(sensorId) &&
       !isOutdoorSensor(sensorId)
+  );
+
+  // Outdoor activity gathers camera AI detections and any standalone outdoor motion/presence sensors.
+  const outdoorActivitySensorIds = Array.from(
+    new Set([
+      ...Array.from(cameraAssignedSensorSet),
+      ...safetyMotionEntities.filter(
+        (sensorId) => !perimeterSafetyIds.includes(sensorId) && isOutdoorSensor(sensorId)
+      ),
+    ])
   );
 
   const sections = [];
@@ -779,6 +790,13 @@ export function generateSecurityView(options, hass) {
       kind: "security_presence",
       entities: allActivitySensorIds,
       ...(usePopups ? { navigation_path: "#security-activity" } : {}),
+    });
+  }
+  if (outdoorActivitySensorIds.length > 0) {
+    overviewItems.push({
+      kind: "security_outdoor",
+      entities: outdoorActivitySensorIds,
+      ...(usePopups ? { navigation_path: "#security-outdoor" } : {}),
     });
   }
 
@@ -882,6 +900,7 @@ export function generateSecurityView(options, hass) {
   const securityPopups = [
     buildSecurityPerimeterPopup(hass, options, language, perimeterSafetyIds),
     buildSecurityActivityPopup(hass, options, language, allActivitySensorIds),
+    buildSecurityOutdoorPopup(hass, options, language, outdoorActivitySensorIds),
   ].filter(Boolean);
   const securityOverlayFooter = buildOverlayFooterSection(
     [

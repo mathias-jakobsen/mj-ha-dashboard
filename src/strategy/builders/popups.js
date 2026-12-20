@@ -246,6 +246,7 @@ export function buildActiveLightsPopup(
       show_name: true,
       show_icon: true,
       show_background: true,
+      visibility: anyEntityActiveVisibility(houseLightEntities, ["on"]),
       tap_action: {
         action: "perform-action",
         perform_action: "light.turn_off",
@@ -336,9 +337,11 @@ export function buildActiveMediaPopup(hass, options, language, houseMediaEntitie
           show_name: true,
           show_icon: true,
           show_background: true,
+          visibility: anyEntityActiveVisibility(houseMediaEntities, ["playing", "buffering"]),
           tap_action: {
             action: "perform-action",
             perform_action: "media_player.media_pause",
+            only_active_states: ["playing", "buffering"],
             target: { entity_id: houseMediaEntities },
           },
         },
@@ -705,114 +708,8 @@ export function buildRoomDevicesPopup(hass, areaEntry, areaDevices, options, lan
 }
 
 /**
- * Builds area-grouped sensor cards for security popups (matching #active-lights Floor -> Area order).
- * When activeStates is null/empty, renders all sensors unconditionally (for full-inspection lists).
- */
-function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activeStates, tileColor) {
-  const { floorSections, unassignedAreaGroups, unassignedEntities } =
-    groupEntitiesByFloorAndArea(hass, entityIds, options);
-  const cards = [];
-  const filterByActive = Array.isArray(activeStates) && activeStates.length > 0;
-
-  const buildSecurityTile = (entityId, useEntityNameOnly) => {
-    const isActionableControl = entityId.startsWith("lock.") || entityId.startsWith("valve.");
-    return buildEntityTileCard(hass, entityId, {
-      useEntityNameOnly,
-      compact: !isActionableControl,
-      inlineControl: isActionableControl,
-      color: filterByActive ? tileColor : undefined,
-      visibility: filterByActive
-        ? [
-            activeStates.length === 1
-              ? stateCondition(entityId, activeStates[0])
-              : { condition: "state", entity: entityId, state: activeStates },
-          ]
-        : undefined,
-    });
-  };
-
-  const pushAreaSecurityGroup = (areaGroup) => {
-    const areaActiveVisibility = filterByActive
-      ? anyEntityActiveVisibility(areaGroup.entities, activeStates)
-      : undefined;
-    cards.push(
-      buildAreaNavigationHeading(areaGroup.area, {
-        headingStyle: "subtitle",
-        visibility: areaActiveVisibility,
-      })
-    );
-    cards.push({
-      type: "grid",
-      columns: 1,
-      columns_md: 2,
-      columns_lg: 2,
-      square: false,
-      visibility: areaActiveVisibility,
-      cards: areaGroup.entities.map((entityId) => buildSecurityTile(entityId, true)),
-    });
-  };
-
-  const hasFloors = floorSections.length > 0;
-  for (const floorSection of floorSections) {
-    const floorEntities = floorSection.areaGroups.flatMap((group) => group.entities);
-    const floorActiveVisibility = filterByActive
-      ? anyEntityActiveVisibility(floorEntities, activeStates)
-      : undefined;
-    cards.push(
-      buildSectionHeading(floorSection.floor.name, resolveFloorIcon(floorSection.floor), {
-        headingStyle: "title",
-        visibility: floorActiveVisibility,
-      })
-    );
-    for (const areaGroup of floorSection.areaGroups) {
-      pushAreaSecurityGroup(areaGroup);
-    }
-  }
-
-  if (unassignedAreaGroups.length > 0) {
-    if (hasFloors) {
-      const unassignedAreaEntities = unassignedAreaGroups.flatMap((group) => group.entities);
-      cards.push(
-        buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group", {
-          headingStyle: "title",
-          visibility: filterByActive
-            ? anyEntityActiveVisibility(unassignedAreaEntities, activeStates)
-            : undefined,
-        })
-      );
-    }
-    for (const areaGroup of unassignedAreaGroups) {
-      pushAreaSecurityGroup(areaGroup);
-    }
-  }
-
-  if (unassignedEntities.length > 0) {
-    const unassignedActiveVisibility = filterByActive
-      ? anyEntityActiveVisibility(unassignedEntities, activeStates)
-      : undefined;
-    cards.push(
-      buildSectionHeading(t("rooms.other_areas", language), "mdi:home-outline", {
-        headingStyle: hasFloors ? "title" : "subtitle",
-        visibility: unassignedActiveVisibility,
-      })
-    );
-    cards.push({
-      type: "grid",
-      columns: 1,
-      columns_md: 2,
-      columns_lg: 2,
-      square: false,
-      visibility: unassignedActiveVisibility,
-      cards: unassignedEntities.map((entityId) => buildSecurityTile(entityId, false)),
-    });
-  }
-
-  return cards;
-}
-
-/**
- * Builds the #security-perimeter native popup listing all currently open doors/windows,
- * unlocked locks, or active safety alerts grouped by area — with a clean secured empty state.
+ * Builds the #security-perimeter native popup powered by custom:mj-activity-card (mode: "perimeter")
+ * with Active / All filtering and native Floor -> Area grouping.
  */
 export function buildSecurityPerimeterPopup(hass, options, language, perimeterSafetyIds) {
   if (
@@ -823,42 +720,30 @@ export function buildSecurityPerimeterPopup(hass, options, language, perimeterSa
     return null;
   }
 
-  const activeStates = ["on", "open", "unlocked"];
-  const activeCards = buildAreaGroupedSecurityCards(
-    hass,
-    options,
-    language,
-    perimeterSafetyIds,
-    activeStates,
-    "red"
-  );
-
-  const allClearCard = {
-    ...buildEmptyStateCard(t("security.all_secured", language), "mdi:shield-check"),
-    visibility: [
-      {
-        condition: "and",
-        conditions: perimeterSafetyIds.map((entityId) => ({
-          condition: "state",
-          entity: entityId,
-          state_not: activeStates,
-        })),
-      },
-    ],
-  };
+  const cardLocalization = pickCardLocalizationConfig(options);
 
   return buildNativeStylePopup(
     "#security-perimeter",
     t("security.doors_and_safety", language),
     "mdi:shield-home-outline",
-    [allClearCard, ...activeCards],
-    { widthDesktop: "680px" }
+    [
+      {
+        type: "custom:mj-activity-card",
+        mode: "perimeter",
+        entities: perimeterSafetyIds,
+        floor_order: options?.rooms?.floor_order || [],
+        language,
+        ...(cardLocalization ? { localization: cardLocalization } : {}),
+        grid_options: { columns: "full" },
+      },
+    ],
+    { widthDesktop: "720px" }
   );
 }
 
 /**
- * Builds the #security-activity native popup powered by custom:mj-activity-card
- * with an Active / All segmented filter bar and compact area-grouped 2/3-column grid.
+ * Builds the #security-activity native popup powered by custom:mj-activity-card (mode: "activity")
+ * with an Active / All segmented filter bar and native Floor -> Area grouping.
  */
 export function buildSecurityActivityPopup(hass, options, language, activitySensorIds) {
   if (
@@ -878,7 +763,43 @@ export function buildSecurityActivityPopup(hass, options, language, activitySens
     [
       {
         type: "custom:mj-activity-card",
+        mode: "activity",
         entities: activitySensorIds,
+        floor_order: options?.rooms?.floor_order || [],
+        language,
+        ...(cardLocalization ? { localization: cardLocalization } : {}),
+        grid_options: { columns: "full" },
+      },
+    ],
+    { widthDesktop: "720px" }
+  );
+}
+
+/**
+ * Builds the #security-outdoor native popup powered by custom:mj-activity-card (mode: "outdoor")
+ * displaying camera AI detections and outdoor motion/presence sensors grouped by Floor -> Area.
+ */
+export function buildSecurityOutdoorPopup(hass, options, language, outdoorSensorIds) {
+  if (
+    !isPopupsEnabled(options) ||
+    !Array.isArray(outdoorSensorIds) ||
+    outdoorSensorIds.length === 0
+  ) {
+    return null;
+  }
+
+  const cardLocalization = pickCardLocalizationConfig(options);
+
+  return buildNativeStylePopup(
+    "#security-outdoor",
+    t("security.outdoor_activity", language),
+    "mdi:cctv",
+    [
+      {
+        type: "custom:mj-activity-card",
+        mode: "outdoor",
+        entities: outdoorSensorIds,
+        floor_order: options?.rooms?.floor_order || [],
         language,
         ...(cardLocalization ? { localization: cardLocalization } : {}),
         grid_options: { columns: "full" },
