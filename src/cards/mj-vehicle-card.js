@@ -284,6 +284,7 @@ class MjVehicleCard extends HTMLElement {
     this._hassThrottleTimerId = null;
     this._holdTimerId = null;
     this._closeLimitMenu = null;
+    this._openLimitEntityId = null;
     this._shellMounted = false;
     this._lastRenderSignature = "";
     this._latestSnapshot = null;
@@ -307,6 +308,7 @@ class MjVehicleCard extends HTMLElement {
     if (this._closeLimitMenu) {
       this._closeLimitMenu();
       this._closeLimitMenu = null;
+      this._openLimitEntityId = null;
     }
   }
 
@@ -395,9 +397,16 @@ class MjVehicleCard extends HTMLElement {
     if (!triggerElement || !entityId || !this._hass?.states?.[entityId]) {
       return;
     }
+    const wasOpenForSameEntity = Boolean(
+      this._closeLimitMenu && this._openLimitEntityId === entityId
+    );
     if (this._closeLimitMenu) {
       this._closeLimitMenu();
       this._closeLimitMenu = null;
+      this._openLimitEntityId = null;
+    }
+    if (wasOpenForSameEntity) {
+      return;
     }
 
     const language = resolveLanguage(this._config, this._hass);
@@ -420,6 +429,7 @@ class MjVehicleCard extends HTMLElement {
         return;
       }
       triggerHaptic("selection");
+      this._openLimitEntityId = entityId;
       this._closeLimitMenu = openTopLayerDropdownMenu({
         hostElement: this,
         triggerElement,
@@ -448,6 +458,7 @@ class MjVehicleCard extends HTMLElement {
         },
         onClose: () => {
           this._closeLimitMenu = null;
+          this._openLimitEntityId = null;
         },
       });
       return;
@@ -742,9 +753,20 @@ class MjVehicleCard extends HTMLElement {
     triggerHaptic("selection");
 
     let isClosed = false;
+    const isSameLimitTriggerInPath = (path) => {
+      if (path.includes(triggerElement)) {
+        return true;
+      }
+      return path.some(
+        (node) =>
+          node &&
+          typeof node.getAttribute === "function" &&
+          node.getAttribute("data-limit-entity") === entityId
+      );
+    };
     const handleOutsidePointerDown = (evt) => {
       const path = typeof evt.composedPath === "function" ? evt.composedPath() : [];
-      if (path.includes(popoverEl) || path.includes(triggerElement)) {
+      if (path.includes(popoverEl) || isSameLimitTriggerInPath(path)) {
         return;
       }
       // Dismiss cleanly without blocking or swallowing the tap so clicking another pill,
@@ -760,8 +782,15 @@ class MjVehicleCard extends HTMLElement {
       if (isClosed) return;
       isClosed = true;
       triggerElement.classList.remove("is-open");
+      this.shadowRoot?.querySelectorAll(".limit-pill.is-open").forEach((pillNode) => {
+        if (pillNode.getAttribute("data-limit-entity") === entityId) {
+          pillNode.classList.remove("is-open");
+        }
+      });
       window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
       window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("location-changed", cleanupPopover);
+      window.removeEventListener("hashchange", cleanupPopover);
       try {
         popoverEl.hidePopover?.();
       } catch {
@@ -769,10 +798,13 @@ class MjVehicleCard extends HTMLElement {
       }
       popoverEl.remove();
       this._closeLimitMenu = null;
+      this._openLimitEntityId = null;
     };
 
     window.addEventListener("pointerdown", handleOutsidePointerDown, true);
     window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("location-changed", cleanupPopover);
+    window.addEventListener("hashchange", cleanupPopover);
 
     const valLabel = popShadow.getElementById("pop-val-label");
     const sliderEl = popShadow.getElementById("pop-limit-slider");
@@ -820,6 +852,7 @@ class MjVehicleCard extends HTMLElement {
       openMoreInfo(this, entityId);
     });
 
+    this._openLimitEntityId = entityId;
     this._closeLimitMenu = cleanupPopover;
   }
 
@@ -1882,8 +1915,9 @@ class MjVehicleCard extends HTMLElement {
           (pill, idx) => `
             <button
               type="button"
-              class="limit-pill"
+              class="limit-pill ${this._openLimitEntityId === pill.entityId ? "is-open" : ""}"
               data-limit-index="${idx}"
+              data-limit-entity="${escapeHtml(pill.entityId)}"
               title="${escapeHtml(pill.title || pill.label)}"
               aria-label="${escapeHtml(pill.title || pill.label)}"
               aria-haspopup="dialog"

@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta11] - 2026-12-20
+
+### Fixed
+- **Vehicle card charge-limit pill toggle:** Fixed tapping an already-open charge-limit pill closing and immediately reopening its popover; tapping the active pill now cleanly toggles it closed (even after live state re-renders), while tapping another limit pill switches directly to it.
+
 ## [v1.3.0-beta10] - 2026-12-20
 
 ### Improved

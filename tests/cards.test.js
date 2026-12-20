@@ -394,3 +394,100 @@ test("mj-vehicle-card: renders ETA status pill with high-contrast info tone inst
   assert.ok(!card.shadowRoot.innerHTML.includes(".status-pill.indigo"), "Vehicle card CSS must not use low-contrast .status-pill.indigo");
   assert.ok(headerSlot.innerHTML.includes("status-pill info"), "Active ETA pill must use high-contrast info class");
 });
+
+test("mj-vehicle-card: clicking an open charge-limit pill toggles it closed instead of re-opening", () => {
+  const VehicleCard = registeredElements.get("mj-vehicle-card");
+  assert.ok(VehicleCard, "mj-vehicle-card must be registered");
+
+  const appendedPopovers = [];
+  const originalAppendChild = globalThis.document.body.appendChild;
+  const originalCreateElement = globalThis.document.createElement;
+  const originalGetComputedStyle = globalThis.window.getComputedStyle;
+
+  try {
+    globalThis.document.body.appendChild = (node) => {
+      appendedPopovers.push(node);
+    };
+    globalThis.document.createElement = () => {
+      const node = new globalThis.HTMLElement();
+      node.style.cssText = "";
+      node.getBoundingClientRect = () => ({ left: 100, right: 200, top: 100, bottom: 130, width: 100, height: 170 });
+      node.remove = () => {
+        const index = appendedPopovers.indexOf(node);
+        if (index >= 0) {
+          appendedPopovers.splice(index, 1);
+        }
+      };
+      const originalAttachShadow = node.attachShadow.bind(node);
+      node.attachShadow = (init) => {
+        const shadow = originalAttachShadow(init);
+        shadow.getElementById = () => null;
+        return shadow;
+      };
+      return node;
+    };
+    globalThis.window.getComputedStyle = () => ({ getPropertyValue: () => "" });
+
+    const card = new VehicleCard();
+    card.isConnected = true;
+    card.setConfig({
+      type: "custom:mj-vehicle-card",
+      name: "Test EV",
+      battery_entity: "sensor.test_ev_battery",
+      charge_limit_entity: "number.test_ev_charge_limit",
+      charge_limit_min_entity: "number.test_ev_charge_limit_min",
+    });
+    card.hass = {
+      language: "en",
+      locale: { language: "en" },
+      states: {
+        "sensor.test_ev_battery": { state: "80", attributes: { unit_of_measurement: "%" } },
+        "number.test_ev_charge_limit": { state: "100", attributes: { min: 50, max: 100, step: 5 } },
+        "number.test_ev_charge_limit_min": { state: "20", attributes: { min: 10, max: 80, step: 5 } },
+      },
+    };
+
+    const makeTrigger = (entityId) => {
+      const classes = new Set();
+      return {
+        classList: {
+          add: (name) => classes.add(name),
+          remove: (name) => classes.delete(name),
+          contains: (name) => classes.has(name),
+        },
+        getAttribute: (attr) => (attr === "data-limit-entity" ? entityId : null),
+        getBoundingClientRect: () => ({ left: 200, right: 280, top: 100, bottom: 128, width: 80, height: 28 }),
+      };
+    };
+
+    const maxTrigger = makeTrigger("number.test_ev_charge_limit");
+    const minTrigger = makeTrigger("number.test_ev_charge_limit_min");
+
+    // 1. Open max charge limit popover
+    card._openChargeLimitMenu(maxTrigger, "number.test_ev_charge_limit", { currentValue: 100 });
+    assert.equal(appendedPopovers.length, 1, "First click on charge limit pill must open popover");
+    assert.equal(card._openLimitEntityId, "number.test_ev_charge_limit");
+    assert.equal(maxTrigger.classList.contains("is-open"), true);
+
+    // 2. Click the SAME charge limit pill again -> must toggle closed, NOT re-open
+    card._openChargeLimitMenu(maxTrigger, "number.test_ev_charge_limit", { currentValue: 100 });
+    assert.equal(appendedPopovers.length, 0, "Second click on same charge limit pill must close popover");
+    assert.equal(card._openLimitEntityId, null);
+    assert.equal(maxTrigger.classList.contains("is-open"), false);
+
+    // 3. Open max, then click min -> must switch cleanly to min popover
+    card._openChargeLimitMenu(maxTrigger, "number.test_ev_charge_limit", { currentValue: 100 });
+    assert.equal(appendedPopovers.length, 1);
+    card._openChargeLimitMenu(minTrigger, "number.test_ev_charge_limit_min", { currentValue: 20 });
+    assert.equal(appendedPopovers.length, 1, "Clicking a different charge limit pill must replace the open popover");
+    assert.equal(card._openLimitEntityId, "number.test_ev_charge_limit_min");
+
+    // Cleanup
+    card.disconnectedCallback();
+    assert.equal(appendedPopovers.length, 0);
+  } finally {
+    globalThis.document.body.appendChild = originalAppendChild;
+    globalThis.document.createElement = originalCreateElement;
+    globalThis.window.getComputedStyle = originalGetComputedStyle;
+  }
+});
