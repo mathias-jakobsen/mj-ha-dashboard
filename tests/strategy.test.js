@@ -369,6 +369,47 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(enCover?.name, "Roller blind");
   assert.equal(enTv?.type, "custom:mj-tv-card");
   assert.equal(enTv?.name, "TV");
+  assert.equal(enTv?.grid_options?.columns, "full");
+
+  // Verify room Media section orders TVs before speakers and balances odd/even spans.
+  const mediaHass = {
+    ...hass,
+    entities: {
+      ...hass.entities,
+      "media_player.living_nest_hub": {
+        entity_id: "media_player.living_nest_hub",
+        area_id: "living_room",
+      },
+      "media_player.living_soundbar": {
+        entity_id: "media_player.living_soundbar",
+        area_id: "living_room",
+      },
+    },
+    states: {
+      ...hass.states,
+      "media_player.living_nest_hub": {
+        state: "off",
+        attributes: { friendly_name: "Nest hub" },
+      },
+      "media_player.living_soundbar": {
+        state: "playing",
+        attributes: { friendly_name: "Soundbar", source: "TV", media_title: "TV Audio" },
+      },
+    },
+  };
+  const balancedRoom = generateRoomView(localizedOptions, mediaHass, "living_room");
+  const balancedMediaCards = balancedRoom.sections
+    .flatMap((section) => section.cards || [])
+    .filter(
+      (card) => card.type === "custom:mj-tv-card" || card.type === "custom:mj-media-player-card"
+    );
+  assert.equal(balancedMediaCards.length, 3);
+  assert.equal(balancedMediaCards[0].type, "custom:mj-tv-card");
+  assert.equal(balancedMediaCards[0].grid_options?.columns, "full");
+  assert.equal(balancedMediaCards[1].type, "custom:mj-media-player-card");
+  assert.equal(balancedMediaCards[1].grid_options?.columns, 12);
+  assert.equal(balancedMediaCards[2].type, "custom:mj-media-player-card");
+  assert.equal(balancedMediaCards[2].grid_options?.columns, 12);
 
   // Verify Security view omits duplicate inline Doors, locks & safety tiles when popups are enabled,
   // and keeps them as fallback only when popups are disabled.

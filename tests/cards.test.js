@@ -491,3 +491,140 @@ test("mj-vehicle-card: clicking an open charge-limit pill toggles it closed inst
     globalThis.window.getComputedStyle = originalGetComputedStyle;
   }
 });
+
+test("mj-media-player-card: collapses to calm single-row TV audio mode when same-area TV is active, and expands for normal music", () => {
+  const MediaPlayerCard = registeredElements.get("mj-media-player-card");
+  assert.ok(MediaPlayerCard, "mj-media-player-card must be registered");
+
+  const card = new MediaPlayerCard();
+  card.isConnected = true;
+  card.shadowRoot.getElementById = () => null;
+  card.setConfig({
+    type: "custom:mj-media-player-card",
+    entity: "media_player.living_soundbar",
+    name: "Soundbar",
+    language: "da",
+  });
+
+  const baseEntities = {
+    "media_player.living_soundbar": {
+      entity_id: "media_player.living_soundbar",
+      area_id: "living_room",
+    },
+    "media_player.living_tv": {
+      entity_id: "media_player.living_tv",
+      area_id: "living_room",
+    },
+  };
+
+  // 1. TV playing + soundbar on TV Audio -> calm compact single-row passthrough card
+  card.hass = {
+    language: "da",
+    locale: { language: "da" },
+    entities: baseEntities,
+    devices: {},
+    states: {
+      "media_player.living_tv": {
+        state: "playing",
+        attributes: { device_class: "tv", friendly_name: "TV" },
+      },
+      "media_player.living_soundbar": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Soundbar",
+          source: "TV",
+          media_title: "TV Audio",
+          volume_level: 0.15,
+          supported_features: 2048 + 4 + 1 + 16384,
+          source_list: ["TV", "Spotify"],
+        },
+      },
+    },
+  };
+  card.connectedCallback();
+  const compactHtml = card.shadowRoot.innerHTML;
+  assert.ok(compactHtml.includes('class="idle-row"'), "Passthrough soundbar must render calm single-row layout");
+  assert.ok(compactHtml.includes("TV-lyd"), "Passthrough soundbar must display localized TV audio label");
+  assert.ok(compactHtml.includes('class="passthrough-chip"'), "Passthrough soundbar must show compact TV chip");
+  assert.ok(!compactHtml.includes('<div class="mj-slider-fill"'), "Passthrough soundbar must not duplicate volume slider");
+  assert.ok(!compactHtml.includes('id="play-pause-btn"'), "Passthrough soundbar must not duplicate transport buttons");
+
+  // 2. Soundbar playing real music -> expands into full active player card
+  card.hass = {
+    language: "da",
+    locale: { language: "da" },
+    entities: baseEntities,
+    devices: {},
+    states: {
+      "media_player.living_tv": {
+        state: "playing",
+        attributes: { device_class: "tv", friendly_name: "TV" },
+      },
+      "media_player.living_soundbar": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Soundbar",
+          source: "Spotify",
+          media_title: "Midnight City",
+          media_artist: "M83",
+          volume_level: 0.35,
+          supported_features: 2048 + 4 + 1 + 16384,
+          source_list: ["TV", "Spotify"],
+        },
+      },
+    },
+  };
+  card._evaluateAndRender(false);
+  const musicHtml = card.shadowRoot.innerHTML;
+  assert.ok(musicHtml.includes("active-header"), "Soundbar playing real music must expand to full active layout");
+  assert.ok(musicHtml.includes("Midnight City"), "Expanded soundbar must show active track title");
+});
+
+test("mj-energy-thresholds-dialog: registers and renders native slider controls with live spectrum preview", () => {
+  const DialogClass = registeredElements.get("mj-energy-thresholds-dialog");
+  assert.ok(DialogClass, "mj-energy-thresholds-dialog must be registered");
+
+  const dialog = new DialogClass();
+  dialog._contentContainer = {
+    innerHTML: "",
+    querySelector() {
+      return null;
+    },
+    querySelectorAll() {
+      return [];
+    },
+  };
+  dialog._hass = {
+    language: "en",
+    locale: { language: "en" },
+    states: {
+      "number.energy_low": {
+        state: "1.5",
+        attributes: { min: 0, max: 10, step: 0.05, unit_of_measurement: "DKK/kWh" },
+      },
+      "number.energy_medium": {
+        state: "2.5",
+        attributes: { min: 0, max: 10, step: 0.05, unit_of_measurement: "DKK/kWh" },
+      },
+      "number.energy_high": {
+        state: "3.5",
+        attributes: { min: 0, max: 10, step: 0.05, unit_of_measurement: "DKK/kWh" },
+      },
+    },
+  };
+  dialog._thresholds = [
+    { key: "low", tier: "low", entityId: "number.energy_low", label: "Low threshold" },
+    { key: "medium", tier: "medium", entityId: "number.energy_medium", label: "Medium threshold" },
+    { key: "high", tier: "high", entityId: "number.energy_high", label: "High threshold" },
+  ];
+  dialog._unit = "DKK/kWh";
+  dialog._language = "en";
+  dialog._renderDialogContent();
+
+  const html = dialog._contentContainer.innerHTML;
+  assert.ok(html.includes("etp-spectrum-bar"), "Threshold popup must render live color-spectrum preview bar");
+  assert.ok(html.includes("etp-slider-low"), "Threshold popup must render native low slider");
+  assert.ok(html.includes("etp-slider-medium"), "Threshold popup must render native medium slider");
+  assert.ok(html.includes("etp-slider-high"), "Threshold popup must render native high slider");
+  assert.ok(html.includes("1.50 DKK/kWh"), "Threshold popup must format threshold values cleanly");
+});

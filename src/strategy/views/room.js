@@ -331,23 +331,42 @@ export function generateRoomView(options, hass, areaId) {
   }
 
   if (mediaEntities.length + mediaButtons.length > 0) {
+    const tvMediaEntities = [];
+    const speakerMediaEntities = [];
+    for (const entityId of mediaEntities) {
+      if (isTvMediaPlayer(hass, entityId)) {
+        tvMediaEntities.push(entityId);
+      } else {
+        speakerMediaEntities.push(entityId);
+      }
+    }
+
+    const tvMediaCards = tvMediaEntities.map((entityId, index) => {
+      const isTrailingOdd =
+        tvMediaEntities.length % 2 === 1 && index === tvMediaEntities.length - 1;
+      return buildTvCard(hass, entityId, {
+        useEntityNameOnly: true,
+        gridOptions: { columns: isTrailingOdd ? "full" : 12 },
+        options,
+        language,
+      });
+    });
+
+    const speakerMediaCards = speakerMediaEntities.map((entityId, index) => {
+      const isTrailingOdd =
+        speakerMediaEntities.length % 2 === 1 && index === speakerMediaEntities.length - 1;
+      return buildMediaPlayerCard(hass, entityId, {
+        useEntityNameOnly: true,
+        gridOptions: { columns: isTrailingOdd ? "full" : 12 },
+        options,
+        language,
+      });
+    });
+
     leftControlCards.push(
       buildSectionHeading(t("rooms.media", language), "mdi:speaker"),
-      ...mediaEntities.map((entityId) =>
-        isTvMediaPlayer(hass, entityId)
-          ? buildTvCard(hass, entityId, {
-              useEntityNameOnly: true,
-              gridOptions: { columns: 12 },
-              options,
-              language,
-            })
-          : buildMediaPlayerCard(hass, entityId, {
-              useEntityNameOnly: true,
-              gridOptions: { columns: 12 },
-              options,
-              language,
-            })
-      ),
+      ...tvMediaCards,
+      ...speakerMediaCards,
       ...mediaButtons.map((entityId) =>
         buildEntityTileCard(hass, entityId, {
           useEntityNameOnly: true,

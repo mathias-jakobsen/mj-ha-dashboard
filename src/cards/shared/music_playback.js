@@ -54,6 +54,32 @@ export function resolveMediaPlayerIcon(stateObject, entityEntry, isActive) {
   return isActive ? "mdi:speaker" : "mdi:speaker-off";
 }
 
+const ACTIVE_TV_STATES = new Set(["on", "playing", "paused", "buffering", "idle"]);
+
+export function findSameAreaActiveTvForPassthrough(hass, speakerEntityId) {
+  const speakerAreaId = resolveMediaEntityAreaId(hass, speakerEntityId);
+  if (!speakerAreaId || !hass?.states) {
+    return null;
+  }
+  for (const [candidateId, candidateState] of Object.entries(hass.states)) {
+    if (!candidateId.startsWith("media_player.") || candidateId === speakerEntityId || !candidateState) {
+      continue;
+    }
+    const candidateAttrs = candidateState.attributes || {};
+    if (String(candidateAttrs.device_class || "").toLowerCase() !== "tv") {
+      continue;
+    }
+    if (resolveMediaEntityAreaId(hass, candidateId) !== speakerAreaId) {
+      continue;
+    }
+    const rawState = String(candidateState.state || "").toLowerCase();
+    if (ACTIVE_TV_STATES.has(rawState)) {
+      return candidateId;
+    }
+  }
+  return null;
+}
+
 export function findSameAreaPassthroughVolumeTarget(hass, tvEntityId) {
   const tvAreaId = resolveMediaEntityAreaId(hass, tvEntityId);
   if (!tvAreaId || !hass?.states) {

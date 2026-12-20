@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.0-beta01] - 2026-12-20
+
+### Added
+- **Native Energy price thresholds slider popup:** Replaced the cramped inline threshold stepper panel on `mj-energy-price-card` with a native Home Assistant `<ha-adaptive-dialog>` popup (bottom sheet on mobile/tablet, centered dialog on desktop) featuring a live Cheap / Normal / Expensive color-spectrum preview bar, semantic-colored 42px axis-locked native sliders with fractional step support, and fine-step minus/plus buttons with zero label overlap.
+
+### Improved
+- **Calm TV-audio passthrough mode on soundbars & balanced room Media layout:** When a soundbar or speaker plays TV audio passthrough alongside an active TV in the same room, `mj-media-player-card` now collapses into a calm single-row `TV audio` card (with a compact TV/volume chip and 1-tap popup access) instead of duplicating the TV's controls and volume slider. Room views now place TVs first with full-width single/odd spans and balanced 2-column speaker rows underneath to eliminate mixed-height grid gaps.
+
 ## [v1.3.0] - 2026-12-20
 
 ### Added

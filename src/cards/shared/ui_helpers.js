@@ -1152,10 +1152,22 @@ export function bindAxisLockedSlider(trackElement, options = {}) {
   }
   const min = Number(options.min ?? 0);
   const max = Number(options.max ?? 100);
+  const parsedStep = Number(options.step);
+  const hasExplicitStep = Number.isFinite(parsedStep) && parsedStep > 0;
   const disabled = Boolean(options.disabled);
   const isSeekSlider = Boolean(
     options.isSeekSlider ?? trackElement.classList.contains("mj-seek-slider")
   );
+
+  const snapSliderValue = (rawValue) => {
+    const clamped = Math.max(min, Math.min(max, Number(rawValue)));
+    if (!hasExplicitStep) {
+      return Math.round(clamped);
+    }
+    const stepped = min + Math.round((clamped - min) / parsedStep) * parsedStep;
+    const rounded = Math.round(stepped * 10000) / 10000;
+    return Math.max(min, Math.min(max, rounded));
+  };
 
   const valueFromClientX = (clientX) => {
     const rect = trackElement.getBoundingClientRect();
@@ -1165,7 +1177,7 @@ export function bindAxisLockedSlider(trackElement, options = {}) {
     const ratio = isSeekSlider
       ? Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
       : Math.max(0, Math.min(1, (clientX - (rect.left + 9)) / Math.max(1, rect.width - 18)));
-    return Math.round(min + ratio * (max - min));
+    return snapSliderValue(min + ratio * (max - min));
   };
 
   const applyVisual = (rawValue) => {
@@ -1353,15 +1365,15 @@ export function bindAxisLockedSlider(trackElement, options = {}) {
       return;
     }
     const current = Number(trackElement.getAttribute("data-value") ?? min);
-    const step = Math.max(1, Math.round((max - min) / 20));
+    const keyStep = hasExplicitStep ? parsedStep : Math.max(1, Math.round((max - min) / 20));
     if (keyEvent.key === "ArrowRight" || keyEvent.key === "ArrowUp") {
       keyEvent.preventDefault();
-      const next = applyVisual(current + step);
+      const next = applyVisual(snapSliderValue(current + keyStep));
       options.onInput?.(next);
       options.onCommit?.(next);
     } else if (keyEvent.key === "ArrowLeft" || keyEvent.key === "ArrowDown") {
       keyEvent.preventDefault();
-      const next = applyVisual(current - step);
+      const next = applyVisual(snapSliderValue(current - keyStep));
       options.onInput?.(next);
       options.onCommit?.(next);
     }

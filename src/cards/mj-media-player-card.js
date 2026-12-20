@@ -18,6 +18,7 @@ import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
   buildTrackFavoriteKey,
   findFavoriteCurrentSongButton,
+  findSameAreaActiveTvForPassthrough,
   findSameAreaPassthroughVolumeTarget,
   isTrackLocallyFavorited,
   pressFavoriteCurrentSong,
@@ -51,6 +52,7 @@ const TRANSLATIONS = {
     "state.playing": "Playing",
     "state.paused": "Paused",
     "state.buffering": "Buffering",
+    "state.tv_audio": "TV audio",
     "state.unavailable": "Unavailable",
     "state.unknown": "Unknown",
     "action.turn_on": "Turn on",
@@ -82,6 +84,7 @@ const TRANSLATIONS = {
     "state.playing": "Afspiller",
     "state.paused": "Sat på pause",
     "state.buffering": "Indlæser",
+    "state.tv_audio": "TV-lyd",
     "state.unavailable": "Utilgængelig",
     "state.unknown": "Ukendt",
     "action.turn_on": "Tænd",
@@ -339,6 +342,20 @@ class MjMediaPlayerCard extends HTMLElement {
 
     const isPaused = isPausedRaw || isGracePaused;
     const isActive = isPlaying || isPaused || isBuffering || rawState === "on";
+    const isTvPassthrough =
+      !isTv &&
+      isActive &&
+      isTvAudioPassthrough({
+        isTv,
+        source: attributes.source || "",
+        mediaTitle: attributes.media_title || "",
+        appName: attributes.app_name || "",
+        mediaArtist: attributes.media_artist || "",
+        mediaDuration: Number(attributes.media_duration || 0),
+      });
+    const isCompactTvPassthrough =
+      isTvPassthrough && Boolean(findSameAreaActiveTvForPassthrough(hass, entityId));
+    const isExpandedActive = isActive && !isCompactTvPassthrough;
 
     const features = Number(attributes.supported_features || 0);
     const supportsTurnOn = (features & FEATURE_TURN_ON) !== 0;
@@ -392,10 +409,12 @@ class MjMediaPlayerCard extends HTMLElement {
     const displayName = config.name || attributes.friendly_name || entityId;
     const baseIcon = resolvePlayerIcon(stateObject, entityEntry, isActive);
     const icon =
-      isActive && !attributes.icon
+      isExpandedActive && !attributes.icon
         ? titlePresentation.icon || appPresentation.icon || sourcePresentation.icon || baseIcon
         : baseIcon;
-    const stateLabel = translate(isGracePaused ? "state.paused" : `state.${rawState}`, language);
+    const stateLabel = isCompactTvPassthrough
+      ? translate("state.tv_audio", language)
+      : translate(isGracePaused ? "state.paused" : `state.${rawState}`, language);
 
     const rawPicture =
       attributes.entity_picture_local ||
@@ -505,6 +524,8 @@ class MjMediaPlayerCard extends HTMLElement {
       stateLabel,
       isUnavailable,
       isActive,
+      isExpandedActive,
+      isCompactTvPassthrough,
       isPlaying,
       isPaused,
       isBuffering,
@@ -544,6 +565,8 @@ class MjMediaPlayerCard extends HTMLElement {
       snap.displayName,
       snap.icon,
       snap.rawState,
+      snap.isExpandedActive ? 1 : 0,
+      snap.isCompactTvPassthrough ? 1 : 0,
       snap.pictureUrl,
       snap.activeBadge,
       snap.primaryLine,
@@ -653,10 +676,10 @@ class MjMediaPlayerCard extends HTMLElement {
         : translate("action.stop", snap.language)
       : translate("action.play", snap.language);
 
-    const cardBodyHtml = !snap.isActive
+    const cardBodyHtml = !snap.isExpandedActive
       ? `
         <div class="idle-row" id="player-header" role="button" tabindex="0" aria-label="${escapeHtml(snap.displayName)}">
-          <span class="idle-icon ${snap.isUnavailable ? "is-unavailable" : ""}">
+          <span class="idle-icon ${snap.isUnavailable ? "is-unavailable" : ""} ${snap.isCompactTvPassthrough ? "is-passthrough" : ""}">
             <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>
           </span>
           <div class="idle-meta">
@@ -664,20 +687,27 @@ class MjMediaPlayerCard extends HTMLElement {
             <span class="player-state">${escapeHtml(snap.stateLabel)}</span>
           </div>
           ${
-            snap.supportsTurnOn && !snap.isUnavailable
+            snap.isCompactTvPassthrough
               ? `
-                <button
-                  type="button"
-                  class="icon-btn power-on-btn"
-                  id="power-on-btn"
-                  aria-label="${escapeHtml(translate("action.turn_on", snap.language))}"
-                  title="${escapeHtml(translate("action.turn_on", snap.language))}"
-                >
-                  <ha-ripple></ha-ripple>
-                  <ha-icon icon="mdi:power"></ha-icon>
-                </button>
+                <span class="passthrough-chip" aria-hidden="true">
+                  <ha-icon icon="mdi:television"></ha-icon>
+                  ${snap.hasNumericVolume ? `<span>${snap.volumePercent}%</span>` : ""}
+                </span>
               `
-              : ""
+              : snap.supportsTurnOn && !snap.isUnavailable
+                ? `
+                  <button
+                    type="button"
+                    class="icon-btn power-on-btn"
+                    id="power-on-btn"
+                    aria-label="${escapeHtml(translate("action.turn_on", snap.language))}"
+                    title="${escapeHtml(translate("action.turn_on", snap.language))}"
+                  >
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:power"></ha-icon>
+                  </button>
+                `
+                : ""
           }
         </div>
       `
@@ -950,6 +980,25 @@ class MjMediaPlayerCard extends HTMLElement {
         .idle-icon.is-unavailable {
           opacity: 0.5;
         }
+        .idle-icon.is-passthrough {
+          background: rgba(76, 175, 80, 0.14);
+          color: var(--green-color, #4caf50);
+        }
+        .passthrough-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          height: 26px;
+          padding: 0 9px;
+          border-radius: 999px;
+          font-size: 11.5px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          background: rgba(76, 175, 80, 0.14);
+          color: var(--green-color, #4caf50);
+          flex-shrink: 0;
+          --mdc-icon-size: 14px;
+        }
         .active-icon {
           width: 48px;
           height: 48px;
@@ -1170,8 +1219,8 @@ class MjMediaPlayerCard extends HTMLElement {
         }
         ${getReducedMotionCss()}
       </style>
-      <ha-card class="${snap.isActive ? "is-active" : ""}">
-        ${!snap.isActive ? `<ha-ripple></ha-ripple>` : ""}
+      <ha-card class="${snap.isExpandedActive ? "is-active" : ""}">
+        ${!snap.isExpandedActive ? `<ha-ripple></ha-ripple>` : ""}
         ${cardBodyHtml}
       </ha-card>
     `;

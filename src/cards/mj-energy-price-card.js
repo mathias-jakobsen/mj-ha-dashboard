@@ -19,7 +19,8 @@ import {
   getInteractiveTileCss,
   getNativeRippleSurfaceCss,
 } from "./shared/card_styles.js";
-import { escapeHtml, guardHorizontalTouchGesture } from "./shared/ui_helpers.js";
+import { openEnergyThresholdsPopup } from "./shared/energy_thresholds_popup.js";
+import { escapeHtml, guardHorizontalTouchGesture, triggerHaptic } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   da: {
@@ -228,7 +229,8 @@ class MjEnergyPriceCard extends HTMLElement {
     this._renderContext = null;
     this._chartGeometry = null;
     this._chartWidthPx = 0;
-    this._thresholdsOpen = false;
+    this._controllableThresholds = [];
+    this._currencySuffix = "";
     this._resizeObserver = null;
     this._resizeRafId = null;
     this._refreshTimerId = null;
@@ -2580,50 +2582,8 @@ class MjEnergyPriceCard extends HTMLElement {
       const domain = entry.entityId.split(".")[0];
       return (domain === "input_number" || domain === "number") && Boolean(this._hass.states?.[entry.entityId]);
     });
-
-    const thresholdsPanelHtml =
-      controllableThresholds.length > 0 && this._thresholdsOpen
-        ? `
-          <div class="thresholds-panel">
-            <div class="thresholds-panel-title">
-              <ha-icon icon="mdi:tune-vertical"></ha-icon>
-              <span>${translate("thresholds.title", language)}</span>
-            </div>
-            <div class="thresholds-grid">
-              ${controllableThresholds
-                .map((entry) => {
-                  const st = this._hass.states[entry.entityId];
-                  const numericValue = Number(st?.state);
-                  const step = Number(st?.attributes?.step) || 0.1;
-                  const unit = st?.attributes?.unit_of_measurement || currencySuffix;
-                  const displayVal = Number.isFinite(numericValue)
-                    ? `${formatPriceValue(numericValue, language, this._hass)} ${escapeHtml(unit)}`
-                    : "--";
-                  return `
-                    <div class="threshold-row">
-                      <span class="threshold-info">
-                        <span class="legend-dot" style="background-color: ${this._tierColorCss(entry.tier)};"></span>
-                        <span class="threshold-name">${escapeHtml(entry.label)}</span>
-                      </span>
-                      <div class="threshold-stepper">
-                        <button type="button" class="step-btn" data-threshold-entity="${escapeHtml(entry.entityId)}" data-threshold-delta="${(-step).toString()}" aria-label="-">
-                          <ha-ripple></ha-ripple>
-                          <ha-icon icon="mdi:minus"></ha-icon>
-                        </button>
-                        <span class="threshold-val">${displayVal}</span>
-                        <button type="button" class="step-btn" data-threshold-entity="${escapeHtml(entry.entityId)}" data-threshold-delta="${step.toString()}" aria-label="+">
-                          <ha-ripple></ha-ripple>
-                          <ha-icon icon="mdi:plus"></ha-icon>
-                        </button>
-                      </div>
-                    </div>
-                  `;
-                })
-                .join("")}
-            </div>
-          </div>
-        `
-        : "";
+    this._controllableThresholds = controllableThresholds;
+    this._currencySuffix = currencySuffix;
 
     const showTitle = this._config.show_title !== false;
     const titleLineHtml = showTitle
@@ -2667,11 +2627,11 @@ class MjEnergyPriceCard extends HTMLElement {
                   ? `
                     <button
                       type="button"
-                      class="thresholds-toggle-btn ${this._thresholdsOpen ? "active" : ""}"
-                      data-toggle-thresholds="true"
+                      class="thresholds-toggle-btn"
+                      data-open-thresholds="true"
                       title="${escapeHtml(translate("thresholds.title", language))}"
                       aria-label="${escapeHtml(translate("thresholds.title", language))}"
-                      aria-expanded="${this._thresholdsOpen ? "true" : "false"}"
+                      aria-haspopup="dialog"
                     >
                       <ha-ripple></ha-ripple>
                       <ha-icon icon="mdi:tune-vertical"></ha-icon>
@@ -2681,8 +2641,6 @@ class MjEnergyPriceCard extends HTMLElement {
               }
             </div>
           </div>
-
-          ${thresholdsPanelHtml}
 
           <div class="controls-row">
             <div class="range-pills">
@@ -2822,89 +2780,6 @@ class MjEnergyPriceCard extends HTMLElement {
           transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
           -webkit-tap-highlight-color: transparent;
         }
-        .thresholds-toggle-btn.active {
-          background: color-mix(in srgb, var(--primary-color) 14%, transparent);
-          border-color: var(--primary-color);
-          color: var(--primary-color);
-        }
-        .thresholds-panel {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          padding: 10px 12px;
-          border-radius: 12px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
-        }
-        .thresholds-panel-title {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          font-size: 12px;
-          font-weight: 600;
-          color: var(--secondary-text-color);
-          --mdc-icon-size: 15px;
-        }
-        .thresholds-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-          gap: 8px;
-        }
-        .threshold-row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          padding: 6px 10px;
-          border-radius: 10px;
-          background: var(--ha-card-background, var(--card-background-color));
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
-        }
-        .threshold-info {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          min-width: 0;
-        }
-        .threshold-name {
-          font-size: 12.5px;
-          font-weight: 500;
-          color: var(--primary-text-color);
-          white-space: nowrap;
-        }
-        .threshold-stepper {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          flex-shrink: 0;
-        }
-        .threshold-val {
-          font-size: 12.5px;
-          font-weight: 600;
-          color: var(--primary-text-color);
-          font-variant-numeric: tabular-nums;
-          min-width: 66px;
-          text-align: center;
-        }
-        .step-btn {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.05);
-          color: var(--primary-text-color);
-          width: 28px;
-          height: 28px;
-          border-radius: 8px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          --mdc-icon-size: 16px;
-          transition: background-color 120ms ease, transform 90ms ease;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .step-btn:active {
-          transform: scale(0.92);
-        }
         .segmented-control {
           display: inline-flex;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.065);
@@ -2947,7 +2822,6 @@ class MjEnergyPriceCard extends HTMLElement {
           display: inline-flex;
           gap: 6px;
         }
-        ${getNativeRippleSurfaceCss(".step-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         ${getNativeRippleSurfaceCss(".seg-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         ${getNativeRippleSurfaceCss(".thresholds-toggle-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         ${getNativeRippleSurfaceCss(".pill-btn:not(.disabled)", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
@@ -3739,35 +3613,17 @@ class MjEnergyPriceCard extends HTMLElement {
       });
     });
 
-    root.querySelectorAll("[data-toggle-thresholds]").forEach((button) => {
+    root.querySelectorAll("[data-open-thresholds]").forEach((button) => {
       button.addEventListener("click", () => {
-        this._thresholdsOpen = !this._thresholdsOpen;
-        this._render();
-      });
-    });
-
-    root.querySelectorAll("[data-threshold-entity]").forEach((button) => {
-      button.addEventListener("click", () => {
-        const entityId = button.getAttribute("data-threshold-entity");
-        const delta = Number(button.getAttribute("data-threshold-delta"));
-        const st = entityId ? this._hass?.states?.[entityId] : null;
-        if (!st || !Number.isFinite(delta)) {
+        if (!Array.isArray(this._controllableThresholds) || this._controllableThresholds.length === 0) {
           return;
         }
-        const currentVal = Number(st.state);
-        if (!Number.isFinite(currentVal)) {
-          return;
-        }
-        const minVal = st.attributes?.min !== undefined ? Number(st.attributes.min) : -10;
-        const maxVal = st.attributes?.max !== undefined ? Number(st.attributes.max) : 50;
-        const nextVal = Math.max(
-          minVal,
-          Math.min(maxVal, Math.round((currentVal + delta) * 1000) / 1000)
-        );
-        const domain = entityId.split(".")[0];
-        this._hass.callService(domain === "number" ? "number" : "input_number", "set_value", {
-          entity_id: entityId,
-          value: nextVal,
+        triggerHaptic("selection");
+        openEnergyThresholdsPopup(this, this._hass, {
+          thresholds: this._controllableThresholds,
+          unit: this._currencySuffix || "",
+          language: this._resolveLanguage(),
+          formatPrice: formatPriceValue,
         });
       });
     });
