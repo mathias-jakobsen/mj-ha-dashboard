@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta01] - 2026-12-20
+
+### Added
+- **First-party TV controller card (`custom:mj-tv-card`):** Added a state-aware TV card designed as the visual counterpart to `custom:mj-music-card` for all `media_player.*` entities with `device_class: tv`, deployed consistently across the Media view (dedicated full-width TV section with multi-TV switcher pills), Room views, and the `#active-media` popup.
+- **Expandable tactile D-pad remote & Sources/Apps browser:** Starts calm when off and clean when active (artwork/app icon, source dropdown, transport controls, and 42px axis-locked volume slider with automatic passthrough soundbar/AVR volume inheritance). Tapping **Remote** expands a 2-column desktop/tablet deck (stacked on mobile) with a circular tactile D-pad (`Up`, `Down`, `Left`, `Right`, `OK`), navigation buttons (`Back`, `Home`, `Menu`), and a categorized **Sources & apps** browser (`All`, `Apps`, `Inputs`) matching `mj-music-card`.
+- **Flexible TV remote linking (`options.media.tv_remotes`):** Automatically discovers matching `remote.*` entities via device hierarchy, Universal Media Player `active_child`, or same-area TV remote platforms (`androidtv_remote`, `apple_tv`, `braviatv`, `webostv`, `samsungtv`, `roku`, `philips_js`), and supports explicit manual linking via `options.media.tv_remotes` (or `remote_entity` / `remotes` on standalone cards).
+
 ## [v1.2.1-beta01] - 2026-12-20
 
 ### Improved

@@ -1226,3 +1226,142 @@ test("localization helper: resolves per-language overrides, language maps, globa
   assert.ok(pickCardLocalizationConfig(perLanguageOptions));
   assert.equal(pickCardLocalizationConfig({}), undefined);
 });
+
+test("tv_remote helper: discovers explicit, device, Universal Media Player active_child, and same-area remotes plus sources/apps", async () => {
+  const {
+    collectTvSourcesAndApps,
+    discoverTvRemoteEntity,
+    isTvMediaPlayer,
+    resolveRemotePlatformCommands,
+  } = await import("../src/strategy/helpers/tv_remote.js");
+
+  const hass = {
+    devices: {
+      dev_atv: { id: "dev_atv", name: "Android TV", area_id: "living_room" },
+      dev_bedroom: { id: "dev_bedroom", name: "Bedroom TV", area_id: "bedroom" },
+    },
+    entities: {
+      "media_player.living_room_tv": {
+        entity_id: "media_player.living_room_tv",
+        area_id: "living_room",
+        platform: "universal",
+      },
+      "media_player.living_room_android_tv": {
+        entity_id: "media_player.living_room_android_tv",
+        device_id: "dev_atv",
+        area_id: "living_room",
+        platform: "androidtv_remote",
+      },
+      "remote.living_room_android_tv": {
+        entity_id: "remote.living_room_android_tv",
+        device_id: "dev_atv",
+        area_id: "living_room",
+        platform: "androidtv_remote",
+      },
+      "remote.custom_override": {
+        entity_id: "remote.custom_override",
+        platform: "apple_tv",
+      },
+      "media_player.bedroom_tv": {
+        entity_id: "media_player.bedroom_tv",
+        device_id: "dev_bedroom",
+        area_id: "bedroom",
+        platform: "braviatv",
+      },
+      "remote.bedroom_bravia": {
+        entity_id: "remote.bedroom_bravia",
+        device_id: "dev_bedroom",
+        area_id: "bedroom",
+        platform: "braviatv",
+      },
+      "media_player.kitchen_speaker": {
+        entity_id: "media_player.kitchen_speaker",
+        platform: "sonos",
+      },
+    },
+    states: {
+      "media_player.living_room_tv": {
+        state: "on",
+        attributes: {
+          device_class: "tv",
+          friendly_name: "Living room TV",
+          active_child: "media_player.living_room_android_tv",
+          source: "HDMI 1",
+          source_list: ["HDMI 1", "Netflix", "dk.dr.drtv"],
+        },
+      },
+      "remote.living_room_android_tv": {
+        state: "on",
+        attributes: {
+          current_activity: "dk.dr.drtv",
+          activity_list: ["com.netflix.ninja", "com.google.android.youtube.tv"],
+        },
+      },
+      "remote.custom_override": {
+        state: "on",
+        attributes: {},
+      },
+      "media_player.bedroom_tv": {
+        state: "off",
+        attributes: { device_class: "tv" },
+      },
+      "remote.bedroom_bravia": {
+        state: "on",
+        attributes: {},
+      },
+      "media_player.kitchen_speaker": {
+        state: "idle",
+        attributes: { device_class: "speaker" },
+      },
+    },
+  };
+
+  assert.equal(isTvMediaPlayer(hass, "media_player.living_room_tv"), true);
+  assert.equal(isTvMediaPlayer(hass, "media_player.kitchen_speaker"), false);
+
+  // 1. Explicit override wins unconditionally.
+  const explicit = discoverTvRemoteEntity(hass, "media_player.living_room_tv", {
+    "media_player.living_room_tv": "remote.custom_override",
+  });
+  assert.equal(explicit.entityId, "remote.custom_override");
+  assert.equal(explicit.platform, "apple_tv");
+  assert.equal(explicit.source, "configured");
+
+  // 2. Universal Media Player discovers via active_child device hierarchy.
+  const viaChild = discoverTvRemoteEntity(hass, "media_player.living_room_tv");
+  assert.equal(viaChild.entityId, "remote.living_room_android_tv");
+  assert.equal(viaChild.source, "active_child");
+
+  // 3. Same-area fallback when active_child is absent (e.g. TV off).
+  delete hass.states["media_player.living_room_tv"].attributes.active_child;
+  const viaArea = discoverTvRemoteEntity(hass, "media_player.living_room_tv");
+  assert.equal(viaArea.entityId, "remote.living_room_android_tv");
+  assert.equal(viaArea.source, "area");
+
+  // 4. Same-device discovery.
+  const viaDevice = discoverTvRemoteEntity(hass, "media_player.bedroom_tv");
+  assert.equal(viaDevice.entityId, "remote.bedroom_bravia");
+  assert.equal(viaDevice.source, "device");
+
+  // 5. Platform command mappings.
+  assert.equal(resolveRemotePlatformCommands("androidtv_remote").select, "DPAD_CENTER");
+  assert.equal(resolveRemotePlatformCommands("apple_tv").back, "menu");
+  assert.equal(resolveRemotePlatformCommands("braviatv").select, "Confirm");
+
+  // 6. Sources + activities deduplication, humanization, and categorization.
+  const catalog = collectTvSourcesAndApps(
+    hass,
+    "media_player.living_room_tv",
+    "remote.living_room_android_tv"
+  );
+  // "Netflix" (source) and "com.netflix.ninja" (activity) deduplicate into one item.
+  assert.equal(catalog.filter((item) => item.label === "Netflix").length, 1);
+  const hdmi = catalog.find((item) => item.value === "HDMI 1");
+  assert.equal(hdmi?.category, "input");
+  assert.equal(hdmi?.isActive, true);
+  const drtv = catalog.find((item) => item.label === "DRTV");
+  assert.equal(drtv?.category, "app");
+  assert.equal(drtv?.isActive, true);
+  const youtube = catalog.find((item) => item.label === "YouTube");
+  assert.equal(youtube?.launchKind, "activity");
+});

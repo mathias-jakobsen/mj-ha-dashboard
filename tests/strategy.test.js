@@ -192,7 +192,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.ok(allMediaCards.some((card) => card.type === "custom:mj-music-card"));
   assert.ok(
     allMediaCards.some(
-      (card) => card.type === "custom:mj-media-player-card" && card.entity === "media_player.living_room_tv"
+      (card) => card.type === "custom:mj-tv-card" && card.entity === "media_player.living_room_tv"
     )
   );
 
@@ -335,6 +335,11 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     attributes: { friendly_name: "Living room Roller blind", assumed_state: true, supported_features: 11 },
   };
   const localizedOptions = resolveStrategyOptions({
+    media: {
+      tv_remotes: {
+        "media_player.living_room_tv": "remote.living_room_android_tv",
+      },
+    },
     localization: {
       translate_common_terms: true,
       da: {
@@ -354,8 +359,9 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const daTv = daRoomCards.find((card) => card.entity === "media_player.living_room_tv");
   assert.equal(daCover?.type, "custom:mj-cover-card");
   assert.equal(daCover?.name, "Stue rullegardin");
-  assert.equal(daTv?.type, "custom:mj-media-player-card");
+  assert.equal(daTv?.type, "custom:mj-tv-card");
   assert.equal(daTv?.name, "Stue TV");
+  assert.equal(daTv?.remote_entity, "remote.living_room_android_tv");
 
   const enRoom = generateRoomView(localizedOptions, hass, "living_room");
   const enRoomCards = enRoom.sections.flatMap((section) => section.cards || []);
@@ -363,7 +369,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const enTv = enRoomCards.find((card) => card.entity === "media_player.living_room_tv");
   assert.equal(enCover?.type, "custom:mj-cover-card");
   assert.equal(enCover?.name, "Roller blind");
-  assert.equal(enTv?.type, "custom:mj-media-player-card");
+  assert.equal(enTv?.type, "custom:mj-tv-card");
   assert.equal(enTv?.name, "Living room TV");
 
   // Verify Security view omits duplicate inline Doors, locks & safety tiles when popups are enabled,

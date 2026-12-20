@@ -10,6 +10,7 @@
 
 import { resolveLanguage, t } from "../config/translations.js";
 import { localizeAreaName } from "../helpers/localization.js";
+import { isTvMediaPlayer } from "../helpers/tv_remote.js";
 import {
   buildCoverCard,
   buildEmptyStateCard,
@@ -17,6 +18,7 @@ import {
   buildIntegratedCameraCard,
   buildMediaPlayerCard,
   buildSensorTrendTileCard,
+  buildTvCard,
   collectCameraDeviceExtras,
   resolveCoverMyPositionButton,
 } from "../builders/cards.js";
@@ -332,12 +334,19 @@ export function generateRoomView(options, hass, areaId) {
     leftControlCards.push(
       buildSectionHeading(t("rooms.media", language), "mdi:speaker"),
       ...mediaEntities.map((entityId) =>
-        buildMediaPlayerCard(hass, entityId, {
-          useEntityNameOnly: true,
-          gridOptions: { columns: 12 },
-          options,
-          language,
-        })
+        isTvMediaPlayer(hass, entityId)
+          ? buildTvCard(hass, entityId, {
+              useEntityNameOnly: true,
+              gridOptions: { columns: 12 },
+              options,
+              language,
+            })
+          : buildMediaPlayerCard(hass, entityId, {
+              useEntityNameOnly: true,
+              gridOptions: { columns: 12 },
+              options,
+              language,
+            })
       ),
       ...mediaButtons.map((entityId) =>
         buildEntityTileCard(hass, entityId, {

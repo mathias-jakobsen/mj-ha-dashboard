@@ -785,6 +785,80 @@ export function buildMediaPlayerCard(hass, entityId, cardOptions = {}) {
 }
 
 /**
+ * Builds our dedicated first-party TV controller card (`custom:mj-tv-card`) for one or more
+ * TV `media_player.*` entities (`device_class: tv`), passing any explicit `options.media.tv_remotes`
+ * mappings and per-language localization config.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string|Array<string>} entityIdOrIds - Single TV entity ID or array of TV entity IDs.
+ * @param {Object} [cardOptions={}] - Optional name, useEntityNameOnly, visibility, gridOptions, options, language.
+ * @returns {Object} custom:mj-tv-card configuration.
+ */
+export function buildTvCard(hass, entityIdOrIds, cardOptions = {}) {
+  const entityIds = Array.isArray(entityIdOrIds)
+    ? entityIdOrIds.filter(Boolean)
+    : entityIdOrIds
+      ? [entityIdOrIds]
+      : [];
+  const primaryId = entityIds[0] || "";
+  const locOptions = cardOptions.options;
+  const locLanguage = cardOptions.language || "en";
+  const tvRemotes = locOptions?.media?.tv_remotes;
+
+  const cardConfig = {
+    type: "custom:mj-tv-card",
+    ...(entityIds.length > 1 ? { entities: entityIds } : { entity: primaryId }),
+    language: locLanguage,
+    grid_options: cardOptions.gridOptions || { columns: 12 },
+  };
+
+  if (tvRemotes && typeof tvRemotes === "object" && Object.keys(tvRemotes).length > 0) {
+    if (entityIds.length === 1 && typeof tvRemotes[primaryId] === "string" && tvRemotes[primaryId].trim()) {
+      cardConfig.remote_entity = tvRemotes[primaryId].trim();
+    } else {
+      cardConfig.remotes = { ...tvRemotes };
+    }
+  }
+
+  const cardLoc = pickCardLocalizationConfig(locOptions);
+  if (cardLoc) {
+    cardConfig.localization = cardLoc;
+  }
+
+  if (entityIds.length === 1) {
+    if (cardOptions.name) {
+      cardConfig.name = locOptions
+        ? localizeEntityName(primaryId, cardOptions.name, locOptions, locLanguage)
+        : cardOptions.name;
+    } else if (cardOptions.useEntityNameOnly) {
+      const entityEntry = getEntityRegistryEntry(hass, primaryId);
+      const shortName = String(
+        entityEntry?.name ||
+          entityEntry?.original_name ||
+          hass?.states?.[primaryId]?.attributes?.friendly_name ||
+          ""
+      ).trim();
+      if (shortName) {
+        cardConfig.name = locOptions
+          ? localizeEntityName(primaryId, shortName, locOptions, locLanguage)
+          : shortName;
+      }
+    } else if (locOptions && cardLoc) {
+      const rawName = String(hass?.states?.[primaryId]?.attributes?.friendly_name || "").trim();
+      const localized = localizeEntityName(primaryId, rawName, locOptions, locLanguage);
+      if (localized && localized !== rawName) {
+        cardConfig.name = localized;
+      }
+    }
+  }
+
+  if (Array.isArray(cardOptions.visibility) && cardOptions.visibility.length > 0) {
+    cardConfig.visibility = cardOptions.visibility;
+  }
+  return cardConfig;
+}
+
+/**
  * Builds a clean, subtle empty-state heading card.
  *
  * @param {string} messageText - Localized empty state message in Sentence case.

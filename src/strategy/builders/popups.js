@@ -12,6 +12,7 @@ import {
   buildEntityTileCard,
   buildIntegratedCameraCard,
   buildMediaPlayerCard,
+  buildTvCard,
   collectCameraDeviceExtras,
 } from "./cards.js";
 import {
@@ -316,6 +317,14 @@ export function buildActiveMediaPopup(hass, options, language, houseMediaEntitie
         ...(sameAreaTvs.length > 0 ? { same_area_tvs: sameAreaTvs } : {}),
       },
     ];
+    if (isTv) {
+      return buildTvCard(hass, mediaEntityId, {
+        gridOptions: { columns: 12 },
+        visibility: rules,
+        options,
+        language,
+      });
+    }
     return buildMediaPlayerCard(hass, mediaEntityId, {
       gridOptions: { columns: 12 },
       showGracePaused: true,

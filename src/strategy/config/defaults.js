@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.2.1-beta01";
+export const STRATEGY_VERSION = "1.3.0-beta01";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -65,6 +65,9 @@ export const DEFAULT_OPTIONS = {
   vehicles: {
     label: "vehicle",
     items: [],
+  },
+  media: {
+    tv_remotes: {},
   },
   rooms: {
     floor_order: [],

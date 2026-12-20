@@ -21,6 +21,7 @@ import "../cards/mj-scene-card.js";
 import "../cards/mj-sensors-card.js";
 import "../cards/mj-system-health-card.js";
 import "../cards/mj-todo-card.js";
+import "../cards/mj-tv-card.js";
 import "../cards/mj-vehicle-card.js";
 import "../cards/mj-weather-card.js";
 import { resolveStrategyOptions } from "./config/defaults.js";

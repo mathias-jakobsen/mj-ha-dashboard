@@ -104,6 +104,9 @@ strategy:
       label: vehicle # HA label used to auto-discover EV / vehicle devices
       items: [] # Optional manual vehicle definitions
 
+    media:
+      tv_remotes: {} # Optional explicit mapping: { media_player.living_room_tv: remote.living_room_android_tv } (auto-discovered via device, Universal Media Player active_child, or same area when omitted)
+
     rooms:
       floor_order: [] # Optional explicit floor_id ordering
       show_device_shortcut: true
@@ -216,7 +219,7 @@ Resolution priority (highest first):
 4. Built-in common Home Assistant vocabulary (`translate_common_terms: true`, when the active language is `da`).
 5. Original Home Assistant registry/state name unchanged.
 
-Applies across floors, areas, rooms, entity tiles, trend sensors, covers (`mj-cover-card`), media players (`mj-media-player-card`), cameras, and Security activity cards.
+Applies across floors, areas, rooms, entity tiles, trend sensors, covers (`mj-cover-card`), TVs (`mj-tv-card`), media players (`mj-media-player-card`), cameras, and Security activity cards.
 
 ## Per-device navigation customization
 
@@ -237,7 +240,7 @@ All cards are bundled automatically and can also be used standalone on any dashb
 - `custom:mj-cover-card` — Native 2-row cover control card with optional My position support
 - `custom:mj-devices-card` — Live device browser grouped by area
 - `custom:mj-energy-price-card` — Responsive 1:1 hourly spot price chart, cheapest-window planner, and inline price threshold steppers
-- `custom:mj-media-player-card` — Calm single-row TV, smart display, and standalone media player card
+- `custom:mj-media-player-card` — Calm single-row smart display, receiver, and standalone media player card
 - `custom:mj-music-card` — Music Assistant player, per-user library/private playlist scoping, global search, speaker grouping, and queue
 - `custom:mj-nav-tile-card` — Native tile-matched navigation and live-metric status card
 - `custom:mj-navbar-card` — Adaptive per-device customizable navigation bar with floating mini media player
@@ -247,6 +250,7 @@ All cards are bundled automatically and can also be used standalone on any dashb
 - `custom:mj-sensors-card` — Filterable sensor overview embedding native trend-graph tiles
 - `custom:mj-system-health-card` — Live Needs attention, Updates, and Unavailable views
 - `custom:mj-todo-card` — Native Home Assistant `todo-list` card wrapper with Top-Layer dropdown list switcher
+- `custom:mj-tv-card` — State-aware TV controller with passthrough soundbar volume, expandable tactile D-pad remote, and categorized Sources & apps browser
 - `custom:mj-vehicle-card` — Generic EV and vehicle status card with interactive charge-limit slider popover and dynamic quick controls
 - `custom:mj-weather-card` — Current weather, 24-hour curve, 7-day temperature bars, sun arc, exact moon phases, Dynamic Weather refresh, and hybrid rain forecast/radar
 

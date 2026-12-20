@@ -11,6 +11,7 @@ import {
   buildEntityTileCard,
   buildIntegratedCameraCard,
   buildMediaPlayerCard,
+  buildTvCard,
   collectCameraDeviceExtras,
 } from "../builders/cards.js";
 import { buildAreaNavigationHeading, buildSectionHeading } from "../builders/headings.js";
@@ -37,6 +38,7 @@ import {
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
 import { localizeAreaName, localizeFloorName, localizeTerm } from "../helpers/localization.js";
+import { isTvMediaPlayer } from "../helpers/tv_remote.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { isWeatherRadarCameraEntity } from "../helpers/weather.js";
 import { orCondition, screenCondition, stateCondition } from "../helpers/visibility.js";
@@ -434,6 +436,10 @@ export function generateMediaView(options, hass) {
   const nonMaMediaEntities = mediaEntities.filter(
     (entityId) => entitiesRegistry[entityId]?.platform !== "music_assistant"
   );
+  const tvMediaEntities = nonMaMediaEntities.filter((entityId) => isTvMediaPlayer(hass, entityId));
+  const otherMediaEntities = nonMaMediaEntities.filter(
+    (entityId) => !isTvMediaPlayer(hass, entityId)
+  );
 
   const sections = [];
 
@@ -471,16 +477,35 @@ export function generateMediaView(options, hass) {
       ],
     });
 
-    if (nonMaMediaEntities.length > 0) {
-      if (nonMaMediaEntities.length === 2) {
+    if (tvMediaEntities.length > 0) {
+      sections.push({
+        type: "grid",
+        column_span: 3,
+        cards: [
+          buildSectionHeading(t("media.tv", language), "mdi:television"),
+          buildTvCard(hass, tvMediaEntities, {
+            gridOptions: { columns: "full" },
+            options,
+            language,
+          }),
+        ],
+      });
+    }
+
+    if (otherMediaEntities.length > 0) {
+      const otherHeading = t(
+        tvMediaEntities.length > 0 ? "media.other_non_tv_players" : "media.other_players",
+        language
+      );
+      if (otherMediaEntities.length === 2) {
         // Desktop (3-col = 36 sub-cols): 18+18 = 50/50 full width.
         sections.push({
           type: "grid",
           column_span: 3,
           visibility: [screenCondition("(min-width: 1024px)")],
           cards: [
-            buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
-            ...nonMaMediaEntities.map((entityId) =>
+            buildSectionHeading(otherHeading, "mdi:cast-audio"),
+            ...otherMediaEntities.map((entityId) =>
               buildMediaPlayerCard(hass, entityId, {
                 gridOptions: { columns: 18 },
                 options,
@@ -495,8 +520,8 @@ export function generateMediaView(options, hass) {
           column_span: 3,
           visibility: [screenCondition("(max-width: 1023px)")],
           cards: [
-            buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
-            ...nonMaMediaEntities.map((entityId) =>
+            buildSectionHeading(otherHeading, "mdi:cast-audio"),
+            ...otherMediaEntities.map((entityId) =>
               buildMediaPlayerCard(hass, entityId, {
                 gridOptions: { columns: 12 },
                 options,
@@ -506,13 +531,13 @@ export function generateMediaView(options, hass) {
           ],
         });
       } else {
-        const otherPlayerColumns = nonMaMediaEntities.length === 1 ? "full" : 12;
+        const otherPlayerColumns = otherMediaEntities.length === 1 ? "full" : 12;
         sections.push({
           type: "grid",
           column_span: 3,
           cards: [
-            buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
-            ...nonMaMediaEntities.map((entityId) =>
+            buildSectionHeading(otherHeading, "mdi:cast-audio"),
+            ...otherMediaEntities.map((entityId) =>
               buildMediaPlayerCard(hass, entityId, {
                 gridOptions: { columns: otherPlayerColumns },
                 options,
@@ -536,10 +561,19 @@ export function generateMediaView(options, hass) {
         const perEntityConditions = statesToMatch.map((st) => stateCondition(mediaEntityId, st));
         activeConditions.push(...perEntityConditions);
         activeCards.push(
-          buildMediaPlayerCard(hass, mediaEntityId, {
-            gridOptions: { columns: 12 },
-            visibility: [orCondition(perEntityConditions)],
-          })
+          isTv
+            ? buildTvCard(hass, mediaEntityId, {
+                gridOptions: { columns: 12 },
+                visibility: [orCondition(perEntityConditions)],
+                options,
+                language,
+              })
+            : buildMediaPlayerCard(hass, mediaEntityId, {
+                gridOptions: { columns: 12 },
+                visibility: [orCondition(perEntityConditions)],
+                options,
+                language,
+              })
         );
       }
 
@@ -574,10 +608,19 @@ export function generateMediaView(options, hass) {
         options,
         language,
         (entityId, isInsideArea) =>
-          buildMediaPlayerCard(hass, entityId, {
-            useEntityNameOnly: isInsideArea,
-            gridOptions: { columns: 12 },
-          }),
+          isTvMediaPlayer(hass, entityId)
+            ? buildTvCard(hass, entityId, {
+                useEntityNameOnly: isInsideArea,
+                gridOptions: { columns: 12 },
+                options,
+                language,
+              })
+            : buildMediaPlayerCard(hass, entityId, {
+                useEntityNameOnly: isInsideArea,
+                gridOptions: { columns: 12 },
+                options,
+                language,
+              }),
         { title: t("media.unassigned", language), icon: "mdi:speaker-multiple" }
       )
     );
