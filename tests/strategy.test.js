@@ -18,7 +18,7 @@ const { resolveStrategyOptions } = await import("../src/strategy/config/defaults
 const { generateDashboardConfig } = await import("../src/strategy/views/dashboard.js");
 const { generateHomeView } = await import("../src/strategy/views/home.js");
 const { generateRoomView } = await import("../src/strategy/views/room.js");
-const { generateClimateView, generateMediaView, generateWeatherView } = await import(
+const { generateCalendarView, generateClimateView, generateMediaView, generateWeatherView } = await import(
   "../src/strategy/views/secondary.js"
 );
 const { buildEnergyPopup, buildWeatherPopup } = await import("../src/strategy/builders/popups.js");
@@ -281,7 +281,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(systemView.max_columns, 3);
   assert.equal(moreView.max_columns, 3);
 
-  // Verify #energy popup suppresses duplicate card title.
+  // Verify #energy popup suppresses duplicate card title and uses passive icon button for Full view.
   hass.entities["sensor.electricity_price"] = { entity_id: "sensor.electricity_price" };
   hass.states["sensor.electricity_price"] = {
     state: "1.45",
@@ -292,4 +292,14 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   };
   const energyPopup = buildEnergyPopup(hass, resolveStrategyOptions({ energy: { price_entity: "sensor.electricity_price" } }), "en");
   assert.equal(energyPopup?.cards?.[0]?.show_title, false);
+  assert.equal(energyPopup?.sub_buttons?.[0]?.show_name, false);
+
+  // Verify Calendar view sets desktop height (rows: 10) on the calendar card.
+  hass.entities["calendar.family"] = { entity_id: "calendar.family" };
+  hass.states["calendar.family"] = { state: "off", attributes: { friendly_name: "Family" } };
+  const calendarView = generateCalendarView(options, hass);
+  const calendarCard = calendarView?.sections
+    ?.flatMap((section) => section.cards || [])
+    ?.find((card) => card.type === "calendar");
+  assert.equal(calendarCard?.grid_options?.rows, 10);
 });

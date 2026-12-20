@@ -471,6 +471,7 @@ class MjQuickLauncherCard extends HTMLElement {
     this._config = {};
     this._hass = null;
     this._lastRenderSignature = "";
+    this._shellSignature = "";
     this._holdTimerId = null;
     this._hassThrottleTimerId = null;
     this._stripOverflowCleanup = null;
@@ -2621,6 +2622,7 @@ class MjQuickLauncherCard extends HTMLElement {
         if (dynamicItem) {
           resolvedItems.push({
             index: resolvedItems.length,
+            kind: rawItem.kind,
             itemKey: `${rawItem.kind}:${rawItem.entity || itemIndex}`,
             ...dynamicItem,
           });
@@ -2976,10 +2978,28 @@ class MjQuickLauncherCard extends HTMLElement {
     if (items.length === 0) {
       this._prevItemKeys = new Set();
       this.style.display = "none";
-      this.shadowRoot.innerHTML = "";
+      const existingContainer = this.shadowRoot.querySelector("[data-launcher-items]");
+      if (existingContainer) {
+        existingContainer.innerHTML = "";
+      } else {
+        this.shadowRoot.innerHTML = "";
+        this._shellSignature = "";
+      }
       return;
     }
     this.style.display = "block";
+
+    const sidebarWideKinds = new Set([
+      "active_media",
+      "system_attention",
+      "alerts",
+      "weather_alerts",
+      "calendar",
+      "vehicles_attention",
+      "vehicle_preheat",
+      "indoor_air",
+      "active_appliances",
+    ]);
 
     const isPostOpenSettled =
       this._connectedAtMs > 0 && Date.now() - this._connectedAtMs > 1000;
@@ -3005,7 +3025,9 @@ class MjQuickLauncherCard extends HTMLElement {
             : "";
           const isWideTile =
             isSidebarLayout &&
-            (String(item.name || "").length > 12 || String(item.subtitle || "").length > 15);
+            (item.kind
+              ? sidebarWideKinds.has(item.kind)
+              : String(item.name || "").length > 13 || String(item.subtitle || "").length > 15);
           return `
             <button
               type="button"
@@ -3039,11 +3061,11 @@ class MjQuickLauncherCard extends HTMLElement {
         `;
       })
       .join("");
-    this._prevItemKeys = new Set(items.map((item) => item.itemKey).filter(Boolean));
-
-    const titleHtml = this._config.title
-      ? `<div class="launcher-title">${escapeHtml(this._config.title)}</div>`
-      : "";
+    const nextKeys = new Set(items.map((item) => item.itemKey).filter(Boolean));
+    const didItemSetChange =
+      nextKeys.size !== prevKeys.size ||
+      Array.from(nextKeys).some((itemKey) => !prevKeys.has(itemKey));
+    this._prevItemKeys = nextKeys;
 
     const containerClass = isSidebarLayout
       ? "launcher-grid sidebar-grid"
@@ -3051,14 +3073,20 @@ class MjQuickLauncherCard extends HTMLElement {
         ? "launcher-grid"
         : `pill-strip ${this._config.wrap_on_desktop !== false ? "wrap-desktop" : ""}`;
 
-    const bodyHtml = `
-      ${titleHtml}
-      <div class="${containerClass}">
-        ${itemsHtml}
-      </div>
-    `;
+    const surfaceClass = isSidebarLayout ? "sidebar-panel" : "";
+    const shellSignature = `${useCardSurface ? "card" : "frameless"}|${surfaceClass}|${containerClass}`;
 
-    this.shadowRoot.innerHTML = `
+    // Mount persistent shell (<style> + <ha-card>) once so live track/sensor updates patch tiles
+    // in-place without destroying the outer card or causing a brief blank flash / unfold animation.
+    if (
+      this._shellSignature !== shellSignature ||
+      !this.shadowRoot.querySelector("[data-launcher-items]")
+    ) {
+      const shellBodyHtml = `
+        <div class="launcher-title" data-launcher-title hidden></div>
+        <div class="${containerClass}" data-launcher-items></div>
+      `;
+      this.shadowRoot.innerHTML = `
       <style>
         :host {
           display: block;
@@ -3067,6 +3095,17 @@ class MjQuickLauncherCard extends HTMLElement {
         ha-card {
           padding: 12px;
           box-sizing: border-box;
+        }
+        ha-card.sidebar-panel {
+          padding: 12px;
+          background: color-mix(
+            in srgb,
+            var(--secondary-background-color, rgba(127, 127, 127, 0.08)) 78%,
+            var(--ha-card-background, var(--card-background-color)) 22%
+          );
+          border: var(--ha-card-border-width, 1px) solid
+            color-mix(in srgb, var(--divider-color, rgba(127, 127, 127, 0.2)) 75%, transparent);
+          box-shadow: none;
         }
         .frameless-wrapper {
           padding: 2px 0;
@@ -3078,6 +3117,9 @@ class MjQuickLauncherCard extends HTMLElement {
           color: var(--secondary-text-color);
           margin-bottom: 8px;
           padding-left: 2px;
+        }
+        .launcher-title[hidden] {
+          display: none;
         }
 
         /* Frameless floating pills */
@@ -3159,7 +3201,7 @@ class MjQuickLauncherCard extends HTMLElement {
             grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
           }
         }
-        /* Smart 2-column dense sidebar grid: short tiles pair 2-by-2, longer-text tiles span full width */
+        /* Smart 2-column dense sidebar grid: compact tiles pair 2-by-2, dynamic/text-rich tiles span full width */
         .launcher-grid.sidebar-grid {
           grid-template-columns: 1fr;
           gap: 8px;
@@ -3177,10 +3219,15 @@ class MjQuickLauncherCard extends HTMLElement {
           padding: 10px;
           gap: 9px;
         }
-        ha-card .launcher-tile {
+        ha-card:not(.sidebar-panel) .launcher-tile {
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.06));
           border-color: transparent;
           box-shadow: none;
+        }
+        ha-card.sidebar-panel .launcher-tile {
+          background: var(--ha-card-background, var(--card-background-color));
+          border-color: var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
+          box-shadow: var(--ha-card-box-shadow, none);
         }
         .launcher-tile {
           appearance: none;
@@ -3296,8 +3343,30 @@ class MjQuickLauncherCard extends HTMLElement {
           text-overflow: ellipsis;
         }
       </style>
-      ${useCardSurface ? `<ha-card>${bodyHtml}</ha-card>` : `<div class="frameless-wrapper">${bodyHtml}</div>`}
-    `;
+      ${
+        useCardSurface
+          ? `<ha-card class="${surfaceClass}">${shellBodyHtml}</ha-card>`
+          : `<div class="frameless-wrapper">${shellBodyHtml}</div>`
+      }
+      `;
+      this._shellSignature = shellSignature;
+    }
+
+    const titleEl = this.shadowRoot.querySelector("[data-launcher-title]");
+    if (titleEl) {
+      if (this._config.title) {
+        titleEl.textContent = String(this._config.title);
+        titleEl.hidden = false;
+      } else {
+        titleEl.textContent = "";
+        titleEl.hidden = true;
+      }
+    }
+
+    const itemsContainer = this.shadowRoot.querySelector("[data-launcher-items]");
+    if (itemsContainer) {
+      itemsContainer.innerHTML = itemsHtml;
+    }
 
     const pillStrip = this.shadowRoot.querySelector(".pill-strip");
     if (pillStrip) {
@@ -3306,7 +3375,13 @@ class MjQuickLauncherCard extends HTMLElement {
 
     this._bindInteractionHandlers(items);
 
-    if (isPostOpenSettled && prevHeight > 0 && this.isConnected) {
+    if (
+      !isSidebarLayout &&
+      isPostOpenSettled &&
+      didItemSetChange &&
+      prevHeight > 0 &&
+      this.isConnected
+    ) {
       const nextHeight = this.getBoundingClientRect().height;
       if (nextHeight > 0 && Math.abs(nextHeight - prevHeight) > 4) {
         this.style.height = `${prevHeight}px`;

@@ -95,7 +95,7 @@ export function buildEnergyPopup(hass, options, language) {
         {
           name: t("energy.open_full_view", language),
           icon: "mdi:open-in-new",
-          show_name: true,
+          show_name: false,
           show_icon: true,
           show_background: true,
           tap_action: {
@@ -592,7 +592,7 @@ export function buildCamerasPopup(hass, options, language, houseCameraEntities) 
         {
           name: t("energy.open_full_view", language),
           icon: "mdi:open-in-new",
-          show_name: true,
+          show_name: false,
           show_icon: true,
           show_background: true,
           tap_action: {
@@ -685,7 +685,7 @@ export function buildVehiclePreheatPopup(hass, options, language, vehicles) {
         {
           name: t("energy.open_full_view", language),
           icon: "mdi:open-in-new",
-          show_name: true,
+          show_name: false,
           show_icon: true,
           show_background: true,
           tap_action: {

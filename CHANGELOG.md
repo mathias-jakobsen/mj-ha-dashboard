@@ -4,6 +4,18 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta07] - 2026-12-20
+
+### Improved
+- **Desktop Calendar card height:** Set `rows: 10` on the native Calendar card in the Calendar view so the schedule fills desktop height cleanly instead of rendering as a short strip.
+- **Security view camera pairing across all screen sizes:** Wrapped each camera's heading, AI detection badges, and optional Pre-siren button together with its live feed in a single `vertical-stack` (`columns: 12` for 2+ cameras so pairs sit cleanly 50/50 side-by-side on desktop and stack on mobile, `columns: "full"` for a single camera), keeping sensors and Pre-siren directly above their own feed.
+- **Consistent 2-row roller blind cards:** Standardized `mj-cover-card` and stateful cover tiles to a uniform 2-row native tile layout (header row on top, full-width 42px control bar below) and `columns: 6` on Room and Climate views so covers match lights and thermostats side-by-side.
+- **Tinted desktop "Right now" sidebar panel:** Styled the desktop Home live overview sidebar with a soft tinted panel surface (subtle cool neutral in light mode and matching recessed surface in dark mode) containing standard card-colored tiles for clear visual separation from room cards.
+- **Consistent popup header navigation icons:** Standardized all "Full view" (`mdi:open-in-new`) popup header shortcuts (`#energy`, `#cameras`, `#vehicle-preheat`, `#active-lights`, `#active-media`, `#weather`) to passive grey icon buttons while keeping direct action buttons (`All off`, `Pause`, `Open all`, `Close all`) highlighted as blue pills.
+
+### Fixed
+- **Home desktop "Right now" flash and height jump on track updates:** Upgraded `mj-quick-launcher-card` to keep a persistent `<ha-card>` and `<style>` shell across updates, locked dynamic tile widths by kind in sidebar layout, and disabled height-clipping unfold transitions on in-place content updates so changing tracks never flashes or unfolds the sidebar card.
+
 ## [v1.2.0-beta06] - 2026-12-20
 
 ### Fixed

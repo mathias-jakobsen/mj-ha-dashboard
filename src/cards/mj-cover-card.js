@@ -159,7 +159,7 @@ class MjCoverCard extends HTMLElement {
 
   getGridOptions() {
     return {
-      columns: 12,
+      columns: 6,
       min_columns: 6,
     };
   }
@@ -345,46 +345,12 @@ class MjCoverCard extends HTMLElement {
           transform: scale(0.95);
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
         }
-        @container (max-width: 279px) {
+        @container (max-width: 309px) {
           .ctrl-label {
             display: none;
           }
           .ctrl-btn {
             padding: 0;
-          }
-        }
-        @container (min-width: 360px) {
-          ha-card {
-            padding: 10px 12px;
-            flex-direction: row;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-          }
-          .controls-bar {
-            display: inline-flex;
-            align-items: center;
-            flex-shrink: 0;
-            gap: 6px;
-          }
-          .ctrl-btn {
-            width: 38px;
-            min-width: 38px;
-            height: 38px;
-            padding: 0;
-          }
-          .ctrl-label {
-            display: none;
-          }
-        }
-        @container (min-width: 500px) {
-          .ctrl-btn {
-            width: auto;
-            min-width: 58px;
-            padding: 0 10px;
-          }
-          .ctrl-label {
-            display: inline;
           }
         }
         ${getReducedMotionCss()}

@@ -289,7 +289,7 @@ export function generateRoomView(options, hass, areaId) {
       ...coverEntities.map((entityId) =>
         buildCoverCard(hass, entityId, {
           useEntityNameOnly: true,
-          gridOptions: { columns: 12 },
+          gridOptions: { columns: 6 },
         })
       ),
       ...fanEntities.map((entityId) => buildEntityTileCard(hass, entityId, climateTileOptions)),

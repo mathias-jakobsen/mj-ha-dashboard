@@ -342,7 +342,7 @@ export function generateClimateView(options, hass) {
       if (entityId.startsWith("cover.")) {
         return buildCoverCard(hass, entityId, {
           useEntityNameOnly: isInsideArea,
-          gridOptions: { columns: 12 },
+          gridOptions: { columns: 6 },
         });
       }
       return buildEntityTileCard(hass, entityId, {
@@ -735,8 +735,11 @@ export function generateSecurityView(options, hass) {
     });
   }
 
-  // 2. Integrated Camera feeds (column_span: 2 on desktop alongside Doors & safety sidebar, or full 3 if standalone).
+  // 2. Integrated Camera feeds: pair each camera's heading, detection badges, and Pre-siren button
+  // directly above its own live feed inside a vertical-stack so 2 cameras sit cleanly 50/50 side-by-side
+  // on desktop (1 per row on mobile) without badges drifting across the section.
   const cameraCards = [];
+  const hasMultipleCameras = cameraEntities.length > 1;
   for (const cameraId of cameraEntities) {
     const cameraEntry = getEntityRegistryEntry(hass, cameraId);
     const deviceId = cameraEntry?.device_id;
@@ -772,13 +775,18 @@ export function generateSecurityView(options, hass) {
       });
     }
 
-    cameraCards.push(
-      buildSectionHeading(cameraTitle, "mdi:cctv", {
-        navigationPath: areaEntry ? `room_${areaEntry.area_id}` : undefined,
-        badges: headingBadges,
-      }),
-      buildCameraCard(cameraId)
-    );
+    cameraCards.push({
+      type: "vertical-stack",
+      grid_options: { columns: hasMultipleCameras ? 12 : "full" },
+      cards: [
+        buildSectionHeading(cameraTitle, "mdi:cctv", {
+          headingStyle: "subtitle",
+          navigationPath: areaEntry ? `room_${areaEntry.area_id}` : undefined,
+          badges: headingBadges,
+        }),
+        buildCameraCard(cameraId),
+      ],
+    });
   }
   if (cameraCards.length > 0) {
     sections.push({
@@ -889,7 +897,7 @@ export function generateCalendarView(options, hass) {
           type: "calendar",
           initial_view: "listWeek",
           entities: calendarEntities,
-          grid_options: { columns: "full" },
+          grid_options: { columns: "full", rows: 10 },
         },
       ],
     });

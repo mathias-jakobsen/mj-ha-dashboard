@@ -499,7 +499,7 @@ export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
     const coverCard = {
       type: "custom:mj-cover-card",
       entity: coverEntityId,
-      grid_options: cardOptions.gridOptions || { columns: 12 },
+      grid_options: cardOptions.gridOptions || { columns: 6 },
     };
     if (myPositionButtonId) {
       coverCard.my_position_entity = myPositionButtonId;
@@ -518,8 +518,8 @@ export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
 
   return buildEntityTileCard(hass, coverEntityId, {
     useEntityNameOnly: cardOptions.useEntityNameOnly !== false,
-    inlineControl: true,
-    gridOptions: cardOptions.gridOptions || { columns: 12 },
+    featuresPosition: "bottom",
+    gridOptions: cardOptions.gridOptions || { columns: 6 },
   });
 }
 
