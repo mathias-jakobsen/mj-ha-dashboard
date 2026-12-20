@@ -270,3 +270,127 @@ test("mj-tv-card: renders cleanly when TV is idle with a same-area passthrough s
   assert.ok(html.includes("Living room soundbar"), "TV card must show passthrough soundbar label");
   assert.ok(html.includes("mj-slider-fill"), "Volume slider fill must render");
 });
+
+test("mj-scene-card: starts fetching before mount, stays neutral while loading (no live light-on flash), and hydrates instantly from cache on subsequent mounts", async () => {
+  const SceneCard = registeredElements.get("mj-scene-card");
+  assert.ok(SceneCard, "mj-scene-card must be registered");
+
+  let resolveApiCall;
+  let apiCallCount = 0;
+  const mockHass = {
+    language: "da",
+    locale: { language: "da" },
+    states: {
+      "scene.test_vivid_scene": {
+        state: "scening",
+        attributes: {
+          id: "990011223344",
+          friendly_name: "Evening glow",
+          entity_id: ["light.room_lamp_1", "light.room_lamp_2"],
+        },
+      },
+      "light.room_lamp_1": {
+        state: "on",
+        attributes: {
+          rgb_color: [255, 214, 153],
+          color_temp_kelvin: 2700,
+        },
+      },
+      "light.room_lamp_2": {
+        state: "on",
+        attributes: {},
+      },
+    },
+    callApi(method, apiPath) {
+      assert.equal(method, "GET");
+      assert.equal(apiPath, "config/scene/config/990011223344");
+      apiCallCount += 1;
+      return new Promise((resolve) => {
+        resolveApiCall = resolve;
+      });
+    },
+  };
+
+  // First mount (cold cache): Lovelace calls setConfig -> set hass (detached) -> connectedCallback
+  const firstCard = new SceneCard();
+  firstCard.isConnected = false;
+  firstCard.shadowRoot.getElementById = () => null;
+  firstCard.setConfig({ type: "custom:mj-scene-card", entity: "scene.test_vivid_scene" });
+  firstCard.hass = mockHass;
+  assert.equal(apiCallCount, 1, "Palette API fetch must start immediately on set hass before mount");
+
+  firstCard.isConnected = true;
+  firstCard.connectedCallback();
+  const loadingHtml = firstCard.shadowRoot.innerHTML;
+  assert.ok(!loadingHtml.includes("255, 214, 153"), "Cold-cache scene card must never borrow live room light colors");
+  assert.ok(!loadingHtml.includes("255, 193, 7"), "Cold-cache scene card must never flash fallback amber light-on color");
+  assert.ok(!loadingHtml.includes('<span class="swatch-dot"'), "Cold-cache scene card must hide swatch dots until real palette resolves");
+  assert.ok(!loadingHtml.includes('<span class="swatch-row"'), "Cold-cache scene card must hide swatch row until real palette resolves");
+
+  resolveApiCall({
+    entities: {
+      "light.room_lamp_1": { state: "on", rgb_color: [170, 0, 255] },
+      "light.room_lamp_2": { state: "on", rgb_color: [255, 0, 102] },
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const loadedHtml = firstCard.shadowRoot.innerHTML;
+  assert.ok(loadedHtml.includes("170, 0, 255"), "Resolved scene card must render first extracted RGB color");
+  assert.ok(loadedHtml.includes("255, 0, 102"), "Resolved scene card must render second extracted RGB color");
+  assert.ok(loadedHtml.includes("swatch-dot"), "Resolved scene card must render palette swatch dots");
+
+  // Second mount (warm cache): must render cached RGB palette on frame 0 without waiting for another hass update
+  const secondCard = new SceneCard();
+  secondCard.isConnected = false;
+  secondCard.shadowRoot.getElementById = () => null;
+  secondCard.setConfig({ type: "custom:mj-scene-card", entity: "scene.test_vivid_scene" });
+  secondCard.hass = mockHass;
+  secondCard.isConnected = true;
+  secondCard.connectedCallback();
+
+  const cachedHtml = secondCard.shadowRoot.innerHTML;
+  assert.ok(cachedHtml.includes("170, 0, 255"), "Cached scene card must render real scene color on first connected paint");
+  assert.ok(cachedHtml.includes("255, 0, 102"), "Cached scene card must render full cached palette on first connected paint");
+  assert.equal(apiCallCount, 1, "Cached scene card already revalidated this session must not duplicate API calls");
+});
+
+test("mj-vehicle-card: renders ETA status pill with high-contrast info tone instead of low-contrast indigo", () => {
+  const VehicleCard = registeredElements.get("mj-vehicle-card");
+  assert.ok(VehicleCard, "mj-vehicle-card must be registered");
+
+  const card = new VehicleCard();
+  card.isConnected = true;
+  const headerSlot = { innerHTML: "" };
+  card.shadowRoot.getElementById = (elementId) => {
+    if (elementId === "vehicle-header-slot") {
+      return headerSlot;
+    }
+    return null;
+  };
+  card.setConfig({
+    type: "custom:mj-vehicle-card",
+    name: "Test EV",
+    battery_entity: "sensor.test_ev_battery",
+    location_entity: "device_tracker.test_ev_location",
+    time_to_arrival_entity: "sensor.test_ev_eta",
+    distance_to_arrival_entity: "sensor.test_ev_distance",
+  });
+
+  const futureEtaIso = new Date(Date.now() + 45 * 60 * 1000).toISOString();
+  card.hass = {
+    language: "en",
+    locale: { language: "en" },
+    states: {
+      "sensor.test_ev_battery": { state: "56", attributes: { unit_of_measurement: "%" } },
+      "device_tracker.test_ev_location": { state: "not_home", attributes: {} },
+      "sensor.test_ev_eta": { state: futureEtaIso, attributes: {} },
+      "sensor.test_ev_distance": { state: "163", attributes: { unit_of_measurement: "km" } },
+    },
+  };
+  card.connectedCallback();
+
+  assert.ok(card.shadowRoot.innerHTML.includes(".status-pill.info"), "Vehicle card CSS must define .status-pill.info");
+  assert.ok(!card.shadowRoot.innerHTML.includes(".status-pill.indigo"), "Vehicle card CSS must not use low-contrast .status-pill.indigo");
+  assert.ok(headerSlot.innerHTML.includes("status-pill info"), "Active ETA pill must use high-contrast info class");
+});

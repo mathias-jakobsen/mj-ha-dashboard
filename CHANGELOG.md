@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta10] - 2026-12-20
+
+### Improved
+- **Vehicle card ETA pill readability:** Switched the active navigation ETA pill on vehicle cards from low-contrast indigo to high-contrast sky-blue info styling so arrival time and remaining distance are clearly legible in both Dark and Light mode.
+
+### Fixed
+- **Scene card instant palette loading and flash prevention:** Fixed a lifecycle timing issue where scene cards waited for a subsequent Home Assistant state update before reading cached scene colors or fetching scene configurations, and stopped borrowing current live room light colors while loading. Cached scenes now paint their true colors on frame 0 with silent background refresh, while cold-cache loads display a clean neutral surface until the real scene colors arrive.
+
 ## [v1.3.0-beta09] - 2026-12-20
 
 ### Improved

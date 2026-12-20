@@ -4,7 +4,9 @@
  * (RGB, HS, or Kelvin) from Home Assistant's Scene Config API and renders a refined multi-color
  * ambient gradient background with palette swatch dots.
  *
- * - Caches extracted palettes in memory & localStorage keyed by scene ID + last_updated.
+ * - Caches extracted palettes in memory & localStorage keyed by scene ID (with entity ID lookup)
+ *   for instant frame-0 rendering and silent background revalidation.
+ * - Never falls back to live room light colors while loading; renders a neutral surface on cold cache.
  * - Gracefully falls back for non-admin users or YAML scenes without errors.
  * - Short-tap activates scene (with visual confirmation pulse + haptic); long-press opens more-info.
  * - Native getConfigForm(), getStubConfig(), getGridOptions(), and en / da i18n.
@@ -45,8 +47,11 @@ const TRANSLATIONS = {
 
 const PALETTE_STORAGE_KEY = "mj_scene_palettes_v2";
 const PALETTE_MAX_STORED_SCENES = 100;
+const PALETTE_REVALIDATE_TTL_MS = 5 * 60 * 1000;
 const PALETTE_MEMORY_CACHE = new Map();
+const PALETTE_ENTITY_CACHE = new Map();
 const PALETTE_IN_FLIGHT = new Map();
+const PALETTE_REVALIDATED_SESSION = new Set();
 let cachedStoredPalettes = null;
 const DEFAULT_FALLBACK_PALETTE = [
   [156, 39, 176],
@@ -117,23 +122,88 @@ function hsToRgb(hueDegrees, saturationPercent) {
   ];
 }
 
+function xyToRgb(xCoord, yCoord) {
+  const x = Number(xCoord);
+  const y = Number(yCoord);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || y <= 0) {
+    return null;
+  }
+  const z = 1 - x - y;
+  const luminanceY = 1;
+  const cieX = (luminanceY / y) * x;
+  const cieZ = (luminanceY / y) * z;
+
+  let red = cieX * 1.656492 - luminanceY * 0.354851 - cieZ * 0.255038;
+  let green = -cieX * 0.707196 + luminanceY * 1.655397 + cieZ * 0.036152;
+  let blue = cieX * 0.051713 - luminanceY * 0.121364 + cieZ * 1.01153;
+
+  const maxChannel = Math.max(red, green, blue);
+  if (maxChannel > 1) {
+    red /= maxChannel;
+    green /= maxChannel;
+    blue /= maxChannel;
+  }
+
+  const gammaCorrect = (channel) => {
+    const clamped = Math.max(0, Math.min(1, channel));
+    return clamped <= 0.0031308
+      ? 12.92 * clamped
+      : (1 + 0.055) * Math.pow(clamped, 1 / 2.4) - 0.055;
+  };
+
+  return [
+    Math.round(gammaCorrect(red) * 255),
+    Math.round(gammaCorrect(green) * 255),
+    Math.round(gammaCorrect(blue) * 255),
+  ];
+}
+
 function extractColorFromLightData(lightData) {
   if (!lightData || lightData.state !== "on") {
     return null;
   }
   const rgb = lightData.rgb_color;
   if (Array.isArray(rgb) && rgb.length === 3) {
-    return [Number(rgb[0]), Number(rgb[1]), Number(rgb[2])];
+    return {
+      rgb: [Number(rgb[0]), Number(rgb[1]), Number(rgb[2])],
+      priority: 2,
+    };
   }
   const hs = lightData.hs_color;
   if (Array.isArray(hs) && hs.length === 2) {
-    return hsToRgb(hs[0], hs[1]);
+    return {
+      rgb: hsToRgb(hs[0], hs[1]),
+      priority: 2,
+    };
+  }
+  const xy = lightData.xy_color;
+  if (Array.isArray(xy) && xy.length === 2) {
+    const converted = xyToRgb(xy[0], xy[1]);
+    if (converted) {
+      return {
+        rgb: converted,
+        priority: 2,
+      };
+    }
   }
   const kelvin = lightData.color_temp_kelvin;
-  if (kelvin !== undefined && kelvin !== null && !Number.isNaN(Number(kelvin))) {
-    return kelvinToRgb(kelvin);
+  if (kelvin !== undefined && kelvin !== null && kelvin !== "" && Number(kelvin) > 0) {
+    return {
+      rgb: kelvinToRgb(kelvin),
+      priority: 1,
+    };
   }
-  return [255, 193, 7];
+  const mireds = lightData.color_temp;
+  if (mireds !== undefined && mireds !== null && mireds !== "" && Number(mireds) > 0) {
+    return {
+      rgb: kelvinToRgb(Math.round(1000000 / Number(mireds))),
+      priority: 1,
+    };
+  }
+  return {
+    rgb: [255, 193, 7],
+    priority: 0,
+  };
 }
 
 function colorVibrance(rgbTuple) {
@@ -144,18 +214,49 @@ function colorDistance(rgbA, rgbB) {
   return Math.hypot(rgbA[0] - rgbB[0], rgbA[1] - rgbB[1], rgbA[2] - rgbB[2]);
 }
 
-function selectDistinctPalette(rawRgbList, maxColors = 4) {
-  const sorted = [...rawRgbList].sort((a, b) => colorVibrance(b) - colorVibrance(a));
+function selectDistinctPalette(rawColorEntries, maxColors = 4) {
+  const normalizedEntries = rawColorEntries.map((entry) =>
+    Array.isArray(entry) ? { rgb: entry, priority: 2 } : entry
+  );
+  const sorted = [...normalizedEntries].sort((entryA, entryB) => {
+    if (entryB.priority !== entryA.priority) {
+      return entryB.priority - entryA.priority;
+    }
+    return colorVibrance(entryB.rgb) - colorVibrance(entryA.rgb);
+  });
   const picked = [];
-  for (const rgb of sorted) {
-    if (!picked.some((existing) => colorDistance(existing, rgb) < 46)) {
-      picked.push(rgb);
+  for (const entry of sorted) {
+    if (!picked.some((existing) => colorDistance(existing, entry.rgb) < 46)) {
+      picked.push(entry.rgb);
       if (picked.length >= maxColors) {
         break;
       }
     }
   }
   return picked;
+}
+
+function arePalettesEqual(paletteA, paletteB) {
+  if (!Array.isArray(paletteA) || !Array.isArray(paletteB)) {
+    return paletteA === paletteB;
+  }
+  if (paletteA.length !== paletteB.length) {
+    return false;
+  }
+  for (let index = 0; index < paletteA.length; index += 1) {
+    const colorA = paletteA[index];
+    const colorB = paletteB[index];
+    if (
+      !Array.isArray(colorA) ||
+      !Array.isArray(colorB) ||
+      colorA[0] !== colorB[0] ||
+      colorA[1] !== colorB[1] ||
+      colorA[2] !== colorB[2]
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function rgba(rgbTuple, alphaValue) {
@@ -206,18 +307,43 @@ function readCachedPalette(sceneId) {
   const entry = storedMap[sceneId];
   if (entry && Array.isArray(entry.colors)) {
     PALETTE_MEMORY_CACHE.set(sceneId, entry);
+    if (entry.entityId) {
+      PALETTE_ENTITY_CACHE.set(entry.entityId, entry);
+    }
     return entry;
   }
   return null;
 }
 
-function writeCachedPalette(sceneId, payload) {
+function readCachedPaletteByEntity(entityId) {
+  if (!entityId) {
+    return null;
+  }
+  if (PALETTE_ENTITY_CACHE.has(entityId)) {
+    return PALETTE_ENTITY_CACHE.get(entityId);
+  }
+  const storedMap = loadStoredPaletteMap();
+  for (const [sceneId, entry] of Object.entries(storedMap)) {
+    if (entry && entry.entityId === entityId && Array.isArray(entry.colors)) {
+      PALETTE_MEMORY_CACHE.set(sceneId, entry);
+      PALETTE_ENTITY_CACHE.set(entityId, entry);
+      return entry;
+    }
+  }
+  return null;
+}
+
+function writeCachedPalette(sceneId, payload, entityId = "") {
   const stampedPayload = {
     colors: payload.colors,
     onCount: payload.onCount,
+    entityId: entityId || payload.entityId || "",
     savedAt: Date.now(),
   };
   PALETTE_MEMORY_CACHE.set(sceneId, stampedPayload);
+  if (stampedPayload.entityId) {
+    PALETTE_ENTITY_CACHE.set(stampedPayload.entityId, stampedPayload);
+  }
   const storedMap = loadStoredPaletteMap();
   storedMap[sceneId] = stampedPayload;
   const keys = Object.keys(storedMap);
@@ -240,6 +366,7 @@ class MjSceneCard extends HTMLElement {
     this._hass = null;
     this._palette = null;
     this._onLightsCount = null;
+    this._isLoadingPalette = false;
     this._activatedFlash = false;
     this._flashTimer = null;
     this._holdTimerId = null;
@@ -302,16 +429,31 @@ class MjSceneCard extends HTMLElement {
     };
     this._palette = null;
     this._onLightsCount = null;
+    this._isLoadingPalette = false;
     this._loadedSceneId = "";
     this._lastRenderSignature = "";
+
+    if (Array.isArray(this._config.colors) && this._config.colors.length > 0) {
+      this._palette = this._config.colors;
+    } else {
+      const entityCached = readCachedPaletteByEntity(this._config.entity);
+      if (entityCached) {
+        this._palette = entityCached.colors;
+        this._onLightsCount = entityCached.onCount;
+      }
+    }
+
+    if (this._hass) {
+      this._syncPaletteWithHass();
+    }
     this._render();
   }
 
   connectedCallback() {
     if (this._hass && this._config?.entity) {
+      this._syncPaletteWithHass();
       const nextSignature = this._computeSignature();
       if (nextSignature !== this._lastRenderSignature) {
-        this._lastRenderSignature = nextSignature;
         this._render();
       }
     }
@@ -319,16 +461,14 @@ class MjSceneCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._config?.entity || !this.isConnected) {
+    if (!this._config?.entity) {
       return;
     }
-    const stateObj = hass?.states?.[this._config.entity];
-    const sceneId = stateObj?.attributes?.id || "";
-    if (sceneId && sceneId !== this._loadedSceneId) {
-      this._ensurePaletteLoaded();
+    this._syncPaletteWithHass();
+    if (!this.isConnected) {
+      return;
     }
     if (!this._lastRenderSignature) {
-      this._lastRenderSignature = this._computeSignature();
       this._render();
       return;
     }
@@ -340,9 +480,9 @@ class MjSceneCard extends HTMLElement {
       if (!this.isConnected || !this._hass || !this._config?.entity) {
         return;
       }
+      this._syncPaletteWithHass();
       const nextSignature = this._computeSignature();
       if (nextSignature !== this._lastRenderSignature) {
-        this._lastRenderSignature = nextSignature;
         this._render();
       }
     }, 150);
@@ -361,9 +501,9 @@ class MjSceneCard extends HTMLElement {
     };
   }
 
-  async _ensurePaletteLoaded() {
+  _syncPaletteWithHass() {
     const hass = this._hass;
-    const entityId = this._config.entity;
+    const entityId = this._config?.entity;
     const stateObj = hass?.states?.[entityId];
     if (!stateObj) {
       return;
@@ -371,125 +511,141 @@ class MjSceneCard extends HTMLElement {
 
     if (Array.isArray(this._config.colors) && this._config.colors.length > 0) {
       this._palette = this._config.colors;
+      this._isLoadingPalette = false;
       return;
     }
 
     const sceneId = stateObj.attributes?.id;
     if (!sceneId || !entityId.startsWith("scene.") || typeof hass.callApi !== "function") {
+      this._isLoadingPalette = false;
       return;
     }
 
     const cacheKey = String(sceneId);
     const cached = readCachedPalette(cacheKey);
     if (cached) {
+      if (!cached.entityId) {
+        writeCachedPalette(cacheKey, cached, entityId);
+      }
+      const hasPaletteChanged =
+        !arePalettesEqual(this._palette, cached.colors) ||
+        this._onLightsCount !== cached.onCount ||
+        this._isLoadingPalette;
       this._loadedSceneId = cacheKey;
-      if (this._palette !== cached.colors || this._onLightsCount !== cached.onCount) {
-        this._palette = cached.colors;
-        this._onLightsCount = cached.onCount;
-        this._lastRenderSignature = "";
+      this._palette = cached.colors;
+      this._onLightsCount = cached.onCount;
+      this._isLoadingPalette = false;
+      if (hasPaletteChanged && this.isConnected && this._lastRenderSignature) {
         this._render();
+      }
+      const isStale = Date.now() - (Number(cached.savedAt) || 0) > PALETTE_REVALIDATE_TTL_MS;
+      if (!PALETTE_REVALIDATED_SESSION.has(cacheKey) || isStale) {
+        this._fetchScenePalette(cacheKey, entityId, { isBackgroundRevalidate: true });
       }
       return;
     }
 
-    if (PALETTE_IN_FLIGHT.has(cacheKey)) {
-      const sharedResult = await PALETTE_IN_FLIGHT.get(cacheKey);
-      if (sharedResult && this.isConnected && this._config.entity === entityId) {
-        this._loadedSceneId = cacheKey;
-        this._palette = sharedResult.colors;
-        this._onLightsCount = sharedResult.onCount;
-        this._lastRenderSignature = "";
-        this._render();
-      }
+    if (this._loadedSceneId !== cacheKey && !this._isLoadingPalette) {
+      this._isLoadingPalette = true;
+      this._fetchScenePalette(cacheKey, entityId, { isBackgroundRevalidate: false });
+    }
+  }
+
+  async _fetchScenePalette(cacheKey, entityId, { isBackgroundRevalidate = false } = {}) {
+    const hass = this._hass;
+    if (!hass || typeof hass.callApi !== "function") {
+      this._isLoadingPalette = false;
       return;
     }
 
-    const fetchPromise = (async () => {
-      try {
-        const sceneConfig = await hass.callApi("GET", `config/scene/config/${sceneId}`);
-        const entitiesMap = sceneConfig?.entities || {};
-        const extractedColors = [];
-        let onLightsCount = 0;
+    let fetchPromise = PALETTE_IN_FLIGHT.get(cacheKey);
+    if (!fetchPromise) {
+      fetchPromise = (async () => {
+        try {
+          const sceneConfig = await hass.callApi("GET", `config/scene/config/${cacheKey}`);
+          const entitiesMap = sceneConfig?.entities || {};
+          const extractedColors = [];
+          let onLightsCount = 0;
 
-        for (const [memberEntityId, memberData] of Object.entries(entitiesMap)) {
-          if (!memberEntityId.startsWith("light.")) {
-            continue;
-          }
-          if (memberData?.state === "on") {
-            onLightsCount += 1;
-            const rgb = extractColorFromLightData(memberData);
-            if (rgb) {
-              extractedColors.push(rgb);
+          for (const [memberEntityId, memberData] of Object.entries(entitiesMap)) {
+            if (!memberEntityId.startsWith("light.")) {
+              continue;
+            }
+            if (memberData?.state === "on") {
+              onLightsCount += 1;
+              const colorEntry = extractColorFromLightData(memberData);
+              if (colorEntry) {
+                extractedColors.push(colorEntry);
+              }
             }
           }
+
+          const distinctColors = selectDistinctPalette(extractedColors, 4);
+          const payload = {
+            colors: distinctColors.length > 0 ? distinctColors : DEFAULT_FALLBACK_PALETTE,
+            onCount: onLightsCount,
+          };
+          PALETTE_REVALIDATED_SESSION.add(cacheKey);
+          writeCachedPalette(cacheKey, payload, entityId);
+          return payload;
+        } catch {
+          // Non-admin user or YAML-only scene: silently fall back without error.
+          PALETTE_REVALIDATED_SESSION.add(cacheKey);
+          const existing = readCachedPalette(cacheKey);
+          if (existing) {
+            return existing;
+          }
+          const fallbackPayload = {
+            colors: DEFAULT_FALLBACK_PALETTE,
+            onCount: null,
+          };
+          PALETTE_MEMORY_CACHE.set(cacheKey, fallbackPayload);
+          return fallbackPayload;
+        } finally {
+          PALETTE_IN_FLIGHT.delete(cacheKey);
         }
+      })();
+      PALETTE_IN_FLIGHT.set(cacheKey, fetchPromise);
+    }
 
-        const distinctColors = selectDistinctPalette(extractedColors, 4);
-        const payload = {
-          colors: distinctColors.length > 0 ? distinctColors : DEFAULT_FALLBACK_PALETTE,
-          onCount: onLightsCount,
-        };
-        writeCachedPalette(cacheKey, payload);
-        return payload;
-      } catch {
-        // Non-admin user or YAML-only scene: silently fall back without error.
-        const fallbackPayload = {
-          colors: DEFAULT_FALLBACK_PALETTE,
-          onCount: null,
-        };
-        PALETTE_MEMORY_CACHE.set(cacheKey, fallbackPayload);
-        return fallbackPayload;
-      } finally {
-        PALETTE_IN_FLIGHT.delete(cacheKey);
-      }
-    })();
-
-    PALETTE_IN_FLIGHT.set(cacheKey, fetchPromise);
     const resolved = await fetchPromise;
-    if (resolved && this.isConnected && this._config.entity === entityId) {
-      this._loadedSceneId = cacheKey;
-      this._palette = resolved.colors;
-      this._onLightsCount = resolved.onCount;
-      this._lastRenderSignature = "";
+    if (!resolved || this._config.entity !== entityId) {
+      return;
+    }
+
+    const hasChanged =
+      !arePalettesEqual(this._palette, resolved.colors) ||
+      this._onLightsCount !== resolved.onCount ||
+      this._isLoadingPalette;
+
+    this._loadedSceneId = cacheKey;
+    this._palette = resolved.colors;
+    this._onLightsCount = resolved.onCount;
+    this._isLoadingPalette = false;
+
+    if (this.isConnected && (hasChanged || !isBackgroundRevalidate)) {
       this._render();
     }
   }
 
-  _resolvePaletteFallback() {
+  _resolvePalette() {
     if (this._palette && this._palette.length > 0) {
       return this._palette;
     }
-    const stateObj = this._hass?.states?.[this._config.entity];
-    const memberIds = Array.isArray(stateObj?.attributes?.entity_id)
-      ? stateObj.attributes.entity_id
-      : [];
-    const liveColors = [];
-    for (const memberId of memberIds) {
-      if (!memberId.startsWith("light.")) {
-        continue;
-      }
-      const lightState = this._hass?.states?.[memberId];
-      if (lightState?.state === "on") {
-        const rgb = extractColorFromLightData({
-          state: "on",
-          rgb_color: lightState.attributes?.rgb_color,
-          hs_color: lightState.attributes?.hs_color,
-          color_temp_kelvin: lightState.attributes?.color_temp_kelvin,
-        });
-        if (rgb) {
-          liveColors.push(rgb);
-        }
-      }
+    if (
+      this._isLoadingPalette ||
+      (!this._hass && this._config?.entity && this._config.entity.startsWith("scene."))
+    ) {
+      return null;
     }
-    const distinctLive = selectDistinctPalette(liveColors, 4);
-    return distinctLive.length > 0 ? distinctLive : DEFAULT_FALLBACK_PALETTE;
+    return DEFAULT_FALLBACK_PALETTE;
   }
 
   _computeSignature() {
     const language = resolveLanguage(this._config, this._hass);
     const stateObj = this._hass?.states?.[this._config.entity];
     const paletteKey = (this._palette || []).map((c) => c.join(",")).join("|");
-    return `${language}|${stateObj?.attributes?.friendly_name || ""}|${stateObj?.attributes?.icon || ""}|${paletteKey}|${this._onLightsCount}|${this._activatedFlash ? 1 : 0}`;
+    return `${language}|${stateObj?.attributes?.friendly_name || ""}|${stateObj?.attributes?.icon || ""}|${paletteKey}|${this._onLightsCount}|${this._isLoadingPalette ? 1 : 0}|${this._activatedFlash ? 1 : 0}`;
   }
 
   _activateScene() {
@@ -561,10 +717,26 @@ class MjSceneCard extends HTMLElement {
       stateObj?.attributes?.icon ||
       (this._config.entity.startsWith("script.") ? "mdi:play-circle-outline" : "mdi:palette-outline");
 
-    const palette = this._resolvePaletteFallback();
-    const primaryColor = palette[0] || DEFAULT_FALLBACK_PALETTE[0];
-    const ambientBg = buildAmbientBackground(palette);
-    const borderColor = rgba(primaryColor, this._activatedFlash ? 0.65 : 0.34);
+    const palette = this._resolvePalette();
+    const isNeutralLoading = palette === null;
+    const primaryColor = isNeutralLoading ? null : palette[0] || DEFAULT_FALLBACK_PALETTE[0];
+    const ambientBg = isNeutralLoading ? "none" : buildAmbientBackground(palette);
+    const borderColor = isNeutralLoading
+      ? "var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)))"
+      : rgba(primaryColor, this._activatedFlash ? 0.65 : 0.34);
+    const rippleColor = isNeutralLoading
+      ? "var(--primary-text-color)"
+      : `rgb(${primaryColor[0]}, ${primaryColor[1]}, ${primaryColor[2]})`;
+    const iconBadgeBg = isNeutralLoading
+      ? "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1)"
+      : rgba(primaryColor, 0.24);
+    const iconBadgeColor = isNeutralLoading
+      ? "var(--secondary-text-color)"
+      : `rgb(${primaryColor[0]}, ${primaryColor[1]}, ${primaryColor[2]})`;
+
+    if (this._hass) {
+      this._lastRenderSignature = this._computeSignature();
+    }
 
     let subtitle = this._config.subtitle || "";
     if (this._activatedFlash) {
@@ -573,13 +745,15 @@ class MjSceneCard extends HTMLElement {
       subtitle = translate("meta.lights_count", language, { count: this._onLightsCount });
     }
 
-    const swatchDotsHtml = palette
-      .slice(0, 4)
-      .map(
-        (rgbTuple) =>
-          `<span class="swatch-dot" style="background: rgb(${rgbTuple[0]}, ${rgbTuple[1]}, ${rgbTuple[2]}); box-shadow: 0 0 6px ${rgba(rgbTuple, 0.55)};"></span>`
-      )
-      .join("");
+    const swatchDotsHtml = isNeutralLoading
+      ? ""
+      : palette
+          .slice(0, 4)
+          .map(
+            (rgbTuple) =>
+              `<span class="swatch-dot" style="background: rgb(${rgbTuple[0]}, ${rgbTuple[1]}, ${rgbTuple[2]}); box-shadow: 0 0 6px ${rgba(rgbTuple, 0.55)};"></span>`
+          )
+          .join("");
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -604,7 +778,7 @@ class MjSceneCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           border-color: ${borderColor};
           background-image: ${ambientBg};
-          --mj-ripple-color: rgb(${primaryColor[0]}, ${primaryColor[1]}, ${primaryColor[2]});
+          --mj-ripple-color: ${rippleColor};
           transition: transform 110ms ease, border-color 180ms ease;
         }
         ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.06", pressedOpacity: "0.14", includePosition: false })}
@@ -628,8 +802,8 @@ class MjSceneCard extends HTMLElement {
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          background: ${rgba(primaryColor, 0.24)};
-          color: rgb(${primaryColor[0]}, ${primaryColor[1]}, ${primaryColor[2]});
+          background: ${iconBadgeBg};
+          color: ${iconBadgeColor};
           flex-shrink: 0;
         }
         .icon-badge ha-icon {
@@ -681,7 +855,7 @@ class MjSceneCard extends HTMLElement {
           <span class="icon-badge">
             <ha-icon icon="${escapeHtml(icon)}"></ha-icon>
           </span>
-          <span class="swatch-row" aria-hidden="true">${swatchDotsHtml}</span>
+          ${swatchDotsHtml ? `<span class="swatch-row" aria-hidden="true">${swatchDotsHtml}</span>` : ""}
         </div>
         <div class="text-block">
           <span class="scene-name">${escapeHtml(name)}</span>

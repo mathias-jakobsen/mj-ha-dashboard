@@ -1550,6 +1550,7 @@ class MjVehicleCard extends HTMLElement {
           font-size: 11px;
           font-weight: 600;
           cursor: pointer;
+          --mj-ripple-color: currentColor;
           transition: transform 90ms ease, opacity 140ms ease;
           -webkit-tap-highlight-color: transparent;
         }
@@ -1564,9 +1565,9 @@ class MjVehicleCard extends HTMLElement {
           background: rgba(var(--rgb-green-color, 76, 175, 80), 0.18);
           color: var(--green-color, var(--success-color, #4caf50));
         }
-        .status-pill.indigo {
-          background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.16);
-          color: var(--indigo-color, #3f51b5);
+        .status-pill.info {
+          background: rgba(var(--rgb-info-color, 3, 169, 244), 0.18);
+          color: var(--info-color, #03a9f4);
         }
         .status-pill.orange {
           background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.18);
@@ -1819,7 +1820,7 @@ class MjVehicleCard extends HTMLElement {
     // Prioritize safety alert (Unlocked) above Charging so an unlocked charging car is never hidden.
     let statusPillHtml = "";
     if (snap.etaText) {
-      statusPillHtml = `<button type="button" class="status-pill indigo" data-more-info="${escapeHtml(snap.etaEntity || "")}" aria-label="${escapeHtml(snap.etaText)}"><ha-ripple></ha-ripple><ha-icon icon="mdi:navigation-variant"></ha-icon><span>${escapeHtml(snap.etaText)}</span></button>`;
+      statusPillHtml = `<button type="button" class="status-pill info" data-more-info="${escapeHtml(snap.etaEntity || "")}" aria-label="${escapeHtml(snap.etaText)}"><ha-ripple></ha-ripple><ha-icon icon="mdi:navigation-variant"></ha-icon><span>${escapeHtml(snap.etaText)}</span></button>`;
     } else if (snap.isUnlocked) {
       statusPillHtml = `<button type="button" class="status-pill orange" data-more-info="${escapeHtml(snap.lockEntity || "")}" aria-label="${escapeHtml(translate("status.unlocked", snap.language))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:lock-open-variant"></ha-icon><span>${escapeHtml(translate("status.unlocked", snap.language))}</span></button>`;
     } else if (snap.isCharging) {
