@@ -21,7 +21,7 @@ const { generateRoomView } = await import("../src/strategy/views/room.js");
 const { generateClimateView, generateMediaView, generateWeatherView } = await import(
   "../src/strategy/views/secondary.js"
 );
-const { buildEnergyPopup } = await import("../src/strategy/builders/popups.js");
+const { buildEnergyPopup, buildWeatherPopup } = await import("../src/strategy/builders/popups.js");
 const { generateSystemDetailView, generateSystemView } = await import("../src/strategy/views/system.js");
 const { generateMoreView } = await import("../src/strategy/views/more.js");
 
@@ -185,22 +185,25 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(moreView.type, "sections");
   assert.ok(moreView.sections.length > 0);
 
-  // Verify hierarchical back_path on dashboard stubs and resolved subviews.
+  // Verify hierarchical back_path on single-parent views while multi-entry views omit back_path
+  // so Home Assistant's top-left back arrow uses native history.back() (e.g. Weather popup -> Full view -> Home).
   const viewByPath = new Map(dashboard.views.map((view) => [view.path, view]));
-  assert.equal(viewByPath.get("system_batteries")?.back_path, "/mj-home/system");
   assert.equal(viewByPath.get("system_devices")?.back_path, "/mj-home/system");
-  assert.equal(viewByPath.get("system_updates")?.back_path, "/mj-home/system");
-  assert.equal(viewByPath.get("system_unavailable")?.back_path, "/mj-home/system");
+  assert.equal(viewByPath.get("system_batteries")?.back_path, undefined);
+  assert.equal(viewByPath.get("system_updates")?.back_path, undefined);
+  assert.equal(viewByPath.get("system_unavailable")?.back_path, undefined);
   assert.equal(viewByPath.get("system")?.back_path, "/mj-home/more");
-  assert.equal(viewByPath.get("lights")?.back_path, "/mj-home/more");
-  assert.equal(viewByPath.get("weather")?.back_path, "/mj-home/more");
+  assert.equal(viewByPath.get("lights")?.back_path, undefined);
+  assert.equal(viewByPath.get("weather")?.back_path, undefined);
   assert.equal(viewByPath.get("room_kitchen")?.back_path, "/mj-home/home");
   assert.equal(viewByPath.get("more")?.back_path, "/mj-home/home");
   assert.equal(viewByPath.get("media")?.back_path, "/mj-home/home");
 
   const batteriesDetail = generateSystemDetailView(options, hass, "batteries");
   assert.equal(batteriesDetail.subview, true);
-  assert.equal(batteriesDetail.back_path, "/mj-home/system");
+  assert.equal(batteriesDetail.back_path, undefined);
+  const devicesDetail = generateSystemDetailView(options, hass, "devices");
+  assert.equal(devicesDetail.back_path, "/mj-home/system");
   assert.equal(systemView.back_path, "/mj-home/more");
   assert.equal(kitchenView.back_path, "/mj-home/home");
 
@@ -235,11 +238,17 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(climateViewCard.features_position, roomClimateCard.features_position);
   assert.deepEqual(climateViewCard.grid_options, roomClimateCard.grid_options);
 
-  // Verify weather view wires show_radar into mj-weather-card.
+  // Verify weather view & #weather popup wire show_radar into mj-weather-card.
   const weatherView = generateWeatherView(options, hass);
   const weatherCard = weatherView.sections[0].cards[0];
   assert.equal(weatherCard.type, "custom:mj-weather-card");
   assert.equal(weatherCard.show_radar, true);
+  const weatherPopup = buildWeatherPopup(hass, options, "en");
+  assert.equal(weatherPopup?.cards?.[0]?.show_radar, true);
+
+  // Verify room view keeps the Devices section heading above the Devices shortcut tile.
+  const kitchenCards = kitchenView.sections.flatMap((section) => section.cards || []);
+  assert.ok(kitchenCards.some((card) => card.type === "heading" && card.icon === "mdi:devices"));
 
   // Verify #energy popup suppresses duplicate card title.
   hass.entities["sensor.electricity_price"] = { entity_id: "sensor.electricity_price" };

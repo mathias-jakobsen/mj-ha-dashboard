@@ -3008,6 +3008,7 @@ class MjWeatherCard extends HTMLElement {
             <div id="weather-switcher-slot"></div>
             <div id="weather-alerts-slot"></div>
             <div id="weather-compact-body-slot"></div>
+            <div id="weather-radar-slot"></div>
           </div>
         `
         : `
@@ -4046,6 +4047,7 @@ class MjWeatherCard extends HTMLElement {
           </div>
         `;
       }
+      this._syncRadarSlot(activeLocation, language);
     } else {
       const leftSlot = this.shadowRoot.getElementById("weather-left-slot");
       if (leftSlot) {

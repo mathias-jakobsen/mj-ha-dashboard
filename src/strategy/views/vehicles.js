@@ -323,9 +323,13 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
     (entityId) => entityId !== mileageEntity && isKnownTelemetryState(hass, entityId)
   );
 
+  const nonLimitChargingNumbers = (slots.chargingNumbers || []).filter(
+    (entityId) => entityId !== slots.chargeLimitMax && entityId !== slots.chargeLimitMin
+  );
+
   const chargingCards = [
     buildSectionHeading(t("vehicles.charging_control", language), "mdi:ev-station"),
-    ...slots.chargingNumbers.map((entityId) =>
+    ...nonLimitChargingNumbers.map((entityId) =>
       buildEntityTileCard(hass, entityId, {
         useEntityNameOnly: true,
         inlineControl: false,

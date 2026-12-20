@@ -2354,6 +2354,7 @@ const NavbarPortalManager = {
           flex: 1;
           width: auto;
           --mj-slider-height: 36px;
+          touch-action: none;
         }
         .mj-slider-track.dragging .mj-slider-thumb {
           height: 60%;
@@ -3062,6 +3063,14 @@ const NavbarPortalManager = {
               },
               onDragEnd: () => {
                 this.isDraggingVolume = false;
+                if (this.pendingDeferredRender) {
+                  window.setTimeout(() => {
+                    if (this.pendingDeferredRender && !this.isDraggingVolume && !this.isSwipingMedia) {
+                      this.pendingDeferredRender = false;
+                      this.render(false);
+                    }
+                  }, 320);
+                }
               },
             });
           });

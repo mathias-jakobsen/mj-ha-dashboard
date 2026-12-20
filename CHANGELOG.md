@@ -4,6 +4,22 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta02] - 2026-12-20
+
+### Added
+- **Rain radar in the Weather popup:** Enabled the persistent hybrid rain radar card inside the compact `#weather` popup as well as the full Weather view.
+
+### Improved
+- **Cleaner Vehicle detail views:** Removed redundant charge-limit sliders from individual vehicle detail views now that charge limits can be adjusted directly from the vehicle card.
+- **Room view Devices heading:** Restored the "Devices" section heading above the "Devices in {area}" shortcut tile on Room views for clearer visual separation.
+- **Smooth touch sliding across all volume and seek sliders:** Reworked axis-locked slider touch handling to lock horizontal drags cleanly with non-passive touch prevention and `pointer-events: none` on slider rails/fills, eliminating mid-slide stuttering and browser cancellation in the mini player grouping drawer, media player cards, Music card, and media player popup while preserving vertical page scrolling.
+
+### Fixed
+- **Missing Music card Library and Search thumbnails:** Fixed CSS specificity ordering on fade-in list thumbnails (`.item-thumb[data-fade-img]`) that left loaded artwork invisible in Library list and Search views.
+- **Vehicle charge-limit preset menu and tap highlight:** Fixed the charge-limit dropdown selection callback so picking a preset immediately updates the vehicle's charge limit (or opens More info), and suppressed Android's full-width tap highlight flash on the battery block when tapping the limit pill.
+- **Media player card Source button dropdown:** Removed stray leftover code inside `_openSourceMenu` on `mj-media-player-card` that threw an error when opening the Source dropdown.
+- **Weather and multi-entry subview back arrow:** Removed static `back_path` overrides from multi-entry views reachable from both Home and More/System (Weather, Lights, Climate, Security, Calendar, Batteries, Updates, and Unavailable) so tapping Home Assistant's top-left back arrow returns to Home when opened from Home (such as `#weather` popup -> Full view).
+
 ## [v1.2.0-beta01] - 2026-12-20
 
 ### Added

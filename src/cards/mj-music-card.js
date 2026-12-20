@@ -2486,13 +2486,14 @@ class MjMusicCard extends HTMLElement {
           opacity: 0;
           transition: opacity 200ms ease;
         }
-        .lib-art-box img.is-loaded,
-        .item-thumb.is-loaded {
-          opacity: 1;
-        }
         .item-thumb[data-fade-img] {
           opacity: 0;
           transition: opacity 200ms ease;
+        }
+        .lib-art-box img.is-loaded,
+        .item-thumb[data-fade-img].is-loaded,
+        .item-thumb.is-loaded {
+          opacity: 1;
         }
         .lib-art-box > ha-icon,
         .lib-fallback ha-icon {

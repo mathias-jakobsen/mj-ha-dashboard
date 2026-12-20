@@ -1028,8 +1028,8 @@ export function formatMediaDuration(totalSeconds) {
 }
 
 /**
- * Binds touch axis-locked (vertical scroll safe), mouse, and keyboard interaction
- * onto a native-matched `.mj-slider-track` volume or seek bar.
+ * Binds touch axis-locked (vertical scroll safe, zero mid-drag browser cancellation),
+ * mouse/pen, and keyboard interaction onto a native-matched `.mj-slider-track` volume or seek bar.
  */
 export function bindAxisLockedSlider(trackElement, options = {}) {
   if (!trackElement) {
@@ -1041,10 +1041,6 @@ export function bindAxisLockedSlider(trackElement, options = {}) {
   const isSeekSlider = Boolean(
     options.isSeekSlider ?? trackElement.classList.contains("mj-seek-slider")
   );
-  let interactionMode = "idle";
-  let activePointerId = null;
-  let startX = 0;
-  let startY = 0;
 
   const valueFromClientX = (clientX) => {
     const rect = trackElement.getBoundingClientRect();
@@ -1068,100 +1064,174 @@ export function bindAxisLockedSlider(trackElement, options = {}) {
     return clamped;
   };
 
-  guardHorizontalTouchGesture(trackElement, {
-    isHorizontallyActive: () => !disabled,
-    guardPointerEvents: false,
-  });
+  // Dedicated Touch path with non-passive touchmove preventDefault once horizontal drag locks in,
+  // preventing Android WebView / Chrome / iOS from firing pointercancel mid-slide while keeping
+  // vertical page scrolling completely smooth.
+  let touchMode = "idle";
+  let activeTouchId = null;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let lastTouchClientX = 0;
 
-  trackElement.addEventListener("pointerdown", (pointerEvent) => {
-    if (disabled || pointerEvent.button > 0) {
-      return;
+  const findTrackedTouch = (touchList) => {
+    if (!touchList || activeTouchId === null) {
+      return null;
     }
-    pointerEvent.stopPropagation();
-    activePointerId = pointerEvent.pointerId;
-    startX = pointerEvent.clientX;
-    startY = pointerEvent.clientY;
-    if (pointerEvent.pointerType === "mouse") {
-      interactionMode = "dragging";
-      trackElement.classList.add("dragging");
-      try {
-        trackElement.setPointerCapture(pointerEvent.pointerId);
-      } catch {
-        // Ignore capture failures.
+    for (let idx = 0; idx < touchList.length; idx += 1) {
+      if (touchList[idx].identifier === activeTouchId) {
+        return touchList[idx];
       }
-      options.onDragStart?.();
-      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
-      options.onInput?.(nextValue);
-    } else {
-      interactionMode = "pending";
     }
-  });
+    return null;
+  };
 
-  trackElement.addEventListener("pointermove", (pointerEvent) => {
-    if (
-      pointerEvent.pointerId !== activePointerId ||
-      interactionMode === "idle" ||
-      interactionMode === "cancelled"
-    ) {
-      return;
-    }
-    const deltaX = pointerEvent.clientX - startX;
-    const deltaY = pointerEvent.clientY - startY;
-    if (interactionMode === "pending") {
-      if (Math.abs(deltaY) >= 8 && Math.abs(deltaY) > Math.abs(deltaX)) {
-        interactionMode = "cancelled";
+  trackElement.addEventListener(
+    "touchstart",
+    (touchEvent) => {
+      if (disabled || touchEvent.touches.length !== 1) {
         return;
       }
-      if (Math.abs(deltaX) >= 8 && Math.abs(deltaX) >= Math.abs(deltaY)) {
-        interactionMode = "dragging";
-        trackElement.classList.add("dragging");
-        try {
-          trackElement.setPointerCapture(pointerEvent.pointerId);
-        } catch {
-          // Ignore capture failures.
+      touchEvent.stopPropagation();
+      const firstTouch = touchEvent.touches[0];
+      activeTouchId = firstTouch.identifier;
+      touchStartX = firstTouch.clientX;
+      touchStartY = firstTouch.clientY;
+      lastTouchClientX = firstTouch.clientX;
+      touchMode = "pending";
+    },
+    { passive: true }
+  );
+
+  trackElement.addEventListener(
+    "touchmove",
+    (touchEvent) => {
+      if (touchMode === "idle" || touchMode === "cancelled") {
+        return;
+      }
+      const trackedTouch = findTrackedTouch(touchEvent.touches);
+      if (!trackedTouch) {
+        return;
+      }
+      lastTouchClientX = trackedTouch.clientX;
+      const deltaX = trackedTouch.clientX - touchStartX;
+      const deltaY = trackedTouch.clientY - touchStartY;
+
+      if (touchMode === "pending") {
+        if (Math.hypot(deltaX, deltaY) < 5) {
+          touchEvent.stopPropagation();
+          return;
         }
+        if (Math.abs(deltaY) > Math.abs(deltaX) * 1.25) {
+          touchMode = "cancelled";
+          return;
+        }
+        touchMode = "dragging";
+        trackElement.classList.add("dragging");
         options.onDragStart?.();
-      } else {
-        return;
       }
-    }
-    if (interactionMode === "dragging") {
-      pointerEvent.stopPropagation();
-      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
-      options.onInput?.(nextValue);
-    }
-  });
 
-  const endInteraction = (pointerEvent, isCancelled) => {
-    if (pointerEvent.pointerId !== activePointerId) {
+      if (touchMode === "dragging") {
+        if (touchEvent.cancelable) {
+          touchEvent.preventDefault();
+        }
+        touchEvent.stopPropagation();
+        const nextValue = applyVisual(valueFromClientX(trackedTouch.clientX));
+        options.onInput?.(nextValue);
+      }
+    },
+    { passive: false }
+  );
+
+  const finishTouch = (touchEvent, isCancelled) => {
+    const trackedTouch = findTrackedTouch(touchEvent.changedTouches);
+    if (!trackedTouch && activeTouchId !== null && touchEvent.touches.length > 0) {
       return;
     }
-    const previousMode = interactionMode;
-    interactionMode = "idle";
-    activePointerId = null;
+    const previousMode = touchMode;
+    const finalClientX = trackedTouch ? trackedTouch.clientX : lastTouchClientX;
+    touchMode = "idle";
+    activeTouchId = null;
     trackElement.classList.remove("dragging");
+
     if (previousMode === "dragging") {
+      touchEvent.stopPropagation();
       if (!isCancelled) {
-        const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+        const nextValue = applyVisual(valueFromClientX(finalClientX));
         options.onCommit?.(nextValue);
       }
       options.onDragEnd?.();
     } else if (previousMode === "pending" && !isCancelled) {
-      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+      if (touchEvent.cancelable) {
+        touchEvent.preventDefault();
+      }
+      touchEvent.stopPropagation();
+      const nextValue = applyVisual(valueFromClientX(finalClientX));
       options.onInput?.(nextValue);
       options.onCommit?.(nextValue);
     }
   };
 
-  trackElement.addEventListener("pointerup", (pointerEvent) => endInteraction(pointerEvent, false));
-  trackElement.addEventListener("pointercancel", (pointerEvent) =>
-    endInteraction(pointerEvent, true)
-  );
-  trackElement.addEventListener("lostpointercapture", (pointerEvent) => {
-    if (interactionMode === "dragging" && pointerEvent.pointerId === activePointerId) {
-      endInteraction(pointerEvent, true);
-    }
+  trackElement.addEventListener("touchend", (touchEvent) => finishTouch(touchEvent, false), {
+    passive: false,
   });
+  trackElement.addEventListener("touchcancel", (touchEvent) => finishTouch(touchEvent, true), {
+    passive: true,
+  });
+
+  // Mouse / Pen pointer path (touch pointers are handled cleanly by the Touch path above).
+  let activePointerId = null;
+  let isMouseDragging = false;
+
+  const handleWindowPointerMove = (pointerEvent) => {
+    if (!isMouseDragging || pointerEvent.pointerId !== activePointerId) {
+      return;
+    }
+    pointerEvent.stopPropagation();
+    const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+    options.onInput?.(nextValue);
+  };
+
+  const endMouseDrag = (pointerEvent, isCancelled) => {
+    if (!isMouseDragging || pointerEvent.pointerId !== activePointerId) {
+      return;
+    }
+    isMouseDragging = false;
+    activePointerId = null;
+    trackElement.classList.remove("dragging");
+    window.removeEventListener("pointermove", handleWindowPointerMove, true);
+    window.removeEventListener("pointerup", handleWindowPointerUp, true);
+    window.removeEventListener("pointercancel", handleWindowPointerCancel, true);
+    if (!isCancelled) {
+      const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+      options.onCommit?.(nextValue);
+    }
+    options.onDragEnd?.();
+  };
+
+  const handleWindowPointerUp = (pointerEvent) => endMouseDrag(pointerEvent, false);
+  const handleWindowPointerCancel = (pointerEvent) => endMouseDrag(pointerEvent, true);
+
+  trackElement.addEventListener("pointerdown", (pointerEvent) => {
+    if (disabled || pointerEvent.pointerType === "touch" || pointerEvent.button > 0) {
+      return;
+    }
+    pointerEvent.stopPropagation();
+    activePointerId = pointerEvent.pointerId;
+    isMouseDragging = true;
+    trackElement.classList.add("dragging");
+    try {
+      trackElement.setPointerCapture(pointerEvent.pointerId);
+    } catch {
+      // Ignore capture failures.
+    }
+    window.addEventListener("pointermove", handleWindowPointerMove, true);
+    window.addEventListener("pointerup", handleWindowPointerUp, true);
+    window.addEventListener("pointercancel", handleWindowPointerCancel, true);
+    options.onDragStart?.();
+    const nextValue = applyVisual(valueFromClientX(pointerEvent.clientX));
+    options.onInput?.(nextValue);
+  });
+
   trackElement.addEventListener("click", (clickEvent) => clickEvent.stopPropagation());
   trackElement.addEventListener("keydown", (keyEvent) => {
     if (disabled) {

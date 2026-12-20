@@ -420,8 +420,7 @@ class MjVehicleCard extends HTMLElement {
       items: menuItems,
       selectedValue: currentRaw,
       ariaLabel: translate("limit.menu_aria", language),
-      onSelect: (selectedItem) => {
-        const chosenVal = selectedItem?.value;
+      onSelect: (chosenVal) => {
         if (!chosenVal) {
           return;
         }
@@ -1239,6 +1238,7 @@ class MjVehicleCard extends HTMLElement {
         }
         .battery-block.clickable {
           cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
         }
         .battery-metrics {
           display: flex;

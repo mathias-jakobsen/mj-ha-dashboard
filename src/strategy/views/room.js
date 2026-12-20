@@ -413,6 +413,7 @@ export function generateRoomView(options, hass, areaId) {
       sections.push({
         type: "grid",
         cards: [
+          buildSectionHeading(t("rooms.devices", language), "mdi:devices"),
           {
             type: "custom:mj-nav-tile-card",
             title: t("rooms.devices_in_area", language, { area: areaEntry.name }),

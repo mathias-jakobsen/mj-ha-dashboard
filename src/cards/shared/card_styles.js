@@ -56,6 +56,7 @@ export function getNativeSliderCss({
       border-radius: var(--mj-slider-radius);
       background: var(--mj-slider-rail-bg);
       overflow: hidden;
+      pointer-events: none;
     }
     .mj-slider-fill {
       position: absolute;
@@ -66,10 +67,7 @@ export function getNativeSliderCss({
       height: 100%;
       border-radius: 0 var(--mj-slider-radius) var(--mj-slider-radius) 0;
       background: var(--mj-slider-accent);
-      transition: width 70ms linear;
-    }
-    .mj-slider-track.dragging .mj-slider-fill {
-      transition: none;
+      pointer-events: none;
     }
     .mj-slider-thumb {
       position: absolute;

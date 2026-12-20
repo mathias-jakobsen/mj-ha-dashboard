@@ -582,21 +582,7 @@ class MjMediaPlayerCard extends HTMLElement {
       const mapped = snap.isTv
         ? resolveTvAppPresentation(this._hass, snap.entityId, sourceName)
         : { name: sourceName, icon: null };
-      const groupMembers = Array.isArray(attributes.group_members)
-      ? attributes.group_members.filter((memberId) => typeof memberId === "string" && memberId)
-      : [];
-    const groupLeaderId = groupMembers.length > 0 ? groupMembers[0] : entityId;
-    const rawFavButtonId = !isTv
-      ? findFavoriteCurrentSongButton(hass, groupLeaderId, entityId)
-      : null;
-    const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
-    const favoriteButtonId =
-      isActive && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
-        ? rawFavButtonId
-        : null;
-    const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));
-
-    return {
+      return {
         value: sourceName,
         label: mapped.name || sourceName,
         icon: mapped.icon || "",

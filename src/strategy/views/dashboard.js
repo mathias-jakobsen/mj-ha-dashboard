@@ -91,16 +91,18 @@ export function generateDashboardConfig(options, hass) {
     });
   }
 
+  // Multi-entry views reachable from both Home and More omit static back_path so Home Assistant's
+  // top-left back arrow uses native history.back() and returns to whichever page the user came from.
   const secondaryViewSpecs = [
     { path: "more", titleKey: "views.more", icon: "mdi:dots-horizontal-circle-outline", strategyType: "custom:mj-home-more", backPath: `${basePath}/home` },
-    { path: "lights", titleKey: "views.lights", icon: "mdi:lightbulb-group-outline", strategyType: "custom:mj-home-lights", backPath: `${basePath}/more` },
-    { path: "climate", titleKey: "views.climate", icon: "mdi:thermostat", strategyType: "custom:mj-home-climate", backPath: `${basePath}/more` },
-    { path: "security", titleKey: "views.security", icon: "mdi:shield-home-outline", strategyType: "custom:mj-home-security", backPath: `${basePath}/more` },
+    { path: "lights", titleKey: "views.lights", icon: "mdi:lightbulb-group-outline", strategyType: "custom:mj-home-lights", backPath: null },
+    { path: "climate", titleKey: "views.climate", icon: "mdi:thermostat", strategyType: "custom:mj-home-climate", backPath: null },
+    { path: "security", titleKey: "views.security", icon: "mdi:shield-home-outline", strategyType: "custom:mj-home-security", backPath: null },
     { path: "sensors", titleKey: "views.sensors", icon: "mdi:chart-box-outline", strategyType: "custom:mj-home-sensors", backPath: `${basePath}/more` },
-    { path: "calendar", titleKey: "views.calendar", icon: "mdi:calendar-month-outline", strategyType: "custom:mj-home-calendar", backPath: `${basePath}/more` },
+    { path: "calendar", titleKey: "views.calendar", icon: "mdi:calendar-month-outline", strategyType: "custom:mj-home-calendar", backPath: null },
     { path: "automations", titleKey: "views.automations", icon: "mdi:robot-outline", strategyType: "custom:mj-home-automations", backPath: `${basePath}/more` },
     ...(resolveWeatherEntity(hass, options)
-      ? [{ path: "weather", titleKey: "views.weather", icon: "mdi:weather-partly-cloudy", strategyType: "custom:mj-home-weather", backPath: `${basePath}/more` }]
+      ? [{ path: "weather", titleKey: "views.weather", icon: "mdi:weather-partly-cloudy", strategyType: "custom:mj-home-weather", backPath: null }]
       : []),
     { path: "system", titleKey: "views.system", icon: "mdi:cog-outline", strategyType: "custom:mj-home-system", backPath: `${basePath}/more` },
   ];
@@ -111,17 +113,18 @@ export function generateDashboardConfig(options, hass) {
       path: secondarySpec.path,
       icon: secondarySpec.icon,
       subview: useNavbar,
-      ...(useNavbar ? { back_path: secondarySpec.backPath } : {}),
+      ...(useNavbar && secondarySpec.backPath ? { back_path: secondarySpec.backPath } : {}),
       strategy: { type: secondarySpec.strategyType, options },
     });
   }
 
   for (const detailMode of ["devices", "batteries", "updates", "unavailable"]) {
+    const isSystemOnlyDetail = detailMode === "devices";
     views.push({
       title: t(`views.${detailMode}`, language),
       path: `system_${detailMode}`,
       subview: true,
-      back_path: `${basePath}/system`,
+      ...(isSystemOnlyDetail ? { back_path: `${basePath}/system` } : {}),
       strategy: {
         type: "custom:mj-home-system-detail",
         options,
