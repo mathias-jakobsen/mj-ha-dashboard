@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.1-beta01] - 2026-12-20
+
+### Fixed
+- **Mobile TV popup empty Sources & Remote panel:** Scoped `flex: 1 1 0` height locking on `.tvp-panel`, `.tvp-sources-stage`, and `.sources-list` strictly to `@container (min-width: 600px)` so the side panel renders at full natural height on mobile bottom sheets instead of collapsing to 0 px below the tab bar.
+
 ## [v1.4.0] - 2026-12-20
 
 ### Added

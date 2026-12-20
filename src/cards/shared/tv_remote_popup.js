@@ -1771,9 +1771,8 @@ class MjTvRemoteDialogElement extends HTMLElement {
         .tvp-panel {
           display: flex;
           flex-direction: column;
-          flex: 1 1 0;
-          min-height: 0;
-          overflow: hidden;
+          flex: 0 0 auto;
+          min-width: 0;
         }
         .tvp-remote-stage {
           display: flex;
@@ -1894,9 +1893,8 @@ class MjTvRemoteDialogElement extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 10px;
-          flex: 1 1 0;
-          min-height: 0;
-          overflow: hidden;
+          flex: 0 0 auto;
+          min-width: 0;
         }
         .filter-bar {
           display: flex;
@@ -1918,10 +1916,9 @@ class MjTvRemoteDialogElement extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 7px;
-          flex: 1 1 0;
-          min-height: 0;
+          flex: 0 0 auto;
           overflow-y: auto;
-          max-height: 360px;
+          max-height: 320px;
           padding: 1px 2px 2px 0;
         }
         .source-tile {
@@ -2151,7 +2148,15 @@ class MjTvRemoteDialogElement extends HTMLElement {
         }
 
         @container (min-width: 600px) {
+          .tvp-layout.has-side .tvp-panel,
+          .tvp-layout.has-side .tvp-sources-stage {
+            flex: 1 1 0;
+            min-height: 0;
+            overflow: hidden;
+          }
           .tvp-layout.has-side .sources-list {
+            flex: 1 1 0;
+            min-height: 0;
             max-height: none;
           }
         }

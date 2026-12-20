@@ -701,3 +701,21 @@ test("mj-nav-tile-card: hidden_nav_grid mode reports rows: 'auto' so mobile More
   assert.equal(gridOpts.rows, "auto");
   assert.ok(exploreGrid.getCardSize() >= 4);
 });
+
+test("mj-tv-remote-dialog: mobile side panel uses auto height (no flex-basis: 0 collapse) and locks scroll only at >= 600px", () => {
+  const TvDialog = registeredElements.get("mj-tv-remote-dialog");
+  assert.ok(TvDialog, "mj-tv-remote-dialog must be registered");
+
+  const dialog = new TvDialog();
+  dialog._renderHostBase(true);
+  const css = dialog.shadowRoot.innerHTML;
+  const mobileCssBeforeDesktopQuery = css.split("@container (min-width: 600px)")[0];
+  assert.ok(
+    !mobileCssBeforeDesktopQuery.includes("flex: 1 1 0"),
+    "Mobile TV popup panel must never use flex: 1 1 0 inside an auto-height container"
+  );
+  assert.ok(
+    css.includes(".tvp-layout.has-side .tvp-panel"),
+    "Desktop/tablet TV popup (>= 600px) must lock panel flex height for internal scrolling"
+  );
+});
