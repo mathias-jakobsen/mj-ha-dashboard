@@ -17,7 +17,7 @@
  */
 
 import {
-  getDialogHeaderActionCss,
+  getMediaDialogLayoutCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
@@ -392,7 +392,6 @@ class MjMediaPlayerDialogElement extends HTMLElement {
   }
 
   _renderHostBase(hasSidePanel = false) {
-    const desktopMaxWidth = hasSidePanel ? "780px" : "460px";
     this.shadowRoot.innerHTML = `
       <style>
         :host {
@@ -403,75 +402,15 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           ${getMotionTokensCss()}
         }
         ${getSharedKeyframesCss()}
-        ha-adaptive-dialog,
-        ha-dialog {
-          pointer-events: auto;
-          --ha-dialog-max-width: ${desktopMaxWidth};
-          --ha-bottom-sheet-height: 92dvh;
-          --ha-bottom-sheet-max-height: 92dvh;
-          --dialog-content-padding: 8px 18px max(24px, calc(18px + env(safe-area-inset-bottom, 0px)));
-        }
-        .dialog-header-actions {
-          display: inline-flex;
-          align-items: center;
-          gap: 2px;
-          padding-right: 6px;
-        }
-        ${getDialogHeaderActionCss()}
-        .header-icon-btn.is-open {
-          background: rgba(127, 127, 127, 0.14);
-          color: var(--primary-text-color);
-        }
-        .mp-popup-body {
-          container-type: inline-size;
-          display: flex;
-          flex-direction: column;
-          flex: 1 1 auto;
-          width: 100%;
-          box-sizing: border-box;
-          padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
-          color: var(--primary-text-color);
-        }
-        .mp-layout {
-          display: flex;
-          flex-direction: column;
-          flex: 0 0 auto;
-          gap: 16px;
-          width: 100%;
-        }
-        .mp-layout.is-single {
-          flex: 1 1 auto;
-          max-width: 460px;
-          margin: 0 auto;
-        }
+        ${getMediaDialogLayoutCss({
+          prefix: "mp",
+          hasSidePanel,
+          accentVar: "var(--green-color, var(--success-color, #4caf50))",
+        })}
         @media (max-width: 870px) {
           .mp-layout.is-single {
             min-height: calc(88dvh - 96px);
           }
-        }
-        .mp-player-col {
-          display: flex;
-          flex-direction: column;
-          flex: 0 0 auto;
-          justify-content: space-between;
-          gap: 16px;
-          min-width: 0;
-        }
-        .mp-layout.is-single .mp-player-col {
-          flex: 1 1 auto;
-        }
-        .mp-stage {
-          position: relative;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          text-align: center;
-          gap: 14px;
-          flex: 1 1 auto;
-          padding: 16px 8px 8px;
-          overflow: hidden;
-          border-radius: 16px;
         }
         .mp-loading-bar {
           position: absolute;
@@ -909,53 +848,6 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         .mp-picker-btn.is-open .mp-picker-chevron {
           transform: rotate(180deg);
         }
-        .mp-side-col {
-          display: flex;
-          flex-direction: column;
-          flex: 0 0 auto;
-          gap: 10px;
-          padding: 12px;
-          border-radius: 16px;
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
-          min-width: 0;
-          overflow: hidden;
-        }
-        .mp-side-tabs {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 4px;
-          padding: 3px;
-          border-radius: 12px;
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
-        }
-        .mp-side-tab {
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          font-family: inherit;
-          font-size: 12.5px;
-          font-weight: 600;
-          padding: 7px 10px;
-          border-radius: 9px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
-          cursor: pointer;
-          --mdc-icon-size: 16px;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 140ms ease, color 140ms ease;
-        }
-        .mp-side-tab.is-active {
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--primary-text-color);
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
-        }
-        .mp-side-tab.is-active ha-icon {
-          color: var(--green-color, #4caf50);
-        }
         .mp-section-header {
           display: flex;
           align-items: center;
@@ -971,12 +863,6 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           align-items: center;
           gap: 6px;
           --mdc-icon-size: 16px;
-        }
-        .mp-side-scroll {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          min-height: 0;
         }
         .mp-group-list {
           display: flex;
@@ -1221,40 +1107,6 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         @keyframes mpSpin {
           to {
             transform: rotate(360deg);
-          }
-        }
-        @container (min-width: 600px) {
-          .mp-layout.has-side {
-            display: grid;
-            flex: 1 1 auto;
-            min-height: 0;
-            grid-template-columns: minmax(0, 1fr) minmax(272px, 340px);
-            gap: 20px;
-            align-items: stretch;
-          }
-          .mp-layout.has-side .mp-player-col {
-            flex: 1 1 auto;
-            justify-content: center;
-            gap: 18px;
-          }
-          .mp-layout.has-side .mp-stage {
-            flex: 0 1 auto;
-            padding: 12px 4px 0;
-          }
-          .mp-layout.has-side .mp-art {
-            width: 192px;
-            height: 192px;
-          }
-          .mp-layout.has-side .mp-side-col {
-            min-height: 0;
-            max-height: min(620px, calc(86dvh - 130px));
-            overflow: hidden;
-          }
-          .mp-layout.has-side .mp-side-scroll {
-            flex: 1 1 auto;
-            min-height: 0;
-            overflow-y: auto;
-            padding-right: 2px;
           }
         }
         ${getReducedMotionCss()}
@@ -1851,9 +1703,44 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         this._activeDialogEl.hass = this._hass;
       }
     }
+    this._syncHeaderActions(snap);
     this._renderBody(snap, false, nextSignature);
     if (snap.isMusicAssistant) {
       this._loadQueueForSnapshot(snap, false);
+    }
+  }
+
+  _syncHeaderActions(snap) {
+    if (this._headerFavBtn) {
+      const hasFav = Boolean(snap.favoriteButtonId);
+      this._headerFavBtn.hidden = !hasFav;
+      if (hasFav) {
+        const favLabel = translate(
+          snap.isCurrentFavorited ? "action.favorited" : "action.favorite",
+          snap.language
+        );
+        this._headerFavBtn.title = favLabel;
+        this._headerFavBtn.setAttribute("aria-label", favLabel);
+        this._headerFavBtn.classList.toggle("is-favorited", Boolean(snap.isCurrentFavorited));
+        const iconEl = this._headerFavBtn.querySelector("ha-icon");
+        if (iconEl) {
+          iconEl.setAttribute(
+            "icon",
+            snap.isCurrentFavorited ? "mdi:heart" : "mdi:heart-outline"
+          );
+        }
+      }
+    }
+    if (this._headerPowerBtn) {
+      const canShowPower =
+        !snap.isUnavailable && (snap.isOff ? snap.supportsTurnOn : snap.supportsTurnOff);
+      this._headerPowerBtn.hidden = !canShowPower;
+      const powerLabel = translate(
+        snap.isOff ? "action.turn_on" : "action.turn_off",
+        snap.language
+      );
+      this._headerPowerBtn.title = powerLabel;
+      this._headerPowerBtn.setAttribute("aria-label", powerLabel);
     }
   }
 
@@ -2005,6 +1892,38 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     actionsSlot.setAttribute("slot", "headerActionItems");
     actionsSlot.className = "dialog-header-actions";
 
+    const favBtn = document.createElement("button");
+    favBtn.type = "button";
+    favBtn.className = "header-icon-btn";
+    favBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:heart-outline"></ha-icon>`;
+    favBtn.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      const liveSnap = this._collectSnapshot();
+      if (!liveSnap.favoriteButtonId) {
+        return;
+      }
+      triggerHaptic("selection");
+      favBtn.classList.add("is-favorited", "fav-pop");
+      const iconEl = favBtn.querySelector("ha-icon");
+      if (iconEl) {
+        iconEl.setAttribute("icon", "mdi:heart");
+      }
+      const ok = await pressFavoriteCurrentSong(
+        this._getLiveHass(),
+        liveSnap.favoriteButtonId,
+        liveSnap.trackFavKey
+      );
+      if (!ok && this._isOpen) {
+        favBtn.classList.remove("is-favorited", "fav-pop");
+        if (iconEl) {
+          iconEl.setAttribute("icon", "mdi:heart-outline");
+        }
+        this._showToast(translate("toast.favorite_error", liveSnap.language));
+      }
+    });
+    actionsSlot.appendChild(favBtn);
+    this._headerFavBtn = favBtn;
+
     const mediaRoute = snap.isMusicAssistant ? resolveDashboardMediaRoute() : null;
     if (mediaRoute) {
       const openMediaBtn = document.createElement("button");
@@ -2021,6 +1940,22 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       actionsSlot.appendChild(openMediaBtn);
     }
 
+    const powerBtn = document.createElement("button");
+    powerBtn.type = "button";
+    powerBtn.className = "header-icon-btn";
+    powerBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:power"></ha-icon>`;
+    powerBtn.addEventListener("click", () => {
+      const liveSnap = this._collectSnapshot();
+      triggerHaptic("light");
+      this._getLiveHass()?.callService(
+        "media_player",
+        liveSnap.isOff ? "turn_on" : "turn_off",
+        { entity_id: liveSnap.entityId }
+      );
+    });
+    actionsSlot.appendChild(powerBtn);
+    this._headerPowerBtn = powerBtn;
+
     const moreMenuBtn = document.createElement("button");
     moreMenuBtn.type = "button";
     moreMenuBtn.className = "header-icon-btn";
@@ -2036,6 +1971,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       this._openHeaderOverflowMenu(moreMenuBtn, this._collectSnapshot());
     });
     actionsSlot.appendChild(moreMenuBtn);
+    this._syncHeaderActions(snap);
     dialogEl.appendChild(actionsSlot);
 
     dialogEl.appendChild(this._contentContainer);
@@ -2544,9 +2480,10 @@ class MjMediaPlayerDialogElement extends HTMLElement {
             type="button"
             role="tab"
             aria-selected="${effectiveTab === "group" ? "true" : "false"}"
-            class="mp-side-tab ${effectiveTab === "group" ? "is-active" : ""}"
+            class="mp-side-tab ${effectiveTab === "group" ? "active is-active" : ""}"
             data-side-tab="group"
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:speaker-multiple"></ha-icon>
             <span>${escapeHtml(translate("group.tab", language))} (${groupMemberSet.size}/${snap.groupPeers.length})</span>
           </button>
@@ -2554,9 +2491,10 @@ class MjMediaPlayerDialogElement extends HTMLElement {
             type="button"
             role="tab"
             aria-selected="${effectiveTab === "queue" ? "true" : "false"}"
-            class="mp-side-tab ${effectiveTab === "queue" ? "is-active" : ""}"
+            class="mp-side-tab ${effectiveTab === "queue" ? "active is-active" : ""}"
             data-side-tab="queue"
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:playlist-play"></ha-icon>
             <span>${escapeHtml(translate("queue.tab", language))}</span>
           </button>
@@ -2856,38 +2794,6 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         ${
           snap.isLoadingTrack
             ? `<div class="mp-loading-bar" aria-hidden="true"><div class="mp-loading-bar-inner"></div></div>`
-            : ""
-        }
-        ${
-          snap.favoriteButtonId
-            ? `
-              <button
-                type="button"
-                class="mp-icon-btn is-subtle mp-stage-fav ${snap.isCurrentFavorited ? "is-favorited" : ""}"
-                id="mp-fav-btn"
-                aria-label="${escapeHtml(translate(snap.isCurrentFavorited ? "action.favorited" : "action.favorite", language))}"
-                title="${escapeHtml(translate(snap.isCurrentFavorited ? "action.favorited" : "action.favorite", language))}"
-              >
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="${snap.isCurrentFavorited ? "mdi:heart" : "mdi:heart-outline"}"></ha-icon>
-              </button>
-            `
-            : ""
-        }
-        ${
-          !snap.isOff && !snap.isUnavailable && snap.supportsTurnOff
-            ? `
-              <button
-                type="button"
-                class="mp-icon-btn is-subtle mp-stage-power"
-                id="mp-power-off-btn"
-                aria-label="${escapeHtml(translate("action.turn_off", language))}"
-                title="${escapeHtml(translate("action.turn_off", language))}"
-              >
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="mdi:power"></ha-icon>
-              </button>
-            `
             : ""
         }
         <span id="mp-art-slot">

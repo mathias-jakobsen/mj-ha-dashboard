@@ -23,13 +23,12 @@ import {
   resolveTvSourceBrandPresentation,
 } from "../../strategy/helpers/tv_remote.js";
 import {
-  getDialogHeaderActionCss,
   getFilterChipCss,
+  getMediaDialogLayoutCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
-  getSegmentedTabsCss,
   renderNativeSliderHtml,
 } from "./card_styles.js";
 import {
@@ -205,6 +204,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     this._activeDialogEl = null;
     this._fallbackPortal = null;
     this._contentContainer = null;
+    this._headerPowerBtn = null;
     this._popoverHost = null;
     this._closeActiveDropdown = null;
     this._previousBodyOverflow = "";
@@ -326,7 +326,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
 
     if (!this._contentContainer) {
       this._contentContainer = document.createElement("div");
-      this._contentContainer.className = "tvp-body";
+      this._contentContainer.className = "tvp-popup-body";
       installBottomSheetHorizontalGuard(this._contentContainer);
     }
 
@@ -453,6 +453,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     window.removeEventListener("keydown", this._boundKeyDown);
     this._isDraggingVolume = false;
     this._hasPendingRender = false;
+    this._headerPowerBtn = null;
     this._popoverHost = null;
 
     if (this._contentContainer?.parentNode) {
@@ -837,13 +838,13 @@ class MjTvRemoteDialogElement extends HTMLElement {
           <div class="tvp-volume-slot" id="tvp-volume-slot"></div>
         </div>
         <div class="tvp-side-col" id="tvp-side-col" ${snap.hasSidePanel ? "" : "hidden"}>
-          <div class="tvp-tabs" id="tvp-tabs" role="tablist">
-            <button type="button" class="tvp-tab" data-tab="sources" role="tab">
+          <div class="tvp-side-tabs" id="tvp-tabs" role="tablist">
+            <button type="button" class="tvp-side-tab" data-tab="sources" role="tab">
               <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:apps"></ha-icon>
               <span id="tvp-tab-sources-label"></span>
             </button>
-            <button type="button" class="tvp-tab" data-tab="remote" role="tab">
+            <button type="button" class="tvp-side-tab" data-tab="remote" role="tab">
               <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:remote-tv"></ha-icon>
               <span id="tvp-tab-remote-label"></span>
@@ -854,7 +855,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       </div>
     `;
 
-    this._contentContainer.querySelectorAll(".tvp-tab").forEach((tabBtn) => {
+    this._contentContainer.querySelectorAll(".tvp-side-tab").forEach((tabBtn) => {
       tabBtn.addEventListener("click", () => {
         const nextTab = tabBtn.getAttribute("data-tab");
         if (nextTab && nextTab !== this._activeTab) {
@@ -873,7 +874,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
   }
 
   _syncHeader(snap) {
-    const headerSig = `${snap.displayName}|${snap.areaName}|${snap.language}`;
+    const headerSig = `${snap.displayName}|${snap.areaName}|${snap.isActive ? 1 : 0}|${snap.canTurnOn ? 1 : 0}|${snap.canTurnOff ? 1 : 0}|${snap.language}`;
     if (headerSig === this._lastHeaderSig) {
       return;
     }
@@ -889,6 +890,17 @@ class MjTvRemoteDialogElement extends HTMLElement {
         this._activeDialogEl.removeAttribute("header-subtitle");
         this._activeDialogEl.headerSubtitle = "";
       }
+    }
+
+    if (this._headerPowerBtn) {
+      const canShowPower = snap.isActive ? snap.canTurnOff : snap.canTurnOn;
+      this._headerPowerBtn.hidden = !canShowPower;
+      const powerLabel = translate(
+        snap.isActive ? "action.turn_off" : "action.turn_on",
+        snap.language
+      );
+      this._headerPowerBtn.title = powerLabel;
+      this._headerPowerBtn.setAttribute("aria-label", powerLabel);
     }
   }
 
@@ -1018,7 +1030,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       sourcesTabLabel.textContent = translate("action.sources", snap.language);
     }
 
-    this._contentContainer.querySelectorAll(".tvp-tab").forEach((tabBtn) => {
+    this._contentContainer.querySelectorAll(".tvp-side-tab").forEach((tabBtn) => {
       const tabKey = tabBtn.getAttribute("data-tab");
       const isSelected = tabKey === this._activeTab;
       tabBtn.classList.toggle("active", isSelected);
@@ -1097,13 +1109,6 @@ class MjTvRemoteDialogElement extends HTMLElement {
   }
 
   _renderPlayerStageHtml(snap) {
-    const canShowPower = snap.isActive ? snap.canTurnOff : snap.canTurnOn;
-    const powerLabel = translate(
-      snap.isActive ? "action.turn_off" : "action.turn_on",
-      snap.language
-    );
-    const remoteLabel = translate("action.remote", snap.language);
-
     const artStyle =
       !snap.artwork && (snap.heroIconBg || snap.heroIconColor)
         ? `style="${snap.heroIconBg ? `background:${snap.heroIconBg};` : ""}${snap.heroIconColor ? `color:${snap.heroIconColor};` : ""}"`
@@ -1156,34 +1161,6 @@ class MjTvRemoteDialogElement extends HTMLElement {
 
     return `
       <div class="tvp-stage">
-        ${
-          snap.remoteAvailable
-            ? `<button
-                type="button"
-                class="tvp-icon-btn tvp-stage-remote ${this._activeTab === "remote" ? "is-active" : ""}"
-                id="tvp-stage-remote-btn"
-                title="${escapeHtml(remoteLabel)}"
-                aria-label="${escapeHtml(remoteLabel)}"
-              >
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="mdi:remote-tv"></ha-icon>
-              </button>`
-            : ""
-        }
-        ${
-          canShowPower
-            ? `<button
-                type="button"
-                class="tvp-icon-btn tvp-stage-power ${snap.isActive ? "is-power-on" : ""}"
-                id="tvp-stage-power-btn"
-                title="${escapeHtml(powerLabel)}"
-                aria-label="${escapeHtml(powerLabel)}"
-              >
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="mdi:power"></ha-icon>
-              </button>`
-            : ""
-        }
         ${artHtml}
         <div class="tvp-meta">
           <div class="tvp-title">${escapeHtml(snap.stageTitle)}</div>
@@ -1566,7 +1543,6 @@ class MjTvRemoteDialogElement extends HTMLElement {
   }
 
   _renderHostBase(hasSidePanel = true) {
-    const desktopMaxWidth = hasSidePanel ? "780px" : "460px";
     this.shadowRoot.innerHTML = `
       <style>
         :host {
@@ -1581,81 +1557,11 @@ class MjTvRemoteDialogElement extends HTMLElement {
         #dialog-mount {
           pointer-events: auto;
         }
-        ha-adaptive-dialog,
-        ha-dialog {
-          pointer-events: auto;
-          --ha-dialog-max-width: ${desktopMaxWidth};
-          --ha-bottom-sheet-height: 92dvh;
-          --ha-bottom-sheet-max-height: 92dvh;
-          --dialog-content-padding: 8px 18px max(24px, calc(18px + env(safe-area-inset-bottom, 0px)));
-        }
-        .dialog-header-actions {
-          display: inline-flex;
-          align-items: center;
-          gap: 2px;
-          padding-right: 6px;
-        }
-        ${getDialogHeaderActionCss()}
-        .header-icon-btn.is-open {
-          background: rgba(127, 127, 127, 0.14);
-          color: var(--primary-text-color);
-        }
-        .tvp-body {
-          container-type: inline-size;
-          display: flex;
-          flex-direction: column;
-          flex: 1 1 auto;
-          width: 100%;
-          box-sizing: border-box;
-          padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
-          color: var(--primary-text-color);
-        }
-        .tvp-layout {
-          display: flex;
-          flex-direction: column;
-          flex: 0 0 auto;
-          gap: 16px;
-          width: 100%;
-        }
-        .tvp-layout.is-single {
-          flex: 1 1 auto;
-          max-width: 460px;
-          margin: 0 auto;
-        }
-        .tvp-player-col {
-          display: flex;
-          flex-direction: column;
-          flex: 0 0 auto;
-          justify-content: space-between;
-          gap: 16px;
-          min-width: 0;
-        }
-        .tvp-layout.is-single .tvp-player-col {
-          flex: 1 1 auto;
-        }
-        .tvp-stage {
-          position: relative;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          text-align: center;
-          gap: 14px;
-          flex: 1 1 auto;
-          padding: 16px 8px 8px;
-          overflow: hidden;
-          border-radius: 16px;
-        }
-        .tvp-stage-remote {
-          position: absolute;
-          top: 4px;
-          left: 4px;
-        }
-        .tvp-stage-power {
-          position: absolute;
-          top: 4px;
-          right: 4px;
-        }
+        ${getMediaDialogLayoutCss({
+          prefix: "tvp",
+          hasSidePanel,
+          accentVar: "var(--tv-accent)",
+        })}
         .tvp-art {
           width: min(216px, 52vw);
           height: min(216px, 52vw);
@@ -1758,12 +1664,6 @@ class MjTvRemoteDialogElement extends HTMLElement {
         .tvp-icon-btn:active {
           transform: scale(0.92);
         }
-        .tvp-icon-btn.is-active,
-        .tvp-icon-btn.is-power-on {
-          background: rgba(var(--tv-accent-rgb), 0.18);
-          color: var(--tv-accent);
-          --ha-ripple-color: var(--tv-accent);
-        }
         .tvp-play-btn {
           position: relative;
           overflow: hidden;
@@ -1789,32 +1689,12 @@ class MjTvRemoteDialogElement extends HTMLElement {
         .tvp-play-btn:active {
           transform: scale(0.93);
         }
-
-        /* Framed right side column (1:1 match to media_player_popup .mp-side-col) */
-        .tvp-side-col {
-          display: flex;
-          flex-direction: column;
-          flex: 0 0 auto;
-          gap: 12px;
-          padding: 12px;
-          border-radius: 16px;
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
-          min-width: 0;
-          overflow: hidden;
-        }
-        .tvp-side-col[hidden] {
-          display: none;
-        }
-        ${getSegmentedTabsCss(".tvp-tabs", ".tvp-tab", { accentVar: "var(--tv-accent)" })}
-        .tvp-tabs {
-          flex-shrink: 0;
-        }
         .tvp-panel {
           display: flex;
           flex-direction: column;
-          flex: 1 1 auto;
+          flex: 1 1 0;
           min-height: 0;
+          overflow: hidden;
         }
         .tvp-remote-stage {
           display: flex;
@@ -1930,13 +1810,14 @@ class MjTvRemoteDialogElement extends HTMLElement {
           transform: scale(0.96);
         }
 
-        /* Sources & apps list inside side panel */
+        /* Sources & apps list inside side panel (fixed row height, never stretches on filter) */
         .tvp-sources-stage {
           display: flex;
           flex-direction: column;
           gap: 10px;
-          flex: 1 1 auto;
+          flex: 1 1 0;
           min-height: 0;
+          overflow: hidden;
         }
         .filter-bar {
           display: flex;
@@ -1955,9 +1836,11 @@ class MjTvRemoteDialogElement extends HTMLElement {
           accentRgbVar: "var(--tv-accent-rgb)",
         })}
         .sources-list {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr);
+          display: flex;
+          flex-direction: column;
           gap: 7px;
+          flex: 1 1 0;
+          min-height: 0;
           overflow-y: auto;
           max-height: 360px;
           padding: 1px 2px 2px 0;
@@ -1969,8 +1852,11 @@ class MjTvRemoteDialogElement extends HTMLElement {
           display: flex;
           align-items: center;
           gap: 10px;
+          height: 46px;
           min-height: 46px;
+          flex: 0 0 auto;
           padding: 6px 10px;
+          box-sizing: border-box;
           border-radius: 12px;
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
           background: var(--ha-card-background, var(--card-background-color));
@@ -2157,38 +2043,9 @@ class MjTvRemoteDialogElement extends HTMLElement {
           background: rgba(var(--rgb-error-color, 244, 67, 54), 0.14);
         }
 
-        /* 2-column desktop/tablet layout matching media_player_popup.js 1:1 */
         @container (min-width: 600px) {
-          .tvp-layout.has-side {
-            display: grid;
-            flex: 1 1 auto;
-            min-height: 0;
-            grid-template-columns: minmax(0, 1fr) minmax(272px, 340px);
-            gap: 20px;
-            align-items: stretch;
-          }
-          .tvp-layout.has-side .tvp-player-col {
-            flex: 1 1 auto;
-            justify-content: center;
-            gap: 18px;
-          }
-          .tvp-layout.has-side .tvp-stage {
-            flex: 0 1 auto;
-            padding: 12px 4px 0;
-          }
-          .tvp-layout.has-side .tvp-art {
-            width: 192px;
-            height: 192px;
-          }
-          .tvp-layout.has-side .tvp-side-col {
-            min-height: 360px;
-            max-height: min(620px, calc(86dvh - 130px));
-            overflow: hidden;
-          }
           .tvp-layout.has-side .sources-list {
-            flex: 1 1 auto;
             max-height: none;
-            min-height: 0;
           }
         }
 
@@ -2232,6 +2089,23 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const actionsSlot = document.createElement("div");
     actionsSlot.setAttribute("slot", "headerActionItems");
     actionsSlot.className = "dialog-header-actions";
+
+    const powerBtn = document.createElement("button");
+    powerBtn.type = "button";
+    powerBtn.className = "header-icon-btn";
+    const powerLabel = translate(
+      snap.isActive ? "action.turn_off" : "action.turn_on",
+      snap.language
+    );
+    powerBtn.title = powerLabel;
+    powerBtn.setAttribute("aria-label", powerLabel);
+    powerBtn.hidden = !(snap.isActive ? snap.canTurnOff : snap.canTurnOn);
+    powerBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:power"></ha-icon>`;
+    powerBtn.addEventListener("click", () => {
+      this._togglePower(this._collectSnapshot());
+    });
+    actionsSlot.appendChild(powerBtn);
+    this._headerPowerBtn = powerBtn;
 
     const moreMenuBtn = document.createElement("button");
     moreMenuBtn.type = "button";

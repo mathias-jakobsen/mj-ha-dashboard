@@ -4,6 +4,20 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta06] - 2026-12-20
+
+### Added
+- **Shared 2-column media/TV dialog layout (`getMediaDialogLayoutCss`):** Extracted the responsive 2-column dialog shell, header actions, locked side-panel height, and segmented tabs into `card_styles.js` so `media_player_popup.js` and `tv_remote_popup.js` share identical geometry, scroll behavior, and animations.
+
+### Improved
+- **Clean popup headers for Power and Favorite:** Moved Power (on both TV and Media player popups) and Favorite/Heart (on Media player popup) into `slot="headerActionItems"` as passive borderless native header icon buttons, removed the redundant Remote button above the TV artwork, and eliminated floating buttons over artwork covers.
+- **Native `<ha-adaptive-dialog>` for Customize navigation:** Upgraded the Customize navigation modal in `mj-navbar-card.js` to Home Assistant's native `<ha-adaptive-dialog>` with smooth native open/close animations (modal on desktop, draggable bottom sheet on mobile/tablet), native `<ha-ripple>` icon buttons, and a passive borderless Reset button (`mdi:restore`) in the dialog header.
+- **Compact Weather popup rain radar & native HA metric tiles:** Constrained the Rain radar frame height inside the compact Weather popup (`220px`) so the whole dialog fits comfortably without excessive vertical dominance, and redesigned Weather metric tiles (UV, Wind, Humidity, Rain, etc.) to match native Home Assistant 2-line tiles (`56px` height, `36px` icon circle, `14px`/`12px` typography).
+
+### Fixed
+- **TV popup outer scroll jump and stretched filtered source rows:** Locked the desktop/tablet side-panel height so switching between `Sources & apps` and `Remote` never shifts the player column or creates an outer popup scrollbar, and switched `.sources-list` to fixed-height (`46px`) flex rows so filtering (`Apps` / `Inputs`) never stretches items vertically.
+- **Dynamic subview back-arrow navigation:** Updated `navigateToDashboardPath()` to push non-null Home Assistant history state objects (`{ root: false }`) and added dynamic in-dashboard route history tracking in `mj-navbar-card.js` to keep each subview's `back_path` synced to the actual previous view (e.g. `More -> System -> Back` returns to `More`).
+
 ## [v1.3.0-beta05] - 2026-12-20
 
 ### Improved

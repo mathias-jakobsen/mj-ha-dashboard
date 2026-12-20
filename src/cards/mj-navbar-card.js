@@ -39,6 +39,7 @@ import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import { discoverGroupablePeers as discoverSharedGroupablePeers } from "./shared/music_playback.js";
 import {
+  getDialogHeaderActionCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
@@ -1075,8 +1076,13 @@ const NavbarPortalManager = {
   wasGroupDrawerOpen: false,
   lastRenderedPathname: "",
   lastBasePath: "",
+  routeHistory: [],
   lastLayoutClearanceArgs: null,
   customizerOpen: false,
+  customizerDialogEl: null,
+  customizerBodyEl: null,
+  customizerCloseTimer: null,
+  customizerLayerEl: null,
   navHoldTimer: null,
   appearAnimUntil: 0,
   appearAnimTimer: null,
@@ -1318,10 +1324,12 @@ const NavbarPortalManager = {
         <style id="mj-navbar-styles"></style>
         <div id="mj-navbar-exit-layer"></div>
         <div id="mj-navbar-main-layer"></div>
+        <div id="mj-navbar-customizer-layer"></div>
       `;
       this.styleEl = this.shadowRoot.getElementById("mj-navbar-styles");
       this.exitLayerEl = this.shadowRoot.getElementById("mj-navbar-exit-layer");
       this.mainLayerEl = this.shadowRoot.getElementById("mj-navbar-main-layer");
+      this.customizerLayerEl = this.shadowRoot.getElementById("mj-navbar-customizer-layer");
       this.stylesInstalled = false;
       document.body.appendChild(this.portalEl);
     }
@@ -1447,6 +1455,399 @@ const NavbarPortalManager = {
       // Ignore DOM access errors.
     }
     return this.lastHass || hostElement?._hass || null;
+  },
+
+  syncDynamicSubviewBackPath(pathname, basePath) {
+    const cleanBase = String(basePath || "").replace(/\/+$/, "");
+    const cleanPath = String(pathname || "").replace(/\/+$/, "") || "/";
+    if (!cleanBase || (cleanPath !== cleanBase && !cleanPath.startsWith(`${cleanBase}/`))) {
+      return;
+    }
+    const homePath = `${cleanBase}/home`;
+    const normalizedPath = cleanPath === cleanBase ? homePath : cleanPath;
+
+    if (normalizedPath === homePath) {
+      this.routeHistory = [homePath];
+    } else {
+      const history = this.routeHistory;
+      const top = history[history.length - 1];
+      if (top !== normalizedPath) {
+        if (history.length >= 2 && history[history.length - 2] === normalizedPath) {
+          history.pop();
+        } else {
+          if (history.length === 0) {
+            history.push(homePath);
+          }
+          history.push(normalizedPath);
+          if (history.length > 24) {
+            history.splice(1, history.length - 24);
+          }
+        }
+      }
+    }
+
+    const viewSlug = normalizedPath.startsWith(`${cleanBase}/`)
+      ? normalizedPath.slice(cleanBase.length + 1)
+      : "";
+    if (!viewSlug || viewSlug === "home") {
+      return;
+    }
+
+    const previousPath =
+      this.routeHistory.length >= 2
+        ? this.routeHistory[this.routeHistory.length - 2]
+        : homePath;
+
+    try {
+      const panel = findLovelacePanelElement();
+      const huiRoot = panel?.shadowRoot?.querySelector("hui-root");
+      const views = huiRoot?.lovelace?.config?.views;
+      if (!Array.isArray(views)) {
+        return;
+      }
+      const currentView = views.find((v) => String(v?.path || "") === viewSlug);
+      if (currentView && currentView.subview && currentView.back_path !== previousPath) {
+        currentView.back_path = previousPath;
+        if (typeof huiRoot.requestUpdate === "function") {
+          huiRoot.requestUpdate();
+        }
+      }
+    } catch {
+      // Ignore shadow DOM access errors.
+    }
+  },
+
+  closeCustomizerDialog() {
+    this.customizerOpen = false;
+    if (window.location.hash === CUSTOMIZE_NAVBAR_HASH) {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${window.location.search}`
+      );
+    }
+    this.teardownCustomizerDialog(true);
+    this.render(true);
+  },
+
+  teardownCustomizerDialog(animate = false) {
+    if (this.customizerCloseTimer !== null) {
+      window.clearTimeout(this.customizerCloseTimer);
+      this.customizerCloseTimer = null;
+    }
+    const dialogEl = this.customizerDialogEl;
+    if (!dialogEl) {
+      if (this.customizerLayerEl) {
+        this.customizerLayerEl.innerHTML = "";
+      }
+      this.customizerBodyEl = null;
+      return;
+    }
+    if (animate && dialogEl.tagName === "HA-ADAPTIVE-DIALOG") {
+      dialogEl.open = false;
+      this.customizerCloseTimer = window.setTimeout(() => {
+        this.customizerCloseTimer = null;
+        if (!this.customizerOpen && this.customizerDialogEl === dialogEl) {
+          dialogEl.remove();
+          this.customizerDialogEl = null;
+          this.customizerBodyEl = null;
+        }
+      }, 360);
+    } else {
+      dialogEl.remove();
+      this.customizerDialogEl = null;
+      this.customizerBodyEl = null;
+    }
+  },
+
+  syncCustomizerDialog(config, effective, routes, language, hass) {
+    if (!this.customizerLayerEl) {
+      return;
+    }
+    if (!this.customizerOpen || !effective.canCustomize) {
+      if (this.customizerDialogEl) {
+        this.teardownCustomizerDialog(true);
+      }
+      return;
+    }
+
+    if (this.customizerCloseTimer !== null) {
+      window.clearTimeout(this.customizerCloseTimer);
+      this.customizerCloseTimer = null;
+    }
+
+    const titleText = translate("nav.customize_title", language);
+    const resetLabel = translate("nav.reset", language);
+
+    if (!this.customizerDialogEl) {
+      const hasAdaptiveDialog =
+        typeof customElements !== "undefined" && Boolean(customElements.get("ha-adaptive-dialog"));
+
+      if (hasAdaptiveDialog) {
+        const dialogEl = document.createElement("ha-adaptive-dialog");
+        dialogEl.setAttribute("width", "medium");
+        dialogEl.setAttribute("flexcontent", "");
+        dialogEl.setAttribute("header-title", titleText);
+        dialogEl.headerTitle = titleText;
+        dialogEl.width = "medium";
+        dialogEl.flexcontent = true;
+        if (hass) {
+          dialogEl.hass = hass;
+        }
+
+        const actionsSlot = document.createElement("div");
+        actionsSlot.setAttribute("slot", "headerActionItems");
+        actionsSlot.className = "dialog-header-actions";
+
+        const resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.className = "header-icon-btn";
+        resetBtn.id = "nav-cust-reset-btn";
+        resetBtn.title = resetLabel;
+        resetBtn.setAttribute("aria-label", resetLabel);
+        resetBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:restore"></ha-icon>`;
+        resetBtn.addEventListener("click", () => {
+          triggerHaptic("selection");
+          writeStoredCustomRouteIds(null);
+          this.render(true);
+        });
+        actionsSlot.appendChild(resetBtn);
+        dialogEl.appendChild(actionsSlot);
+
+        const bodyEl = document.createElement("div");
+        bodyEl.className = "nav-cust-body";
+        dialogEl.appendChild(bodyEl);
+
+        const onNativeClosed = () => {
+          if (this.customizerDialogEl !== dialogEl) {
+            return;
+          }
+          this.customizerOpen = false;
+          if (window.location.hash === CUSTOMIZE_NAVBAR_HASH) {
+            window.history.replaceState(
+              window.history.state,
+              "",
+              `${window.location.pathname}${window.location.search}`
+            );
+          }
+          dialogEl.remove();
+          this.customizerDialogEl = null;
+          this.customizerBodyEl = null;
+          this.render(true);
+        };
+        dialogEl.addEventListener("closed", onNativeClosed);
+        dialogEl.addEventListener("after-hide", onNativeClosed);
+
+        this.customizerLayerEl.innerHTML = "";
+        this.customizerLayerEl.appendChild(dialogEl);
+        this.customizerDialogEl = dialogEl;
+        this.customizerBodyEl = bodyEl;
+
+        window.requestAnimationFrame(() => {
+          if (this.customizerDialogEl === dialogEl && this.customizerOpen) {
+            dialogEl.open = true;
+          }
+        });
+      } else {
+        const backdrop = document.createElement("div");
+        backdrop.className = "nav-customizer-backdrop";
+        backdrop.id = "nav-customizer-backdrop";
+        backdrop.innerHTML = `
+          <div class="nav-customizer-dialog" role="dialog" aria-modal="true" aria-label="${escapeHtml(titleText)}">
+            <div class="nav-cust-header">
+              <span class="nav-cust-title">${escapeHtml(titleText)}</span>
+              <div class="dialog-header-actions">
+                <button type="button" class="header-icon-btn" id="nav-cust-reset-btn" title="${escapeHtml(resetLabel)}" aria-label="${escapeHtml(resetLabel)}">
+                  <ha-ripple></ha-ripple>
+                  <ha-icon icon="mdi:restore"></ha-icon>
+                </button>
+                <button type="button" class="header-icon-btn" id="nav-cust-close-btn" aria-label="${escapeHtml(translate("nav.done", language))}">
+                  <ha-ripple></ha-ripple>
+                  <ha-icon icon="mdi:close"></ha-icon>
+                </button>
+              </div>
+            </div>
+            <div class="nav-cust-body" id="nav-cust-fallback-body"></div>
+          </div>
+        `;
+        backdrop.addEventListener("click", (evt) => {
+          if (evt.target?.id === "nav-customizer-backdrop") {
+            this.closeCustomizerDialog();
+          }
+        });
+        backdrop.querySelector("#nav-cust-close-btn")?.addEventListener("click", () => {
+          this.closeCustomizerDialog();
+        });
+        backdrop.querySelector("#nav-cust-reset-btn")?.addEventListener("click", () => {
+          triggerHaptic("selection");
+          writeStoredCustomRouteIds(null);
+          this.render(true);
+        });
+        this.customizerLayerEl.innerHTML = "";
+        this.customizerLayerEl.appendChild(backdrop);
+        this.customizerDialogEl = backdrop;
+        this.customizerBodyEl = backdrop.querySelector("#nav-cust-fallback-body");
+      }
+    } else if (this.customizerDialogEl.tagName === "HA-ADAPTIVE-DIALOG") {
+      this.customizerDialogEl.setAttribute("header-title", titleText);
+      this.customizerDialogEl.headerTitle = titleText;
+      if (hass) {
+        this.customizerDialogEl.hass = hass;
+      }
+    }
+
+    if (!this.customizerBodyEl) {
+      return;
+    }
+
+    const activeMiddleSet = new Set(effective.middleIds);
+    const availableCatalog = Array.isArray(config.available_routes) ? config.available_routes : [];
+    const unselectedRoutes = availableCatalog.filter((route) => !activeMiddleSet.has(route.id));
+    const homeEntry = routes[0];
+    const moreEntry = routes[routes.length - 1];
+    const canAddMore = effective.middleIds.length < MAX_CUSTOM_MIDDLE_ROUTES;
+
+    this.customizerBodyEl.innerHTML = `
+      <div class="nav-cust-hint">${escapeHtml(translate("nav.customize_hint", language))}</div>
+      <div class="nav-cust-section-row">
+        <span class="nav-cust-section-title">${escapeHtml(translate("nav.active_section", language))}</span>
+        <span class="nav-cust-counter">${effective.middleIds.length} / ${MAX_CUSTOM_MIDDLE_ROUTES}</span>
+      </div>
+      <div class="nav-cust-list">
+        <div class="nav-cust-row is-locked">
+          <span class="nav-cust-row-left">
+            <span class="nav-cust-icon-badge" style="${getRouteAccentStyle("home")}">
+              <ha-icon icon="${escapeHtml(homeEntry.icon_selected || homeEntry.icon)}"></ha-icon>
+            </span>
+            <span>${escapeHtml(homeEntry.label)}</span>
+          </span>
+          <span class="nav-cust-pill">
+            <ha-icon icon="mdi:lock-outline"></ha-icon>
+            <span>${escapeHtml(translate("nav.pinned", language))}</span>
+          </span>
+        </div>
+        ${effective.middleIds
+          .map((routeId, idx) => {
+            const entry = effective.availableById.get(routeId);
+            if (!entry) return "";
+            return `
+              <div class="nav-cust-row">
+                <span class="nav-cust-row-left">
+                  <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(routeId)}">
+                    <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                  </span>
+                  <span>${escapeHtml(entry.label)}</span>
+                </span>
+                <span class="nav-cust-row-actions">
+                  <button type="button" class="nav-cust-icon-btn" data-nav-move-up="${idx}" ${idx === 0 ? "disabled" : ""} title="${escapeHtml(translate("nav.move_up", language))}">
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:chevron-up"></ha-icon>
+                  </button>
+                  <button type="button" class="nav-cust-icon-btn" data-nav-move-down="${idx}" ${idx === effective.middleIds.length - 1 ? "disabled" : ""} title="${escapeHtml(translate("nav.move_down", language))}">
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:chevron-down"></ha-icon>
+                  </button>
+                  <button type="button" class="nav-cust-icon-btn" data-nav-remove="${escapeHtml(routeId)}" title="${escapeHtml(translate("nav.remove", language))}">
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:close"></ha-icon>
+                  </button>
+                </span>
+              </div>
+            `;
+          })
+          .join("")}
+        <div class="nav-cust-row is-locked">
+          <span class="nav-cust-row-left">
+            <span class="nav-cust-icon-badge" style="${getRouteAccentStyle("more")}">
+              <ha-icon icon="${escapeHtml(moreEntry.icon_selected || moreEntry.icon)}"></ha-icon>
+            </span>
+            <span>${escapeHtml(moreEntry.label)}</span>
+          </span>
+          <span class="nav-cust-pill">
+            <ha-icon icon="mdi:lock-outline"></ha-icon>
+            <span>${escapeHtml(translate("nav.pinned", language))}</span>
+          </span>
+        </div>
+      </div>
+      ${
+        unselectedRoutes.length > 0
+          ? `
+            <div class="nav-cust-section-row">
+              <span class="nav-cust-section-title">${escapeHtml(translate("nav.available_section", language))}</span>
+            </div>
+            <div class="nav-cust-list">
+              ${unselectedRoutes
+                .map(
+                  (entry) => `
+                    <div class="nav-cust-row">
+                      <span class="nav-cust-row-left">
+                        <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(entry.id)}">
+                          <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                        </span>
+                        <span>${escapeHtml(entry.label)}</span>
+                      </span>
+                      <button type="button" class="nav-cust-icon-btn primary" data-nav-add="${escapeHtml(entry.id)}" ${canAddMore ? "" : "disabled"} title="${escapeHtml(translate("nav.add", language))}">
+                        <ha-ripple></ha-ripple>
+                        <ha-icon icon="mdi:plus"></ha-icon>
+                      </button>
+                    </div>
+                  `
+                )
+                .join("")}
+            </div>
+          `
+          : ""
+      }
+    `;
+
+    this.customizerBodyEl.querySelectorAll("[data-nav-add]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const routeId = btn.getAttribute("data-nav-add");
+        if (!routeId || effective.middleIds.length >= MAX_CUSTOM_MIDDLE_ROUTES) {
+          return;
+        }
+        triggerHaptic("light");
+        writeStoredCustomRouteIds([...effective.middleIds, routeId]);
+        this.render(true);
+      });
+    });
+    this.customizerBodyEl.querySelectorAll("[data-nav-remove]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const routeId = btn.getAttribute("data-nav-remove");
+        if (!routeId) {
+          return;
+        }
+        triggerHaptic("light");
+        writeStoredCustomRouteIds(effective.middleIds.filter((id) => id !== routeId));
+        this.render(true);
+      });
+    });
+    this.customizerBodyEl.querySelectorAll("[data-nav-move-up]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-nav-move-up"));
+        if (idx <= 0 || idx >= effective.middleIds.length) {
+          return;
+        }
+        triggerHaptic("selection");
+        const nextIds = [...effective.middleIds];
+        [nextIds[idx - 1], nextIds[idx]] = [nextIds[idx], nextIds[idx - 1]];
+        writeStoredCustomRouteIds(nextIds);
+        this.render(true);
+      });
+    });
+    this.customizerBodyEl.querySelectorAll("[data-nav-move-down]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-nav-move-down"));
+        if (idx < 0 || idx >= effective.middleIds.length - 1) {
+          return;
+        }
+        triggerHaptic("selection");
+        const nextIds = [...effective.middleIds];
+        [nextIds[idx], nextIds[idx + 1]] = [nextIds[idx + 1], nextIds[idx]];
+        writeStoredCustomRouteIds(nextIds);
+        this.render(true);
+      });
+    });
   },
 
   registerHost(hostElement) {
@@ -1605,6 +2006,8 @@ const NavbarPortalManager = {
       this.lastRenderSignature = "";
       this.volumeOpen = false;
       this.groupOpen = false;
+      this.customizerOpen = false;
+      this.teardownCustomizerDialog(false);
       this.wasMediaPillVisible = false;
       this.wasMediaFabVisible = false;
       this.wasGroupDrawerOpen = false;
@@ -1613,6 +2016,7 @@ const NavbarPortalManager = {
       return;
     }
     this.portalEl.style.display = "block";
+    this.syncDynamicSubviewBackPath(pathname, basePath);
 
     const desktopMinWidth = Number(config.desktop_min_width ?? 1024);
     const isDesktop = window.innerWidth >= desktopMinWidth;
@@ -3114,6 +3518,24 @@ const NavbarPortalManager = {
         .nav-btn.selected .nav-label {
           font-weight: 600;
         }
+        #mj-navbar-customizer-layer {
+          pointer-events: auto;
+        }
+        #mj-navbar-customizer-layer ha-adaptive-dialog,
+        #mj-navbar-customizer-layer ha-dialog {
+          pointer-events: auto;
+          --ha-dialog-max-width: 460px;
+          --ha-bottom-sheet-height: 86dvh;
+          --ha-bottom-sheet-max-height: 92dvh;
+          --dialog-content-padding: 8px 18px max(24px, calc(18px + env(safe-area-inset-bottom, 0px)));
+        }
+        .dialog-header-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
+          padding-right: 6px;
+        }
+        ${getDialogHeaderActionCss()}
         .nav-customizer-backdrop {
           position: fixed;
           inset: 0;
@@ -3146,49 +3568,39 @@ const NavbarPortalManager = {
           align-items: center;
           justify-content: space-between;
           gap: 10px;
-          padding: 16px 16px 10px;
+          padding: 14px 16px 10px;
           border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.16));
         }
         .nav-cust-title {
-          font-size: 16px;
-          font-weight: 600;
-        }
-        .nav-cust-close {
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          width: 34px;
-          height: 34px;
-          border-radius: 50%;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          --mdc-icon-size: 20px;
+          font-size: 18px;
+          font-weight: 500;
         }
         .nav-cust-body {
-          padding: 12px 16px;
-          overflow-y: auto;
           display: flex;
           flex-direction: column;
           gap: 12px;
+          padding: 4px 0 max(8px, env(safe-area-inset-bottom, 0px));
+          color: var(--primary-text-color);
+        }
+        .nav-customizer-dialog .nav-cust-body {
+          padding: 12px 16px;
+          overflow-y: auto;
         }
         .nav-cust-hint {
-          font-size: 12.5px;
+          font-size: 13px;
           color: var(--secondary-text-color);
-          line-height: 1.4;
+          line-height: 1.45;
         }
         .nav-cust-section-row {
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-          margin-top: 2px;
+          margin-top: 4px;
         }
         .nav-cust-section-title {
-          font-size: 11.5px;
-          font-weight: 700;
+          font-size: 12px;
+          font-weight: 600;
           text-transform: uppercase;
           letter-spacing: 0.4px;
           color: var(--secondary-text-color);
@@ -3212,10 +3624,10 @@ const NavbarPortalManager = {
           align-items: center;
           justify-content: space-between;
           gap: 10px;
-          height: 52px;
-          padding: 0 10px;
+          min-height: 54px;
+          padding: 6px 10px;
           box-sizing: border-box;
-          border-radius: 13px;
+          border-radius: 14px;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
         }
@@ -3226,20 +3638,20 @@ const NavbarPortalManager = {
         .nav-cust-row-left {
           display: inline-flex;
           align-items: center;
-          gap: 11px;
+          gap: 12px;
           min-width: 0;
-          font-size: 13.5px;
+          font-size: 14px;
           font-weight: 500;
         }
         .nav-cust-icon-badge {
-          width: 34px;
-          height: 34px;
+          width: 36px;
+          height: 36px;
           border-radius: 50%;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          --mdc-icon-size: 18px;
+          --mdc-icon-size: 19px;
         }
         .nav-cust-row-actions {
           display: inline-flex;
@@ -3261,192 +3673,46 @@ const NavbarPortalManager = {
           --mdc-icon-size: 12px;
         }
         .nav-cust-icon-btn {
+          position: relative;
+          overflow: hidden;
           appearance: none;
           border: none;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
           color: var(--primary-text-color);
-          width: 32px;
-          height: 32px;
+          width: 34px;
+          height: 34px;
           border-radius: 50%;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           cursor: pointer;
           --mdc-icon-size: 18px;
-          transition: background-color 120ms ease, transform 90ms ease;
+          transition: transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss(".nav-cust-icon-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
         .nav-cust-icon-btn:active:not(:disabled) {
           transform: scale(0.92);
-        }
-        @media (any-hover: hover) {
-          .nav-cust-icon-btn:hover:not(:disabled) {
-            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.16);
-          }
         }
         .nav-cust-icon-btn:disabled {
           opacity: 0.32;
           cursor: default;
+          pointer-events: none;
         }
         .nav-cust-icon-btn.primary {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
           color: var(--primary-color, #03a9f4);
-        }
-        @media (any-hover: hover) {
-          .nav-cust-icon-btn.primary:hover:not(:disabled) {
-            background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.24);
-          }
-        }
-        .nav-cust-footer {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          padding: 12px 16px;
-          border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.16));
-        }
-        .nav-cust-btn {
-          appearance: none;
-          border: none;
-          border-radius: 999px;
-          height: 36px;
-          padding: 0 16px;
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 600;
-          cursor: pointer;
-        }
-        .nav-cust-btn.secondary {
-          background: transparent;
-          color: var(--secondary-text-color);
-        }
-        .nav-cust-btn.primary {
-          background: var(--primary-color, #03a9f4);
-          color: #ffffff;
+          --mj-ripple-color: var(--primary-color, #03a9f4);
         }
       `;
       this.stylesInstalled = true;
     }
 
-    let customizerOverlayHtml = "";
-    if (this.customizerOpen && effective.canCustomize) {
-      const activeMiddleSet = new Set(effective.middleIds);
-      const availableCatalog = Array.isArray(config.available_routes) ? config.available_routes : [];
-      const unselectedRoutes = availableCatalog.filter((route) => !activeMiddleSet.has(route.id));
-      const homeEntry = routes[0];
-      const moreEntry = routes[routes.length - 1];
-      const canAddMore = effective.middleIds.length < MAX_CUSTOM_MIDDLE_ROUTES;
-
-      customizerOverlayHtml = `
-        <div class="nav-customizer-backdrop" id="nav-customizer-backdrop">
-          <div class="nav-customizer-dialog" role="dialog" aria-modal="true" aria-label="${escapeHtml(translate("nav.customize_title", language))}">
-            <div class="nav-cust-header">
-              <span class="nav-cust-title">${escapeHtml(translate("nav.customize_title", language))}</span>
-              <button type="button" class="nav-cust-close" id="nav-cust-close-btn" aria-label="${escapeHtml(translate("nav.done", language))}">
-                <ha-icon icon="mdi:close"></ha-icon>
-              </button>
-            </div>
-            <div class="nav-cust-body">
-              <div class="nav-cust-hint">${escapeHtml(translate("nav.customize_hint", language))}</div>
-              <div class="nav-cust-section-row">
-                <span class="nav-cust-section-title">${escapeHtml(translate("nav.active_section", language))}</span>
-                <span class="nav-cust-counter">${effective.middleIds.length} / ${MAX_CUSTOM_MIDDLE_ROUTES}</span>
-              </div>
-              <div class="nav-cust-list">
-                <div class="nav-cust-row is-locked">
-                  <span class="nav-cust-row-left">
-                    <span class="nav-cust-icon-badge" style="${getRouteAccentStyle("home")}">
-                      <ha-icon icon="${escapeHtml(homeEntry.icon_selected || homeEntry.icon)}"></ha-icon>
-                    </span>
-                    <span>${escapeHtml(homeEntry.label)}</span>
-                  </span>
-                  <span class="nav-cust-pill">
-                    <ha-icon icon="mdi:lock-outline"></ha-icon>
-                    <span>${escapeHtml(translate("nav.pinned", language))}</span>
-                  </span>
-                </div>
-                ${effective.middleIds
-                  .map((routeId, idx) => {
-                    const entry = effective.availableById.get(routeId);
-                    if (!entry) return "";
-                    return `
-                      <div class="nav-cust-row">
-                        <span class="nav-cust-row-left">
-                          <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(routeId)}">
-                            <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
-                          </span>
-                          <span>${escapeHtml(entry.label)}</span>
-                        </span>
-                        <span class="nav-cust-row-actions">
-                          <button type="button" class="nav-cust-icon-btn" data-nav-move-up="${idx}" ${idx === 0 ? "disabled" : ""} title="${escapeHtml(translate("nav.move_up", language))}">
-                            <ha-icon icon="mdi:chevron-up"></ha-icon>
-                          </button>
-                          <button type="button" class="nav-cust-icon-btn" data-nav-move-down="${idx}" ${idx === effective.middleIds.length - 1 ? "disabled" : ""} title="${escapeHtml(translate("nav.move_down", language))}">
-                            <ha-icon icon="mdi:chevron-down"></ha-icon>
-                          </button>
-                          <button type="button" class="nav-cust-icon-btn" data-nav-remove="${escapeHtml(routeId)}" title="${escapeHtml(translate("nav.remove", language))}">
-                            <ha-icon icon="mdi:close"></ha-icon>
-                          </button>
-                        </span>
-                      </div>
-                    `;
-                  })
-                  .join("")}
-                <div class="nav-cust-row is-locked">
-                  <span class="nav-cust-row-left">
-                    <span class="nav-cust-icon-badge" style="${getRouteAccentStyle("more")}">
-                      <ha-icon icon="${escapeHtml(moreEntry.icon_selected || moreEntry.icon)}"></ha-icon>
-                    </span>
-                    <span>${escapeHtml(moreEntry.label)}</span>
-                  </span>
-                  <span class="nav-cust-pill">
-                    <ha-icon icon="mdi:lock-outline"></ha-icon>
-                    <span>${escapeHtml(translate("nav.pinned", language))}</span>
-                  </span>
-                </div>
-              </div>
-              ${
-                unselectedRoutes.length > 0
-                  ? `
-                    <div class="nav-cust-section-row">
-                      <span class="nav-cust-section-title">${escapeHtml(translate("nav.available_section", language))}</span>
-                    </div>
-                    <div class="nav-cust-list">
-                      ${unselectedRoutes
-                        .map(
-                          (entry) => `
-                            <div class="nav-cust-row">
-                              <span class="nav-cust-row-left">
-                                <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(entry.id)}">
-                                  <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
-                                </span>
-                                <span>${escapeHtml(entry.label)}</span>
-                              </span>
-                              <button type="button" class="nav-cust-icon-btn primary" data-nav-add="${escapeHtml(entry.id)}" ${canAddMore ? "" : "disabled"} title="${escapeHtml(translate("nav.add", language))}">
-                                <ha-icon icon="mdi:plus"></ha-icon>
-                              </button>
-                            </div>
-                          `
-                        )
-                        .join("")}
-                    </div>
-                  `
-                  : ""
-              }
-            </div>
-            <div class="nav-cust-footer">
-              <button type="button" class="nav-cust-btn secondary" id="nav-cust-reset-btn">${escapeHtml(translate("nav.reset", language))}</button>
-              <button type="button" class="nav-cust-btn primary" id="nav-cust-done-btn">${escapeHtml(translate("nav.done", language))}</button>
-            </div>
-          </div>
-        </div>
-      `;
-    }
+    this.syncCustomizerDialog(config, effective, routes, language, hass);
 
     if (this.mainLayerEl) {
       this.mainLayerEl.innerHTML = `
       ${mediaOverlayHtml}
-      ${customizerOverlayHtml}
       <nav class="nav-shell ${modeClass}" style="${positionInlineStyle}" aria-label="Dashboard navigation">
         ${evaluatedRoutes
           .map(
@@ -4375,81 +4641,6 @@ const NavbarPortalManager = {
           });
         }
       }
-    }
-
-    if (this.customizerOpen && effective.canCustomize) {
-      const closeCustomizer = () => {
-        this.customizerOpen = false;
-        if (window.location.hash === CUSTOMIZE_NAVBAR_HASH) {
-          window.history.replaceState(
-            window.history.state,
-            "",
-            `${window.location.pathname}${window.location.search}`
-          );
-        }
-        this.render(true);
-      };
-
-      this.shadowRoot.getElementById("nav-cust-close-btn")?.addEventListener("click", closeCustomizer);
-      this.shadowRoot.getElementById("nav-cust-done-btn")?.addEventListener("click", closeCustomizer);
-      this.shadowRoot.getElementById("nav-customizer-backdrop")?.addEventListener("click", (evt) => {
-        if (evt.target?.id === "nav-customizer-backdrop") {
-          closeCustomizer();
-        }
-      });
-      this.shadowRoot.getElementById("nav-cust-reset-btn")?.addEventListener("click", () => {
-        triggerHaptic("selection");
-        writeStoredCustomRouteIds(null);
-        this.render(true);
-      });
-      this.shadowRoot.querySelectorAll("[data-nav-add]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const routeId = btn.getAttribute("data-nav-add");
-          if (!routeId || effective.middleIds.length >= MAX_CUSTOM_MIDDLE_ROUTES) {
-            return;
-          }
-          triggerHaptic("light");
-          writeStoredCustomRouteIds([...effective.middleIds, routeId]);
-          this.render(true);
-        });
-      });
-      this.shadowRoot.querySelectorAll("[data-nav-remove]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const routeId = btn.getAttribute("data-nav-remove");
-          if (!routeId) {
-            return;
-          }
-          triggerHaptic("light");
-          writeStoredCustomRouteIds(effective.middleIds.filter((id) => id !== routeId));
-          this.render(true);
-        });
-      });
-      this.shadowRoot.querySelectorAll("[data-nav-move-up]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const idx = Number(btn.getAttribute("data-nav-move-up"));
-          if (idx <= 0 || idx >= effective.middleIds.length) {
-            return;
-          }
-          triggerHaptic("selection");
-          const nextIds = [...effective.middleIds];
-          [nextIds[idx - 1], nextIds[idx]] = [nextIds[idx], nextIds[idx - 1]];
-          writeStoredCustomRouteIds(nextIds);
-          this.render(true);
-        });
-      });
-      this.shadowRoot.querySelectorAll("[data-nav-move-down]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const idx = Number(btn.getAttribute("data-nav-move-down"));
-          if (idx < 0 || idx >= effective.middleIds.length - 1) {
-            return;
-          }
-          triggerHaptic("selection");
-          const nextIds = [...effective.middleIds];
-          [nextIds[idx], nextIds[idx + 1]] = [nextIds[idx + 1], nextIds[idx]];
-          writeStoredCustomRouteIds(nextIds);
-          this.render(true);
-        });
-      });
     }
 
     this.shadowRoot.querySelectorAll(".nav-btn").forEach((buttonEl) => {

@@ -392,9 +392,9 @@ export function navigateToDashboardPath(
         );
 
   if (shouldReplace) {
-    window.history.replaceState(null, "", targetUrl);
+    window.history.replaceState({ root: false, replaced: true }, "", targetUrl);
   } else {
-    window.history.pushState(null, "", targetUrl);
+    window.history.pushState({ root: false, replaced: false }, "", targetUrl);
   }
   window.dispatchEvent(
     new CustomEvent("location-changed", {

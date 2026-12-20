@@ -2957,8 +2957,7 @@ class MjWeatherCard extends HTMLElement {
                     </div>
                     <div class="metric-body">
                       <div class="metric-label">${escapeHtml(m.label)}</div>
-                      <div class="metric-value">${escapeHtml(m.value)}</div>
-                      ${m.sub ? `<div class="metric-sub">${escapeHtml(m.sub)}</div>` : ""}
+                      <div class="metric-value">${escapeHtml([m.value, m.sub].filter(Boolean).join(" · "))}</div>
                     </div>
                   </ha-card>
                 `
@@ -3163,9 +3162,14 @@ class MjWeatherCard extends HTMLElement {
           position: relative;
           width: 100%;
           aspect-ratio: 16 / 10;
+          max-height: 360px;
           border-radius: 10px;
           overflow: hidden;
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+        }
+        .weather-stack.compact .radar-frame-wrap {
+          aspect-ratio: auto;
+          height: 220px;
         }
         .radar-iframe {
           position: absolute;
@@ -3453,51 +3457,51 @@ class MjWeatherCard extends HTMLElement {
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
         }
-        @container weather-col (min-width: 420px) {
+        @container weather-col (min-width: 520px) {
           .metrics-grid {
             grid-template-columns: repeat(3, minmax(0, 1fr));
           }
         }
         ha-card.metric-tile {
-          padding: 11px 12px;
+          min-height: 56px;
+          box-sizing: border-box;
+          padding: 10px 12px;
           display: flex;
           align-items: center;
-          gap: 10px;
+          gap: 12px;
           min-width: 0;
         }
         .metric-icon {
-          width: 34px;
-          height: 34px;
+          width: 36px;
+          height: 36px;
           border-radius: 50%;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          --mdc-icon-size: 18px;
+          --mdc-icon-size: 20px;
         }
         .metric-body {
+          display: flex;
+          flex-direction: column;
           min-width: 0;
           flex: 1;
         }
         .metric-label {
-          font-size: 11.5px;
-          color: var(--secondary-text-color);
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 20px;
+          color: var(--primary-text-color);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
         }
         .metric-value {
-          font-size: 14px;
-          font-weight: 600;
-          color: var(--primary-text-color);
-          font-variant-numeric: tabular-nums;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .metric-sub {
-          font-size: 11px;
+          font-size: 12px;
+          font-weight: 400;
+          line-height: 16px;
           color: var(--secondary-text-color);
+          font-variant-numeric: tabular-nums;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;

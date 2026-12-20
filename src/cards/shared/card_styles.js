@@ -335,14 +335,16 @@ export function getSegmentedTabsCss(
       padding: 0 10px;
       box-sizing: border-box;
       cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
       --mdc-icon-size: 17px;
       --ha-ripple-color: var(--primary-text-color);
       --ha-ripple-hover-color: var(--primary-text-color);
       --ha-ripple-pressed-color: var(--primary-text-color);
-      --ha-ripple-hover-opacity: 0.06;
-      --ha-ripple-pressed-opacity: 0.12;
+      --ha-ripple-hover-opacity: 0.05;
+      --ha-ripple-pressed-opacity: 0.1;
       -webkit-tap-highlight-color: transparent;
-      transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+      transition: background-color 120ms ease, color 120ms ease;
     }
     ${tabSelector} ha-icon {
       display: inline-flex;
@@ -853,6 +855,157 @@ export function getDirectoryToolbarCss() {
       font-weight: 500;
       line-height: 20px;
       --mdc-icon-size: 18px;
+    }
+  `;
+}
+
+/**
+ * Shared responsive 2-column dialog layout stylesheet used by both `media_player_popup.js`
+ * and `tv_remote_popup.js` so Audio and TV popups share identical dialog dimensions,
+ * header actions, locked desktop side-panel height (preventing outer dialog jumps when
+ * switching tabs), and clean internal scrolling.
+ */
+export function getMediaDialogLayoutCss({
+  prefix = "mp",
+  hasSidePanel = true,
+  accentVar = "var(--green-color, var(--success-color, #4caf50))",
+} = {}) {
+  const desktopMaxWidth = hasSidePanel ? "780px" : "460px";
+  const resolvedAccent = normalizeCssVarExpr(
+    accentVar,
+    "var(--green-color, var(--success-color, #4caf50))"
+  );
+  return `
+    ha-adaptive-dialog,
+    ha-dialog {
+      pointer-events: auto;
+      --ha-dialog-max-width: ${desktopMaxWidth};
+      --ha-bottom-sheet-height: 92dvh;
+      --ha-bottom-sheet-max-height: 92dvh;
+      --dialog-content-padding: 8px 18px max(24px, calc(18px + env(safe-area-inset-bottom, 0px)));
+    }
+    .dialog-header-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding-right: 6px;
+    }
+    ${getDialogHeaderActionCss()}
+    .header-icon-btn[hidden] {
+      display: none;
+    }
+    .header-icon-btn.is-open {
+      background: rgba(127, 127, 127, 0.14);
+      color: var(--primary-text-color);
+    }
+    .header-icon-btn.is-favorited {
+      color: #e91e63;
+      --ha-ripple-color: #e91e63;
+    }
+    .header-icon-btn.fav-pop ha-icon {
+      animation: mjHeartPop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
+    }
+    .${prefix}-popup-body {
+      container-type: inline-size;
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      width: 100%;
+      box-sizing: border-box;
+      padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+      color: var(--primary-text-color);
+    }
+    .${prefix}-layout {
+      display: flex;
+      flex-direction: column;
+      flex: 0 0 auto;
+      gap: 16px;
+      width: 100%;
+    }
+    .${prefix}-layout.is-single {
+      flex: 1 1 auto;
+      max-width: 460px;
+      margin: 0 auto;
+    }
+    .${prefix}-player-col {
+      display: flex;
+      flex-direction: column;
+      flex: 0 0 auto;
+      justify-content: space-between;
+      gap: 16px;
+      min-width: 0;
+    }
+    .${prefix}-layout.is-single .${prefix}-player-col {
+      flex: 1 1 auto;
+    }
+    .${prefix}-stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 14px;
+      flex: 1 1 auto;
+      padding: 12px 8px 6px;
+      overflow: hidden;
+      border-radius: 16px;
+    }
+    .${prefix}-side-col {
+      display: flex;
+      flex-direction: column;
+      flex: 0 0 auto;
+      gap: 12px;
+      padding: 12px;
+      border-radius: 16px;
+      background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+      min-width: 0;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+    .${prefix}-side-col[hidden] {
+      display: none;
+    }
+    ${getSegmentedTabsCss(`.${prefix}-side-tabs`, `.${prefix}-side-tab`, { accentVar: resolvedAccent })}
+    .${prefix}-side-tabs {
+      flex-shrink: 0;
+    }
+    .${prefix}-side-scroll {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    @container (min-width: 600px) {
+      .${prefix}-layout.has-side {
+        display: grid;
+        flex: 1 1 auto;
+        min-height: 0;
+        grid-template-columns: minmax(0, 1fr) minmax(276px, 340px);
+        gap: 20px;
+        align-items: center;
+      }
+      .${prefix}-layout.has-side .${prefix}-player-col {
+        justify-content: center;
+        gap: 18px;
+      }
+      .${prefix}-layout.has-side .${prefix}-stage {
+        flex: 0 1 auto;
+        padding: 8px 4px 0;
+      }
+      .${prefix}-layout.has-side .${prefix}-art {
+        width: 192px;
+        height: 192px;
+      }
+      .${prefix}-layout.has-side .${prefix}-side-col {
+        height: min(470px, calc(84dvh - 140px));
+        max-height: min(470px, calc(84dvh - 140px));
+        overflow: hidden;
+      }
     }
   `;
 }
