@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.1-beta02] - 2026-12-20
+
+### Improved
+- **Zero-scroll mobile 3-tab TV & Media player popups:** Redesigned mobile (`< 600px`) bottom-sheet layouts in both the TV popup (`Player` | `Sources` | `Remote`) and Media player popup (`Player` | `Speakers` | `Queue`) with a top segmented tab bar and a permanently pinned bottom volume slider, eliminating outer scrolling while keeping the 2-column tablet/desktop layout (`>= 600px`) completely unchanged.
+- **2-column Explore grid on mobile More view:** Removed the 520px single-column collapse on `hidden_nav_grid` in `mj-nav-tile-card` so *Explore* tiles render cleanly in 2 columns on phones matching *Maintenance & tools* right below (with any trailing odd tile spanning full width).
+
 ## [v1.4.1-beta01] - 2026-12-20
 
 ### Fixed

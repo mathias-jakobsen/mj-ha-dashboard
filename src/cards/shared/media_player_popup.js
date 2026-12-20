@@ -117,6 +117,7 @@ const TRANSLATIONS = {
     "action.select_sound_mode": "Select sound mode",
     "action.refresh": "Refresh",
     "volume.controlling": "Volume · {name}",
+    "player.tab": "Player",
     "group.title": "Speaker group",
     "group.tab": "Speakers",
     "group.main": "Main",
@@ -178,6 +179,7 @@ const TRANSLATIONS = {
     "action.select_sound_mode": "Vælg lydtilstand",
     "action.refresh": "Opdater",
     "volume.controlling": "Lydstyrke · {name}",
+    "player.tab": "Afspiller",
     "group.title": "Højttalergruppe",
     "group.tab": "Højttalere",
     "group.main": "Hoved",
@@ -350,6 +352,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     this._historyToken = "";
 
     this._activeSideTab = "group";
+    this._activeMobileTab = "player";
     this._clearPendingState();
     this._queueData = null;
     this._queueEntityId = "";
@@ -1202,6 +1205,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         : snap.canGroup
           ? "group"
           : "queue";
+    this._activeMobileTab = "player";
 
     this._renderBody(snap, true);
 
@@ -3064,24 +3068,112 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         `
         : "";
 
-    const controlsStackHtml =
-      seekHtml || transportHtml || volumeHtml || pickersHtml
-        ? `<div class="mp-controls-stack">${seekHtml}${transportHtml}${volumeHtml}${pickersHtml}</div>`
+    const playerControlsHtml =
+      seekHtml || transportHtml || pickersHtml
+        ? `<div class="mp-controls-stack">${seekHtml}${transportHtml}${pickersHtml}</div>`
         : "";
+    const volumeSlotHtml = `<div class="mp-volume-slot">${volumeHtml}</div>`;
 
     const sideColHtml = snap.hasSidePanel
       ? `<div class="mp-side-col" id="mp-side-col">${this._buildSidePanelInnerHtml(snap)}</div>`
       : "";
 
+    const mobileTabsList = [];
+    if (snap.hasSidePanel) {
+      mobileTabsList.push({
+        key: "player",
+        icon: "mdi:play-circle-outline",
+        label: translate("player.tab", language),
+      });
+      if (snap.canGroup) {
+        mobileTabsList.push({
+          key: "group",
+          icon: "mdi:speaker-multiple",
+          label: translate("group.tab", language),
+        });
+      }
+      if (snap.isMusicAssistant) {
+        mobileTabsList.push({
+          key: "queue",
+          icon: "mdi:playlist-play",
+          label: translate("queue.tab", language),
+        });
+      }
+    }
+    const validMobileTabKeys = new Set(mobileTabsList.map((t) => t.key));
+    if (!validMobileTabKeys.has(this._activeMobileTab)) {
+      this._activeMobileTab = "player";
+    }
+    const mobileViewMode =
+      !snap.hasSidePanel || this._activeMobileTab === "player" ? "player" : "side";
+    const mobileTabsHtml =
+      mobileTabsList.length >= 2
+        ? `
+          <div class="mp-mobile-tabs ${mobileTabsList.length === 3 ? "has-three" : "has-two"}" id="mp-mobile-tabs" role="tablist">
+            ${mobileTabsList
+              .map(
+                (tab) => `
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected="${this._activeMobileTab === tab.key ? "true" : "false"}"
+                    class="mp-mobile-tab ${this._activeMobileTab === tab.key ? "active" : ""}"
+                    data-mobile-tab="${tab.key}"
+                  >
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="${tab.icon}"></ha-icon>
+                    <span>${escapeHtml(tab.label)}</span>
+                  </button>
+                `
+              )
+              .join("")}
+          </div>
+        `
+        : "";
+
     this._contentContainer.innerHTML = `
-      <div class="mp-layout ${snap.hasSidePanel ? "has-side" : "is-single"}">
+      <div class="mp-layout ${snap.hasSidePanel ? "has-side" : "is-single"}" id="mp-layout" data-mobile-view="${mobileViewMode}">
+        ${mobileTabsHtml}
         <div class="mp-player-col">
-          ${stageHtml}
-          ${controlsStackHtml}
+          <div class="mp-player-slot">
+            ${stageHtml}
+            ${playerControlsHtml}
+          </div>
+          ${volumeSlotHtml}
         </div>
         ${sideColHtml}
       </div>
     `;
+
+    this._contentContainer.querySelectorAll("[data-mobile-tab]").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => {
+        const nextTab = tabBtn.getAttribute("data-mobile-tab");
+        if (!nextTab || nextTab === this._activeMobileTab) {
+          return;
+        }
+        triggerHaptic("selection");
+        this._activeMobileTab = nextTab;
+        const layoutNode = this._contentContainer?.querySelector("#mp-layout");
+        if (layoutNode) {
+          layoutNode.setAttribute("data-mobile-view", nextTab === "player" ? "player" : "side");
+        }
+        this._contentContainer?.querySelectorAll("[data-mobile-tab]").forEach((btn) => {
+          const isSelected = btn.getAttribute("data-mobile-tab") === nextTab;
+          btn.classList.toggle("active", isSelected);
+          btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+        });
+        if (nextTab === "group" || nextTab === "queue") {
+          const latestSnap = this._collectSnapshot();
+          if (this._activeSideTab !== nextTab) {
+            this._activeSideTab = nextTab;
+            this._refreshSidePanelOnly(latestSnap);
+          }
+          if (nextTab === "queue" && latestSnap.isMusicAssistant) {
+            this._loadQueueForSnapshot(latestSnap, false);
+          }
+        }
+      });
+    });
 
     this._bindPlayerEvents(snap);
     const sideSlot = this._contentContainer.querySelector("#mp-side-col");

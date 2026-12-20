@@ -82,6 +82,9 @@ const TRANSLATIONS = {
     "action.turn_off": "Turn off",
     "action.remote": "Remote",
     "action.sources": "Sources & apps",
+    "tab.player": "Player",
+    "tab.sources_short": "Sources",
+    "tab.remote_short": "Remote",
     "action.play": "Play",
     "action.pause": "Pause",
     "action.previous": "Previous",
@@ -129,6 +132,9 @@ const TRANSLATIONS = {
     "action.turn_off": "Sluk",
     "action.remote": "Fjernbetjening",
     "action.sources": "Kilder & apps",
+    "tab.player": "Afspiller",
+    "tab.sources_short": "Kilder",
+    "tab.remote_short": "Fjernbetj.",
     "action.play": "Afspil",
     "action.pause": "Pause",
     "action.previous": "Forrige",
@@ -213,6 +219,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     this._closeActiveDropdown = null;
     this._previousBodyOverflow = "";
     this._activeTab = "sources";
+    this._activeMobileTab = "player";
     this._sourceCategoryFilter = "all";
     this._isDraggingVolume = false;
     this._hasPendingRender = false;
@@ -308,13 +315,17 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const requestedTab = options?.initialTab;
     if (requestedTab === "remote" && snap.remoteAvailable) {
       this._activeTab = "remote";
+      this._activeMobileTab = "remote";
     } else if (requestedTab === "sources" && snap.sourcesAndApps.length > 0) {
       this._activeTab = "sources";
+      this._activeMobileTab = "sources";
     } else if (requestedTab === "remote") {
       this._activeTab = "remote";
+      this._activeMobileTab = "remote";
     } else {
       this._activeTab =
         snap.sourcesAndApps.length > 0 ? "sources" : "remote";
+      this._activeMobileTab = "player";
     }
 
     const historyToken = `tvp_${Date.now()}_${token}`;
@@ -837,26 +848,58 @@ class MjTvRemoteDialogElement extends HTMLElement {
     if (!nextTab) {
       return;
     }
-    const changed = nextTab !== this._activeTab;
+    const changed = nextTab !== this._activeTab || nextTab !== this._activeMobileTab;
     if (changed) {
       triggerHaptic("selection");
       this._activeTab = nextTab;
+      if (this._activeMobileTab !== "player" || scrollIntoView) {
+        this._activeMobileTab = nextTab;
+      }
       this._lastPanelSig = "";
       this._lastPlayerSig = "";
       this._updateContent(this._collectSnapshot(), false);
     }
-    if (scrollIntoView) {
-      const sideCol = this._contentContainer?.querySelector("#tvp-side-col");
-      sideCol?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  }
+
+  _switchMobileTab(nextMobileTab) {
+    if (!nextMobileTab || nextMobileTab === this._activeMobileTab) {
+      return;
     }
+    triggerHaptic("selection");
+    this._activeMobileTab = nextMobileTab;
+    if (nextMobileTab === "sources" || nextMobileTab === "remote") {
+      if (this._activeTab !== nextMobileTab) {
+        this._activeTab = nextMobileTab;
+        this._lastPanelSig = "";
+      }
+    }
+    this._updateContent(this._collectSnapshot(), false);
   }
 
   _ensureContentShell(snap) {
     if (!this._contentContainer || this._contentContainer.querySelector("#tvp-layout")) {
       return;
     }
+    const mobileViewMode = this._activeMobileTab === "player" ? "player" : "side";
     this._contentContainer.innerHTML = `
-      <div class="tvp-layout ${snap.hasSidePanel ? "has-side" : "is-single"}" id="tvp-layout">
+      <div class="tvp-layout ${snap.hasSidePanel ? "has-side" : "is-single"}" id="tvp-layout" data-mobile-view="${mobileViewMode}">
+        <div class="tvp-mobile-tabs has-three" id="tvp-mobile-tabs" role="tablist">
+          <button type="button" class="tvp-mobile-tab" data-mobile-tab="player" role="tab">
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:television"></ha-icon>
+            <span id="tvp-mtab-player-label"></span>
+          </button>
+          <button type="button" class="tvp-mobile-tab" data-mobile-tab="sources" role="tab">
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:apps"></ha-icon>
+            <span id="tvp-mtab-sources-label"></span>
+          </button>
+          <button type="button" class="tvp-mobile-tab" data-mobile-tab="remote" role="tab">
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:remote-tv"></ha-icon>
+            <span id="tvp-mtab-remote-label"></span>
+          </button>
+        </div>
         <div class="tvp-player-col">
           <div class="tvp-player-slot" id="tvp-player-slot"></div>
           <div class="tvp-volume-slot" id="tvp-volume-slot"></div>
@@ -884,6 +927,15 @@ class MjTvRemoteDialogElement extends HTMLElement {
         const nextTab = tabBtn.getAttribute("data-tab");
         if (nextTab && nextTab !== this._activeTab) {
           this._switchSideTab(nextTab);
+        }
+      });
+    });
+
+    this._contentContainer.querySelectorAll(".tvp-mobile-tab").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => {
+        const nextMobileTab = tabBtn.getAttribute("data-mobile-tab");
+        if (nextMobileTab) {
+          this._switchMobileTab(nextMobileTab);
         }
       });
     });
@@ -1066,10 +1118,34 @@ class MjTvRemoteDialogElement extends HTMLElement {
     if (layoutEl) {
       layoutEl.classList.toggle("has-side", snap.hasSidePanel);
       layoutEl.classList.toggle("is-single", !snap.hasSidePanel);
+      layoutEl.setAttribute(
+        "data-mobile-view",
+        !snap.hasSidePanel || this._activeMobileTab === "player" ? "player" : "side"
+      );
     }
     if (sideCol) {
       sideCol.hidden = !snap.hasSidePanel;
     }
+
+    const mtabPlayerLabel = this._contentContainer.querySelector("#tvp-mtab-player-label");
+    const mtabSourcesLabel = this._contentContainer.querySelector("#tvp-mtab-sources-label");
+    const mtabRemoteLabel = this._contentContainer.querySelector("#tvp-mtab-remote-label");
+    if (mtabPlayerLabel) {
+      mtabPlayerLabel.textContent = translate("tab.player", snap.language);
+    }
+    if (mtabSourcesLabel) {
+      mtabSourcesLabel.textContent = translate("tab.sources_short", snap.language);
+    }
+    if (mtabRemoteLabel) {
+      mtabRemoteLabel.textContent = translate("tab.remote_short", snap.language);
+    }
+
+    this._contentContainer.querySelectorAll(".tvp-mobile-tab").forEach((tabBtn) => {
+      const tabKey = tabBtn.getAttribute("data-mobile-tab");
+      const isSelected = tabKey === this._activeMobileTab;
+      tabBtn.classList.toggle("active", isSelected);
+      tabBtn.setAttribute("aria-selected", isSelected ? "true" : "false");
+    });
 
     const remoteTabLabel = this._contentContainer.querySelector("#tvp-tab-remote-label");
     const sourcesTabLabel = this._contentContainer.querySelector("#tvp-tab-sources-label");

@@ -702,20 +702,45 @@ test("mj-nav-tile-card: hidden_nav_grid mode reports rows: 'auto' so mobile More
   assert.ok(exploreGrid.getCardSize() >= 4);
 });
 
-test("mj-tv-remote-dialog: mobile side panel uses auto height (no flex-basis: 0 collapse) and locks scroll only at >= 600px", () => {
+test("mj-tv-remote-dialog & mj-media-player-dialog: share zero-scroll mobile 3-tab layout with pinned volume and 2-column desktop split", () => {
   const TvDialog = registeredElements.get("mj-tv-remote-dialog");
+  const MediaDialog = registeredElements.get("mj-media-player-dialog");
   assert.ok(TvDialog, "mj-tv-remote-dialog must be registered");
+  assert.ok(MediaDialog, "mj-media-player-dialog must be registered");
 
-  const dialog = new TvDialog();
-  dialog._renderHostBase(true);
-  const css = dialog.shadowRoot.innerHTML;
-  const mobileCssBeforeDesktopQuery = css.split("@container (min-width: 600px)")[0];
+  const tvDialog = new TvDialog();
+  tvDialog._renderHostBase(true);
+  const tvCss = tvDialog.shadowRoot.innerHTML;
+  assert.ok(tvCss.includes("@container (max-width: 599px)"), "TV popup must include mobile container query");
+  assert.ok(tvCss.includes(".tvp-mobile-tabs"), "TV popup must style mobile segmented tab bar");
+  assert.ok(tvCss.includes('data-mobile-view="player"'), "TV popup must support mobile player view toggle");
+  assert.ok(tvCss.includes("display: contents;"), "TV popup must pin volume bar at bottom across mobile tabs");
+  assert.ok(tvCss.includes("@container (min-width: 600px)"), "TV popup must keep 2-column layout at >= 600px");
+
+  const mediaDialog = new MediaDialog();
+  mediaDialog._renderHostBase(true);
+  const mediaCss = mediaDialog.shadowRoot.innerHTML;
+  assert.ok(mediaCss.includes("@container (max-width: 599px)"), "Media popup must include mobile container query");
+  assert.ok(mediaCss.includes(".mp-mobile-tabs"), "Media popup must style mobile segmented tab bar");
+  assert.ok(mediaCss.includes('data-mobile-view="side"'), "Media popup must support mobile side tab toggle");
+});
+
+test("mj-nav-tile-card: hidden_nav_grid stays 2-column on mobile matching Maintenance & tools", () => {
+  const NavTileCard = registeredElements.get("mj-nav-tile-card");
+  const card = new NavTileCard();
+  card.setConfig({
+    type: "custom:mj-nav-tile-card",
+    mode: "hidden_nav_grid",
+    routes_catalog: [
+      { id: "lights", title: "Lights", navigation_path: "lights" },
+      { id: "climate", title: "Climate", navigation_path: "climate" },
+    ],
+    default_navbar_ids: [],
+  });
+  const html = card.shadowRoot.innerHTML;
+  assert.ok(html.includes("repeat(2, minmax(0, 1fr))"), "Explore grid must use 2 columns");
   assert.ok(
-    !mobileCssBeforeDesktopQuery.includes("flex: 1 1 0"),
-    "Mobile TV popup panel must never use flex: 1 1 0 inside an auto-height container"
-  );
-  assert.ok(
-    css.includes(".tvp-layout.has-side .tvp-panel"),
-    "Desktop/tablet TV popup (>= 600px) must lock panel flex height for internal scrolling"
+    !html.includes("grid-template-columns: minmax(0, 1fr)"),
+    "Explore grid must not collapse to 1 column on phones"
   );
 });

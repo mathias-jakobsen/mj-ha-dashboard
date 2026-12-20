@@ -855,11 +855,6 @@ class MjNavTileCard extends HTMLElement {
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
         }
-        @media (max-width: 520px) {
-          .hidden-nav-grid {
-            grid-template-columns: minmax(0, 1fr);
-          }
-        }
         ha-card.hidden-nav-tile {
           min-height: 56px;
           box-sizing: border-box;
@@ -870,6 +865,15 @@ class MjNavTileCard extends HTMLElement {
           cursor: pointer;
           transition: background-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
+        }
+        @media (max-width: 520px) {
+          ha-card.hidden-nav-tile {
+            gap: 10px;
+            padding: 10px;
+          }
+          ha-card.hidden-nav-tile:not(.span-full) .chevron {
+            display: none;
+          }
         }
         ha-card.hidden-nav-tile.span-full {
           grid-column: 1 / -1;

@@ -955,6 +955,31 @@ export function getMediaDialogLayoutCss({
       overflow: hidden;
       border-radius: 16px;
     }
+    .${prefix}-mobile-tabs {
+      display: none;
+    }
+    ${getSegmentedTabsCss(`.${prefix}-mobile-tabs`, `.${prefix}-mobile-tab`, { accentVar: resolvedAccent })}
+    .${prefix}-mobile-tabs.has-three {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .${prefix}-mobile-tabs.has-two {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .${prefix}-mobile-tab {
+      font-size: 12.5px;
+      padding: 0 8px;
+      gap: 5px;
+      --mdc-icon-size: 16px;
+    }
+    .${prefix}-player-slot {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+    .${prefix}-volume-slot:empty {
+      display: none;
+    }
     .${prefix}-side-col {
       display: flex;
       flex-direction: column;
@@ -984,7 +1009,68 @@ export function getMediaDialogLayoutCss({
       overflow-y: auto;
       padding-right: 2px;
     }
+    @container (max-width: 599px) {
+      .${prefix}-layout.has-side {
+        display: flex;
+        flex-direction: column;
+        height: calc(92dvh - 112px);
+        max-height: calc(92dvh - 112px);
+        gap: 12px;
+        overflow: hidden;
+      }
+      .${prefix}-layout.has-side .${prefix}-mobile-tabs {
+        display: grid;
+        flex-shrink: 0;
+        order: 0;
+      }
+      .${prefix}-layout.has-side .${prefix}-player-col {
+        display: contents;
+      }
+      .${prefix}-layout.has-side .${prefix}-player-slot {
+        order: 1;
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-y: auto;
+        justify-content: center;
+      }
+      .${prefix}-layout.has-side .${prefix}-side-col {
+        order: 1;
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .${prefix}-layout.has-side .${prefix}-side-tabs {
+        display: none;
+      }
+      .${prefix}-layout.has-side .${prefix}-volume-slot {
+        order: 2;
+        flex-shrink: 0;
+        padding-top: 4px;
+      }
+      .${prefix}-layout.has-side[data-mobile-view="player"] .${prefix}-side-col {
+        display: none;
+      }
+      .${prefix}-layout.has-side[data-mobile-view="side"] .${prefix}-player-slot {
+        display: none;
+      }
+      .${prefix}-layout.has-side .${prefix}-panel,
+      .${prefix}-layout.has-side .${prefix}-sources-stage {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .${prefix}-layout.has-side .sources-list {
+        flex: 1 1 0;
+        min-height: 0;
+        max-height: none;
+      }
+    }
     @container (min-width: 600px) {
+      .${prefix}-mobile-tabs {
+        display: none;
+      }
       .${prefix}-layout.has-side {
         display: grid;
         flex: 1 1 auto;
