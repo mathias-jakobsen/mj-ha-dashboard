@@ -18,9 +18,13 @@ const { resolveStrategyOptions } = await import("../src/strategy/config/defaults
 const { generateDashboardConfig } = await import("../src/strategy/views/dashboard.js");
 const { generateHomeView } = await import("../src/strategy/views/home.js");
 const { generateRoomView } = await import("../src/strategy/views/room.js");
-const { generateCalendarView, generateClimateView, generateMediaView, generateWeatherView } = await import(
-  "../src/strategy/views/secondary.js"
-);
+const {
+  generateCalendarView,
+  generateClimateView,
+  generateMediaView,
+  generateSecurityView,
+  generateWeatherView,
+} = await import("../src/strategy/views/secondary.js");
 const { buildEnergyPopup, buildWeatherPopup } = await import("../src/strategy/builders/popups.js");
 const { generateSystemDetailView, generateSystemView } = await import("../src/strategy/views/system.js");
 const { generateMoreView } = await import("../src/strategy/views/more.js");
@@ -361,4 +365,30 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(enCover?.name, "Roller blind");
   assert.equal(enTv?.type, "custom:mj-media-player-card");
   assert.equal(enTv?.name, "Living room TV");
+
+  // Verify Security view omits duplicate inline Doors, locks & safety tiles when popups are enabled,
+  // and keeps them as fallback only when popups are disabled.
+  hass.entities["binary_sensor.kitchen_door"] = {
+    entity_id: "binary_sensor.kitchen_door",
+    area_id: "kitchen",
+  };
+  hass.states["binary_sensor.kitchen_door"] = {
+    state: "off",
+    attributes: { friendly_name: "Kitchen door", device_class: "door" },
+  };
+  const securityPopupView = generateSecurityView(options, hass);
+  const securityPopupCards = securityPopupView.sections.flatMap((section) => section.cards || []);
+  assert.equal(
+    securityPopupCards.some((card) => card.entity === "binary_sensor.kitchen_door"),
+    false
+  );
+  const securityNoPopupView = generateSecurityView(
+    resolveStrategyOptions({ navigation: { use_popups: false } }),
+    hass
+  );
+  const securityNoPopupCards = securityNoPopupView.sections.flatMap((section) => section.cards || []);
+  assert.equal(
+    securityNoPopupCards.some((card) => card.entity === "binary_sensor.kitchen_door"),
+    true
+  );
 });

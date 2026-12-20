@@ -493,55 +493,58 @@ class MjActivityCard extends HTMLElement {
           gap: 14px;
         }
         .filter-bar {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 4px;
-          padding: 3px;
-          border-radius: 12px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.065);
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          padding-bottom: 2px;
         }
-        .filter-btn {
+        .filter-bar::-webkit-scrollbar {
+          display: none;
+        }
+        .filter-chip {
           appearance: none;
-          border: none;
-          background: transparent;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
           color: var(--secondary-text-color);
-          height: 34px;
-          border-radius: 9px;
+          border-radius: 999px;
+          padding: 6px 12px;
           font-family: inherit;
-          font-size: 13px;
+          font-size: 12.5px;
           font-weight: 500;
+          white-space: nowrap;
+          flex-shrink: 0;
+          cursor: pointer;
           display: inline-flex;
           align-items: center;
-          justify-content: center;
           gap: 6px;
-          cursor: pointer;
-          transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+          transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
-        .filter-btn.active {
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--primary-text-color);
-          font-weight: 600;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+        .filter-chip:active {
+          transform: scale(0.97);
         }
-        .filter-count {
-          font-size: 11px;
+        .filter-chip.active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+          color: var(--primary-color, #03a9f4);
           font-weight: 600;
-          min-width: 18px;
-          height: 18px;
-          padding: 0 5px;
-          box-sizing: border-box;
-          border-radius: 999px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.12);
-          color: var(--secondary-text-color);
+        }
+        .filter-chip.chip-active.active {
+          background: rgba(var(--act-accent-rgb), 0.18);
+          border-color: rgba(var(--act-accent-rgb), 0.45);
+          color: var(--act-accent);
+        }
+        .chip-count {
+          font-size: 11px;
+          font-weight: 700;
+          opacity: 0.85;
           font-variant-numeric: tabular-nums;
         }
-        .filter-count.has-active {
-          background: rgba(var(--act-accent-rgb), 0.2);
+        .chip-count.has-active {
           color: var(--act-accent);
+          opacity: 1;
         }
         .floor-group {
           display: flex;
@@ -696,13 +699,11 @@ class MjActivityCard extends HTMLElement {
       </style>
       <div class="activity-shell">
         <div class="filter-bar" role="tablist">
-          <button type="button" class="filter-btn ${effectiveFilter === "active" ? "active" : ""}" data-filter="active">
-            <span>${escapeHtml(translate("filter.active", language))}</span>
-            <span class="filter-count ${activeCount > 0 ? "has-active" : ""}">${activeCount}</span>
+          <button type="button" class="filter-chip chip-active ${effectiveFilter === "active" ? "active" : ""}" data-filter="active">
+            ${escapeHtml(translate("filter.active", language))} <span class="chip-count ${activeCount > 0 ? "has-active" : ""}">${activeCount}</span>
           </button>
-          <button type="button" class="filter-btn ${effectiveFilter === "all" ? "active" : ""}" data-filter="all">
-            <span>${escapeHtml(translate("filter.all", language))}</span>
-            <span class="filter-count">${entityIds.length}</span>
+          <button type="button" class="filter-chip ${effectiveFilter === "all" ? "active" : ""}" data-filter="all">
+            ${escapeHtml(translate("filter.all", language))} <span class="chip-count">${entityIds.length}</span>
           </button>
         </div>
         ${bodyHtml}

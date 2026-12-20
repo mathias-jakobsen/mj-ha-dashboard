@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.1-beta01] - 2026-12-20
+
+### Improved
+- **Cleaner Security view sidebar:** Removed the duplicate inline `Doors, locks & safety` tile block below Overview on Security when popups are enabled, since `Doors & safety` now opens its unified Floor -> Area popup (`#security-perimeter`), matching `Indoor activity` and `Outdoor activity`.
+- **Full-height mobile bottom-sheet popups:** Set `--ha-bottom-sheet-height` on `mj-popup-card` so mobile bottom sheets consistently open at full available sheet height without jumping up and down when toggling filters (such as `Active` vs `All`) or searching.
+- **Consistent pill filters on Security activity cards:** Replaced the full-width segmented toggle in `mj-activity-card` with the same rounded `.filter-chip` pills and inline counts used across `mj-devices-card`, `mj-batteries-card`, `mj-sensors-card`, and `mj-automations-card`.
+
 ## [v1.2.0] - 2026-12-20
 
 ### Added

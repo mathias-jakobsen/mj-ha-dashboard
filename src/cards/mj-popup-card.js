@@ -382,6 +382,7 @@ class MjPopupCard extends HTMLElement {
         ha-adaptive-dialog,
         ha-dialog {
           --ha-dialog-max-width: ${escapeHtml(this._config?.width_desktop || "580px")};
+          --ha-bottom-sheet-height: calc(100dvh - var(--safe-area-inset-top, 0px));
           --dialog-content-padding: 8px 16px max(28px, calc(18px + env(safe-area-inset-bottom, 0px)));
         }
         .dialog-header-actions {
@@ -671,7 +672,7 @@ class MjPopupCard extends HTMLElement {
       <style>
         :host { all: initial; font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, sans-serif); }
         .backdrop { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.5); }
-        .sheet { width: 100%; max-height: 92dvh; display: flex; flex-direction: column; background: var(--primary-background-color, #141414); color: var(--primary-text-color, #ffffff); border-radius: 22px 22px 0 0; overflow: hidden; padding-bottom: max(20px, env(safe-area-inset-bottom, 0px)); }
+        .sheet { width: 100%; height: 92dvh; max-height: 92dvh; display: flex; flex-direction: column; background: var(--primary-background-color, #141414); color: var(--primary-text-color, #ffffff); border-radius: 22px 22px 0 0; overflow: hidden; padding-bottom: max(20px, env(safe-area-inset-bottom, 0px)); }
         .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
         .header-title { font-size: 18px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .header-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -687,7 +688,7 @@ class MjPopupCard extends HTMLElement {
         .empty-state { text-align: center; padding: 28px 12px; font-size: 14px; color: var(--secondary-text-color); }
         @media (min-width: 640px) {
           .backdrop { align-items: center; padding: 24px; }
-          .sheet { width: min(${escapeHtml(widthDesktop)}, calc(100vw - 48px)); max-height: 85vh; border-radius: 20px; }
+          .sheet { width: min(${escapeHtml(widthDesktop)}, calc(100vw - 48px)); height: auto; max-height: 85vh; border-radius: 20px; }
           .nested-grid { grid-template-columns: repeat(var(--popup-cols-md, var(--popup-cols-sm, 2)), minmax(0, 1fr)); }
         }
       </style>

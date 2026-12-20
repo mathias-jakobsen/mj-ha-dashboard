@@ -853,7 +853,8 @@ export function generateSecurityView(options, hass) {
     );
   }
 
-  const hasRightSidebar = overviewItems.length > 0 || perimeterSafetyIds.length > 0;
+  const showInlinePerimeter = !usePopups && perimeterSafetyIds.length > 0;
+  const hasRightSidebar = overviewItems.length > 0 || showInlinePerimeter;
   if (primaryCards.length > 0) {
     sections.push({
       type: "grid",
@@ -863,13 +864,14 @@ export function generateSecurityView(options, hass) {
   }
 
   // 3. Right sidebar (column_span: 1 on desktop, matching Home 2+1 rhythm):
-  //    Desktop framed Status panel (Doors & safety + Indoor activity popups) + Doors, locks & safety sensors.
+  //    Desktop framed Overview panel (Doors & safety, Indoor activity, Outdoor activity popups).
+  //    Inline Doors, locks & safety tiles are only rendered as fallback when popups are disabled.
   if (hasRightSidebar) {
     const rightSidebarCards = [];
     if (overviewItems.length > 0) {
       rightSidebarCards.push(
         buildSectionHeading(t("sections.home_overview", language), "mdi:shield-check-outline", {
-          visibility: [screenCondition("(min-width: 1024px)")],
+          ...(showInlinePerimeter ? { visibility: [screenCondition("(min-width: 1024px)")] } : {}),
         }),
         {
           type: "custom:mj-quick-launcher-card",
@@ -877,12 +879,12 @@ export function generateSecurityView(options, hass) {
           card_surface: true,
           excluded_entities: options?.exclusions?.entities || [],
           items: overviewItems,
-          visibility: [screenCondition("(min-width: 1024px)")],
+          ...(showInlinePerimeter ? { visibility: [screenCondition("(min-width: 1024px)")] } : {}),
           grid_options: { columns: "full" },
         }
       );
     }
-    if (perimeterSafetyIds.length > 0) {
+    if (showInlinePerimeter) {
       rightSidebarCards.push(
         buildSectionHeading(t("security.doors_and_safety", language), "mdi:shield-lock-outline"),
         ...perimeterSafetyIds.map((entityId) => {
@@ -901,6 +903,7 @@ export function generateSecurityView(options, hass) {
     sections.push({
       type: "grid",
       column_span: primaryCards.length > 0 ? 1 : 3,
+      ...(!showInlinePerimeter ? { visibility: [screenCondition("(min-width: 1024px)")] } : {}),
       cards: rightSidebarCards,
     });
   }
