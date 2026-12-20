@@ -336,6 +336,11 @@ class MjNavTileCard extends HTMLElement {
         this._render(false);
       }
     };
+    this._onNavbarRoutesChanged = () => {
+      if (this.isConnected && this._config?.mode === "hidden_nav_grid") {
+        this._render(true);
+      }
+    };
   }
 
   static getConfigForm() {
@@ -433,7 +438,10 @@ class MjNavTileCard extends HTMLElement {
 
   connectedCallback() {
     window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
-    if (this._config?.live_metric && this._hass) {
+    window.addEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
+    if (this._config?.mode === "hidden_nav_grid") {
+      this._render(true);
+    } else if (this._config?.live_metric && this._hass) {
       this._render(true);
     }
   }
@@ -441,6 +449,7 @@ class MjNavTileCard extends HTMLElement {
   disconnectedCallback() {
     disconnectAttentionSource(this._attentionSourceId);
     window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
+    window.removeEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
     if (this._throttleTimer !== null) {
       window.clearTimeout(this._throttleTimer);
       this._throttleTimer = null;
@@ -736,8 +745,161 @@ class MjNavTileCard extends HTMLElement {
     };
   }
 
+  _renderHiddenNavGrid(force = false) {
+    const catalog = Array.isArray(this._config.routes_catalog) ? this._config.routes_catalog : [];
+    const defaultIds = Array.isArray(this._config.default_navbar_ids)
+      ? this._config.default_navbar_ids
+      : [];
+    let activeMiddleIds = defaultIds;
+    try {
+      const raw = window.localStorage?.getItem("mj_navbar_custom_routes_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          activeMiddleIds = parsed.filter((id) => typeof id === "string" && id.trim().length > 0);
+        }
+      }
+    } catch {
+      // Fall back to default navbar route IDs.
+    }
+    const activeSet = new Set(activeMiddleIds);
+    const hiddenEntries = catalog.filter((entry) => entry?.id && !activeSet.has(entry.id));
+    const sig = `hidden_nav_grid|${hiddenEntries.map((e) => `${e.id}:${e.title}:${e.subtitle || ""}`).join(",")}`;
+    if (!force && sig === this._lastSignature) {
+      return;
+    }
+    this._lastSignature = sig;
+
+    if (hiddenEntries.length === 0) {
+      this.hidden = true;
+      this.style.display = "none";
+      this.shadowRoot.innerHTML = "";
+      return;
+    }
+
+    this.hidden = false;
+    this.style.display = "";
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+        }
+        .hidden-nav-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+        }
+        @media (max-width: 520px) {
+          .hidden-nav-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        ha-card.hidden-nav-tile {
+          min-height: 56px;
+          box-sizing: border-box;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 10px 12px;
+          cursor: pointer;
+          transition: background-color 140ms ease, transform 90ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        ${getNativeRippleSurfaceCss("ha-card.hidden-nav-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
+        ha-card.hidden-nav-tile:active {
+          transform: scale(0.985);
+        }
+        ha-card.hidden-nav-tile:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
+        }
+        .icon-circle {
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          --mdc-icon-size: 20px;
+        }
+        .tile-body {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+          flex: 1;
+        }
+        .tile-title {
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 20px;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .tile-subtitle {
+          font-size: 12px;
+          line-height: 16px;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .chevron {
+          color: var(--secondary-text-color);
+          opacity: 0.6;
+          --mdc-icon-size: 18px;
+          flex-shrink: 0;
+        }
+      </style>
+      <div class="hidden-nav-grid">
+        ${hiddenEntries
+          .map((entry) => {
+            const colorSpec = COLOR_TOKENS[entry.color] || COLOR_TOKENS.primary;
+            return `
+              <ha-card
+                class="hidden-nav-tile"
+                data-nav-path="${escapeHtml(entry.navigation_path || "")}"
+                role="button"
+                tabindex="0"
+                aria-label="${escapeHtml(entry.title || "")}"
+              >
+                <ha-ripple></ha-ripple>
+                <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
+                  <ha-icon icon="${escapeHtml(entry.icon || "mdi:chevron-right")}"></ha-icon>
+                </span>
+                <div class="tile-body">
+                  <div class="tile-title">${escapeHtml(entry.title || "")}</div>
+                  ${entry.subtitle ? `<div class="tile-subtitle">${escapeHtml(entry.subtitle)}</div>` : ""}
+                </div>
+                <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
+              </ha-card>
+            `;
+          })
+          .join("")}
+      </div>
+    `;
+
+    this.shadowRoot.querySelectorAll("ha-card.hidden-nav-tile").forEach((cardEl) => {
+      const path = cardEl.getAttribute("data-nav-path");
+      if (!path) return;
+      cardEl.addEventListener("click", () => navigateToTarget(path));
+      cardEl.addEventListener("keydown", (keyEvent) => {
+        if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+          keyEvent.preventDefault();
+          navigateToTarget(path);
+        }
+      });
+    });
+  }
+
   _render(force = false) {
     if (!this.shadowRoot) {
+      return;
+    }
+    if (this._config?.mode === "hidden_nav_grid") {
+      this._renderHiddenNavGrid(force);
       return;
     }
 

@@ -50,6 +50,7 @@ import {
   bindAxisLockedSlider,
   escapeHtml,
   navigateToDashboardPath,
+  openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -939,6 +940,11 @@ function writeStoredCustomRouteIds(routeIds) {
   } catch {
     // Ignore storage quota errors.
   }
+  try {
+    window.dispatchEvent(new CustomEvent("mj-navbar-routes-changed"));
+  } catch {
+    // Ignore event dispatch errors.
+  }
 }
 
 function resolveEffectiveRoutes(config) {
@@ -1083,6 +1089,7 @@ const NavbarPortalManager = {
   customizerBodyEl: null,
   customizerCloseTimer: null,
   customizerLayerEl: null,
+  closeSwitcherDropdown: null,
   navHoldTimer: null,
   appearAnimUntil: 0,
   appearAnimTimer: null,
@@ -1501,6 +1508,33 @@ const NavbarPortalManager = {
     try {
       const panel = findLovelacePanelElement();
       const huiRoot = panel?.shadowRoot?.querySelector("hui-root");
+      if (huiRoot?.shadowRoot && !huiRoot.shadowRoot.__mjDynamicBackBound) {
+        huiRoot.shadowRoot.__mjDynamicBackBound = true;
+        huiRoot.shadowRoot.addEventListener(
+          "click",
+          (clickEvent) => {
+            const path =
+              typeof clickEvent.composedPath === "function" ? clickEvent.composedPath() : [];
+            const backBtn = path.find(
+              (node) => node?.tagName === "HA-ICON-BUTTON-ARROW-PREV"
+            );
+            if (!backBtn) {
+              return;
+            }
+            if (this.routeHistory.length >= 2) {
+              clickEvent.preventDefault();
+              clickEvent.stopImmediatePropagation();
+              clickEvent.stopPropagation();
+              this.routeHistory.pop();
+              const targetBackPath = this.routeHistory[this.routeHistory.length - 1];
+              if (targetBackPath) {
+                navigateToDashboardPath(targetBackPath, { haptic: "selection" });
+              }
+            }
+          },
+          true
+        );
+      }
       const views = huiRoot?.lovelace?.config?.views;
       if (!Array.isArray(views)) {
         return;
@@ -2008,6 +2042,11 @@ const NavbarPortalManager = {
       this.groupOpen = false;
       this.customizerOpen = false;
       this.teardownCustomizerDialog(false);
+      if (typeof this.closeSwitcherDropdown === "function") {
+        const closeFn = this.closeSwitcherDropdown;
+        this.closeSwitcherDropdown = null;
+        closeFn();
+      }
       this.wasMediaPillVisible = false;
       this.wasMediaFabVisible = false;
       this.wasGroupDrawerOpen = false;
@@ -2582,7 +2621,18 @@ const NavbarPortalManager = {
                   <span class="media-title">${escapeHtml(primaryPlayer.title)}</span>
                   ${
                     playingPlayers.length > 1
-                      ? `<span class="media-switcher" aria-hidden="true">${activePlayerIndex + 1}/${playingPlayers.length}</span>`
+                      ? `<button
+                          type="button"
+                          class="media-switcher"
+                          id="media-switcher-btn"
+                          aria-haspopup="listbox"
+                          aria-expanded="false"
+                          title="${escapeHtml(translate("media.open_all_players", language))}"
+                        >
+                          <ha-ripple></ha-ripple>
+                          <span>${activePlayerIndex + 1}/${playingPlayers.length}</span>
+                          <ha-icon class="media-switcher-chevron" icon="mdi:chevron-down"></ha-icon>
+                        </button>`
                       : ""
                   }
                 </div>
@@ -2729,11 +2779,6 @@ const NavbarPortalManager = {
           background: transparent;
           color: var(--secondary-text-color);
           --mdc-icon-size: 20px;
-        }
-        @media (any-hover: hover) {
-          .media-btn-minimize {
-            display: inline-flex;
-          }
         }
         .media-pill.media-desktop .media-btn-minimize {
           display: inline-flex;
@@ -3074,17 +3119,35 @@ const NavbarPortalManager = {
           text-overflow: ellipsis;
         }
         .media-switcher {
+          position: relative;
+          overflow: hidden;
+          appearance: none;
           border: 1px solid rgba(76, 175, 80, 0.34);
           background: rgba(76, 175, 80, 0.16);
           color: var(--success-color, var(--green-color, #4caf50));
           font-family: inherit;
           font-size: 11px;
           font-weight: 700;
-          line-height: 1;
-          padding: 4px 8px;
+          line-height: 1.25;
+          height: 22px;
+          padding: 0 5px 0 8px;
           border-radius: 999px;
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
           flex-shrink: 0;
-          pointer-events: none;
+          cursor: pointer;
+          pointer-events: auto;
+          --mdc-icon-size: 14px;
+          --mj-ripple-color: var(--success-color, var(--green-color, #4caf50));
+          -webkit-tap-highlight-color: transparent;
+        }
+        ${getNativeRippleSurfaceCss(".media-switcher", { hoverOpacity: "0.1", pressedOpacity: "0.18", includePosition: false })}
+        .media-switcher-chevron {
+          transition: transform 140ms ease;
+        }
+        .media-switcher.is-open .media-switcher-chevron {
+          transform: rotate(180deg);
         }
         .media-subtitle {
           font-size: 13px;
@@ -4174,6 +4237,49 @@ const NavbarPortalManager = {
           }
 
           let gestureConsumed = false;
+
+          const switcherBtn = this.shadowRoot.getElementById("media-switcher-btn");
+          switcherBtn?.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+          switcherBtn?.addEventListener("click", (clickEvent) => {
+            clickEvent.stopPropagation();
+            if (typeof this.closeSwitcherDropdown === "function") {
+              const closeFn = this.closeSwitcherDropdown;
+              this.closeSwitcherDropdown = null;
+              closeFn();
+              return;
+            }
+            if (playingPlayers.length <= 1) {
+              return;
+            }
+            triggerHaptic("selection");
+            this.closeSwitcherDropdown = openTopLayerDropdownMenu({
+              hostElement: host,
+              triggerElement: switcherBtn,
+              selectedValue: primaryPlayer.entityId,
+              minWidth: 230,
+              maxWidth: 300,
+              ariaLabel: translate("media.open_all_players", language),
+              items: playingPlayers.map((player) => ({
+                value: player.entityId,
+                label: player.friendlyName,
+                subtitle:
+                  player.title && player.title !== player.friendlyName
+                    ? player.title
+                    : player.subtitle || "",
+                icon: player.icon,
+                selected: player.entityId === primaryPlayer.entityId,
+              })),
+              onSelect: (chosenEntityId) => {
+                triggerHaptic("selection");
+                this.selectedMediaEntityId = chosenEntityId;
+                this.lastMediaTransition = "switch";
+                this.render(true);
+              },
+              onClose: () => {
+                this.closeSwitcherDropdown = null;
+              },
+            });
+          });
 
           this.shadowRoot.getElementById("media-minimize-btn")?.addEventListener("click", (clickEvent) => {
             clickEvent.stopPropagation();

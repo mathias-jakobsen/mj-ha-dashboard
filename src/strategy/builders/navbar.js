@@ -137,14 +137,6 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
       label: t("views.automations", language),
       url: `${basePath}/automations`,
     },
-    {
-      id: "system",
-      icon: "mdi:cog-outline",
-      icon_selected: "mdi:cog",
-      label: t("views.system", language),
-      url: `${basePath}/system`,
-      match_prefixes: ["/system"],
-    },
   ];
 
   // Fifth route: clean More hub view (highlighted for More + all unpinned children)

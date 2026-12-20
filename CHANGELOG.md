@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta07] - 2026-12-20
+
+### Added
+- **Unified More & System hub (2/3 + 1/3 desktop layout):** Merged the System overview directly into the More view so maintenance tools (*Devices*, *Batteries*, *Updates*, *Unavailable*, *Backup*, *Repairs*, *Customize navigation*, and *Home Assistant settings*) live in the right 1/3 sidebar alongside a conditional top *Needs attention* card (`hide_when_healthy: true`), while *Explore* navigation occupies the left 2/3 column.
+- **Extensible `options.more.extra_links` and automatic hidden-navbar links:** Added support for user-defined extra navigation tiles via `options.more.extra_links` and a reactive `hidden_nav_grid` mode in `mj-nav-tile-card.js` that automatically surfaces primary navbar routes (*Media*, *Energy*, *Vehicles*) under *Explore* whenever the user removes them in *Customize navigation*.
+- **Desktop mini media player switcher dropdown:** Turned the `1/2` active-player badge on `mj-navbar-card` into a clickable button opening a Top-Layer dropdown listing all currently playing media players (with icon, player name, and active track/app) so desktop mouse users can switch players in one click.
+
+### Fixed
+- **Reliable dynamic subview back-arrow navigation:** Attached a capture-phase click handler on `hui-root`'s `<ha-icon-button-arrow-prev>` backed by `NavbarPortalManager.routeHistory` so clicking Home Assistant's top-left back arrow reliably returns to the actual previous dashboard view (e.g. `More -> Sensors -> Back` returns to `More`).
+- **Mini media player minimize button hidden on mobile/tablet views:** Removed the `@media (any-hover: hover)` fallback on `.media-btn-minimize` so the minimize button only appears in desktop mode (`.media-pill.media-desktop`), never on mobile/tablet layouts where swipe-down handles minimizing.
+
 ## [v1.3.0-beta06] - 2026-12-20
 
 ### Added

@@ -1,7 +1,12 @@
 /**
- * Clean, high-contrast "More" hub view (balanced 2-column symmetry on Fold, tablet, and desktop):
- * - Explore (column_span: 1, 2x3 grid): Lights, Climate, Security, Sensors, Calendar, Automations.
- * - Maintenance & tools (column_span: 1, 1x3 stack): System, Devices, Settings (exact 3-row visual height).
+ * Unified "More" hub view combining Explore navigation + System maintenance & tools
+ * in a clean 2/3 + 1/3 desktop layout (stacked cleanly on mobile/tablet):
+ * - Left column (column_span: 2): Explore tile grid (Lights, Climate, Security, Sensors,
+ *   Calendar, Automations, Weather, optional `options.more.extra_links`, plus reactive
+ *   tiles for any top-level navbar routes the user hid via Customize navigation).
+ * - Right column (column_span: 1): Conditional live "Needs attention" card (auto-hidden when
+ *   all systems are healthy) + System & tools live tiles (Devices, Batteries, Updates,
+ *   Unavailable, Backup, Repairs, Customize navigation, Home Assistant settings).
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
@@ -37,6 +42,19 @@ function buildMoreTile(title, subtitle, icon, color, navigationPath, columns = 6
   return tileConfig;
 }
 
+function resolveOptionalLocalizedText(value, language) {
+  if (!value) {
+    return "";
+  }
+  if (typeof value === "string") {
+    return value.trim();
+  }
+  if (typeof value === "object") {
+    return String(value[language] || value.en || value.da || "").trim();
+  }
+  return "";
+}
+
 export function generateMoreView(options, hass) {
   const language = resolveLanguage(options, hass);
   const vehicleDiscovery = discoverVehicles(hass, options);
@@ -67,40 +85,9 @@ export function generateMoreView(options, hass) {
   const activeDevices = getAllActiveDevices(hass, options);
   const maintenance = getSystemMaintenanceCollections(hass, options, vehicleDiscovery);
   const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
-  const systemIssueParts = [];
-  if (maintenance.lowBatteryEntities.length > 0) {
-    systemIssueParts.push(
-      t("system.short_batteries", language, { count: maintenance.lowBatteryEntities.length })
-    );
-  }
-  if (maintenance.pendingUpdateEntities.length > 0) {
-    systemIssueParts.push(
-      t("system.short_updates", language, { count: maintenance.pendingUpdateEntities.length })
-    );
-  }
-  if (maintenance.unavailableEntities.length > 0) {
-    systemIssueParts.push(
-      t("system.short_unavailable", language, { count: maintenance.unavailableEntities.length })
-    );
-  }
-  const backupManagerEntityId = Object.keys(hass?.states || {}).find(
-    (entityId) =>
-      entityId.startsWith("sensor.") &&
-      entityId.includes("backup") &&
-      entityId.includes("manager_state")
-  );
-  const hasBackupError = Boolean(
-    backupManagerEntityId && hass?.states?.[backupManagerEntityId]?.state === "error"
-  );
-  const totalSystemIssues =
-    maintenance.lowBatteryEntities.length +
-    maintenance.pendingUpdateEntities.length +
-    maintenance.unavailableEntities.length +
-    (hasBackupError ? 1 : 0);
-  const hasSystemIssues = totalSystemIssues > 0;
 
-  const exploreCards = [
-    buildSectionHeading(t("more.sections_title", language), "mdi:view-grid-outline"),
+  // 1. Left column (column_span: 2): Explore navigation tiles + optional extra_links + hidden navbar routes.
+  const exploreTiles = [
     buildMoreTile(
       t("views.lights", language),
       t("more.lights_summary", language, { count: lightsCount }),
@@ -147,14 +134,14 @@ export function generateMoreView(options, hass) {
 
   const weatherEntityId = resolveWeatherEntity(hass, options);
   if (weatherEntityId) {
-    exploreCards.push(
+    exploreTiles.push(
       buildMoreTile(
         t("views.weather", language),
         t("more.weather_summary", language),
         "mdi:weather-partly-cloudy",
         "blue",
         "weather",
-        12,
+        6,
         {
           liveMetric: "weather",
           liveConfig: {
@@ -171,44 +158,256 @@ export function generateMoreView(options, hass) {
     );
   }
 
-  const toolCards = [
-    buildSectionHeading(t("system.quick_access", language), "mdi:wrench-outline"),
-    buildMoreTile(
-      t("views.system", language),
-      hasSystemIssues
-        ? systemIssueParts.length > 0
-          ? systemIssueParts.slice(0, 2).join(" · ")
-          : t("system.backup_attention", language)
-        : t("system.all_healthy", language),
-      "mdi:cog-outline",
-      hasSystemIssues
-        ? maintenance.lowBatteryEntities.length > 0 || hasBackupError
-          ? "red"
-          : "orange"
-        : "green",
-      "system",
-      12,
+  // Optional user-defined extra navigation links (`options.more.extra_links`) for future expansion.
+  const rawExtraLinks = Array.isArray(options?.more?.extra_links)
+    ? options.more.extra_links
+    : [];
+  for (const link of rawExtraLinks) {
+    const navPath = String(link?.navigation_path || link?.path || "").trim();
+    const title = resolveOptionalLocalizedText(link?.title, language);
+    if (!navPath || !title) {
+      continue;
+    }
+    exploreTiles.push(
+      buildMoreTile(
+        title,
+        resolveOptionalLocalizedText(link?.subtitle, language),
+        String(link?.icon || "mdi:compass-outline"),
+        String(link?.color || "primary"),
+        navPath,
+        6
+      )
+    );
+  }
+
+  // Keep the 2-column grid visually balanced when there is an odd number of Explore tiles.
+  if (exploreTiles.length % 2 === 1 && exploreTiles.length > 0) {
+    exploreTiles[exploreTiles.length - 1].grid_options = { columns: 12 };
+  }
+
+  const exploreCards = [
+    buildSectionHeading(t("more.sections_title", language), "mdi:view-grid-outline"),
+    ...exploreTiles,
+  ];
+
+  // Surface any primary navbar routes (Media, Energy, Vehicles) that the user removed via
+  // Customize navigation so they always remain 1 tap away under Explore.
+  if (options?.navigation?.use_navbar !== false) {
+    const hiddenNavCatalog = [
       {
-        ...(hasSystemIssues
-          ? {
-              showBadge: true,
-              badgeColor:
-                maintenance.lowBatteryEntities.length > 0 || hasBackupError ? "red" : "orange",
-              badgeCount: totalSystemIssues,
-            }
-          : {}),
-        liveMetric: "system_summary",
-        liveConfig: liveHealthConfig,
-      }
-    ),
+        id: "media",
+        title: t("views.media", language),
+        subtitle: "",
+        icon: "mdi:speaker-multiple",
+        color: "green",
+        navigation_path: "media",
+      },
+      ...(hasEnergy
+        ? [
+            {
+              id: "energy",
+              title: t("views.energy", language),
+              subtitle: "",
+              icon: "mdi:flash-outline",
+              color: "amber",
+              navigation_path: "energy",
+            },
+          ]
+        : []),
+      ...(hasVehicles
+        ? [
+            {
+              id: "vehicles",
+              title: t("views.vehicles", language),
+              subtitle: "",
+              icon: "mdi:car-electric-outline",
+              color: "blue",
+              navigation_path: "vehicles",
+            },
+          ]
+        : []),
+    ];
+    const defaultNavbarIds = hiddenNavCatalog.map((item) => item.id);
+    exploreCards.push({
+      type: "custom:mj-nav-tile-card",
+      mode: "hidden_nav_grid",
+      routes_catalog: hiddenNavCatalog,
+      default_navbar_ids: defaultNavbarIds,
+      grid_options: { columns: "full" },
+    });
+  }
+
+  // 2. Right column (column_span: 1): Conditional Needs attention + merged System & tools.
+  const rightCards = [
+    {
+      type: "custom:mj-system-health-card",
+      mode: "attention",
+      hide_when_healthy: true,
+      compact_sidebar: true,
+      max_items_per_group: 4,
+      show_heading: true,
+      ...liveHealthConfig,
+      grid_options: { columns: "full" },
+    },
+    buildSectionHeading(t("system.quick_access", language), "mdi:wrench-outline"),
     buildMoreTile(
       t("views.devices", language),
       t("system.devices_count", language, { count: activeDevices.length }),
       "mdi:devices",
       "primary",
       "system_devices",
-      12
+      6
     ),
+    buildMoreTile(
+      t("views.batteries", language),
+      maintenance.lowBatteryEntities.length > 0
+        ? t("system.low_batteries_count", language, { count: maintenance.lowBatteryEntities.length })
+        : t("system.all_good", language),
+      maintenance.lowBatteryEntities.length > 0 ? "mdi:battery-alert" : "mdi:battery-check-outline",
+      maintenance.lowBatteryEntities.length > 0 ? "red" : "green",
+      "system_batteries",
+      6,
+      {
+        ...(maintenance.lowBatteryEntities.length > 0
+          ? { badgeColor: "red", badgeCount: maintenance.lowBatteryEntities.length }
+          : {}),
+        liveMetric: "low_batteries",
+        liveConfig: liveHealthConfig,
+      }
+    ),
+  ];
+
+  if (options?.system?.show_updates !== false) {
+    rightCards.push(
+      buildMoreTile(
+        t("views.updates", language),
+        maintenance.pendingUpdateEntities.length > 0
+          ? t("system.updates_count", language, { count: maintenance.pendingUpdateEntities.length })
+          : t("system.all_good", language),
+        "mdi:update",
+        maintenance.pendingUpdateEntities.length > 0 ? "blue" : "green",
+        "system_updates",
+        6,
+        {
+          ...(maintenance.pendingUpdateEntities.length > 0
+            ? { badgeColor: "blue", badgeCount: maintenance.pendingUpdateEntities.length }
+            : {}),
+          liveMetric: "pending_updates",
+          liveConfig: liveHealthConfig,
+        }
+      )
+    );
+  }
+
+  if (options?.system?.show_unavailable !== false) {
+    rightCards.push(
+      buildMoreTile(
+        t("views.unavailable", language),
+        maintenance.unavailableEntities.length > 0
+          ? t("system.unavailable_count", language, { count: maintenance.unavailableEntities.length })
+          : t("system.all_good", language),
+        maintenance.unavailableEntities.length > 0
+          ? "mdi:cloud-off-outline"
+          : "mdi:check-circle-outline",
+        maintenance.unavailableEntities.length > 0 ? "orange" : "green",
+        "system_unavailable",
+        6,
+        {
+          ...(maintenance.unavailableEntities.length > 0
+            ? { badgeColor: "orange", badgeCount: maintenance.unavailableEntities.length }
+            : {}),
+          liveMetric: "unavailable",
+          liveConfig: liveHealthConfig,
+        }
+      )
+    );
+  }
+
+  const backupLastEntityId = Object.keys(hass?.states || {}).find(
+    (entityId) =>
+      entityId.startsWith("sensor.") &&
+      entityId.includes("backup") &&
+      entityId.includes("last_successful")
+  );
+  const backupManagerEntityId = Object.keys(hass?.states || {}).find(
+    (entityId) =>
+      entityId.startsWith("sensor.") &&
+      entityId.includes("backup") &&
+      entityId.includes("manager_state")
+  );
+  if (backupLastEntityId || backupManagerEntityId) {
+    const lastState = backupLastEntityId ? hass.states[backupLastEntityId]?.state : null;
+    const managerState = backupManagerEntityId ? hass.states[backupManagerEntityId]?.state : null;
+    const isHealthyBackup = backupLastEntityId
+      ? Boolean(
+          lastState &&
+            lastState !== "unknown" &&
+            lastState !== "unavailable" &&
+            managerState !== "error"
+        )
+      : Boolean(
+          managerState &&
+            managerState !== "unknown" &&
+            managerState !== "unavailable" &&
+            managerState !== "error"
+        );
+
+    let backupSubtitle = isHealthyBackup
+      ? t("system.backup_ok", language)
+      : t("system.backup_attention", language);
+    if (isHealthyBackup && lastState) {
+      const parsedDate = new Date(lastState);
+      if (!Number.isNaN(parsedDate.getTime())) {
+        const hh = String(parsedDate.getHours()).padStart(2, "0");
+        const mm = String(parsedDate.getMinutes()).padStart(2, "0");
+        backupSubtitle = `${t("system.backup_ok", language)} · ${hh}:${mm}`;
+      }
+    }
+
+    rightCards.push(
+      buildMoreTile(
+        t("system.backup_title", language),
+        backupSubtitle,
+        isHealthyBackup ? "mdi:cloud-check-outline" : "mdi:cloud-alert-outline",
+        isHealthyBackup ? "green" : "orange",
+        "/config/backup",
+        6,
+        {
+          ...(!isHealthyBackup ? { showBadge: true, badgeColor: "red" } : {}),
+          liveMetric: "backup",
+          liveConfig: liveHealthConfig,
+        }
+      )
+    );
+  }
+
+  if (options?.system?.show_repairs !== false) {
+    rightCards.push(
+      buildMoreTile(
+        t("views.repairs", language),
+        t("system.ha_admin", language),
+        "mdi:wrench-check-outline",
+        "neutral",
+        "/config/repairs",
+        6
+      )
+    );
+  }
+
+  if (options?.navigation?.use_navbar !== false) {
+    rightCards.push(
+      buildMoreTile(
+        t("more.customize_nav", language),
+        t("more.customize_nav_subtitle", language),
+        "mdi:dock-bottom",
+        "primary",
+        "#customize-navbar",
+        12
+      )
+    );
+  }
+
+  rightCards.push(
     buildMoreTile(
       t("system.open_settings", language),
       t("system.ha_admin", language),
@@ -216,24 +415,12 @@ export function generateMoreView(options, hass) {
       "neutral",
       "/config/dashboard",
       12
-    ),
-    ...(options?.navigation?.use_navbar !== false
-      ? [
-          buildMoreTile(
-            t("more.customize_nav", language),
-            t("more.customize_nav_subtitle", language),
-            "mdi:dock-bottom",
-            "primary",
-            "#customize-navbar",
-            12
-          ),
-        ]
-      : []),
-  ];
+    )
+  );
 
   const sections = [
     { type: "grid", column_span: 2, cards: exploreCards },
-    { type: "grid", column_span: 1, cards: toolCards },
+    { type: "grid", column_span: 1, cards: rightCards },
   ];
 
   const navbarSection = buildNavbarSection(options, language, { hasEnergy, hasVehicles }, 3);
@@ -242,7 +429,6 @@ export function generateMoreView(options, hass) {
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
     title: t("views.more", language),

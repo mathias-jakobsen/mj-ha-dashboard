@@ -823,11 +823,21 @@ class MjSystemHealthCard extends HTMLElement {
       headingCount = totalIssues;
 
       if (totalIssues === 0) {
+        if (this._config.hide_when_healthy) {
+          this.hidden = true;
+          this.style.display = "none";
+          this.shadowRoot.innerHTML = "";
+          return;
+        }
+        this.hidden = false;
+        this.style.display = "";
         contentHtml = renderEmptyHealthyHtml(
           translate("status.all_healthy", language),
           translate("status.all_healthy_sub", language)
         );
       } else {
+        this.hidden = false;
+        this.style.display = "";
         const tilesHtml = [];
 
         if (backupErrorEntity) {
@@ -1002,7 +1012,7 @@ class MjSystemHealthCard extends HTMLElement {
         }
         .health-grid {
           display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
+          grid-template-columns: ${this._config.compact_sidebar ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))"};
           gap: 8px;
           align-items: start;
         }
