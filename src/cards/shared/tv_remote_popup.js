@@ -318,7 +318,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       this._activeMobileTab = "remote";
     } else if (requestedTab === "sources" && snap.sourcesAndApps.length > 0) {
       this._activeTab = "sources";
-      this._activeMobileTab = "sources";
+      this._activeMobileTab = "player";
     } else if (requestedTab === "remote") {
       this._activeTab = "remote";
       this._activeMobileTab = "remote";

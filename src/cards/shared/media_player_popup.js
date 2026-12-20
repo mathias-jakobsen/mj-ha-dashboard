@@ -3723,7 +3723,7 @@ export function openMediaPlayerPopup(hostElement, hass, entityId, options = {}) 
   if (deviceClass === "tv" && !options?.forceMediaPopup) {
     openTvRemotePopup(hostElement, hass, entityId, {
       ...options,
-      initialTab: options?.initialTab || "sources",
+      initialTab: options?.initialTab,
     });
     return;
   }

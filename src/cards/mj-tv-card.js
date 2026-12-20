@@ -1499,7 +1499,7 @@ class MjTvCard extends HTMLElement {
     });
 
     this.shadowRoot.getElementById("open-more-info")?.addEventListener("click", () => {
-      this._openRemoteDialog(snap, "sources");
+      this._openRemoteDialog(snap);
     });
 
     this.shadowRoot.getElementById("btn-power")?.addEventListener("click", () => {

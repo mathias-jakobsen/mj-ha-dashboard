@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.1-beta04] - 2026-12-20
+
+### Fixed
+- **Mobile TV popup default tab:** Opening the TV popup from the TV card, active media popup, or mini media player now always opens on the **Player** tab on mobile (while tapping the dedicated Remote icon button still opens directly on **Remote**), keeping desktop's right-hand panel defaulting to **Sources & apps**.
+
 ## [v1.4.1-beta03] - 2026-12-20
 
 ### Fixed
