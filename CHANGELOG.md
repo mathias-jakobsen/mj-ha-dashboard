@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta08] - 2026-12-20
+
+### Improved
+- **Desktop Music card hero proportions and spacing:** Widened the desktop player column (`348-404px`) with larger album artwork (`228px`), added clean spacing between the top-right action buttons (Favorite, Music Assistant, Power) and the cover image, and replaced stretched `space-between` vertical gaps with natural spacing and a bottom-anchored volume bar.
+
+### Fixed
+- **Pill vertical alignment in Music card:** Standardized `.filter-chip`, `.hero-pill`, and `.type-tag` to explicit fixed heights (`30px`, `24px`, `18px`) with `line-height: 1` and centered flex alignment so Search filter chips, Recent search chips, and status pills align cleanly across both text-only and icon pills.
+
 ## [v1.2.0-beta07] - 2026-12-20
 
 ### Improved

@@ -4878,14 +4878,18 @@ function oi({defaultHeight:i="var(--feature-height, 42px)",compactHeight:e="36px
           margin-top: 2px;
         }
         .hero-pill {
+          height: 24px;
+          box-sizing: border-box;
           font-size: 11px;
           font-weight: 600;
-          padding: 2px 8px;
+          line-height: 1;
+          padding: 0 10px;
           border-radius: 999px;
           background: rgba(var(--rgb-success-color, 76, 175, 80), 0.16);
           color: var(--success-color, var(--green-color, #4caf50));
           display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 4px;
           max-width: 100%;
           --mdc-icon-size: 13px;
@@ -5121,17 +5125,26 @@ function oi({defaultHeight:i="var(--feature-height, 42px)",compactHeight:e="36px
           color: var(--secondary-text-color);
           display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 5px;
-          padding: 5px 11px;
+          height: 30px;
+          box-sizing: border-box;
+          padding: 0 12px;
           border-radius: 999px;
           font-family: inherit;
           font-size: 12px;
           font-weight: 500;
+          line-height: 1;
           white-space: nowrap;
           cursor: pointer;
           flex-shrink: 0;
           --mdc-icon-size: 15px;
           -webkit-tap-highlight-color: transparent;
+        }
+        .filter-chip ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
         }
         .filter-chip.active {
           background: rgba(76, 175, 80, 0.18);
@@ -5267,9 +5280,14 @@ function oi({defaultHeight:i="var(--feature-height, 42px)",compactHeight:e="36px
           gap: 6px;
         }
         .type-tag {
+          display: inline-flex;
+          align-items: center;
+          height: 18px;
+          box-sizing: border-box;
           font-size: 10px;
           font-weight: 600;
-          padding: 1px 6px;
+          line-height: 1;
+          padding: 0 7px;
           border-radius: 999px;
           background: rgba(127, 127, 127, 0.18);
           color: var(--secondary-text-color);
@@ -5718,47 +5736,48 @@ function oi({defaultHeight:i="var(--feature-height, 42px)",compactHeight:e="36px
           }
           .music-body {
             display: grid;
-            grid-template-columns: minmax(272px, 324px) minmax(0, 1fr);
+            grid-template-columns: minmax(296px, 344px) minmax(0, 1fr);
             gap: 16px;
             align-items: stretch;
           }
           .music-deck {
-            height: 468px;
+            height: 492px;
           }
           .music-browser {
-            height: 468px;
+            height: 492px;
             overflow: hidden;
           }
           .hero-box {
             height: 100%;
             box-sizing: border-box;
-            justify-content: space-between;
-            padding: 18px 16px 16px;
-            gap: 12px;
+            justify-content: flex-start;
+            padding: 16px 18px 18px;
+            gap: 16px;
           }
           .hero-top {
             flex-direction: column;
             align-items: center;
             text-align: center;
-            gap: 6px;
+            gap: 10px;
           }
           .hero-top-actions {
             order: -1;
             width: 100%;
             justify-content: flex-end;
-            margin-bottom: -2px;
+            gap: 4px;
+            margin-bottom: 6px;
           }
           .hero-main-click {
             flex-direction: column;
             align-items: center;
-            gap: 10px;
+            gap: 12px;
             width: 100%;
             padding-top: 0;
           }
           .hero-art,
           .hero-art-fallback {
-            width: 168px;
-            height: 168px;
+            width: 184px;
+            height: 184px;
             border-radius: 18px;
           }
           .hero-art {
@@ -5780,6 +5799,10 @@ function oi({defaultHeight:i="var(--feature-height, 42px)",compactHeight:e="36px
           }
           .hero-status-row {
             justify-content: center;
+          }
+          .volume-row {
+            margin-top: auto;
+            padding-top: 6px;
           }
           #panel-slot {
             flex: 1;
@@ -5806,17 +5829,30 @@ function oi({defaultHeight:i="var(--feature-height, 42px)",compactHeight:e="36px
         }
         @container musiccard (min-width: 960px) {
           .music-body {
-            grid-template-columns: minmax(310px, 356px) minmax(0, 1fr);
+            grid-template-columns: minmax(348px, 404px) minmax(0, 1fr);
             gap: 20px;
           }
           .music-deck,
           .music-browser {
-            height: clamp(540px, calc(100dvh - 250px), 740px);
+            height: clamp(540px, calc(100dvh - 260px), 680px);
+          }
+          .hero-box {
+            padding: 18px 20px 20px;
+            gap: 18px;
+          }
+          .hero-top {
+            gap: 12px;
+          }
+          .hero-main-click {
+            gap: 14px;
           }
           .hero-art,
           .hero-art-fallback {
-            width: 196px;
-            height: 196px;
+            width: 228px;
+            height: 228px;
+          }
+          .hero-title {
+            font-size: 18px;
           }
         }
       </style>
