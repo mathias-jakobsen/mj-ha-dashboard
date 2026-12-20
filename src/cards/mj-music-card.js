@@ -2283,7 +2283,7 @@ class MjMusicCard extends HTMLElement {
           display: flex;
           align-items: center;
           gap: 10px;
-          padding: 8px;
+          padding: 8px 12px 8px 8px;
           border-radius: 13px;
           background: rgba(127, 127, 127, 0.08);
           border: 1px solid transparent;
@@ -2807,48 +2807,48 @@ class MjMusicCard extends HTMLElement {
           }
           .music-body {
             display: grid;
-            grid-template-columns: minmax(296px, 344px) minmax(0, 1fr);
+            grid-template-columns: minmax(296px, 348px) minmax(0, 1fr);
             gap: 16px;
             align-items: stretch;
           }
           .music-deck {
-            height: 492px;
+            height: 544px;
           }
           .music-browser {
-            height: 492px;
+            height: 544px;
             overflow: hidden;
           }
           .hero-box {
             height: 100%;
             box-sizing: border-box;
             justify-content: flex-start;
-            padding: 16px 18px 18px;
-            gap: 16px;
+            padding: 14px 16px 16px;
+            gap: 12px;
           }
           .hero-top {
             flex-direction: column;
             align-items: center;
             text-align: center;
-            gap: 10px;
+            gap: 8px;
           }
           .hero-top-actions {
             order: -1;
             width: 100%;
             justify-content: flex-end;
             gap: 4px;
-            margin-bottom: 6px;
+            margin-bottom: 4px;
           }
           .hero-main-click {
             flex-direction: column;
             align-items: center;
-            gap: 12px;
+            gap: 10px;
             width: 100%;
             padding-top: 0;
           }
           .hero-art,
           .hero-art-fallback {
-            width: 184px;
-            height: 184px;
+            width: 168px;
+            height: 168px;
             border-radius: 18px;
           }
           .hero-art {
@@ -2873,7 +2873,7 @@ class MjMusicCard extends HTMLElement {
           }
           .volume-row {
             margin-top: auto;
-            padding-top: 6px;
+            padding-top: 4px;
           }
           #panel-slot {
             flex: 1;
@@ -2892,7 +2892,7 @@ class MjMusicCard extends HTMLElement {
             flex: 1;
             min-height: 0;
             overflow-y: auto;
-            padding-right: 4px;
+            padding-right: 8px;
           }
           .library-grid {
             grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
@@ -2900,27 +2900,30 @@ class MjMusicCard extends HTMLElement {
         }
         @container musiccard (min-width: 960px) {
           .music-body {
-            grid-template-columns: minmax(348px, 404px) minmax(0, 1fr);
+            grid-template-columns: minmax(392px, 456px) minmax(0, 1fr);
             gap: 20px;
           }
           .music-deck,
           .music-browser {
-            height: clamp(540px, calc(100dvh - 260px), 680px);
+            height: clamp(560px, calc(100dvh - 250px), 690px);
           }
           .hero-box {
-            padding: 18px 20px 20px;
-            gap: 18px;
+            padding: 18px 22px 20px;
+            gap: 16px;
           }
           .hero-top {
             gap: 12px;
+          }
+          .hero-top-actions {
+            margin-bottom: 6px;
           }
           .hero-main-click {
             gap: 14px;
           }
           .hero-art,
           .hero-art-fallback {
-            width: 228px;
-            height: 228px;
+            width: 240px;
+            height: 240px;
           }
           .hero-title {
             font-size: 18px;
@@ -3891,7 +3894,7 @@ class MjMusicCard extends HTMLElement {
           <button type="button" class="mini-action-btn" id="music-search-clear" style="${this._searchQuery ? "" : "display:none;"}" aria-label="${escapeHtml(translate("search.clear", language))}">
             <ha-icon icon="mdi:close"></ha-icon>
           </button>
-          <button type="button" class="mini-action-btn play" id="music-search-submit" aria-label="${escapeHtml(translate("search.button", language))}">
+          <button type="button" class="mini-action-btn play" id="music-search-submit" title="${escapeHtml(translate("search.button", language))}" aria-label="${escapeHtml(translate("search.button", language))}">
             <ha-icon icon="mdi:arrow-right"></ha-icon>
           </button>
         </div>
@@ -4091,13 +4094,13 @@ class MjMusicCard extends HTMLElement {
                   </div>
                 </div>
                 <div class="row-actions">
-                  <button type="button" class="mini-action-btn play" data-action-idx="${idx}" data-enqueue="replace" aria-label="${escapeHtml(translate("action.play_now", language))}">
+                  <button type="button" class="mini-action-btn play" data-action-idx="${idx}" data-enqueue="replace" title="${escapeHtml(translate("action.play_now", language))}" aria-label="${escapeHtml(translate("action.play_now", language))}">
                     ${isItemLoading ? `<span class="mj-spin-green"></span>` : `<ha-icon icon="mdi:play"></ha-icon>`}
                   </button>
-                  <button type="button" class="mini-action-btn" data-action-idx="${idx}" data-enqueue="next" aria-label="${escapeHtml(translate("action.play_next", language))}">
+                  <button type="button" class="mini-action-btn" data-action-idx="${idx}" data-enqueue="next" title="${escapeHtml(translate("action.play_next", language))}" aria-label="${escapeHtml(translate("action.play_next", language))}">
                     <ha-icon icon="mdi:playlist-play"></ha-icon>
                   </button>
-                  <button type="button" class="mini-action-btn" data-action-idx="${idx}" data-enqueue="add" aria-label="${escapeHtml(translate("action.add_queue", language))}">
+                  <button type="button" class="mini-action-btn" data-action-idx="${idx}" data-enqueue="add" title="${escapeHtml(translate("action.add_queue", language))}" aria-label="${escapeHtml(translate("action.add_queue", language))}">
                     <ha-icon icon="mdi:playlist-plus"></ha-icon>
                   </button>
                 </div>
@@ -4184,13 +4187,13 @@ class MjMusicCard extends HTMLElement {
                     </div>
                   </div>
                   <div class="row-actions">
-                    <button type="button" class="mini-action-btn play" data-lib-action-idx="${idx}" data-enqueue="replace" aria-label="${escapeHtml(translate("action.play_now", language))}">
+                    <button type="button" class="mini-action-btn play" data-lib-action-idx="${idx}" data-enqueue="replace" title="${escapeHtml(translate("action.play_now", language))}" aria-label="${escapeHtml(translate("action.play_now", language))}">
                       ${isItemLoading ? `<span class="mj-spin-green"></span>` : `<ha-icon icon="mdi:play"></ha-icon>`}
                     </button>
-                    <button type="button" class="mini-action-btn" data-lib-action-idx="${idx}" data-enqueue="next" aria-label="${escapeHtml(translate("action.play_next", language))}">
+                    <button type="button" class="mini-action-btn" data-lib-action-idx="${idx}" data-enqueue="next" title="${escapeHtml(translate("action.play_next", language))}" aria-label="${escapeHtml(translate("action.play_next", language))}">
                       <ha-icon icon="mdi:playlist-play"></ha-icon>
                     </button>
-                    <button type="button" class="mini-action-btn" data-lib-action-idx="${idx}" data-enqueue="add" aria-label="${escapeHtml(translate("action.add_queue", language))}">
+                    <button type="button" class="mini-action-btn" data-lib-action-idx="${idx}" data-enqueue="add" title="${escapeHtml(translate("action.add_queue", language))}" aria-label="${escapeHtml(translate("action.add_queue", language))}">
                       <ha-icon icon="mdi:playlist-plus"></ha-icon>
                     </button>
                   </div>
@@ -4221,7 +4224,7 @@ class MjMusicCard extends HTMLElement {
                         ? `<div class="lib-loading-overlay"><span class="mj-spin-green" style="width:26px;height:26px;border-width:3px;"></span></div>`
                         : ""
                     }
-                    <button type="button" class="lib-queue-btn" data-lib-queue-idx="${idx}" aria-label="${escapeHtml(translate("action.add_queue", language))}">
+                    <button type="button" class="lib-queue-btn" data-lib-queue-idx="${idx}" title="${escapeHtml(translate("action.add_queue", language))}" aria-label="${escapeHtml(translate("action.add_queue", language))}">
                       <ha-icon icon="mdi:playlist-plus"></ha-icon>
                     </button>
                   </div>

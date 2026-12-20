@@ -1135,10 +1135,15 @@ test("storage & weather helpers: batteries filter handoff, Dynamic Weather refre
   assert.equal(discovered.locations[0].refreshButtonEntityId, "button.home_refresh_weather");
   assert.equal(discovered.locations[0].radarEntityId, "camera.dmi_rain_radar");
 
-  const windyUrl = buildWindyRadarEmbedUrl(55.676, 12.568);
-  assert.ok(windyUrl.includes("embed.windy.com/embed2.html"));
-  assert.ok(windyUrl.includes("lat=55.676"));
-  assert.ok(windyUrl.includes("overlay=radar"));
+  const windyForecastUrl = buildWindyRadarEmbedUrl(55.676, 12.568);
+  assert.ok(windyForecastUrl.includes("embed.windy.com/embed2.html"));
+  assert.ok(windyForecastUrl.includes("lat=55.676"));
+  assert.ok(windyForecastUrl.includes("overlay=rain"));
+  assert.ok(windyForecastUrl.includes("product=ecmwf"));
+
+  const windyLiveRadarUrl = buildWindyRadarEmbedUrl(55.676, 12.568, "radar");
+  assert.ok(windyLiveRadarUrl.includes("overlay=radar"));
+  assert.ok(windyLiveRadarUrl.includes("product=radar"));
 
   assert.equal(
     resolveEntityDisplayName(weatherHass, "sensor.hallway_battery", "Hallway", {

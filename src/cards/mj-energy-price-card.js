@@ -58,6 +58,10 @@ const TRANSLATIONS = {
     "legend.medium": "Normal",
     "legend.expensive": "Dyr",
     "legend.extreme": "Ekstrem spids",
+    "thresholds.title": "Prisgrænser",
+    "thresholds.low": "Lav grænse",
+    "thresholds.medium": "Mellem grænse",
+    "thresholds.high": "Høj grænse",
     "blocks.upcoming_title": "Prisperioder",
     "unit.hour_short": "t",
     "unit.currency_per_kwh": "kr./kWh",
@@ -102,6 +106,10 @@ const TRANSLATIONS = {
     "legend.medium": "Normal",
     "legend.expensive": "Expensive",
     "legend.extreme": "Extreme peak",
+    "thresholds.title": "Price thresholds",
+    "thresholds.low": "Low threshold",
+    "thresholds.medium": "Medium threshold",
+    "thresholds.high": "High threshold",
     "blocks.upcoming_title": "Price periods",
     "unit.hour_short": "h",
     "unit.currency_per_kwh": "DKK/kWh",
@@ -216,6 +224,7 @@ class MjEnergyPriceCard extends HTMLElement {
     this._renderContext = null;
     this._chartGeometry = null;
     this._chartWidthPx = 0;
+    this._thresholdsOpen = false;
     this._resizeObserver = null;
     this._resizeRafId = null;
     this._refreshTimerId = null;
@@ -1412,12 +1421,15 @@ class MjEnergyPriceCard extends HTMLElement {
       const bandX = paddingLeft + bestSpan.startIndex * slotWidth;
       const bandWidth =
         (bestSpan.endIndex - bestSpan.startIndex + 1) * slotWidth;
-      let labelX = Math.min(
-        svgWidth - paddingRight - 22,
-        Math.max(paddingLeft + 22, bandX + bandWidth / 2)
-      );
-      if (midnightDividerX !== null && Math.abs(labelX - (midnightDividerX + 26)) < 36) {
-        labelX = bandX + bandWidth / 2;
+      const rawCenterX = bandX + bandWidth / 2;
+      let labelX = rawCenterX;
+      let labelAnchor = "middle";
+      if (rawCenterX > svgWidth - paddingRight - 14) {
+        labelX = svgWidth - paddingRight - 2;
+        labelAnchor = "end";
+      } else if (rawCenterX < paddingLeft + 14) {
+        labelX = paddingLeft + 2;
+        labelAnchor = "start";
       }
       bestBadgeX = labelX;
       bestWindowOverlayMarkup = `
@@ -1440,8 +1452,8 @@ class MjEnergyPriceCard extends HTMLElement {
           />
           <text
             x="${labelX.toFixed(1)}"
-            y="${(paddingTop - 18).toFixed(1)}"
-            text-anchor="middle"
+            y="${(paddingTop - 16).toFixed(1)}"
+            text-anchor="${labelAnchor}"
             class="best-window-label"
           >${translate("planner.badge", language)}</text>
         </g>
@@ -2548,6 +2560,58 @@ class MjEnergyPriceCard extends HTMLElement {
       `
       : "";
 
+    const controllableThresholds = [
+      { key: "low", entityId: linkedEntities.lowEntity, tier: "low", label: translate("thresholds.low", language) },
+      { key: "medium", entityId: linkedEntities.mediumEntity, tier: "medium", label: translate("thresholds.medium", language) },
+      { key: "high", entityId: linkedEntities.highEntity, tier: "high", label: translate("thresholds.high", language) },
+    ].filter((entry) => {
+      if (!entry.entityId) return false;
+      const domain = entry.entityId.split(".")[0];
+      return (domain === "input_number" || domain === "number") && Boolean(this._hass.states?.[entry.entityId]);
+    });
+
+    const thresholdsPanelHtml =
+      controllableThresholds.length > 0 && this._thresholdsOpen
+        ? `
+          <div class="thresholds-panel">
+            <div class="thresholds-panel-title">
+              <ha-icon icon="mdi:tune-vertical"></ha-icon>
+              <span>${translate("thresholds.title", language)}</span>
+            </div>
+            <div class="thresholds-grid">
+              ${controllableThresholds
+                .map((entry) => {
+                  const st = this._hass.states[entry.entityId];
+                  const numericValue = Number(st?.state);
+                  const step = Number(st?.attributes?.step) || 0.1;
+                  const unit = st?.attributes?.unit_of_measurement || currencySuffix;
+                  const displayVal = Number.isFinite(numericValue)
+                    ? `${formatPriceValue(numericValue, language, this._hass)} ${escapeHtml(unit)}`
+                    : "--";
+                  return `
+                    <div class="threshold-row">
+                      <span class="threshold-info">
+                        <span class="legend-dot" style="background-color: ${this._tierColorCss(entry.tier)};"></span>
+                        <span class="threshold-name">${escapeHtml(entry.label)}</span>
+                      </span>
+                      <div class="threshold-stepper">
+                        <button type="button" class="step-btn" data-threshold-entity="${escapeHtml(entry.entityId)}" data-threshold-delta="${(-step).toString()}" aria-label="-">
+                          <ha-icon icon="mdi:minus"></ha-icon>
+                        </button>
+                        <span class="threshold-val">${displayVal}</span>
+                        <button type="button" class="step-btn" data-threshold-entity="${escapeHtml(entry.entityId)}" data-threshold-delta="${step.toString()}" aria-label="+">
+                          <ha-icon icon="mdi:plus"></ha-icon>
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>
+          </div>
+        `
+        : "";
+
     const showTitle = this._config.show_title !== false;
     const titleLineHtml = showTitle
       ? `
@@ -2572,17 +2636,37 @@ class MjEnergyPriceCard extends HTMLElement {
                 </span>
               </div>
             </div>
-            <div class="segmented-control" role="tablist">
-              <button type="button" class="seg-btn ${this._viewMode === "chart" ? "active" : ""}" data-view="chart">
-                <ha-icon icon="mdi:chart-bar"></ha-icon>
-                <span>${translate("view.chart", language)}</span>
-              </button>
-              <button type="button" class="seg-btn ${this._viewMode === "timeline" ? "active" : ""}" data-view="timeline">
-                <ha-icon icon="mdi:view-week-outline"></ha-icon>
-                <span>${translate("view.timeline", language)}</span>
-              </button>
+            <div class="header-actions">
+              <div class="segmented-control" role="tablist">
+                <button type="button" class="seg-btn ${this._viewMode === "chart" ? "active" : ""}" data-view="chart">
+                  <ha-icon icon="mdi:chart-bar"></ha-icon>
+                  <span>${translate("view.chart", language)}</span>
+                </button>
+                <button type="button" class="seg-btn ${this._viewMode === "timeline" ? "active" : ""}" data-view="timeline">
+                  <ha-icon icon="mdi:view-week-outline"></ha-icon>
+                  <span>${translate("view.timeline", language)}</span>
+                </button>
+              </div>
+              ${
+                controllableThresholds.length > 0
+                  ? `
+                    <button
+                      type="button"
+                      class="thresholds-toggle-btn ${this._thresholdsOpen ? "active" : ""}"
+                      data-toggle-thresholds="true"
+                      title="${escapeHtml(translate("thresholds.title", language))}"
+                      aria-label="${escapeHtml(translate("thresholds.title", language))}"
+                      aria-expanded="${this._thresholdsOpen ? "true" : "false"}"
+                    >
+                      <ha-icon icon="mdi:tune-vertical"></ha-icon>
+                    </button>
+                  `
+                  : ""
+              }
             </div>
           </div>
+
+          ${thresholdsPanelHtml}
 
           <div class="controls-row">
             <div class="range-pills">
@@ -2681,9 +2765,113 @@ class MjEnergyPriceCard extends HTMLElement {
           border-radius: 999px;
           margin-left: 4px;
         }
+        .header-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .thresholds-toggle-btn {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
+          color: var(--secondary-text-color);
+          width: 34px;
+          height: 34px;
+          border-radius: 10px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          --mdc-icon-size: 18px;
+          transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .thresholds-toggle-btn.active {
+          background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+          border-color: var(--primary-color);
+          color: var(--primary-color);
+        }
+        .thresholds-panel {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          padding: 10px 12px;
+          border-radius: 12px;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
+        }
+        .thresholds-panel-title {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 12px;
+          font-weight: 600;
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 15px;
+        }
+        .thresholds-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+          gap: 8px;
+        }
+        .threshold-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 6px 10px;
+          border-radius: 10px;
+          background: var(--ha-card-background, var(--card-background-color));
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
+        }
+        .threshold-info {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          min-width: 0;
+        }
+        .threshold-name {
+          font-size: 12.5px;
+          font-weight: 500;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+        }
+        .threshold-stepper {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+        .threshold-val {
+          font-size: 12.5px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          font-variant-numeric: tabular-nums;
+          min-width: 66px;
+          text-align: center;
+        }
+        .step-btn {
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.05);
+          color: var(--primary-text-color);
+          width: 28px;
+          height: 28px;
+          border-radius: 8px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          --mdc-icon-size: 16px;
+          transition: background-color 120ms ease, transform 90ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .step-btn:active {
+          transform: scale(0.92);
+        }
         .segmented-control {
           display: inline-flex;
-          background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.065);
           padding: 3px;
           border-radius: 10px;
           gap: 2px;
@@ -2767,7 +2955,8 @@ class MjEnergyPriceCard extends HTMLElement {
           box-sizing: border-box;
           padding: 6px 12px;
           border-radius: 10px;
-          background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
+          border: 1px solid color-mix(in srgb, var(--divider-color, rgba(127, 127, 127, 0.18)) 65%, transparent);
           font-size: 13px;
           line-height: 1.25;
         }
@@ -3071,8 +3260,8 @@ class MjEnergyPriceCard extends HTMLElement {
         }
         .period-chip {
           appearance: none;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
-          background: var(--secondary-background-color, rgba(127, 127, 127, 0.06));
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.04);
           border-radius: 10px;
           padding: 8px 10px;
           display: flex;
@@ -3127,8 +3316,8 @@ class MjEnergyPriceCard extends HTMLElement {
         .kpi-tile {
           appearance: none;
           box-sizing: border-box;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
-          background: var(--secondary-background-color, rgba(127, 127, 127, 0.06));
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.04);
           border-radius: 12px;
           padding: 10px 12px;
           display: flex;
@@ -3212,8 +3401,8 @@ class MjEnergyPriceCard extends HTMLElement {
           gap: 8px;
           padding: 10px 12px;
           border-radius: 12px;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
-          background: var(--secondary-background-color, rgba(127, 127, 127, 0.05));
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.04);
         }
         .breakdown-header {
           display: flex;
@@ -3501,6 +3690,39 @@ class MjEnergyPriceCard extends HTMLElement {
         this._viewMode = button.getAttribute("data-view");
         this._savePreferences();
         this._render();
+      });
+    });
+
+    root.querySelectorAll("[data-toggle-thresholds]").forEach((button) => {
+      button.addEventListener("click", () => {
+        this._thresholdsOpen = !this._thresholdsOpen;
+        this._render();
+      });
+    });
+
+    root.querySelectorAll("[data-threshold-entity]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const entityId = button.getAttribute("data-threshold-entity");
+        const delta = Number(button.getAttribute("data-threshold-delta"));
+        const st = entityId ? this._hass?.states?.[entityId] : null;
+        if (!st || !Number.isFinite(delta)) {
+          return;
+        }
+        const currentVal = Number(st.state);
+        if (!Number.isFinite(currentVal)) {
+          return;
+        }
+        const minVal = st.attributes?.min !== undefined ? Number(st.attributes.min) : -10;
+        const maxVal = st.attributes?.max !== undefined ? Number(st.attributes.max) : 50;
+        const nextVal = Math.max(
+          minVal,
+          Math.min(maxVal, Math.round((currentVal + delta) * 1000) / 1000)
+        );
+        const domain = entityId.split(".")[0];
+        this._hass.callService(domain === "number" ? "number" : "input_number", "set_value", {
+          entity_id: entityId,
+          value: nextVal,
+        });
       });
     });
 

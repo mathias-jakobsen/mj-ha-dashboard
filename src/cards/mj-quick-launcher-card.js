@@ -3248,25 +3248,26 @@ class MjQuickLauncherCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           min-width: 0;
         }
-        @media (hover: hover) and (pointer: fine) {
+        @media (any-hover: hover) {
           .launcher-tile:hover {
             border-color: color-mix(
               in srgb,
-              var(--primary-text-color) 24%,
+              var(--primary-text-color) 32%,
               var(--ha-card-border-color, var(--divider-color, transparent))
             );
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
             transform: translateY(-1px);
           }
           .launcher-tile:not(.active):hover {
             background: color-mix(
               in srgb,
-              var(--ha-card-background, var(--card-background-color)) 96%,
-              var(--primary-text-color) 4%
+              var(--ha-card-background, var(--card-background-color)) 93%,
+              var(--primary-text-color) 7%
             );
           }
           .launcher-tile.active:hover {
-            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.11);
+            filter: saturate(1.08) contrast(1.03);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.13);
           }
         }
         .launcher-tile:focus-visible {

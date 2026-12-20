@@ -294,12 +294,28 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(energyPopup?.cards?.[0]?.show_title, false);
   assert.equal(energyPopup?.sub_buttons?.[0]?.show_name, false);
 
-  // Verify Calendar view sets desktop height (rows: 10) on the calendar card.
+  // Verify Calendar view sets desktop height (rows: 10) and renders responsive mj-todo-card sections.
   hass.entities["calendar.family"] = { entity_id: "calendar.family" };
   hass.states["calendar.family"] = { state: "off", attributes: { friendly_name: "Family" } };
+  hass.entities["todo.shopping"] = { entity_id: "todo.shopping" };
+  hass.states["todo.shopping"] = { state: "2", attributes: { friendly_name: "Shopping" } };
   const calendarView = generateCalendarView(options, hass);
   const calendarCard = calendarView?.sections
     ?.flatMap((section) => section.cards || [])
     ?.find((card) => card.type === "calendar");
   assert.equal(calendarCard?.grid_options?.rows, 10);
+  const todoSections = calendarView.sections.filter((section) =>
+    (section.cards || []).some((card) => card.type === "custom:mj-todo-card")
+  );
+  assert.equal(todoSections.length, 2);
+  assert.ok(todoSections.some((s) => s.column_span === 1 && s.visibility?.[0]?.media_query === "(min-width: 1024px)"));
+  assert.ok(todoSections.some((s) => s.column_span === 2 && s.visibility?.[0]?.media_query === "(max-width: 1023px)"));
+
+  // Verify More view exposes #customize-navbar shortcut and Navbar card passes available_routes catalog.
+  const moreCards = moreView.sections.flatMap((section) => section.cards || []);
+  assert.ok(moreCards.some((card) => card.navigation_path === "#customize-navbar"));
+  const navbarCard = moreCards.find((card) => card.type === "custom:mj-navbar-card");
+  assert.ok(Array.isArray(navbarCard?.available_routes) && navbarCard.available_routes.length >= 6);
+  assert.equal(navbarCard.routes[0]?.locked, true);
+  assert.equal(navbarCard.routes[navbarCard.routes.length - 1]?.locked, true);
 });

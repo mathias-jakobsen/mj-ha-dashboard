@@ -760,9 +760,11 @@ export function isWeatherRadarCameraEntity(hass, entityId, weatherDeviceIdSet = 
 }
 
 /**
- * Builds a coordinate-locked interactive Windy rain radar embed URL (zero API key required).
+ * Builds a coordinate-locked interactive Windy rain forecast or live radar embed URL (zero API key required).
+ * - mode "rain" (default): forward-looking precipitation forecast (ECMWF) hour-by-hour.
+ * - mode "radar": live observed Doppler rain radar.
  */
-export function buildWindyRadarEmbedUrl(latitude, longitude) {
+export function buildWindyRadarEmbedUrl(latitude, longitude, mode = "rain") {
   const latNum = Number(latitude);
   const lonNum = Number(longitude);
   if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) {
@@ -770,6 +772,7 @@ export function buildWindyRadarEmbedUrl(latitude, longitude) {
   }
   const latStr = latNum.toFixed(3);
   const lonStr = lonNum.toFixed(3);
+  const isRadarMode = mode === "radar";
   const params = new URLSearchParams({
     lat: latStr,
     lon: lonStr,
@@ -779,8 +782,8 @@ export function buildWindyRadarEmbedUrl(latitude, longitude) {
     height: "420",
     zoom: "8",
     level: "surface",
-    overlay: "radar",
-    product: "radar",
+    overlay: isRadarMode ? "radar" : "rain",
+    product: isRadarMode ? "radar" : "ecmwf",
     menu: "",
     message: "true",
     marker: "true",
@@ -791,7 +794,7 @@ export function buildWindyRadarEmbedUrl(latitude, longitude) {
     detail: "",
     metricWind: "default",
     metricTemp: "default",
-    radarRange: "-1",
+    ...(isRadarMode ? { radarRange: "-1" } : {}),
   });
   return `https://embed.windy.com/embed2.html?${params.toString()}`;
 }

@@ -906,13 +906,23 @@ class MjAreaCard extends HTMLElement {
           touch-action: pan-y;
           user-select: none;
           -webkit-user-select: none;
-          transition: background 220ms ease, border-color 220ms ease;
+          transition: background 220ms ease, border-color 220ms ease, box-shadow 160ms ease, transform 120ms ease;
           -webkit-tap-highlight-color: transparent;
         }
-        ha-card:hover,
         ha-card:focus-visible {
-          filter: brightness(1.04);
-          outline: none;
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
+        }
+        @media (any-hover: hover) {
+          ha-card:hover {
+            border-color: color-mix(
+              in srgb,
+              var(--primary-text-color) 28%,
+              var(--ha-card-border-color, var(--divider-color, transparent))
+            );
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.09);
+            transform: translateY(-1px);
+          }
         }
         .slide-fill {
           position: absolute;

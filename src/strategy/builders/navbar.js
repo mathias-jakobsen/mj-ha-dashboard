@@ -17,6 +17,8 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
   const basePath = `/${options.dashboard_path}`;
   const routes = [
     {
+      id: "home",
+      locked: true,
       icon: "mdi:home-outline",
       icon_selected: "mdi:home",
       label: t("views.home", language),
@@ -25,6 +27,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
       match_prefixes: ["/room_"],
     },
     {
+      id: "media",
       icon: "mdi:speaker-multiple",
       icon_selected: "mdi:speaker-multiple",
       label: t("views.media", language),
@@ -34,6 +37,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
 
   if (hasEnergy) {
     routes.push({
+      id: "energy",
       icon: "mdi:flash-outline",
       icon_selected: "mdi:flash",
       label: t("views.energy", language),
@@ -43,6 +47,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
 
   if (hasVehicles) {
     routes.push({
+      id: "vehicles",
       icon: "mdi:car-electric-outline",
       icon_selected: "mdi:car-electric",
       label: t("views.vehicles", language),
@@ -51,10 +56,103 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
     });
   }
 
-  // Fifth route: clean More hub view (highlighted for More + all its children)
+  // Full catalog of customizable middle shortcuts for this dashboard (Home and More remain locked).
+  const availableRoutes = [
+    {
+      id: "media",
+      icon: "mdi:speaker-multiple",
+      icon_selected: "mdi:speaker-multiple",
+      label: t("views.media", language),
+      url: `${basePath}/media`,
+    },
+    ...(hasEnergy
+      ? [
+          {
+            id: "energy",
+            icon: "mdi:flash-outline",
+            icon_selected: "mdi:flash",
+            label: t("views.energy", language),
+            url: `${basePath}/energy`,
+          },
+        ]
+      : []),
+    ...(hasVehicles
+      ? [
+          {
+            id: "vehicles",
+            icon: "mdi:car-electric-outline",
+            icon_selected: "mdi:car-electric",
+            label: t("views.vehicles", language),
+            url: `${basePath}/vehicles`,
+            match_prefixes: ["/vehicle_"],
+          },
+        ]
+      : []),
+    {
+      id: "lights",
+      icon: "mdi:lightbulb-group-outline",
+      icon_selected: "mdi:lightbulb-group",
+      label: t("views.lights", language),
+      url: `${basePath}/lights`,
+    },
+    {
+      id: "climate",
+      icon: "mdi:thermostat",
+      icon_selected: "mdi:thermostat",
+      label: t("views.climate", language),
+      url: `${basePath}/climate`,
+    },
+    {
+      id: "security",
+      icon: "mdi:shield-home-outline",
+      icon_selected: "mdi:shield-home",
+      label: t("views.security", language),
+      url: `${basePath}/security`,
+    },
+    {
+      id: "weather",
+      icon: "mdi:weather-partly-cloudy",
+      icon_selected: "mdi:weather-partly-cloudy",
+      label: t("views.weather", language),
+      url: `${basePath}/weather`,
+    },
+    {
+      id: "calendar",
+      icon: "mdi:calendar-month-outline",
+      icon_selected: "mdi:calendar-month",
+      label: t("views.calendar", language),
+      url: `${basePath}/calendar`,
+    },
+    {
+      id: "sensors",
+      icon: "mdi:chart-box-outline",
+      icon_selected: "mdi:chart-box",
+      label: t("views.sensors", language),
+      url: `${basePath}/sensors`,
+    },
+    {
+      id: "automations",
+      icon: "mdi:robot-outline",
+      icon_selected: "mdi:robot",
+      label: t("views.automations", language),
+      url: `${basePath}/automations`,
+    },
+    {
+      id: "system",
+      icon: "mdi:cog-outline",
+      icon_selected: "mdi:cog",
+      label: t("views.system", language),
+      url: `${basePath}/system`,
+      match_prefixes: ["/system"],
+    },
+  ];
+
+  // Fifth route: clean More hub view (highlighted for More + all unpinned children)
   // with a subtle live orange indicator dot whenever system maintenance attention is needed.
   const systemHealthConfig = buildSystemHealthFilterConfig(options);
   routes.push({
+    id: "more",
+    locked: true,
     icon: "mdi:dots-horizontal-circle-outline",
     icon_selected: "mdi:dots-horizontal-circle",
     label: t("views.more", language),
@@ -102,6 +200,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
     vehicle_device_ids: vehicleDeviceIds,
     vehicle_device_names: vehicleDeviceNames,
     routes,
+    available_routes: availableRoutes,
   };
 }
 

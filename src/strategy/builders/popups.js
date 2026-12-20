@@ -6,12 +6,13 @@
 
 import { t } from "../config/translations.js";
 import {
-  buildCameraCard,
   buildCoverCard,
   buildEmptyStateCard,
   buildEnergyChartCard,
   buildEntityTileCard,
+  buildIntegratedCameraCard,
   buildMediaPlayerCard,
+  collectCameraDeviceExtras,
 } from "./cards.js";
 import {
   buildAreaNavigationHeading,
@@ -491,83 +492,12 @@ export function buildCamerasPopup(hass, options, language, houseCameraEntities) 
     return null;
   }
 
-  const cameraDeviceIds = new Set(
-    houseCameraEntities
-      .map((cameraId) => getEntityRegistryEntry(hass, cameraId)?.device_id)
-      .filter(Boolean)
+  const cameraExtras = collectCameraDeviceExtras(hass, options, houseCameraEntities);
+  const cameraBlockCards = houseCameraEntities.map((cameraId) =>
+    buildIntegratedCameraCard(hass, cameraId, options, language, {
+      extras: cameraExtras,
+    })
   );
-  const cameraDeviceToSensors = new Map();
-  const cameraDeviceToSirenButton = new Map();
-
-  if (hass && cameraDeviceIds.size > 0) {
-    const safetyMotionEntities = getHouseSafetyMotionEntities(hass, options);
-    for (const sensorId of safetyMotionEntities) {
-      const deviceId = getEntityRegistryEntry(hass, sensorId)?.device_id;
-      if (deviceId && cameraDeviceIds.has(deviceId)) {
-        if (!cameraDeviceToSensors.has(deviceId)) {
-          cameraDeviceToSensors.set(deviceId, []);
-        }
-        cameraDeviceToSensors.get(deviceId).push(sensorId);
-      }
-    }
-
-    const allVisibleButtons = getEntitiesByDomain(hass, "button", options);
-    for (const buttonId of allVisibleButtons) {
-      const deviceId = getEntityRegistryEntry(hass, buttonId)?.device_id;
-      if (deviceId && cameraDeviceIds.has(deviceId) && buttonId.toLowerCase().includes("siren")) {
-        cameraDeviceToSirenButton.set(deviceId, buttonId);
-      }
-    }
-  }
-
-  const cameraBlockCards = [];
-  for (const cameraId of houseCameraEntities) {
-    const cameraEntry = getEntityRegistryEntry(hass, cameraId);
-    const deviceId = cameraEntry?.device_id;
-    const areaId = resolveEntityAreaId(hass, cameraId);
-    const areaEntry = areaId ? hass?.areas?.[areaId] : null;
-    const cameraTitle =
-      areaEntry?.name || hass?.states?.[cameraId]?.attributes?.friendly_name || cameraId;
-
-    const detectionIds = (deviceId ? cameraDeviceToSensors.get(deviceId) : null) || [];
-    const headingBadges = detectionIds.slice(0, 4).map((sensorId) => ({
-      type: "entity",
-      entity: sensorId,
-      show_state: false,
-      tap_action: { action: "more-info" },
-    }));
-
-    const sirenButtonId = deviceId ? cameraDeviceToSirenButton.get(deviceId) : null;
-    if (sirenButtonId) {
-      const sirenLabel =
-        hass?.states?.[sirenButtonId]?.attributes?.friendly_name || t("security.siren", language);
-      headingBadges.push({
-        type: "button",
-        icon: "mdi:bullhorn-outline",
-        text: sirenLabel,
-        tap_action: {
-          action: "perform-action",
-          perform_action: "button.press",
-          target: { entity_id: sirenButtonId },
-          confirmation: {
-            text: t("confirm.siren", language, { name: sirenLabel }),
-          },
-        },
-      });
-    }
-
-    cameraBlockCards.push({
-      type: "vertical-stack",
-      cards: [
-        buildSectionHeading(cameraTitle, "mdi:cctv", {
-          headingStyle: "subtitle",
-          navigationPath: areaEntry ? `room_${areaEntry.area_id}` : undefined,
-          badges: headingBadges,
-        }),
-        buildCameraCard(cameraId),
-      ],
-    });
-  }
 
   const hasMultipleCameras = cameraBlockCards.length > 1;
   const contentCards = [
@@ -774,30 +704,36 @@ export function buildRoomDevicesPopup(hass, areaEntry, areaDevices, options, lan
 }
 
 /**
- * Builds area-grouped active sensor cards for security popups (matching #active-lights Floor -> Area order).
+ * Builds area-grouped sensor cards for security popups (matching #active-lights Floor -> Area order).
+ * When activeStates is null/empty, renders all sensors unconditionally (for full-inspection lists).
  */
 function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activeStates, tileColor) {
   const { floorSections, unassignedAreaGroups, unassignedEntities } =
     groupEntitiesByFloorAndArea(hass, entityIds, options);
   const cards = [];
+  const filterByActive = Array.isArray(activeStates) && activeStates.length > 0;
 
-  const buildActiveTile = (entityId, useEntityNameOnly) => {
+  const buildSecurityTile = (entityId, useEntityNameOnly) => {
     const isActionableControl = entityId.startsWith("lock.") || entityId.startsWith("valve.");
     return buildEntityTileCard(hass, entityId, {
       useEntityNameOnly,
       compact: !isActionableControl,
       inlineControl: isActionableControl,
-      color: tileColor,
-      visibility: [
-        activeStates.length === 1
-          ? stateCondition(entityId, activeStates[0])
-          : { condition: "state", entity: entityId, state: activeStates },
-      ],
+      color: filterByActive ? tileColor : undefined,
+      visibility: filterByActive
+        ? [
+            activeStates.length === 1
+              ? stateCondition(entityId, activeStates[0])
+              : { condition: "state", entity: entityId, state: activeStates },
+          ]
+        : undefined,
     });
   };
 
   const pushAreaSecurityGroup = (areaGroup) => {
-    const areaActiveVisibility = anyEntityActiveVisibility(areaGroup.entities, activeStates);
+    const areaActiveVisibility = filterByActive
+      ? anyEntityActiveVisibility(areaGroup.entities, activeStates)
+      : undefined;
     cards.push(
       buildAreaNavigationHeading(areaGroup.area, {
         headingStyle: "subtitle",
@@ -811,14 +747,16 @@ function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activ
       columns_lg: 2,
       square: false,
       visibility: areaActiveVisibility,
-      cards: areaGroup.entities.map((entityId) => buildActiveTile(entityId, true)),
+      cards: areaGroup.entities.map((entityId) => buildSecurityTile(entityId, true)),
     });
   };
 
   const hasFloors = floorSections.length > 0;
   for (const floorSection of floorSections) {
     const floorEntities = floorSection.areaGroups.flatMap((group) => group.entities);
-    const floorActiveVisibility = anyEntityActiveVisibility(floorEntities, activeStates);
+    const floorActiveVisibility = filterByActive
+      ? anyEntityActiveVisibility(floorEntities, activeStates)
+      : undefined;
     cards.push(
       buildSectionHeading(floorSection.floor.name, resolveFloorIcon(floorSection.floor), {
         headingStyle: "title",
@@ -836,7 +774,9 @@ function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activ
       cards.push(
         buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group", {
           headingStyle: "title",
-          visibility: anyEntityActiveVisibility(unassignedAreaEntities, activeStates),
+          visibility: filterByActive
+            ? anyEntityActiveVisibility(unassignedAreaEntities, activeStates)
+            : undefined,
         })
       );
     }
@@ -846,7 +786,9 @@ function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activ
   }
 
   if (unassignedEntities.length > 0) {
-    const unassignedActiveVisibility = anyEntityActiveVisibility(unassignedEntities, activeStates);
+    const unassignedActiveVisibility = filterByActive
+      ? anyEntityActiveVisibility(unassignedEntities, activeStates)
+      : undefined;
     cards.push(
       buildSectionHeading(t("rooms.other_areas", language), "mdi:home-outline", {
         headingStyle: hasFloors ? "title" : "subtitle",
@@ -860,7 +802,7 @@ function buildAreaGroupedSecurityCards(hass, options, language, entityIds, activ
       columns_lg: 2,
       square: false,
       visibility: unassignedActiveVisibility,
-      cards: unassignedEntities.map((entityId) => buildActiveTile(entityId, false)),
+      cards: unassignedEntities.map((entityId) => buildSecurityTile(entityId, false)),
     });
   }
 
@@ -949,12 +891,26 @@ export function buildSecurityActivityPopup(hass, options, language, activitySens
     ],
   };
 
+  const allSensorCards = buildAreaGroupedSecurityCards(
+    hass,
+    options,
+    language,
+    activitySensorIds,
+    null,
+    null
+  );
+
   return buildNativeStylePopup(
     "#security-activity",
     t("security.indoor_activity", language),
     "mdi:motion-sensor",
-    [allQuietCard, ...activeCards],
-    { widthDesktop: "680px" }
+    [
+      allQuietCard,
+      ...activeCards,
+      buildSectionHeading(t("security.all_sensors", language), "mdi:radar"),
+      ...allSensorCards,
+    ],
+    { widthDesktop: "740px" }
   );
 }
 

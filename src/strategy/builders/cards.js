@@ -17,7 +17,15 @@ import {
   supportsMediaVolume,
 } from "../helpers/capabilities.js";
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
-import { getEntityDomain, getEntityRegistryEntry } from "../helpers/registries.js";
+import { t } from "../config/translations.js";
+import { buildSectionHeading } from "./headings.js";
+import {
+  getEntitiesByDomain,
+  getEntityDomain,
+  getEntityRegistryEntry,
+  getHouseSafetyMotionEntities,
+  resolveEntityAreaId,
+} from "../helpers/registries.js";
 
 const SENSOR_DEVICE_CLASS_COLORS = {
   temperature: "red",
@@ -369,6 +377,127 @@ export function buildCameraCard(entityId) {
     },
     grid_options: { columns: 12 },
   };
+}
+
+/**
+ * Maps each camera device_id to its sibling AI detection binary_sensors and optional siren button.
+ * Shared across Security view, #cameras popup, and Room views for 100% consistent camera cards.
+ */
+export function collectCameraDeviceExtras(hass, options, cameraEntities, filterOptions = {}) {
+  const detectionByDevice = new Map();
+  const sirenByDevice = new Map();
+  const assignedSensorIds = new Set();
+  const assignedSirenIds = new Set();
+
+  if (!hass || !Array.isArray(cameraEntities) || cameraEntities.length === 0) {
+    return { detectionByDevice, sirenByDevice, assignedSensorIds, assignedSirenIds };
+  }
+
+  const cameraDeviceIds = new Set(
+    cameraEntities
+      .map((cameraId) => getEntityRegistryEntry(hass, cameraId)?.device_id)
+      .filter(Boolean)
+  );
+  if (cameraDeviceIds.size === 0) {
+    return { detectionByDevice, sirenByDevice, assignedSensorIds, assignedSirenIds };
+  }
+
+  const safetyMotionEntities = getHouseSafetyMotionEntities(
+    hass,
+    options,
+    filterOptions.excludedVehicleEntitySet || null
+  );
+  for (const sensorId of safetyMotionEntities) {
+    const deviceId = getEntityRegistryEntry(hass, sensorId)?.device_id;
+    if (deviceId && cameraDeviceIds.has(deviceId)) {
+      assignedSensorIds.add(sensorId);
+      if (!detectionByDevice.has(deviceId)) {
+        detectionByDevice.set(deviceId, []);
+      }
+      detectionByDevice.get(deviceId).push(sensorId);
+    }
+  }
+
+  const allVisibleButtons = getEntitiesByDomain(hass, "button", options, filterOptions);
+  for (const buttonId of allVisibleButtons) {
+    const deviceId = getEntityRegistryEntry(hass, buttonId)?.device_id;
+    if (deviceId && cameraDeviceIds.has(deviceId) && buttonId.toLowerCase().includes("siren")) {
+      sirenByDevice.set(deviceId, buttonId);
+      assignedSirenIds.add(buttonId);
+    }
+  }
+
+  return { detectionByDevice, sirenByDevice, assignedSensorIds, assignedSirenIds };
+}
+
+/**
+ * Builds an integrated camera card pairing a heading (with AI detection badges and optional Pre-siren)
+ * directly above its live picture-entity feed inside a vertical-stack.
+ */
+export function buildIntegratedCameraCard(hass, cameraId, options, language, cardOptions = {}) {
+  const cameraEntry = getEntityRegistryEntry(hass, cameraId);
+  const deviceId = cameraEntry?.device_id;
+  const areaId = resolveEntityAreaId(hass, cameraId);
+  const areaEntry = areaId ? hass?.areas?.[areaId] : null;
+  const cameraTitle =
+    cardOptions.title ||
+    (cardOptions.preferEntityName
+      ? hass?.states?.[cameraId]?.attributes?.friendly_name || areaEntry?.name || cameraId
+      : areaEntry?.name || hass?.states?.[cameraId]?.attributes?.friendly_name || cameraId);
+
+  const detectionIds =
+    cardOptions.detectionIds ||
+    (deviceId && cardOptions.extras?.detectionByDevice?.get(deviceId)) ||
+    [];
+  const headingBadges = detectionIds.slice(0, 4).map((sensorId) => ({
+    type: "entity",
+    entity: sensorId,
+    show_state: false,
+    tap_action: { action: "more-info" },
+  }));
+
+  const sirenButtonId =
+    cardOptions.sirenButtonId !== undefined
+      ? cardOptions.sirenButtonId
+      : (deviceId && cardOptions.extras?.sirenByDevice?.get(deviceId)) || null;
+  if (sirenButtonId) {
+    const sirenLabel =
+      hass?.states?.[sirenButtonId]?.attributes?.friendly_name || t("security.siren", language);
+    headingBadges.push({
+      type: "button",
+      icon: "mdi:bullhorn-outline",
+      text: sirenLabel,
+      tap_action: {
+        action: "perform-action",
+        perform_action: "button.press",
+        target: { entity_id: sirenButtonId },
+        confirmation: {
+          text: t("confirm.siren", language, { name: sirenLabel }),
+        },
+      },
+    });
+  }
+
+  const stackConfig = {
+    type: "vertical-stack",
+    cards: [
+      buildSectionHeading(cameraTitle, "mdi:cctv", {
+        headingStyle: "subtitle",
+        navigationPath:
+          cardOptions.includeNavigation !== false && areaEntry
+            ? `room_${areaEntry.area_id}`
+            : undefined,
+        badges: headingBadges,
+      }),
+      buildCameraCard(cameraId),
+    ],
+  };
+
+  if (cardOptions.gridOptions) {
+    stackConfig.grid_options = cardOptions.gridOptions;
+  }
+
+  return stackConfig;
 }
 
 /**

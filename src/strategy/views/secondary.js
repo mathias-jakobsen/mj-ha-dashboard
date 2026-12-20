@@ -6,11 +6,12 @@
 
 import { resolveLanguage, t } from "../config/translations.js";
 import {
-  buildCameraCard,
   buildCoverCard,
   buildEmptyStateCard,
   buildEntityTileCard,
+  buildIntegratedCameraCard,
   buildMediaPlayerCard,
+  collectCameraDeviceExtras,
 } from "../builders/cards.js";
 import { buildAreaNavigationHeading, buildSectionHeading } from "../builders/headings.js";
 import { buildNavbarCard, buildNavbarSection } from "../builders/navbar.js";
@@ -36,7 +37,7 @@ import {
 } from "../helpers/registries.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { isWeatherRadarCameraEntity } from "../helpers/weather.js";
-import { orCondition, stateCondition } from "../helpers/visibility.js";
+import { orCondition, screenCondition, stateCondition } from "../helpers/visibility.js";
 
 function getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet = null) {
   return {
@@ -639,33 +640,8 @@ export function generateSecurityView(options, hass) {
   const allVisibleButtons = getEntitiesByDomain(hass, "button", options, filterOptions);
 
   // Map camera AI detection binary_sensors and siren buttons directly onto their parent camera device.
-  const cameraDeviceToSensors = new Map();
-  const cameraDeviceToSirenButton = new Map();
-  const cameraAssignedSensorSet = new Set();
-
-  const cameraDeviceIds = new Set(
-    cameraEntities
-      .map((cameraId) => getEntityRegistryEntry(hass, cameraId)?.device_id)
-      .filter(Boolean)
-  );
-
-  for (const sensorId of safetyMotionEntities) {
-    const deviceId = getEntityRegistryEntry(hass, sensorId)?.device_id;
-    if (deviceId && cameraDeviceIds.has(deviceId)) {
-      cameraAssignedSensorSet.add(sensorId);
-      if (!cameraDeviceToSensors.has(deviceId)) {
-        cameraDeviceToSensors.set(deviceId, []);
-      }
-      cameraDeviceToSensors.get(deviceId).push(sensorId);
-    }
-  }
-
-  for (const buttonId of allVisibleButtons) {
-    const deviceId = getEntityRegistryEntry(hass, buttonId)?.device_id;
-    if (deviceId && cameraDeviceIds.has(deviceId) && buttonId.toLowerCase().includes("siren")) {
-      cameraDeviceToSirenButton.set(deviceId, buttonId);
-    }
-  }
+  const cameraExtras = collectCameraDeviceExtras(hass, options, cameraEntities, filterOptions);
+  const cameraAssignedSensorSet = cameraExtras.assignedSensorIds;
 
   // Separate perimeter/safety sensors (doors, windows, valves, smoke, leak, vibration, tamper) from indoor motion/presence.
   const valveEntities = getEntitiesByDomain(hass, "valve", options, filterOptions);
@@ -691,7 +667,7 @@ export function generateSecurityView(options, hass) {
   const allCameraDetectionIds = Array.from(cameraAssignedSensorSet);
   const sections = [];
 
-  // 1. Live Security overview status strip (tapping opens native activity popups when enabled).
+  // Live Security overview status tiles (shared between mobile top strip and desktop right sidebar).
   const usePopups = isPopupsEnabled(options);
   const overviewItems = [];
   if (perimeterSafetyIds.length > 0) {
@@ -710,98 +686,74 @@ export function generateSecurityView(options, hass) {
     });
   }
 
-  if (overviewItems.length > 0 || alarmEntities.length > 0) {
-    const overviewCards = [
-      ...alarmEntities.map((alarmId) => ({
-        type: "alarm-panel",
-        entity: alarmId,
-        grid_options: { columns: 12 },
-      })),
-    ];
-    if (overviewItems.length > 0) {
-      overviewCards.push({
-        type: "custom:mj-quick-launcher-card",
-        layout: "grid",
-        card_surface: false,
-        excluded_entities: options?.exclusions?.entities || [],
-        items: overviewItems,
-        grid_options: { columns: "full" },
-      });
-    }
+  // 1. Mobile & tablet (< 1024px): compact frameless status strip at top.
+  if (overviewItems.length > 0) {
     sections.push({
       type: "grid",
       column_span: 3,
-      cards: overviewCards,
-    });
-  }
-
-  // 2. Integrated Camera feeds: pair each camera's heading, detection badges, and Pre-siren button
-  // directly above its own live feed inside a vertical-stack so 2 cameras sit cleanly 50/50 side-by-side
-  // on desktop (1 per row on mobile) without badges drifting across the section.
-  const cameraCards = [];
-  const hasMultipleCameras = cameraEntities.length > 1;
-  for (const cameraId of cameraEntities) {
-    const cameraEntry = getEntityRegistryEntry(hass, cameraId);
-    const deviceId = cameraEntry?.device_id;
-    const areaId = resolveEntityAreaId(hass, cameraId);
-    const areaEntry = areaId ? hass?.areas?.[areaId] : null;
-    const cameraTitle =
-      areaEntry?.name || hass?.states?.[cameraId]?.attributes?.friendly_name || cameraId;
-
-    const detectionIds = (deviceId ? cameraDeviceToSensors.get(deviceId) : null) || [];
-    const headingBadges = detectionIds.slice(0, 4).map((sensorId) => ({
-      type: "entity",
-      entity: sensorId,
-      show_state: false,
-      tap_action: { action: "more-info" },
-    }));
-
-    const sirenButtonId = deviceId ? cameraDeviceToSirenButton.get(deviceId) : null;
-    if (sirenButtonId) {
-      const sirenLabel =
-        hass?.states?.[sirenButtonId]?.attributes?.friendly_name || t("security.siren", language);
-      headingBadges.push({
-        type: "button",
-        icon: "mdi:bullhorn-outline",
-        text: sirenLabel,
-        tap_action: {
-          action: "perform-action",
-          perform_action: "button.press",
-          target: { entity_id: sirenButtonId },
-          confirmation: {
-            text: t("confirm.siren", language, { name: sirenLabel }),
-          },
-        },
-      });
-    }
-
-    cameraCards.push({
-      type: "vertical-stack",
-      grid_options: { columns: hasMultipleCameras ? 12 : "full" },
+      visibility: [screenCondition("(max-width: 1023px)")],
       cards: [
-        buildSectionHeading(cameraTitle, "mdi:cctv", {
-          headingStyle: "subtitle",
-          navigationPath: areaEntry ? `room_${areaEntry.area_id}` : undefined,
-          badges: headingBadges,
-        }),
-        buildCameraCard(cameraId),
+        {
+          type: "custom:mj-quick-launcher-card",
+          layout: "grid",
+          card_surface: false,
+          excluded_entities: options?.exclusions?.entities || [],
+          items: overviewItems,
+          grid_options: { columns: "full" },
+        },
       ],
     });
   }
-  if (cameraCards.length > 0) {
+
+  // 2. Primary left column (column_span: 2 on desktop): Alarm panel (if present) + Integrated Camera feeds (50/50 for 2+).
+  const primaryCards = [
+    ...alarmEntities.map((alarmId) => ({
+      type: "alarm-panel",
+      entity: alarmId,
+      grid_options: { columns: 12 },
+    })),
+  ];
+  const hasMultipleCameras = cameraEntities.length > 1;
+  for (const cameraId of cameraEntities) {
+    primaryCards.push(
+      buildIntegratedCameraCard(hass, cameraId, options, language, {
+        extras: cameraExtras,
+        gridOptions: { columns: hasMultipleCameras ? 12 : "full" },
+      })
+    );
+  }
+
+  const hasRightSidebar = overviewItems.length > 0 || perimeterSafetyIds.length > 0;
+  if (primaryCards.length > 0) {
     sections.push({
       type: "grid",
-      column_span: perimeterSafetyIds.length > 0 ? 2 : 3,
-      cards: cameraCards,
+      column_span: hasRightSidebar ? 2 : 3,
+      cards: primaryCards,
     });
   }
 
-  // 3. Dedicated Doors, locks & safety section (1/3 sidebar beside cameras on desktop, or full 3 if no cameras).
-  if (perimeterSafetyIds.length > 0) {
-    sections.push({
-      type: "grid",
-      column_span: cameraCards.length > 0 ? 1 : 3,
-      cards: [
+  // 3. Right sidebar (column_span: 1 on desktop, matching Home 2+1 rhythm):
+  //    Desktop framed Status panel (Doors & safety + Indoor activity popups) + Doors, locks & safety sensors.
+  if (hasRightSidebar) {
+    const rightSidebarCards = [];
+    if (overviewItems.length > 0) {
+      rightSidebarCards.push(
+        buildSectionHeading(t("sections.home_overview", language), "mdi:shield-check-outline", {
+          visibility: [screenCondition("(min-width: 1024px)")],
+        }),
+        {
+          type: "custom:mj-quick-launcher-card",
+          layout: "sidebar",
+          card_surface: true,
+          excluded_entities: options?.exclusions?.entities || [],
+          items: overviewItems,
+          visibility: [screenCondition("(min-width: 1024px)")],
+          grid_options: { columns: "full" },
+        }
+      );
+    }
+    if (perimeterSafetyIds.length > 0) {
+      rightSidebarCards.push(
         buildSectionHeading(t("security.doors_and_safety", language), "mdi:shield-lock-outline"),
         ...perimeterSafetyIds.map((entityId) => {
           const isControl = entityId.startsWith("lock.") || entityId.startsWith("valve.");
@@ -811,32 +763,14 @@ export function generateSecurityView(options, hass) {
             inlineControl: isControl,
             gridOptions: isControl ? { columns: 12 } : { columns: 6 },
           });
-        }),
-      ],
+        })
+      );
+    }
+    sections.push({
+      type: "grid",
+      column_span: primaryCards.length > 0 ? 1 : 3,
+      cards: rightSidebarCards,
     });
-  }
-
-  // 4. Indoor activity & presence grouped cleanly by vertical Floor -> Area bands.
-  if (indoorPresenceIds.length > 0) {
-    sections.push(
-      ...buildFloorAndAreaSections(
-        hass,
-        indoorPresenceIds,
-        options,
-        language,
-        (entityId, isInsideArea) =>
-          buildEntityTileCard(hass, entityId, {
-            useEntityNameOnly: isInsideArea,
-            compact: true,
-            gridOptions: { columns: 6 },
-          }),
-        {
-          title: t("security.indoor_activity", language),
-          icon: "mdi:motion-sensor",
-          columnSpan: 3,
-        }
-      )
-    );
   }
 
   if (sections.length === 0) {
@@ -904,18 +838,39 @@ export function generateCalendarView(options, hass) {
   }
 
   if (todoEntities.length > 0) {
-    sections.push({
-      type: "grid",
-      column_span: calendarEntities.length > 0 ? 1 : 3,
-      cards: [
-        buildSectionHeading(t("calendar.todo_lists", language), "mdi:checkbox-marked-outline"),
-        ...todoEntities.map((todoEntityId) => ({
-          type: "todo-list",
-          entity: todoEntityId,
-          hide_completed: true,
-        })),
-      ],
-    });
+    const todoCardConfig = {
+      type: "custom:mj-todo-card",
+      entities: todoEntities,
+      hide_completed: true,
+      grid_options: { columns: "full" },
+    };
+    const todoHeading = buildSectionHeading(
+      t("calendar.todo_lists", language),
+      "mdi:checkbox-marked-outline"
+    );
+
+    if (calendarEntities.length > 0) {
+      // Desktop (>= 1024px): right 1/3 sidebar beside Calendar.
+      sections.push({
+        type: "grid",
+        column_span: 1,
+        visibility: [screenCondition("(min-width: 1024px)")],
+        cards: [todoHeading, todoCardConfig],
+      });
+      // Tablet & mobile (< 1024px): full-width section below Calendar (eliminates empty right half on tablets).
+      sections.push({
+        type: "grid",
+        column_span: 2,
+        visibility: [screenCondition("(max-width: 1023px)")],
+        cards: [todoHeading, todoCardConfig],
+      });
+    } else {
+      sections.push({
+        type: "grid",
+        column_span: 3,
+        cards: [todoHeading, todoCardConfig],
+      });
+    }
   }
 
   if (sections.length === 0) {

@@ -74,6 +74,8 @@ const TRANSLATIONS = {
     "weather.tomorrow": "Tomorrow",
     "weather.refresh": "Refresh weather",
     "weather.radar": "Rain radar",
+    "weather.radar_forecast": "Forecast",
+    "weather.radar_live_mode": "Radar",
     "weather.radar_open": "Open Windy",
     "weather.radar_live": "Live",
     "scale.uv_low": "Low",
@@ -181,6 +183,8 @@ const TRANSLATIONS = {
     "weather.tomorrow": "I morgen",
     "weather.refresh": "Opdater vejr",
     "weather.radar": "Regnradar",
+    "weather.radar_forecast": "Prognose",
+    "weather.radar_live_mode": "Radar",
     "weather.radar_open": "Åbn Windy",
     "weather.radar_live": "Live",
     "scale.uv_low": "Lav",
@@ -3077,6 +3081,41 @@ class MjWeatherCard extends HTMLElement {
           align-items: center;
           justify-content: space-between;
           gap: 8px;
+          flex-wrap: wrap;
+        }
+        .radar-header-right {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+        }
+        .radar-mode-toggle {
+          display: inline-flex;
+          align-items: center;
+          padding: 2px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+          gap: 2px;
+        }
+        .radar-mode-btn {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          font-family: inherit;
+          font-size: 11px;
+          font-weight: 500;
+          height: 24px;
+          padding: 0 9px;
+          border-radius: 999px;
+          cursor: pointer;
+          transition: background-color 140ms ease, color 140ms ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .radar-mode-btn.active {
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--primary-text-color);
+          font-weight: 600;
+          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
         }
         .radar-header-left {
           display: flex;
@@ -4274,10 +4313,11 @@ class MjWeatherCard extends HTMLElement {
       activeLocation?.longitude != null &&
       Number.isFinite(Number(activeLocation.latitude)) &&
       Number.isFinite(Number(activeLocation.longitude));
+    const radarMode = this._radarMode === "radar" ? "radar" : "rain";
     const iframeUrl = customRadarUrl
       ? customRadarUrl
       : hasCoords
-        ? buildWindyRadarEmbedUrl(activeLocation.latitude, activeLocation.longitude)
+        ? buildWindyRadarEmbedUrl(activeLocation.latitude, activeLocation.longitude, radarMode)
         : "";
 
     if (!iframeUrl) {
@@ -4292,9 +4332,9 @@ class MjWeatherCard extends HTMLElement {
 
     const iframeKey = customRadarUrl
       ? `url:${customRadarUrl}:${language}`
-      : `windy:${Number(activeLocation.latitude).toFixed(2)},${Number(activeLocation.longitude).toFixed(2)}:${language}`;
+      : `windy:${radarMode}:${Number(activeLocation.latitude).toFixed(2)},${Number(activeLocation.longitude).toFixed(2)}:${language}`;
 
-    // Never recreate the iframe if the location has not changed!
+    // Never recreate the iframe if the location and layer mode have not changed!
     if (this._mountedRadarKey === iframeKey) {
       return;
     }
@@ -4303,7 +4343,16 @@ class MjWeatherCard extends HTMLElement {
     this._mountedRadarEntityPicture = "";
     const externalUrl = customRadarUrl
       ? customRadarUrl
-      : `https://www.windy.com/?radar,${Number(activeLocation.latitude).toFixed(3)},${Number(activeLocation.longitude).toFixed(3)},8`;
+      : `https://www.windy.com/?${radarMode === "radar" ? "radar" : "rain"},${Number(activeLocation.latitude).toFixed(3)},${Number(activeLocation.longitude).toFixed(3)},8`;
+
+    const modeToggleHtml = customRadarUrl
+      ? ""
+      : `
+        <div class="radar-mode-toggle" role="tablist">
+          <button type="button" class="radar-mode-btn ${radarMode === "rain" ? "active" : ""}" data-radar-mode="rain">${escapeHtml(translate("weather.radar_forecast", language))}</button>
+          <button type="button" class="radar-mode-btn ${radarMode === "radar" ? "active" : ""}" data-radar-mode="radar">${escapeHtml(translate("weather.radar_live_mode", language))}</button>
+        </div>
+      `;
 
     radarSlot.style.display = "";
     radarSlot.innerHTML = `
@@ -4313,15 +4362,18 @@ class MjWeatherCard extends HTMLElement {
             <ha-icon icon="mdi:radar"></ha-icon>
             <span>${escapeHtml(translate("weather.radar", language))}</span>
           </div>
-          <a
-            class="radar-open-link"
-            href="${escapeHtml(externalUrl)}"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <span>${escapeHtml(translate("weather.radar_open", language))}</span>
-            <ha-icon icon="mdi:open-in-new"></ha-icon>
-          </a>
+          <div class="radar-header-right">
+            ${modeToggleHtml}
+            <a
+              class="radar-open-link"
+              href="${escapeHtml(externalUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>${escapeHtml(translate("weather.radar_open", language))}</span>
+              <ha-icon icon="mdi:open-in-new"></ha-icon>
+            </a>
+          </div>
         </div>
         <div class="radar-frame-wrap">
           <iframe
@@ -4334,6 +4386,17 @@ class MjWeatherCard extends HTMLElement {
         </div>
       </ha-card>
     `;
+    radarSlot.querySelectorAll("[data-radar-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextMode = btn.getAttribute("data-radar-mode");
+        if (!nextMode || nextMode === this._radarMode) {
+          return;
+        }
+        triggerHaptic("selection");
+        this._radarMode = nextMode;
+        this._syncRadarSlot(activeLocation, language);
+      });
+    });
   }
 }
 

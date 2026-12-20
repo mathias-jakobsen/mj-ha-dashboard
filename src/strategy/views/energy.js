@@ -82,8 +82,9 @@ export function generateEnergyView(options, hass) {
 
   // 1. Primary interactive chart section (skip redundant heading when custom price card renders its own header).
   const chartCard = buildEnergyChartCard(hass, options, { fullWidth: true });
+  const isFirstPartyPriceCard = chartCard?.type === "custom:mj-energy-price-card";
   const hasRichPriceHeader = Boolean(
-    chartCard && (chartCard.type === "custom:mj-energy-price-card" || chartCard.type !== "sensor")
+    chartCard && (isFirstPartyPriceCard || chartCard.type !== "sensor")
   );
   if (chartCard) {
     sections.push({
@@ -95,95 +96,98 @@ export function generateEnergyView(options, hass) {
     });
   }
 
-  // 2. Daily highlights section (skip duplicate Current price when custom chart card already displays it).
+  // 2. Daily highlights & Price thresholds: skip duplicates when mj-energy-price-card already includes
+  //    KPI summary tiles, Best time window planner, and built-in inline Price threshold steppers.
   const highlightCards = [];
-  if (!hasRichPriceHeader && energySetup.priceEntity && hass?.states?.[energySetup.priceEntity]) {
-    highlightCards.push(
-      buildEntityTileCard(hass, energySetup.priceEntity, {
-        compact: true,
-        name: t("energy.current_price", language),
-        icon: "mdi:flash",
-        color: "primary",
-        gridOptions: { columns: 6 },
-      })
-    );
-  }
-  if (energySetup.cheapestWindowEntity && hass?.states?.[energySetup.cheapestWindowEntity]) {
-    const isWindowActiveNow =
-      Boolean(
-        energySetup.inCheapestWindowEntity &&
-          hass?.states?.[energySetup.inCheapestWindowEntity]?.state === "on"
-      ) || Boolean(hass?.states?.[energySetup.cheapestWindowEntity]?.attributes?.is_active_now);
-    highlightCards.push(
-      buildEntityTileCard(hass, energySetup.cheapestWindowEntity, {
-        compact: true,
-        name: isWindowActiveNow
-          ? t("energy.cheapest_window_now", language)
-          : t("energy.cheapest_window", language),
-        icon: isWindowActiveNow ? "mdi:leaf" : "mdi:clock-fast",
-        color: "green",
-        stateContent: ["state", "time_window"],
-        gridOptions: { columns: 6 },
-        visibility: availableEntityVisibility(energySetup.cheapestWindowEntity),
-      })
-    );
-  }
-  if (energySetup.remainingLowestEntity && hass?.states?.[energySetup.remainingLowestEntity]) {
-    highlightCards.push(
-      buildEntityTileCard(hass, energySetup.remainingLowestEntity, {
-        compact: true,
-        name: t("energy.lowest_remaining_today", language),
-        color: "green",
-        stateContent: ["state", "time_window"],
-        gridOptions: { columns: 6 },
-      })
-    );
-  }
-  if (energySetup.todayLowestEntity && hass?.states?.[energySetup.todayLowestEntity]) {
-    highlightCards.push(
-      buildEntityTileCard(hass, energySetup.todayLowestEntity, {
-        compact: true,
-        name: t("energy.lowest_today", language),
-        color: "green",
-        stateContent: ["state", "time_window"],
-        gridOptions: { columns: 6 },
-      })
-    );
-  }
-  if (energySetup.todayHighestEntity && hass?.states?.[energySetup.todayHighestEntity]) {
-    highlightCards.push(
-      buildEntityTileCard(hass, energySetup.todayHighestEntity, {
-        compact: true,
-        name: t("energy.highest_today", language),
-        color: "red",
-        stateContent: ["state", "time_window"],
-        gridOptions: { columns: 6 },
-      })
-    );
-  }
-  if (energySetup.tomorrowLowestEntity && hass?.states?.[energySetup.tomorrowLowestEntity]) {
-    highlightCards.push(
-      buildEntityTileCard(hass, energySetup.tomorrowLowestEntity, {
-        compact: true,
-        name: t("energy.lowest_tomorrow", language),
-        color: "green",
-        stateContent: ["state", "time_window"],
-        gridOptions: { columns: 6 },
-        visibility: availableEntityVisibility(energySetup.tomorrowLowestEntity),
-      })
-    );
-  }
-  if (energySetup.tomorrowHighestEntity && hass?.states?.[energySetup.tomorrowHighestEntity]) {
-    highlightCards.push(
-      buildEntityTileCard(hass, energySetup.tomorrowHighestEntity, {
-        compact: true,
-        name: t("energy.highest_tomorrow", language),
-        color: "red",
-        stateContent: ["state", "time_window"],
-        gridOptions: { columns: 6 },
-        visibility: availableEntityVisibility(energySetup.tomorrowHighestEntity),
-      })
-    );
+  if (!isFirstPartyPriceCard) {
+    if (!hasRichPriceHeader && energySetup.priceEntity && hass?.states?.[energySetup.priceEntity]) {
+      highlightCards.push(
+        buildEntityTileCard(hass, energySetup.priceEntity, {
+          compact: true,
+          name: t("energy.current_price", language),
+          icon: "mdi:flash",
+          color: "primary",
+          gridOptions: { columns: 6 },
+        })
+      );
+    }
+    if (energySetup.cheapestWindowEntity && hass?.states?.[energySetup.cheapestWindowEntity]) {
+      const isWindowActiveNow =
+        Boolean(
+          energySetup.inCheapestWindowEntity &&
+            hass?.states?.[energySetup.inCheapestWindowEntity]?.state === "on"
+        ) || Boolean(hass?.states?.[energySetup.cheapestWindowEntity]?.attributes?.is_active_now);
+      highlightCards.push(
+        buildEntityTileCard(hass, energySetup.cheapestWindowEntity, {
+          compact: true,
+          name: isWindowActiveNow
+            ? t("energy.cheapest_window_now", language)
+            : t("energy.cheapest_window", language),
+          icon: isWindowActiveNow ? "mdi:leaf" : "mdi:clock-fast",
+          color: "green",
+          stateContent: ["state", "time_window"],
+          gridOptions: { columns: 6 },
+          visibility: availableEntityVisibility(energySetup.cheapestWindowEntity),
+        })
+      );
+    }
+    if (energySetup.remainingLowestEntity && hass?.states?.[energySetup.remainingLowestEntity]) {
+      highlightCards.push(
+        buildEntityTileCard(hass, energySetup.remainingLowestEntity, {
+          compact: true,
+          name: t("energy.lowest_remaining_today", language),
+          color: "green",
+          stateContent: ["state", "time_window"],
+          gridOptions: { columns: 6 },
+        })
+      );
+    }
+    if (energySetup.todayLowestEntity && hass?.states?.[energySetup.todayLowestEntity]) {
+      highlightCards.push(
+        buildEntityTileCard(hass, energySetup.todayLowestEntity, {
+          compact: true,
+          name: t("energy.lowest_today", language),
+          color: "green",
+          stateContent: ["state", "time_window"],
+          gridOptions: { columns: 6 },
+        })
+      );
+    }
+    if (energySetup.todayHighestEntity && hass?.states?.[energySetup.todayHighestEntity]) {
+      highlightCards.push(
+        buildEntityTileCard(hass, energySetup.todayHighestEntity, {
+          compact: true,
+          name: t("energy.highest_today", language),
+          color: "red",
+          stateContent: ["state", "time_window"],
+          gridOptions: { columns: 6 },
+        })
+      );
+    }
+    if (energySetup.tomorrowLowestEntity && hass?.states?.[energySetup.tomorrowLowestEntity]) {
+      highlightCards.push(
+        buildEntityTileCard(hass, energySetup.tomorrowLowestEntity, {
+          compact: true,
+          name: t("energy.lowest_tomorrow", language),
+          color: "green",
+          stateContent: ["state", "time_window"],
+          gridOptions: { columns: 6 },
+          visibility: availableEntityVisibility(energySetup.tomorrowLowestEntity),
+        })
+      );
+    }
+    if (energySetup.tomorrowHighestEntity && hass?.states?.[energySetup.tomorrowHighestEntity]) {
+      highlightCards.push(
+        buildEntityTileCard(hass, energySetup.tomorrowHighestEntity, {
+          compact: true,
+          name: t("energy.highest_tomorrow", language),
+          color: "red",
+          stateContent: ["state", "time_window"],
+          gridOptions: { columns: 6 },
+          visibility: availableEntityVisibility(energySetup.tomorrowHighestEntity),
+        })
+      );
+    }
   }
 
   const sidebarCards = [];
@@ -194,8 +198,8 @@ export function generateEnergyView(options, hass) {
     );
   }
 
-  // 3. Price thresholds and related managed devices section.
-  const thresholdItems = energySetup.thresholdItems;
+  // 3. Price thresholds (only when fallback chart is used) and related managed devices.
+  const thresholdItems = isFirstPartyPriceCard ? [] : energySetup.thresholdItems;
   const relatedEntities = energySetup.relatedEntities;
 
   const controlCards = [];
@@ -224,7 +228,12 @@ export function generateEnergyView(options, hass) {
 
   if (controlCards.length > 0) {
     sidebarCards.push(
-      buildSectionHeading(t("energy.price_thresholds", language), "mdi:tune-vertical"),
+      buildSectionHeading(
+        thresholdItems.length > 0
+          ? t("energy.price_thresholds", language)
+          : t("energy.managed_devices", language),
+        thresholdItems.length > 0 ? "mdi:tune-vertical" : "mdi:lightning-bolt-outline"
+      ),
       ...controlCards
     );
   }

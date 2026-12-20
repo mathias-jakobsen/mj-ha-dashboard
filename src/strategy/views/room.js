@@ -10,12 +10,13 @@
 
 import { resolveLanguage, t } from "../config/translations.js";
 import {
-  buildCameraCard,
   buildCoverCard,
   buildEmptyStateCard,
   buildEntityTileCard,
+  buildIntegratedCameraCard,
   buildMediaPlayerCard,
   buildSensorTrendTileCard,
+  collectCameraDeviceExtras,
   resolveCoverMyPositionButton,
 } from "../builders/cards.js";
 import { buildSectionHeading } from "../builders/headings.js";
@@ -170,8 +171,16 @@ export function generateRoomView(options, hass, areaId) {
   const cameraButtons = [];
   const otherButtons = [];
 
+  const cameraExtras = collectCameraDeviceExtras(hass, options, cameraEntities, {
+    excludedVehicleEntitySet: vehicleEntityIdSet,
+  });
+
   for (const buttonId of buttonEntities) {
-    if (embeddedCoverButtons.has(buttonId) || embeddedMediaButtons.has(buttonId)) {
+    if (
+      embeddedCoverButtons.has(buttonId) ||
+      embeddedMediaButtons.has(buttonId) ||
+      cameraExtras.assignedSirenIds.has(buttonId)
+    ) {
       continue;
     }
     const deviceId = getEntityRegistryEntry(hass, buttonId)?.device_id;
@@ -347,42 +356,57 @@ export function generateRoomView(options, hass, areaId) {
     );
   }
 
+  const visibleStatusBinaryEntities = statusBinaryEntities.filter(
+    (entityId) => !cameraExtras.assignedSensorIds.has(entityId)
+  );
+
   if (
     cameraEntities.length > 0 ||
     cameraButtons.length > 0 ||
     graphSensorEntities.length > 0 ||
-    statusBinaryEntities.length > 0
+    visibleStatusBinaryEntities.length > 0
   ) {
-    const environmentHeading =
-      cameraEntities.length > 0
-        ? t("rooms.cameras_and_sensors", language)
-        : t("rooms.environment", language);
+    const hasEnvironmentMetrics =
+      cameraButtons.length > 0 ||
+      graphSensorEntities.length > 0 ||
+      visibleStatusBinaryEntities.length > 0;
 
-    rightContextCards.push(
-      buildSectionHeading(
-        environmentHeading,
-        cameraEntities.length > 0 ? "mdi:cctv" : "mdi:chart-line"
-      ),
-      ...cameraEntities.map((entityId) => buildCameraCard(entityId)),
-      ...cameraButtons.map((entityId) =>
-        buildEntityTileCard(hass, entityId, {
-          useEntityNameOnly: true,
-          compact: true,
-          color: "orange",
-          gridOptions: { columns: 6 },
-        })
-      ),
-      ...graphSensorEntities.map((entityId) =>
-        buildSensorTrendTileCard(hass, entityId, { useEntityNameOnly: true })
-      ),
-      ...statusBinaryEntities.map((entityId) =>
-        buildEntityTileCard(hass, entityId, {
-          useEntityNameOnly: true,
-          compact: true,
-          gridOptions: { columns: 6 },
-        })
-      )
-    );
+    if (cameraEntities.length > 0) {
+      rightContextCards.push(
+        ...cameraEntities.map((entityId) =>
+          buildIntegratedCameraCard(hass, entityId, options, language, {
+            extras: cameraExtras,
+            includeNavigation: false,
+            preferEntityName: cameraEntities.length > 1,
+            gridOptions: { columns: 12 },
+          })
+        )
+      );
+    }
+
+    if (hasEnvironmentMetrics) {
+      rightContextCards.push(
+        buildSectionHeading(t("rooms.environment", language), "mdi:chart-line"),
+        ...cameraButtons.map((entityId) =>
+          buildEntityTileCard(hass, entityId, {
+            useEntityNameOnly: true,
+            compact: true,
+            color: "orange",
+            gridOptions: { columns: 6 },
+          })
+        ),
+        ...graphSensorEntities.map((entityId) =>
+          buildSensorTrendTileCard(hass, entityId, { useEntityNameOnly: true })
+        ),
+        ...visibleStatusBinaryEntities.map((entityId) =>
+          buildEntityTileCard(hass, entityId, {
+            useEntityNameOnly: true,
+            compact: true,
+            gridOptions: { columns: 6 },
+          })
+        )
+      );
+    }
   }
 
   // Uniform tile-style Devices entry anchored cleanly at the bottom of the right context column.

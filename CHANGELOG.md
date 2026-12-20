@@ -4,6 +4,26 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta10] - 2026-12-20
+
+### Added
+- **Customizable navigation bar per device:** Added a built-in "Customize navigation" (`Tilpas menu`) dialog accessible from the More view or by holding the More button in the navigation bar. Home and More remain pinned while each device can pick and reorder up to 4 middle shortcuts (`Media`, `Energy`, `Vehicles`, `Lights`, `Climate`, `Security`, `Weather`, `Calendar`, `Sensors`, `Automations`, `System`) persisted in `localStorage` with automatic active-route highlighting.
+- **First-party To-do list card (`custom:mj-todo-card`):** Added a native-look to-do card with a Top-Layer dropdown list switcher, live WebSocket item sync, inline item creation, completion toggling, and collapsible completed items. On the Calendar view, To-do sits in the 1/3 right sidebar beside the Calendar on desktop and spans full width below the Calendar on tablets and phones.
+- **Forward-looking rain forecast toggle on Windy radar:** Defaulted the Windy weather map to forward-looking ECMWF rain forecast (`Forecast` / `Prognose`) with a 1-tap toggle to live Doppler `Radar` right in the card header.
+- **Inline Price threshold steppers in the Energy card:** Added a collapsible `Price thresholds` (`mdi:tune-vertical`) panel directly inside `mj-energy-price-card` for adjusting Low, Medium, and High `input_number`/`number` thresholds in-place, and removed duplicate Daily highlights and Price thresholds cards from the Energy view when `mj-energy-price-card` is active.
+- **Mouse minimize button on the mini media player:** Added a compact minimize button (`mdi:chevron-down`) on desktop and mouse-equipped tablets so users can minimize the floating Now Playing bar with one click instead of dragging.
+
+### Improved
+- **Unified integrated camera cards across Room, Security, and Cameras popup:** Extracted a shared camera builder pairing each camera's heading, AI detection badges, and optional Pre-siren button directly above its live feed on Room views, Security view, and `#cameras` popup (removing separate loose Pre-siren tiles on Room views).
+- **Decluttered Security 2 + 1 desktop view:** Moved the live Security overview status (`Doors & safety` and `Indoor activity`) into the right 1/3 sidebar above Doors, locks & safety on desktop (and top strip on mobile), keeping cameras cleanly 50/50 on the left and moving the full passive indoor sensor list inside the `#security-activity` popup.
+- **Music card desktop width, hover tooltips, and row padding:** Widened the desktop hero column (`392-456px`) with larger artwork (`240px`), added localized hover tooltips to all Search, Library, and action buttons, and increased right padding on list rows.
+- **Coherent soft surfaces on Energy card and tighter mini player shadow:** Updated internal Energy card panels (`inspect-bar`, KPI tiles, breakdown, period chips, segmented control) to use the dashboard's soft unified surface tint and tightened the floating mini player drop-shadow.
+
+### Fixed
+- **Mouse hover on Right now tiles and Area cards:** Switched hover media queries to `@media (any-hover: hover)` so touch-enabled tablets/desktops with a connected mouse show crisp hover feedback, and replaced `filter: brightness(1.04)` on `mj-area-card` so grey off-state icons keep full contrast in light themes.
+- **Music card volume slider clipping on tablets:** Increased the `640-959px` tablet player deck height (`544px`) and tuned spacing so the volume slider is never clipped when the seek bar is visible.
+- **Energy card `Best` badge offset on mobile:** Adjusted edge alignment (`text-anchor="end"` / `"start"`) so the `Best` window label sits directly above its highlighted bars on narrow mobile screens.
+
 ## [v1.2.0-beta09] - 2026-12-20
 
 ### Improved

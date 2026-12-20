@@ -217,6 +217,18 @@ export function generateMoreView(options, hass) {
       "/config/dashboard",
       12
     ),
+    ...(options?.navigation?.use_navbar !== false
+      ? [
+          buildMoreTile(
+            t("more.customize_nav", language),
+            t("more.customize_nav_subtitle", language),
+            "mdi:dock-bottom",
+            "primary",
+            "#customize-navbar",
+            12
+          ),
+        ]
+      : []),
   ];
 
   const sections = [

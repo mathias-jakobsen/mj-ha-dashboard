@@ -120,6 +120,7 @@ export const TRANSLATIONS = {
     "security.doors_and_safety": "Doors, locks & safety",
     "security.safety_and_motion": "Safety & motion",
     "security.indoor_activity": "Indoor activity",
+    "security.all_sensors": "All sensors",
     "security.all_secured": "All doors, locks & safety sensors are clear",
     "security.all_quiet": "No active motion or presence right now",
     "security.no_devices": "No security devices found",
@@ -175,6 +176,8 @@ export const TRANSLATIONS = {
     "more.weather_summary": "Forecast, sun & moon",
     "more.automations_summary": "{count} automations",
     "more.sections_title": "Explore",
+    "more.customize_nav": "Customize navigation",
+    "more.customize_nav_subtitle": "Choose shortcuts for this device",
   },
   da: {
     // Strategy metadata & top-level views
@@ -293,6 +296,7 @@ export const TRANSLATIONS = {
     "security.safety_and_motion": "Sikkerhed & bevægelse",
     "security.indoor_activity": "Indendørs aktivitet",
     "security.all_secured": "Alle døre, låse og sikkerhedssensorer er sikrede",
+    "security.all_sensors": "Alle sensorer",
     "security.all_quiet": "Ingen aktiv bevægelse eller tilstedeværelse lige nu",
     "security.no_devices": "Ingen sikkerhedsenheder fundet",
     "security.siren": "Sirene",
@@ -347,6 +351,8 @@ export const TRANSLATIONS = {
     "more.weather_summary": "Prognose, sol & måne",
     "more.automations_summary": "{count} automatiseringer",
     "more.sections_title": "Udforsk",
+    "more.customize_nav": "Tilpas menu",
+    "more.customize_nav_subtitle": "Vælg genveje til denne enhed",
   },
 };
 
