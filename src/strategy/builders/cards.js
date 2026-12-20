@@ -17,6 +17,11 @@ import {
   supportsMediaVolume,
 } from "../helpers/capabilities.js";
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
+import {
+  localizeAreaName,
+  localizeEntityName,
+  pickCardLocalizationConfig,
+} from "../helpers/localization.js";
 import { t } from "../config/translations.js";
 import { buildSectionHeading } from "./headings.js";
 import {
@@ -113,6 +118,8 @@ export function buildEntityTileCard(hass, entityId, cardOptions = {}) {
     featuresPosition = undefined,
     extraFeatures = undefined,
     numericStyle = "buttons",
+    options = undefined,
+    language = "en",
   } = cardOptions;
 
   const domain = getEntityDomain(entityId);
@@ -243,7 +250,23 @@ export function buildEntityTileCard(hass, entityId, cardOptions = {}) {
     cardConfig.show_entity_picture = true;
   }
   if (name !== undefined) {
-    cardConfig.name = name;
+    cardConfig.name = options ? localizeEntityName(entityId, name, options, language) : name;
+  } else if (options && pickCardLocalizationConfig(options)) {
+    const entityEntry = getEntityRegistryEntry(hass, entityId);
+    const rawCandidate = useEntityNameOnly
+      ? String(
+          entityEntry?.name ||
+            entityEntry?.original_name ||
+            hass?.states?.[entityId]?.attributes?.friendly_name ||
+            ""
+        ).trim()
+      : String(hass?.states?.[entityId]?.attributes?.friendly_name || "").trim();
+    const localized = localizeEntityName(entityId, rawCandidate, options, language);
+    if (localized && localized !== rawCandidate) {
+      cardConfig.name = localized;
+    } else if (useEntityNameOnly) {
+      cardConfig.name = { type: "entity" };
+    }
   } else if (useEntityNameOnly) {
     cardConfig.name = { type: "entity" };
   }
@@ -302,6 +325,8 @@ export function buildSensorTrendTileCard(hass, entityId, cardOptions = {}) {
     tapAction = undefined,
     hoursToShow = 24,
     gridOptions = { columns: 6 },
+    options = undefined,
+    language = "en",
   } = cardOptions;
 
   const cardConfig = {
@@ -319,7 +344,23 @@ export function buildSensorTrendTileCard(hass, entityId, cardOptions = {}) {
   };
 
   if (name !== undefined) {
-    cardConfig.name = name;
+    cardConfig.name = options ? localizeEntityName(entityId, name, options, language) : name;
+  } else if (options && pickCardLocalizationConfig(options)) {
+    const entityEntry = getEntityRegistryEntry(hass, entityId);
+    const rawCandidate = useEntityNameOnly
+      ? String(
+          entityEntry?.name ||
+            entityEntry?.original_name ||
+            hass?.states?.[entityId]?.attributes?.friendly_name ||
+            ""
+        ).trim()
+      : String(hass?.states?.[entityId]?.attributes?.friendly_name || "").trim();
+    const localized = localizeEntityName(entityId, rawCandidate, options, language);
+    if (localized && localized !== rawCandidate) {
+      cardConfig.name = localized;
+    } else if (useEntityNameOnly) {
+      cardConfig.name = { type: "entity" };
+    }
   } else if (useEntityNameOnly) {
     cardConfig.name = { type: "entity" };
   }
@@ -347,8 +388,8 @@ export function buildSensorTrendTileCard(hass, entityId, cardOptions = {}) {
  * @param {Object} [options={}] - Merged strategy options.
  * @returns {Object} custom:mj-area-card configuration.
  */
-export function buildAreaCard(areaEntry, options = {}) {
-  return {
+export function buildAreaCard(areaEntry, options = {}, language = "en") {
+  const cardConfig = {
     type: "custom:mj-area-card",
     area_id: areaEntry.area_id,
     navigation_path: `room_${areaEntry.area_id}`,
@@ -357,6 +398,15 @@ export function buildAreaCard(areaEntry, options = {}) {
     excluded_entities: options?.exclusions?.entities || [],
     grid_options: { columns: 6, rows: 2 },
   };
+  const localizedName = localizeAreaName(areaEntry, options, language);
+  if (localizedName && localizedName !== areaEntry.name) {
+    cardConfig.name = localizedName;
+  }
+  const cardLocalization = pickCardLocalizationConfig(options);
+  if (cardLocalization) {
+    cardConfig.localization = cardLocalization;
+  }
+  return cardConfig;
 }
 
 /**
@@ -442,8 +492,20 @@ export function buildIntegratedCameraCard(hass, cameraId, options, language, car
   const cameraTitle =
     cardOptions.title ||
     (cardOptions.preferEntityName
-      ? hass?.states?.[cameraId]?.attributes?.friendly_name || areaEntry?.name || cameraId
-      : areaEntry?.name || hass?.states?.[cameraId]?.attributes?.friendly_name || cameraId);
+      ? localizeEntityName(
+          cameraId,
+          hass?.states?.[cameraId]?.attributes?.friendly_name ||
+            (areaEntry ? localizeAreaName(areaEntry, options, language) : cameraId),
+          options,
+          language
+        )
+      : (areaEntry ? localizeAreaName(areaEntry, options, language) : "") ||
+        localizeEntityName(
+          cameraId,
+          hass?.states?.[cameraId]?.attributes?.friendly_name || cameraId,
+          options,
+          language
+        ));
 
   const detectionIds =
     cardOptions.detectionIds ||

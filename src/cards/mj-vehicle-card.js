@@ -470,7 +470,30 @@ class MjVehicleCard extends HTMLElement {
       ? Math.max(clampedMin, Math.min(clampedMax, Math.round(initialNumeric)))
       : Math.round((clampedMin + clampedMax) / 2);
 
-    const quickPresets = [50, 80, 100].filter((pct) => pct >= clampedMin && pct <= clampedMax);
+    const buildThreePresets = (low, high, stepVal) => {
+      if (high <= low) {
+        return [low];
+      }
+      const snapVal = (v) =>
+        Math.max(low, Math.min(high, Math.round(v / stepVal) * stepVal));
+      const candidates = [];
+      if (high >= 90 && low <= 80) {
+        candidates.push(low <= 50 ? 50 : snapVal(low));
+        if (80 > low && 80 < high) {
+          candidates.push(80);
+        } else {
+          candidates.push(snapVal((low + high) / 2));
+        }
+        candidates.push(high >= 100 ? 100 : snapVal(high));
+      } else {
+        candidates.push(snapVal(low));
+        candidates.push(snapVal((low + high) / 2));
+        candidates.push(snapVal(high));
+      }
+      return Array.from(new Set(candidates)).sort((a, b) => a - b);
+    };
+
+    const quickPresets = buildThreePresets(clampedMin, clampedMax, step);
 
     const commitNumericLimit = (targetPercent, closeAfter = false) => {
       const snapped = Math.max(
@@ -533,10 +556,11 @@ class MjVehicleCard extends HTMLElement {
       }
     }
 
-    const initialPct =
+    const initialRatio =
       clampedMax > clampedMin
-        ? Math.max(0, Math.min(100, ((activeVal - clampedMin) / (clampedMax - clampedMin)) * 100))
+        ? Math.max(0, Math.min(1, (activeVal - clampedMin) / (clampedMax - clampedMin)))
         : 0;
+    const initialPct = initialRatio * 100;
 
     popShadow.innerHTML = `
       <style>
@@ -603,10 +627,13 @@ class MjVehicleCard extends HTMLElement {
           font-variant-numeric: tabular-nums;
         }
         ${getNativeSliderCss({
-          defaultHeight: "38px",
-          accentColor: "var(--primary-color, #03a9f4)",
+          defaultHeight: "42px",
+          accentVar: "var(--primary-color, #03a9f4)",
+          accentRgbVar: "var(--rgb-primary-color, 3, 169, 244)",
         })}
         .mj-slider-track {
+          flex: none;
+          width: 100%;
           touch-action: none;
         }
         .pop-footer {
@@ -666,11 +693,13 @@ class MjVehicleCard extends HTMLElement {
           aria-valuemin="${clampedMin}"
           aria-valuemax="${clampedMax}"
           aria-valuenow="${activeVal}"
-          style="--slider-pct:${initialPct.toFixed(1)}%;"
+          style="--slider-ratio:${initialRatio.toFixed(4)};--slider-pct:${initialPct.toFixed(1)}%;"
         >
-          <div class="mj-slider-rail"></div>
-          <div class="mj-slider-fill"></div>
-          <div class="mj-slider-thumb"></div>
+          <div class="mj-slider-rail">
+            <div class="mj-slider-fill">
+              <div class="mj-slider-thumb"></div>
+            </div>
+          </div>
         </div>
         <div class="pop-footer">
           <button type="button" class="pop-more-btn" id="pop-more-btn">
@@ -711,14 +740,9 @@ class MjVehicleCard extends HTMLElement {
       if (path.includes(popoverEl) || path.includes(triggerElement)) {
         return;
       }
-      evt.stopPropagation();
+      // Dismiss cleanly without blocking or swallowing the tap so clicking another pill,
+      // button, or navigation item executes immediately on the very first click.
       cleanupPopover();
-      const swallowClick = (clickEvt) => {
-        clickEvt.preventDefault();
-        clickEvt.stopPropagation();
-      };
-      window.addEventListener("click", swallowClick, { capture: true, once: true });
-      window.setTimeout(() => window.removeEventListener("click", swallowClick, { capture: true }), 400);
     };
     const handleKeyDown = (evt) => {
       if (evt.key === "Escape") {
@@ -773,11 +797,12 @@ class MjVehicleCard extends HTMLElement {
       btn.addEventListener("click", () => {
         const chosen = Number(btn.getAttribute("data-preset"));
         if (!Number.isFinite(chosen)) return;
-        const pct =
+        const ratio =
           clampedMax > clampedMin
-            ? ((chosen - clampedMin) / (clampedMax - clampedMin)) * 100
+            ? Math.max(0, Math.min(1, (chosen - clampedMin) / (clampedMax - clampedMin)))
             : 0;
-        sliderEl?.style.setProperty("--slider-pct", `${pct.toFixed(1)}%`);
+        sliderEl?.style.setProperty("--slider-ratio", ratio.toFixed(4));
+        sliderEl?.style.setProperty("--slider-pct", `${(ratio * 100).toFixed(1)}%`);
         syncPresetsUi(chosen);
         commitNumericLimit(chosen, true);
       });

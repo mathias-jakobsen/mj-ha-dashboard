@@ -40,6 +40,7 @@ import {
   resolveWeatherEntity,
 } from "../helpers/registries.js";
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
+import { localizeFloorName } from "../helpers/localization.js";
 import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { screenCondition } from "../helpers/visibility.js";
@@ -333,15 +334,15 @@ function buildFloorsAreasSection(hass, options, language, hasLauncherSidebar) {
   for (const floorGroup of floorGroups) {
     const floorEntry = floorGroup.floor;
     cards.push(
-      buildSectionHeading(floorEntry.name, resolveFloorIcon(floorEntry)),
-      ...floorGroup.areas.map((areaEntry) => buildAreaCard(areaEntry, options))
+      buildSectionHeading(localizeFloorName(floorEntry, options, language), resolveFloorIcon(floorEntry)),
+      ...floorGroup.areas.map((areaEntry) => buildAreaCard(areaEntry, options, language))
     );
   }
 
   if (unassignedAreas.length > 0) {
     cards.push(
       buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group"),
-      ...unassignedAreas.map((areaEntry) => buildAreaCard(areaEntry, options))
+      ...unassignedAreas.map((areaEntry) => buildAreaCard(areaEntry, options, language))
     );
   }
 

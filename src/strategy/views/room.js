@@ -9,6 +9,7 @@
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
+import { localizeAreaName } from "../helpers/localization.js";
 import {
   buildCoverCard,
   buildEmptyStateCard,
@@ -264,6 +265,8 @@ export function generateRoomView(options, hass, areaId) {
           useEntityNameOnly: true,
           featuresPosition: "bottom",
           gridOptions: { columns: 6 },
+          options,
+          language,
         })
       )
     );
@@ -290,6 +293,8 @@ export function generateRoomView(options, hass, areaId) {
       useEntityNameOnly: true,
       featuresPosition: "bottom",
       gridOptions: { columns: 6 },
+      options,
+      language,
     };
 
     leftControlCards.push(
@@ -396,19 +401,26 @@ export function generateRoomView(options, hass, areaId) {
           })
         ),
         ...graphSensorEntities.map((entityId) =>
-          buildSensorTrendTileCard(hass, entityId, { useEntityNameOnly: true })
+          buildSensorTrendTileCard(hass, entityId, {
+            useEntityNameOnly: true,
+            options,
+            language,
+          })
         ),
         ...visibleStatusBinaryEntities.map((entityId) =>
           buildEntityTileCard(hass, entityId, {
             useEntityNameOnly: true,
             compact: true,
             gridOptions: { columns: 6 },
+            options,
+            language,
           })
         )
       );
     }
   }
 
+  const displayAreaName = localizeAreaName(areaEntry, options, language);
   // Uniform tile-style Devices entry anchored cleanly at the bottom of the right context column.
   const areaDevices = getDevicesByArea(hass, areaId, options);
   const usePopups = isPopupsEnabled(options);
@@ -418,7 +430,7 @@ export function generateRoomView(options, hass, areaId) {
         buildSectionHeading(t("rooms.devices", language), "mdi:devices"),
         {
           type: "custom:mj-nav-tile-card",
-          title: t("rooms.devices_in_area", language, { area: areaEntry.name }),
+          title: t("rooms.devices_in_area", language, { area: displayAreaName }),
           subtitle: t("system.devices_count", language, { count: areaDevices.length }),
           icon: "mdi:devices",
           color: "primary",
@@ -477,7 +489,13 @@ export function generateRoomView(options, hass, areaId) {
     [
       buildNavbarCard(options, language, { hasEnergy, hasVehicles }),
       usePopups && options?.rooms?.show_device_shortcut !== false && areaDevices.length > 0
-        ? buildRoomDevicesPopup(hass, areaEntry, areaDevices, options, language)
+        ? buildRoomDevicesPopup(
+            hass,
+            { ...areaEntry, name: displayAreaName },
+            areaDevices,
+            options,
+            language
+          )
         : null,
     ],
     3
@@ -489,7 +507,7 @@ export function generateRoomView(options, hass, areaId) {
   const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
-    title: areaEntry.name,
+    title: displayAreaName,
     path: `room_${areaId}`,
     icon: areaEntry.icon || "mdi:home-outline",
     subview: true,

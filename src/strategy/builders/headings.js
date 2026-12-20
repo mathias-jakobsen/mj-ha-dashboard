@@ -2,6 +2,8 @@
  * Native Home Assistant section and area heading builders.
  */
 
+import { localizeAreaName } from "../helpers/localization.js";
+
 /**
  * Builds a standard native heading card with optional icon, navigation path, and inline badges.
  *
@@ -54,7 +56,10 @@ export function buildSectionHeading(headingText, icon = undefined, headingOption
  * @returns {Object} Native heading card configuration.
  */
 export function buildAreaNavigationHeading(areaEntry, headingOptions = {}) {
-  return buildSectionHeading(areaEntry.name, areaEntry.icon || "mdi:home-outline", {
+  const displayName = headingOptions.options
+    ? localizeAreaName(areaEntry, headingOptions.options, headingOptions.language || "en")
+    : areaEntry.name;
+  return buildSectionHeading(displayName, areaEntry.icon || "mdi:home-outline", {
     headingStyle: headingOptions.headingStyle || "subtitle",
     navigationPath: `room_${areaEntry.area_id}`,
     badges: headingOptions.badges,

@@ -4,6 +4,7 @@
  * ll-strategy-dashboard-mj-home, lazy view strategies, and window.customStrategies metadata.
  */
 
+import "../cards/mj-activity-card.js";
 import "../cards/mj-area-card.js";
 import "../cards/mj-automations-card.js";
 import "../cards/mj-batteries-card.js";

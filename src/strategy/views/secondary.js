@@ -35,6 +35,7 @@ import {
   resolveFloorIcon,
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
+import { localizeAreaName, localizeFloorName, localizeTerm } from "../helpers/localization.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { isWeatherRadarCameraEntity } from "../helpers/weather.js";
 import { orCondition, screenCondition, stateCondition } from "../helpers/visibility.js";
@@ -74,10 +75,19 @@ function buildFloorAndAreaSections(
 
   for (const floorSection of floorSections) {
     const cards = [
-      buildSectionHeading(floorSection.floor.name, resolveFloorIcon(floorSection.floor)),
+      buildSectionHeading(
+        localizeFloorName(floorSection.floor, options, language),
+        resolveFloorIcon(floorSection.floor)
+      ),
     ];
     for (const areaGroup of floorSection.areaGroups) {
-      cards.push(buildAreaNavigationHeading(areaGroup.area, { headingStyle: "subtitle" }));
+      cards.push(
+        buildAreaNavigationHeading(areaGroup.area, {
+          headingStyle: "subtitle",
+          options,
+          language,
+        })
+      );
       for (const entityId of areaGroup.entities) {
         cards.push(renderEntityCard(entityId, true));
       }
@@ -88,7 +98,13 @@ function buildFloorAndAreaSections(
   if (unassignedAreaGroups.length > 0) {
     const cards = [buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group")];
     for (const areaGroup of unassignedAreaGroups) {
-      cards.push(buildAreaNavigationHeading(areaGroup.area, { headingStyle: "subtitle" }));
+      cards.push(
+        buildAreaNavigationHeading(areaGroup.area, {
+          headingStyle: "subtitle",
+          options,
+          language,
+        })
+      );
       for (const entityId of areaGroup.entities) {
         cards.push(renderEntityCard(entityId, true));
       }
@@ -231,12 +247,16 @@ export function generateLightsView(options, hass) {
       buildAreaNavigationHeading(areaGroup.area, {
         headingStyle: "subtitle",
         badges: areaBadges,
+        options,
+        language,
       }),
       ...orderedAreaLights.map((lightId) =>
         buildEntityTileCard(hass, lightId, {
           useEntityNameOnly: true,
           featuresPosition: "bottom",
           gridOptions: { columns: 6 },
+          options,
+          language,
         })
       ),
     ];
@@ -244,7 +264,10 @@ export function generateLightsView(options, hass) {
 
   for (const floorSection of floorSections) {
     const cards = [
-      buildSectionHeading(floorSection.floor.name, resolveFloorIcon(floorSection.floor)),
+      buildSectionHeading(
+        localizeFloorName(floorSection.floor, options, language),
+        resolveFloorIcon(floorSection.floor)
+      ),
       ...floorSection.areaGroups.flatMap(buildAreaLightsCards),
     ];
     sections.push({ type: "grid", column_span: 3, cards });
@@ -444,20 +467,50 @@ export function generateMediaView(options, hass) {
     });
 
     if (nonMaMediaEntities.length > 0) {
-      const otherPlayerColumns =
-        nonMaMediaEntities.length === 1 ? "full" : nonMaMediaEntities.length === 2 ? 18 : 12;
-      sections.push({
-        type: "grid",
-        column_span: 3,
-        cards: [
-          buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
-          ...nonMaMediaEntities.map((entityId) =>
-            buildMediaPlayerCard(hass, entityId, {
-              gridOptions: { columns: otherPlayerColumns },
-            })
-          ),
-        ],
-      });
+      if (nonMaMediaEntities.length === 2) {
+        // Desktop (3-col = 36 sub-cols): 18+18 = 50/50 full width.
+        sections.push({
+          type: "grid",
+          column_span: 3,
+          visibility: [screenCondition("(min-width: 1024px)")],
+          cards: [
+            buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
+            ...nonMaMediaEntities.map((entityId) =>
+              buildMediaPlayerCard(hass, entityId, {
+                gridOptions: { columns: 18 },
+              })
+            ),
+          ],
+        });
+        // Tablet (2-col = 24 sub-cols) & mobile (1-col = 12 sub-cols): 12+12 = 50/50 full width on tablet, stacked on phone.
+        sections.push({
+          type: "grid",
+          column_span: 3,
+          visibility: [screenCondition("(max-width: 1023px)")],
+          cards: [
+            buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
+            ...nonMaMediaEntities.map((entityId) =>
+              buildMediaPlayerCard(hass, entityId, {
+                gridOptions: { columns: 12 },
+              })
+            ),
+          ],
+        });
+      } else {
+        const otherPlayerColumns = nonMaMediaEntities.length === 1 ? "full" : 12;
+        sections.push({
+          type: "grid",
+          column_span: 3,
+          cards: [
+            buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
+            ...nonMaMediaEntities.map((entityId) =>
+              buildMediaPlayerCard(hass, entityId, {
+                gridOptions: { columns: otherPlayerColumns },
+              })
+            ),
+          ],
+        });
+      }
     }
   } else {
     // Fallback when Music Assistant is not installed: conditional Playing now + Floor -> Area grid.
@@ -660,11 +713,54 @@ export function generateSecurityView(options, hass) {
     ])
   );
 
+  const OUTDOOR_FLOOR_ICONS = new Set([
+    "mdi:tree",
+    "mdi:tree-outline",
+    "mdi:pine-tree",
+    "mdi:grass",
+    "mdi:flower",
+    "mdi:flower-outline",
+    "mdi:sprout",
+    "mdi:fence",
+    "mdi:sun-wireless",
+    "mdi:weather-sunny",
+  ]);
+  const outdoorEntitySet = new Set(options?.weather?.outdoor_entities || []);
+  const outdoorAreaIdSet = new Set([
+    ...(options?.weather?.outdoor_area_ids || []),
+    ...(options?.security?.outdoor_area_ids || []),
+  ]);
+  const outdoorFloorIdSet = new Set(options?.security?.outdoor_floor_ids || []);
+  for (const [floorId, floorEntry] of Object.entries(hass?.floors || {})) {
+    const floorIcon = String(floorEntry?.icon || "").toLowerCase();
+    if (floorIcon && OUTDOOR_FLOOR_ICONS.has(floorIcon)) {
+      outdoorFloorIdSet.add(floorId);
+    }
+  }
+
+  const isOutdoorSensor = (sensorId) => {
+    if (outdoorEntitySet.has(sensorId)) {
+      return true;
+    }
+    const areaId = resolveEntityAreaId(hass, sensorId);
+    if (!areaId) {
+      return false;
+    }
+    if (outdoorAreaIdSet.has(areaId)) {
+      return true;
+    }
+    const floorId = hass?.areas?.[areaId]?.floor_id;
+    return Boolean(floorId && outdoorFloorIdSet.has(floorId));
+  };
+
+  // Indoor activity strictly excludes camera AI sensors (shown on camera cards) and outdoor areas/floors.
   const indoorPresenceIds = safetyMotionEntities.filter(
-    (sensorId) => !cameraAssignedSensorSet.has(sensorId) && !perimeterSafetyIds.includes(sensorId)
+    (sensorId) =>
+      !cameraAssignedSensorSet.has(sensorId) &&
+      !perimeterSafetyIds.includes(sensorId) &&
+      !isOutdoorSensor(sensorId)
   );
 
-  const allCameraDetectionIds = Array.from(cameraAssignedSensorSet);
   const sections = [];
 
   // Live Security overview status tiles (shared between mobile top strip and desktop right sidebar).
@@ -677,7 +773,7 @@ export function generateSecurityView(options, hass) {
       ...(usePopups ? { navigation_path: "#security-perimeter" } : {}),
     });
   }
-  const allActivitySensorIds = Array.from(new Set([...indoorPresenceIds, ...allCameraDetectionIds]));
+  const allActivitySensorIds = indoorPresenceIds;
   if (allActivitySensorIds.length > 0) {
     overviewItems.push({
       kind: "security_presence",
@@ -758,10 +854,12 @@ export function generateSecurityView(options, hass) {
         ...perimeterSafetyIds.map((entityId) => {
           const isControl = entityId.startsWith("lock.") || entityId.startsWith("valve.");
           return buildEntityTileCard(hass, entityId, {
-            name: buildAreaQualifiedTileName(hass, entityId),
+            name: localizeTerm(buildAreaQualifiedTileName(hass, entityId), options, language),
             compact: !isControl,
             inlineControl: isControl,
             gridOptions: isControl ? { columns: 12 } : { columns: 6 },
+            options,
+            language,
           });
         })
       );

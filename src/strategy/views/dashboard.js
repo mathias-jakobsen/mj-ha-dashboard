@@ -4,6 +4,7 @@
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
+import { localizeAreaName } from "../helpers/localization.js";
 import { getAreas, hasEnergyView, resolveWeatherEntity } from "../helpers/registries.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 
@@ -78,7 +79,7 @@ export function generateDashboardConfig(options, hass) {
 
   for (const areaEntry of areas) {
     views.push({
-      title: areaEntry.name,
+      title: localizeAreaName(areaEntry, options, language),
       path: `room_${areaEntry.area_id}`,
       icon: areaEntry.icon || "mdi:home-outline",
       subview: true,

@@ -29,6 +29,7 @@ import {
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
 import { buildDeviceCardUnavailableConfig } from "../helpers/system_health.js";
+import { pickCardLocalizationConfig } from "../helpers/localization.js";
 import {
   anyEntityActiveVisibility,
   orCondition,
@@ -856,8 +857,8 @@ export function buildSecurityPerimeterPopup(hass, options, language, perimeterSa
 }
 
 /**
- * Builds the #security-activity native popup listing all currently active indoor presence,
- * motion, and camera detection sensors grouped by area — with a clean quiet empty state.
+ * Builds the #security-activity native popup powered by custom:mj-activity-card
+ * with an Active / All segmented filter bar and compact area-grouped 2/3-column grid.
  */
 export function buildSecurityActivityPopup(hass, options, language, activitySensorIds) {
   if (
@@ -868,49 +869,22 @@ export function buildSecurityActivityPopup(hass, options, language, activitySens
     return null;
   }
 
-  const activeCards = buildAreaGroupedSecurityCards(
-    hass,
-    options,
-    language,
-    activitySensorIds,
-    ["on"],
-    "amber"
-  );
-
-  const allQuietCard = {
-    ...buildEmptyStateCard(t("security.all_quiet", language), "mdi:motion-sensor-off"),
-    visibility: [
-      {
-        condition: "and",
-        conditions: activitySensorIds.map((entityId) => ({
-          condition: "state",
-          entity: entityId,
-          state_not: "on",
-        })),
-      },
-    ],
-  };
-
-  const allSensorCards = buildAreaGroupedSecurityCards(
-    hass,
-    options,
-    language,
-    activitySensorIds,
-    null,
-    null
-  );
+  const cardLocalization = pickCardLocalizationConfig(options);
 
   return buildNativeStylePopup(
     "#security-activity",
     t("security.indoor_activity", language),
     "mdi:motion-sensor",
     [
-      allQuietCard,
-      ...activeCards,
-      buildSectionHeading(t("security.all_sensors", language), "mdi:radar"),
-      ...allSensorCards,
+      {
+        type: "custom:mj-activity-card",
+        entities: activitySensorIds,
+        language,
+        ...(cardLocalization ? { localization: cardLocalization } : {}),
+        grid_options: { columns: "full" },
+      },
     ],
-    { widthDesktop: "740px" }
+    { widthDesktop: "720px" }
   );
 }
 

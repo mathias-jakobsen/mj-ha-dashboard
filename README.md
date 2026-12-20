@@ -1,14 +1,14 @@
 # MJ Home Dashboard
 
-A self-contained, registry-driven Home Assistant Lovelace dashboard strategy and custom cards suite. Zero third-party HACS card dependencies, built for Home Assistant's native Sections design language, with automatic discovery of floors, areas, devices, lights, climate, blinds, media players, cameras, weather, vehicles, and system health.
+A self-contained, registry-driven Home Assistant Lovelace dashboard strategy and custom cards suite. Zero third-party HACS card dependencies, built for Home Assistant's native Sections design language, with automatic discovery of floors, areas, devices, lights, climate, blinds, media players, cameras, weather, vehicles, calendars, to-do lists, and system health.
 
 ## Key features
 
 - **Zero-config auto-discovery**: Generates your entire Home, Room, Media, Energy, Vehicles, Lights, Climate, Security, Sensors, Calendar, Automations, Weather, and System views straight from Home Assistant's Floor, Area, Device, and Entity registries (including Home Assistant 2026+ `parent_device_id` sub-device inheritance).
-- **Zero third-party HACS dependencies**: Ships 17 first-party custom cards bundled into a single minified ES module (`mj-ha-dashboard.js`), including a custom bottom/side navigation bar (`mj-navbar-card`), native `ha-adaptive-dialog` popups (`mj-popup-card`), Music Assistant browser (`mj-music-card`), TV and standalone media player (`mj-media-player-card`), interactive weather with sun arc and exact Jean Meeus moon phases (`mj-weather-card`), live system health (`mj-system-health-card`), and more.
-- **Native-first design**: Matches Home Assistant's native tile cards, headings, sliders, and light/dark themes automatically.
-- **Bilingual (English and Danish)**: Follows your Home Assistant user language automatically.
-- **Mobile, foldable, tablet, and desktop ready**: Adaptive layouts with bottom navigation on mobile, side rail on desktop, and swipe-enabled floating mini media player.
+- **Zero third-party HACS dependencies**: Ships 19 first-party custom cards bundled into a single minified ES module (`mj-ha-dashboard.js`), including a customizable bottom/side navigation bar (`mj-navbar-card`), native `ha-adaptive-dialog` popups (`mj-popup-card`), Music Assistant browser (`mj-music-card`), TV and standalone media player (`mj-media-player-card`), interactive weather with sun arc, exact moon phases, and hybrid rain radar (`mj-weather-card`), native To-do wrapper with dropdown list switcher (`mj-todo-card`), compact indoor activity monitor (`mj-activity-card`), live system health (`mj-system-health-card`), and more.
+- **Native-first design**: Matches Home Assistant's native tile cards, headings, 42px sliders, and light/dark themes automatically.
+- **Bilingual (English and Danish) + optional display-name localization**: Follows your Home Assistant user language automatically, and supports optional `options.localization` display-name overrides and common-term translation without renaming entities in Home Assistant.
+- **Mobile, foldable, tablet, and desktop ready**: Adaptive 2 + 1 desktop layouts, bottom navigation on mobile, side rail on desktop, per-device customizable navbar shortcuts, and a floating mini media player.
 
 ## Installation via HACS
 
@@ -35,9 +35,9 @@ strategy:
 
 That is all that is required. `dashboard_path`, floors, areas, entities, weather, sun, moon, and system maintenance are discovered automatically.
 
-## Optional configuration
+## Full configuration reference
 
-All options are optional and use sensible defaults:
+All options are optional and merge recursively with defaults:
 
 ```yaml
 title: Home
@@ -45,6 +45,8 @@ strategy:
   type: custom:mj-home
   options:
     dashboard_path: home-dashboard # Optional: auto-detected from URL when omitted
+    language: null # Optional: "en" | "da" (defaults to HA user language)
+
     navigation:
       use_navbar: true
       use_popups: true
@@ -54,29 +56,70 @@ strategy:
       desktop_min_width: 1024
       mobile_mode: docked # docked | floating
       mobile_show_labels: true
+
     home:
-      house_mode_entity: input_select.house_mode # Optional badge
+      house_mode_entity: input_select.house_mode # Optional header badge & popup
+      quick_scenes: [] # Optional scene.* entity IDs shown inside #house-mode popup
+      quick_launcher: [] # Optional extra static tiles in the live Home overview
       show_attention_section: true
-      preheat_temp_threshold: 5
+      preheat_temp_threshold: 5 # Outside temperature threshold (C) for morning preheat
+      preheat_morning_start: "05:30"
+      preheat_morning_end: "09:30"
+      preheat_calendar_window_minutes: 90
+      vehicle_climate_min_zone_minutes: 10 # Vehicle must dwell in a defined zone >= N min before showing climate on Home
       ev_low_battery_threshold: 35
+      air_quality_pm25_threshold: 25
+      air_quality_co2_threshold: 1000
+      high_humidity_threshold: 72
+
     lighting:
       all_lights_entity: light.all_house_lights # Optional master light group
-      priority_labels: [] # Optional label IDs sorted first in room lighting
+      priority_labels: [] # Optional HA label IDs sorted first in room lighting and #active-lights
+
     weather:
       entity: weather.forecast_home # Optional: auto-discovered
-      locations: [] # Optional extra weather locations (supports optional latitude, longitude, and timezone)
+      locations: [] # Optional extra weather locations (supports latitude, longitude, timezone)
       outdoor_entities: [] # Optional extra outdoor sensor entity IDs
-      outdoor_area_ids: [] # Optional area IDs treated as outdoor
+      outdoor_area_ids: [] # Optional area IDs treated as outdoor (excluded from indoor air & indoor activity)
       home_alert_min_level: yellow # yellow | orange | red
+      show_radar: true # Show native radar camera/image or Windy rain forecast/radar embed
+      radar_entity: null # Optional explicit camera.* or image.* radar entity
+      radar_url: null # Optional custom iframe radar URL
+
     energy:
-      price_entity: null # Optional: auto-discovered from electricity price devices along with sibling thresholds, highlights, and cheapest window
-      chart_card: null # Optional: defaults automatically to custom:mj-energy-price-card when hourly/15-min price data is available
+      price_entity: null # Optional: auto-discovered along with sibling thresholds, highlights, and cheapest window
+      price_level_entity: null
+      remaining_lowest_entity: null
+      today_lowest_entity: null
+      today_highest_entity: null
+      tomorrow_lowest_entity: null
+      tomorrow_highest_entity: null
+      cheapest_window_entity: null
+      in_cheapest_window_entity: null
+      threshold_entities: [] # Optional input_number.* / number.* price thresholds
+      related_entities: [] # Optional related energy switches/entities shown in sidebar
+      chart_card: null # Optional override (defaults to custom:mj-energy-price-card)
+
     vehicles:
-      label: vehicle # Label used to auto-discover EV / vehicle devices
-      items: []
+      label: vehicle # HA label used to auto-discover EV / vehicle devices
+      items: [] # Optional manual vehicle definitions
+
     rooms:
-      floor_order: []
+      floor_order: [] # Optional explicit floor_id ordering
       show_device_shortcut: true
+
+    security:
+      outdoor_floor_ids: [] # Optional floor IDs excluded from Indoor activity (floors with outdoor MDI icons are also auto-excluded)
+      outdoor_area_ids: [] # Optional area IDs excluded from Indoor activity
+
+    localization:
+      translate_common_terms: false # Set true to auto-translate generic English HA terms (Motion, Temperature, Living room, etc.) into the active dashboard language (da)
+      floors: {} # Map floor_id -> custom display name
+      areas: {} # Map area_id -> custom display name
+      entities: {} # Map entity_id -> custom display name
+      devices: {} # Map device_id -> custom display name
+      terms: {} # Custom phrase/label replacements applied across titles (case-insensitive)
+
     system:
       low_battery_threshold: 20
       show_repairs: true
@@ -89,6 +132,7 @@ strategy:
       unavailable_excluded_entities: []
       unavailable_excluded_devices: []
       unavailable_excluded_labels: []
+
     exclusions:
       floors: []
       areas: []
@@ -97,34 +141,86 @@ strategy:
       labels: []
 ```
 
+## Display-name localization (`options.localization`)
+
+If your Home Assistant instance uses English floor, area, or entity names (for example for clean automation IDs) but you want Danish (or custom) labels in the dashboard without renaming entities in Home Assistant, configure `options.localization`:
+
+```yaml
+strategy:
+  type: custom:mj-home
+  options:
+    language: da
+    localization:
+      # 1. Auto-translate standard English HA sensor, room, and floor terms into Danish
+      translate_common_terms: true
+
+      # 2. Override specific floors by floor_id (Settings -> Areas, labels & zones -> Floors)
+      floors:
+        ground_floor: Stueetage
+        first_floor: 1. sal
+        outside: Udendørs
+
+      # 3. Override specific areas by area_id
+      areas:
+        living_room: Stue
+        victuals_room: Viktualierum
+        walkthrough: Gennemgang
+
+      # 4. Override specific entities by entity_id
+      entities:
+        light.living_room_table_lamp: Spisebordslampe
+        binary_sensor.victuals_room_door: Viktualierumsdør
+
+      # 5. Optional custom phrase replacements applied wherever the phrase appears
+      terms:
+        "Victuals room": Viktualierum
+        "Camera Pre-siren": For-sirene
+```
+
+Resolution priority (highest first):
+1. Explicit ID overrides (`floors[floor_id]`, `areas[area_id]`, `entities[entity_id]`, `devices[device_id]`).
+2. User-defined `terms` replacements (case-insensitive, also splits `"Area · Label"` composite titles).
+3. Built-in common Home Assistant vocabulary (`translate_common_terms: true`, when language is `da`).
+4. Original Home Assistant registry/state name unchanged.
+
+## Per-device navigation customization
+
+Users can customize the navigation bar directly inside the dashboard without editing YAML:
+
+- Open **More -> Customize navigation** (`Mere -> Tilpas menu`), or **hold the More button** in the navigation bar.
+- **Home** and **More** remain pinned; choose and reorder up to **4 middle shortcuts** (`Media`, `Energy`, `Vehicles`, `Lights`, `Climate`, `Security`, `Weather`, `Calendar`, `Sensors`, `Automations`, `System`).
+- Saved per device in browser `localStorage` with a **Reset to default** button.
+
 ## Included custom cards
 
 All cards are bundled automatically and can also be used standalone on any dashboard:
 
+- `custom:mj-activity-card` — Compact Active / All indoor motion and presence overview grouped by area
 - `custom:mj-area-card` — Room summary card with multi-badge indicators and horizontal brightness slide
 - `custom:mj-automations-card` — Live searchable and area-grouped automations directory
 - `custom:mj-batteries-card` — Live battery health grid with threshold filters
-- `custom:mj-cover-card` — Compact native cover control card
+- `custom:mj-cover-card` — Native 2-row cover control card with optional My position support
 - `custom:mj-devices-card` — Live device browser grouped by area
-- `custom:mj-energy-price-card` — Interactive hourly spot price chart and cheapest-window planner
+- `custom:mj-energy-price-card` — Responsive 1:1 hourly spot price chart, cheapest-window planner, and inline price threshold steppers
 - `custom:mj-media-player-card` — Calm single-row TV, smart display, and standalone media player card
-- `custom:mj-music-card` — Music Assistant player, library, search, speaker grouping, and queue
+- `custom:mj-music-card` — Music Assistant player, per-user library/private playlist scoping, global search, speaker grouping, and queue
 - `custom:mj-nav-tile-card` — Native tile-matched navigation and live-metric status card
-- `custom:mj-navbar-card` — Adaptive navigation bar with swipeable mini media player
+- `custom:mj-navbar-card` — Adaptive per-device customizable navigation bar with floating mini media player
 - `custom:mj-popup-card` — Hash-triggered native `ha-adaptive-dialog` popup host
-- `custom:mj-quick-launcher-card` — Contextual live home status and action launcher grid
+- `custom:mj-quick-launcher-card` — Contextual live home status, pills, and smart 2-column sidebar launcher
 - `custom:mj-scene-card` — Compact scene trigger tile
-- `custom:mj-sensors-card` — Filterable sensor overview with grouped multi-sensor device cards
+- `custom:mj-sensors-card` — Filterable sensor overview embedding native trend-graph tiles
 - `custom:mj-system-health-card` — Live Needs attention, Updates, and Unavailable views
-- `custom:mj-vehicle-card` — Generic EV and vehicle status card
-- `custom:mj-weather-card` — Current weather, 24-hour curve, 7-day temperature bars, sun arc, and exact moon phases
+- `custom:mj-todo-card` — Native Home Assistant `todo-list` card wrapper with Top-Layer dropdown list switcher
+- `custom:mj-vehicle-card` — Generic EV and vehicle status card with interactive charge-limit slider popover and dynamic quick controls
+- `custom:mj-weather-card` — Current weather, 24-hour curve, 7-day temperature bars, sun arc, exact moon phases, Dynamic Weather refresh, and hybrid rain forecast/radar
 
 ## Development and releases
 
 - Source modules live under `src/cards/` and `src/strategy/`.
-- Run `python3 scripts/validate.py` locally to verify JS syntax balance, imports, and manifests.
-- Push a tag `vX.Y.Z-beta.N` to publish a HACS beta pre-release via GitHub Actions.
-- Push a tag `vX.Y.Z` to publish a stable HACS release.
+- Run `npm run check` locally to run `scripts/validate.py`, Node and Python unit tests, esbuild bundling (`dist/mj-ha-dashboard.js`), and syntax verification.
+- Push a `vX.Y.Z-betaNN` tag via `python3 scripts/release.py beta` to publish a HACS beta pre-release via GitHub Actions.
+- Push a `vX.Y.Z` tag via `python3 scripts/release.py stable` to publish a stable HACS release.
 
 ## License
 

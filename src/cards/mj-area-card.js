@@ -18,6 +18,7 @@ import {
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
+import { localizeAreaName } from "../strategy/helpers/localization.js";
 
 const TRANSLATIONS = {
   en: {
@@ -483,10 +484,17 @@ class MjAreaCard extends HTMLElement {
     const hass = this._hass;
     const areaId = this._config.area_id;
     const language = resolveLanguage(this._config, hass);
-    const areaEntry = hass?.areas?.[areaId] || {
+    const rawAreaEntry = hass?.areas?.[areaId] || {
       area_id: areaId,
       name: areaId,
       icon: "mdi:home-outline",
+    };
+    const resolvedAreaName =
+      (typeof this._config.name === "string" && this._config.name.trim()) ||
+      localizeAreaName(rawAreaEntry, this._config, language);
+    const areaEntry = {
+      ...rawAreaEntry,
+      name: resolvedAreaName || rawAreaEntry.name,
     };
 
     const excludedSet = new Set(this._config.excluded_entities || []);

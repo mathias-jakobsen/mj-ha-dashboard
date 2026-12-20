@@ -1155,3 +1155,35 @@ test("storage & weather helpers: batteries filter handoff, Dynamic Weather refre
   assert.equal(formatDurationMinutes(85, "da"), "1t 25m");
   assert.equal(formatDurationMinutes(85, "en"), "1h 25m");
 });
+
+test("localization helper: resolves explicit overrides, custom terms, and common HA vocabulary", async () => {
+  const {
+    localizeAreaName,
+    localizeEntityName,
+    localizeFloorName,
+    localizeTerm,
+    pickCardLocalizationConfig,
+  } = await import("../src/strategy/helpers/localization.js");
+
+  const options = {
+    localization: {
+      translate_common_terms: true,
+      floors: { ground_floor: "Stueplan" },
+      areas: { victuals_room: "Viktualierum" },
+      entities: { "light.special": "Hygge-lampe" },
+      terms: { "PIR detection": "PIR-sensor" },
+    },
+  };
+
+  assert.equal(localizeFloorName({ floor_id: "ground_floor", name: "Ground floor" }, options, "da"), "Stueplan");
+  assert.equal(localizeFloorName({ floor_id: "first_floor", name: "First floor" }, options, "da"), "1. sal");
+  assert.equal(localizeAreaName({ area_id: "victuals_room", name: "Victuals room" }, options, "da"), "Viktualierum");
+  assert.equal(localizeAreaName({ area_id: "living_room", name: "Living room" }, options, "da"), "Stue");
+  assert.equal(localizeEntityName("light.special", "Special", options, "da"), "Hygge-lampe");
+  assert.equal(localizeEntityName("binary_sensor.pir", "PIR detection", options, "da"), "PIR-sensor");
+  assert.equal(localizeEntityName("sensor.temp", "Temperature", options, "da"), "Temperatur");
+  assert.equal(localizeTerm("Living room · Vibration", options, "da"), "Stue · Vibration");
+  assert.equal(localizeAreaName({ area_id: "living_room", name: "Living room" }, {}, "da"), "Living room");
+  assert.ok(pickCardLocalizationConfig(options));
+  assert.equal(pickCardLocalizationConfig({}), undefined);
+});

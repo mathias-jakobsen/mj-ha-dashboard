@@ -4,6 +4,20 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta12] - 2026-12-20
+
+### Added
+- **Generic display-name localization (`options.localization`):** Added opt-in dashboard localization supporting explicit `floors`, `areas`, `entities`, and `devices` ID overrides, custom `terms` replacements, and automatic Danish translation of standard English Home Assistant sensor/room terms (`translate_common_terms: true`) without renaming entities in Home Assistant. Documented with full YAML examples in `README.md`.
+- **Compact Indoor activity popup (`custom:mj-activity-card`):** Replaced the stacked multi-heading sensor list inside `#security-activity` with a clean `Active` / `All` segmented filter and compact 2/3-column area-grouped grid.
+
+### Improved
+- **Indoor activity outdoor exclusion:** Excluded camera AI detection sensors and outdoor areas/floors (`options.security.outdoor_floor_ids`, `options.security.outdoor_area_ids`, `options.weather.outdoor_area_ids`, and floors with outdoor MDI icons) from Security's `Indoor activity` overview and popup.
+- **Full-width 2-player layout on tablet Media view:** Split 2-player `TV & other players` layout cleanly across desktop (`columns: 18`, 50/50) and tablet/mobile (`columns: 12`, 50/50 on tablet and full-width stacked on phone), eliminating the 2/3-width gap on tablets.
+- **Updated README documentation:** Added a full YAML configuration reference covering all options (`localization`, `security`, `weather`, `home`, `navigation`, `energy`, `vehicles`, `system`, `exclusions`) and all 19 first-party custom cards.
+
+### Fixed
+- **Vehicle charge-limit slider visibility, Renault 3-preset support, and 1-tap dismiss:** Fixed `--slider-ratio` and `.mj-slider-rail` nesting in the charge-limit popover so the native 42px slider matches all other dashboard sliders (committing only on release), ensured all vehicles display 3 valid presets within their own `min..max` bounds (e.g. `50%/80%/100%` on Tesla and `min%/80%/100%` on Renault), and removed outside click swallowing so tapping another pill or navigation button works on the very first click.
+
 ## [v1.2.0-beta11] - 2026-12-20
 
 ### Added
