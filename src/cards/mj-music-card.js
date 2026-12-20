@@ -1932,7 +1932,7 @@ class MjMusicCard extends HTMLElement {
           box-sizing: border-box;
           font-size: 11px;
           font-weight: 600;
-          line-height: 1;
+          line-height: normal;
           padding: 0 10px;
           border-radius: 999px;
           background: rgba(var(--rgb-success-color, 76, 175, 80), 0.16);
@@ -1943,6 +1943,11 @@ class MjMusicCard extends HTMLElement {
           gap: 4px;
           max-width: 100%;
           --mdc-icon-size: 13px;
+        }
+        .hero-pill,
+        .hero-pill span {
+          text-box-trim: trim-both;
+          text-box-edge: cap alphabetic;
         }
         .hero-pill-btn {
           appearance: none;
@@ -2187,17 +2192,30 @@ class MjMusicCard extends HTMLElement {
           font-family: inherit;
           font-size: 12px;
           font-weight: 500;
-          line-height: 1;
+          line-height: normal;
           white-space: nowrap;
           cursor: pointer;
           flex-shrink: 0;
           --mdc-icon-size: 15px;
           -webkit-tap-highlight-color: transparent;
         }
+        .filter-chip span {
+          display: inline-block;
+          line-height: 1;
+          text-box-trim: trim-both;
+          text-box-edge: cap alphabetic;
+        }
+        @supports not (text-box-trim: trim-both) {
+          .filter-chip span,
+          .hero-pill span {
+            transform: translateY(1px);
+          }
+        }
         .filter-chip ha-icon {
           display: inline-flex;
           align-items: center;
           justify-content: center;
+          flex-shrink: 0;
         }
         .filter-chip.active {
           background: rgba(76, 175, 80, 0.18);
@@ -3882,7 +3900,7 @@ class MjMusicCard extends HTMLElement {
             .map(
               (typeDef) => `
                 <button type="button" class="filter-chip ${this._searchTypeFilter === typeDef.id ? "active" : ""}" data-search-type="${typeDef.id}">
-                  ${escapeHtml(typeDef.label)}
+                  <span>${escapeHtml(typeDef.label)}</span>
                 </button>
               `
             )

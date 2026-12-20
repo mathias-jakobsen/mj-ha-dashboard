@@ -3007,7 +3007,7 @@ class MjQuickLauncherCard extends HTMLElement {
       .map((item) => {
         const accent = ACCENT_STYLES[item.color] || ACCENT_STYLES.primary;
         const activeStyle = item.isActive
-          ? `background: ${accent.activeBg}; border-color: ${accent.activeBorder};`
+          ? `background: linear-gradient(0deg, ${accent.activeBg}, ${accent.activeBg}), var(--ha-card-background, var(--card-background-color)); border-color: ${accent.activeBorder};`
           : "";
         const iconStyle = `color: ${accent.fg};`;
         const isEntering =
@@ -3097,14 +3097,11 @@ class MjQuickLauncherCard extends HTMLElement {
           box-sizing: border-box;
         }
         ha-card.sidebar-panel {
-          padding: 12px;
-          background: color-mix(
-            in srgb,
-            var(--secondary-background-color, rgba(127, 127, 127, 0.08)) 78%,
-            var(--ha-card-background, var(--card-background-color)) 22%
-          );
+          padding: 10px;
+          border-radius: 16px;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.025);
           border: var(--ha-card-border-width, 1px) solid
-            color-mix(in srgb, var(--divider-color, rgba(127, 127, 127, 0.2)) 75%, transparent);
+            color-mix(in srgb, var(--divider-color, rgba(127, 127, 127, 0.22)) 55%, transparent);
           box-shadow: none;
         }
         .frameless-wrapper {
@@ -3247,12 +3244,30 @@ class MjQuickLauncherCard extends HTMLElement {
           font-family: inherit;
           user-select: none;
           -webkit-user-select: none;
-          transition: background-color 160ms ease, border-color 160ms ease, transform 90ms ease;
+          transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 120ms ease;
           -webkit-tap-highlight-color: transparent;
           min-width: 0;
         }
-        .launcher-tile:hover {
-          filter: brightness(1.04);
+        @media (hover: hover) and (pointer: fine) {
+          .launcher-tile:hover {
+            border-color: color-mix(
+              in srgb,
+              var(--primary-text-color) 24%,
+              var(--ha-card-border-color, var(--divider-color, transparent))
+            );
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            transform: translateY(-1px);
+          }
+          .launcher-tile:not(.active):hover {
+            background: color-mix(
+              in srgb,
+              var(--ha-card-background, var(--card-background-color)) 96%,
+              var(--primary-text-color) 4%
+            );
+          }
+          .launcher-tile.active:hover {
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.11);
+          }
         }
         .launcher-tile:focus-visible {
           outline: 2px solid var(--primary-color, #03a9f4);

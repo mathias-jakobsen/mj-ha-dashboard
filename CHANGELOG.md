@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta09] - 2026-12-20
+
+### Improved
+- **Whisper-subtle desktop "Right now" panel and tactile tile hover:** Replaced the heavy grey sidebar panel background with an almost-transparent subtle surface (`2.5%` tint + delicate border), layered active tile tints over the solid card background so colors stay crisp and luminous, and upgraded mouse hover on launcher tiles from ineffective `brightness()` to a smooth lift, shadow, and crisp border highlight.
+
+### Fixed
+- **Optical vertical centering of Music card pills:** Wrapped filter chip labels in `<span>` and applied `text-box-trim: trim-both; text-box-edge: cap alphabetic;` (with fallback optical nudge for older browsers) across `.filter-chip` and `.hero-pill` so text sits dead-center vertically inside Search, Recent, and status pills.
+
 ## [v1.2.0-beta08] - 2026-12-20
 
 ### Improved
