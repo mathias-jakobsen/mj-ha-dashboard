@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.1-beta03] - 2026-12-20
+
+### Fixed
+- **Eliminated residual outer scrollbar on mobile TV & Media popups:** Removed duplicate bottom safe-area padding on the popup body and accounted for `env(safe-area-inset-bottom)` in the mobile layout height so the 3-tab bottom sheet fits cleanly with zero outer scroll on both Android and iOS.
+- **Consistent chevron arrows on all Explore tiles:** Restored the right-hand chevron indicator on every 2-column *Explore* tile on mobile so all *Explore* tiles match *Weather* and *Maintenance & tools* identically.
+
 ## [v1.4.1-beta02] - 2026-12-20
 
 ### Improved

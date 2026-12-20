@@ -871,9 +871,6 @@ class MjNavTileCard extends HTMLElement {
             gap: 10px;
             padding: 10px;
           }
-          ha-card.hidden-nav-tile:not(.span-full) .chevron {
-            display: none;
-          }
         }
         ha-card.hidden-nav-tile.span-full {
           grid-column: 1 / -1;

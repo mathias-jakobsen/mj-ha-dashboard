@@ -516,9 +516,10 @@ var mi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
       display: flex;
       flex-direction: column;
       flex: 1 1 auto;
+      min-height: 0;
       width: 100%;
       box-sizing: border-box;
-      padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+      padding-bottom: 0;
       color: var(--primary-text-color);
     }
     .${i}-layout {
@@ -615,8 +616,9 @@ var mi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
       .${i}-layout.has-side {
         display: flex;
         flex-direction: column;
-        height: calc(92dvh - 112px);
-        max-height: calc(92dvh - 112px);
+        flex: 1 1 auto;
+        height: calc(92dvh - 144px - env(safe-area-inset-bottom, 0px));
+        max-height: calc(92dvh - 144px - env(safe-area-inset-bottom, 0px));
         gap: 12px;
         overflow: hidden;
       }
@@ -8152,9 +8154,6 @@ var mi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           ha-card.hidden-nav-tile {
             gap: 10px;
             padding: 10px;
-          }
-          ha-card.hidden-nav-tile:not(.span-full) .chevron {
-            display: none;
           }
         }
         ha-card.hidden-nav-tile.span-full {

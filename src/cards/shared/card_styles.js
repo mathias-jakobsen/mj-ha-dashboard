@@ -914,9 +914,10 @@ export function getMediaDialogLayoutCss({
       display: flex;
       flex-direction: column;
       flex: 1 1 auto;
+      min-height: 0;
       width: 100%;
       box-sizing: border-box;
-      padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+      padding-bottom: 0;
       color: var(--primary-text-color);
     }
     .${prefix}-layout {
@@ -1013,8 +1014,9 @@ export function getMediaDialogLayoutCss({
       .${prefix}-layout.has-side {
         display: flex;
         flex-direction: column;
-        height: calc(92dvh - 112px);
-        max-height: calc(92dvh - 112px);
+        flex: 1 1 auto;
+        height: calc(92dvh - 144px - env(safe-area-inset-bottom, 0px));
+        max-height: calc(92dvh - 144px - env(safe-area-inset-bottom, 0px));
         gap: 12px;
         overflow: hidden;
       }
