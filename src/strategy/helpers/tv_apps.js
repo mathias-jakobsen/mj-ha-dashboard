@@ -317,15 +317,24 @@ export function resolveTvAppPresentation(hass, entityId, rawText) {
     };
   }
 
-  // 4. Even if rawText is already friendly (e.g. "TV 2 Play"), resolve matching icon from sibling activity if available.
+  // 4. Even if rawText is already friendly (e.g. "TV 2 Play"), only reuse the sibling activity icon
+  //    when rawText is empty or actually matches that active app (never leak current app's icon to unrelated sources).
   const siblingInfo = getSiblingInfo();
   const remoteKnown = siblingInfo.activity
     ? KNOWN_TV_APPS[siblingInfo.activity.toLowerCase()]
     : null;
+  const normalizedTrimmed = trimmed.toLowerCase().replace(/[^a-z0-9æøå]+/g, "");
+  const normalizedRemoteName = String(remoteKnown?.name || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9æøå]+/g, "");
+  const shouldUseRemoteIcon =
+    Boolean(remoteKnown?.icon) &&
+    (!normalizedTrimmed ||
+      (normalizedRemoteName && normalizedTrimmed === normalizedRemoteName));
 
   return {
     name: trimmed,
-    icon: remoteKnown?.icon || null,
+    icon: shouldUseRemoteIcon ? remoteKnown.icon : null,
     pictureUrl: ownPictureUrl || siblingInfo.pictureUrl,
     isPackageMapped: false,
   };

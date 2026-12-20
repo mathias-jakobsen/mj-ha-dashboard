@@ -166,31 +166,57 @@ const PLATFORM_COMMAND_SETS = {
 };
 
 const INPUT_SOURCE_PATTERN =
-  /^(hdmi(\s*\d+)?|av(\s*\d+)?|tv|live\s*tv|tuner|dtv|cable|satellite|antenna|airplay|chromecast|cast|screen\s*mirroring|displayport|dp(\s*\d+)?|vga|usb|optical|e?arc|component|composite|aux|line[- ]?in|pc|playstation|ps\d|xbox|nintendo|switch|apple\s*tv\s*\(hdmi|bravia\s*sync)/i;
+  /^(hdmi(\s*\d+)?|av(\s*\d+)?|tv|live\s*tv|tuner|dtv|cable|kabel|satellite|antenna|antenne|airplay|chromecast|cast|screen\s*mirroring|displayport|dp(\s*\d+)?|vga|usb|optical|e?arc|component|composite|aux|line[- ]?in|pc|computer|playstation|ps\d|xbox|nintendo|switch|game|spil|lydsystem|audio(\s*system)?|soundbar|receiver|avr|apple\s*tv\s*\(hdmi|bravia\s*sync)/i;
 
 const INPUT_ICON_RULES = [
-  [/hdmi|e?arc|bravia\s*sync/i, "mdi:hdmi-port"],
-  [/live\s*tv|tuner|dtv|cable|antenna|satellite|^tv$/i, "mdi:television-classic"],
-  [/playstation|ps\d|xbox|nintendo|switch|game/i, "mdi:controller-classic-outline"],
-  [/chromecast|cast|airplay|mirror/i, "mdi:cast-connected"],
-  [/usb|media\s*player/i, "mdi:usb-flash-drive-outline"],
-  [/pc|computer|displayport|vga/i, "mdi:monitor"],
+  [/hdmi|e?arc|bravia\s*sync/i, { icon: "mdi:hdmi-port", iconColor: "", iconBg: "" }],
+  [/lydsystem|audio(\s*system)?|soundbar|receiver|avr|optical|line[- ]?in|aux/i, { icon: "mdi:soundbar", iconColor: "", iconBg: "" }],
+  [/playstation|ps\d|xbox|nintendo|switch|game|spil/i, { icon: "mdi:controller-classic-outline", iconColor: "", iconBg: "" }],
+  [/\bav(\s*\d+)?\b|composite|component/i, { icon: "mdi:video-input-component", iconColor: "", iconBg: "" }],
+  [/live\s*tv|tuner|dtv|cable|kabel|antenna|antenne|satellite|^\s*tv(\s+tv)?\s*$/i, { icon: "mdi:television-classic", iconColor: "", iconBg: "" }],
+  [/chromecast|cast|airplay|mirror/i, { icon: "mdi:cast-connected", iconColor: "#4285f4", iconBg: "rgba(66, 133, 244, 0.14)" }],
+  [/usb|media\s*player/i, { icon: "mdi:usb-flash-drive-outline", iconColor: "", iconBg: "" }],
+  [/pc|computer|displayport|vga/i, { icon: "mdi:monitor", iconColor: "", iconBg: "" }],
 ];
 
-const APP_NAME_ICON_RULES = [
-  [/netflix/i, "mdi:netflix"],
-  [/youtube/i, "mdi:youtube"],
-  [/spotify/i, "mdi:spotify"],
-  [/plex/i, "mdi:plex"],
-  [/kodi/i, "mdi:kodi"],
-  [/twitch/i, "mdi:twitch"],
-  [/apple\s*tv/i, "mdi:apple"],
-  [/disney|prime\s*video|viaplay|tv\s*2|max|hbo|skyshowtime|discovery|jellyfin|norlys|pluto/i, "mdi:television-play"],
-  [/drtv|nrk|svt|yousee|allente/i, "mdi:television-classic"],
-  [/google\s*play/i, "mdi:google-play"],
-  [/steam/i, "mdi:steam"],
-  [/settings|indstillinger/i, "mdi:cog"],
-  [/home|launcher|google\s*tv/i, "mdi:home"],
+/**
+ * Clean monochrome-currentColor inline SVG brand marks for major streaming services
+ * that do not have dedicated Material Design Icons.
+ */
+const BRAND_SVG_DISNEY = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 11.2C6.4 6.8 11.8 4.8 16.9 6.6C18.5 7.2 19.7 8.1 20.5 9.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><text x="11.2" y="18.2" text-anchor="middle" fill="currentColor" font-family="system-ui, -apple-system, sans-serif" font-size="10.2" font-weight="800" letter-spacing="-0.4">D+</text></svg>`;
+const BRAND_SVG_PRIME = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9.2 6.8L16.4 11L9.2 15.2V6.8Z" fill="currentColor"/><path d="M5 17.3C8.6 19.7 14.8 19.8 18.6 17.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M16.8 16.5L19.1 17.2L18.2 19.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const BRAND_SVG_MAX = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><text x="12" y="15.6" text-anchor="middle" fill="currentColor" font-family="system-ui, -apple-system, sans-serif" font-size="9.2" font-weight="800" letter-spacing="-0.3">max</text></svg>`;
+const BRAND_SVG_TV2 = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><text x="12" y="15.6" text-anchor="middle" fill="currentColor" font-family="system-ui, -apple-system, sans-serif" font-size="9.5" font-weight="800" letter-spacing="-0.4">TV2</text></svg>`;
+const BRAND_SVG_DRTV = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><text x="12" y="15.8" text-anchor="middle" fill="currentColor" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="800" letter-spacing="-0.3">DR</text></svg>`;
+const BRAND_SVG_VIAPLAY = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5.5 6.5L12 18.2L18.5 6.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const BRAND_SVG_SKYSHOWTIME = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><text x="12" y="15.8" text-anchor="middle" fill="currentColor" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="800">S+</text></svg>`;
+const BRAND_SVG_DISCOVERY = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><text x="12" y="15.8" text-anchor="middle" fill="currentColor" font-family="system-ui, -apple-system, sans-serif" font-size="10.2" font-weight="800">d+</text></svg>`;
+
+const APP_BRAND_RULES = [
+  [/netflix/i, { icon: "mdi:netflix", iconColor: "#e50914", iconBg: "rgba(229, 9, 20, 0.14)" }],
+  [/youtube/i, { icon: "mdi:youtube", iconColor: "#ff0000", iconBg: "rgba(255, 0, 0, 0.13)" }],
+  [/disney/i, { icon: "mdi:television-play", customSvg: BRAND_SVG_DISNEY, iconColor: "#1d63ed", iconBg: "rgba(29, 99, 237, 0.15)" }],
+  [/prime\s*video|amazon\s*video|amazonvideo/i, { icon: "mdi:television-play", customSvg: BRAND_SVG_PRIME, iconColor: "#00a8e1", iconBg: "rgba(0, 168, 225, 0.15)" }],
+  [/\bmax\b|hbo/i, { icon: "mdi:television-play", customSvg: BRAND_SVG_MAX, iconColor: "#5b6cf9", iconBg: "rgba(91, 108, 249, 0.16)" }],
+  [/apple\s*tv/i, { icon: "mdi:apple", iconColor: "var(--primary-text-color)", iconBg: "rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.12)" }],
+  [/spotify/i, { icon: "mdi:spotify", iconColor: "#1db954", iconBg: "rgba(29, 185, 84, 0.15)" }],
+  [/plex/i, { icon: "mdi:plex", iconColor: "#e5a00d", iconBg: "rgba(229, 160, 13, 0.16)" }],
+  [/kodi/i, { icon: "mdi:kodi", iconColor: "#17b2e7", iconBg: "rgba(23, 178, 231, 0.16)" }],
+  [/twitch/i, { icon: "mdi:twitch", iconColor: "#9146ff", iconBg: "rgba(145, 70, 255, 0.15)" }],
+  [/tv\s*2/i, { icon: "mdi:television-play", customSvg: BRAND_SVG_TV2, iconColor: "#e53935", iconBg: "rgba(229, 57, 53, 0.14)" }],
+  [/drtv|dk\.dr\./i, { icon: "mdi:television-classic", customSvg: BRAND_SVG_DRTV, iconColor: "#0097a7", iconBg: "rgba(0, 151, 167, 0.15)" }],
+  [/viaplay/i, { icon: "mdi:television-play", customSvg: BRAND_SVG_VIAPLAY, iconColor: "#f43f5e", iconBg: "rgba(244, 63, 94, 0.15)" }],
+  [/skyshowtime/i, { icon: "mdi:television-play", customSvg: BRAND_SVG_SKYSHOWTIME, iconColor: "#7c3aed", iconBg: "rgba(124, 58, 237, 0.15)" }],
+  [/discovery/i, { icon: "mdi:television-play", customSvg: BRAND_SVG_DISCOVERY, iconColor: "#0284c7", iconBg: "rgba(2, 132, 199, 0.15)" }],
+  [/jellyfin/i, { icon: "mdi:television-play", iconColor: "#aa5cc3", iconBg: "rgba(170, 92, 195, 0.16)" }],
+  [/pluto/i, { icon: "mdi:television-play", iconColor: "#f59e0b", iconBg: "rgba(245, 158, 11, 0.16)" }],
+  [/nrk|svt|yousee|norlys|allente/i, { icon: "mdi:television-classic", iconColor: "", iconBg: "" }],
+  [/google\s*play/i, { icon: "mdi:google-play", iconColor: "#01875f", iconBg: "rgba(1, 135, 95, 0.15)" }],
+  [/steam/i, { icon: "mdi:steam", iconColor: "#1b75bc", iconBg: "rgba(27, 117, 188, 0.15)" }],
+  [/geforce/i, { icon: "mdi:gamepad-variant", iconColor: "#76b900", iconBg: "rgba(118, 185, 0, 0.15)" }],
+  [/chromecast|mediashell/i, { icon: "mdi:cast-connected", iconColor: "#4285f4", iconBg: "rgba(66, 133, 244, 0.15)" }],
+  [/settings|indstillinger/i, { icon: "mdi:cog", iconColor: "", iconBg: "" }],
+  [/google\s*tv|launcher|^home$/i, { icon: "mdi:home", iconColor: "", iconBg: "" }],
 ];
 
 /**
@@ -369,25 +395,46 @@ export function resolveRemotePlatformCommands(platform) {
   return PLATFORM_COMMAND_SETS.androidtv_remote;
 }
 
-function resolveItemIcon(label, rawValue, category, resolvedPresentation) {
-  if (resolvedPresentation?.icon) {
-    return resolvedPresentation.icon;
-  }
-  const target = `${label} ${rawValue}`;
+/**
+ * Resolves visual brand presentation (`icon`, optional `customSvg`, `iconColor`, `iconBg`)
+ * for a TV source or streaming app.
+ */
+export function resolveTvSourceBrandPresentation(label, rawValue = "", category = "app", resolvedPresentation = null) {
+  const target = `${label || ""} ${rawValue || ""}`;
   if (category === "input") {
-    for (const [pattern, icon] of INPUT_ICON_RULES) {
+    for (const [pattern, brand] of INPUT_ICON_RULES) {
       if (pattern.test(target)) {
-        return icon;
+        return {
+          icon: brand.icon,
+          customSvg: brand.customSvg || "",
+          iconColor: brand.iconColor || "",
+          iconBg: brand.iconBg || "",
+        };
       }
     }
-    return "mdi:import";
+    return {
+      icon: resolvedPresentation?.icon || "mdi:import",
+      customSvg: "",
+      iconColor: "",
+      iconBg: "",
+    };
   }
-  for (const [pattern, icon] of APP_NAME_ICON_RULES) {
+  for (const [pattern, brand] of APP_BRAND_RULES) {
     if (pattern.test(target)) {
-      return icon;
+      return {
+        icon: brand.icon,
+        customSvg: brand.customSvg || "",
+        iconColor: brand.iconColor || "",
+        iconBg: brand.iconBg || "",
+      };
     }
   }
-  return "mdi:apps";
+  return {
+    icon: resolvedPresentation?.icon || "mdi:apps",
+    customSvg: "",
+    iconColor: "",
+    iconBg: "",
+  };
 }
 
 function classifySourceCategory(label, rawValue) {
@@ -413,12 +460,12 @@ function normalizeComparable(rawText) {
 /**
  * Collects, deduplicates, and categorizes all selectable sources (`media_player.source_list`)
  * and remote activities (`remote.activity_list`) for a TV, returning clean display labels,
- * icons, categories (`"input"` | `"app"`), active state, and launch metadata.
+ * brand icons/SVGs/colors, categories (`"input"` | `"app"`), active state, and launch metadata.
  *
  * @param {Object} hass - Home Assistant state object.
  * @param {string} mediaEntityId - TV media_player entity ID.
  * @param {string|null} [remoteEntityId=null] - Associated remote entity ID.
- * @returns {Array<{ value: string, label: string, icon: string, category: string, launchKind: string, isActive: boolean }>}
+ * @returns {Array<{ value: string, label: string, icon: string, customSvg: string, iconColor: string, iconBg: string, category: string, launchKind: string, isActive: boolean }>}
  */
 export function collectTvSourcesAndApps(hass, mediaEntityId, remoteEntityId = null) {
   const mediaAttrs = hass?.states?.[mediaEntityId]?.attributes || {};
@@ -452,7 +499,7 @@ export function collectTvSourcesAndApps(hass, mediaEntityId, remoteEntityId = nu
     seenKeys.add(dedupeKey);
 
     const category = classifySourceCategory(label, trimmed);
-    const icon = resolveItemIcon(label, trimmed, category, presentation);
+    const brand = resolveTvSourceBrandPresentation(label, trimmed, category, presentation);
     const isActive =
       activeCandidates.has(normalizeComparable(trimmed)) ||
       activeCandidates.has(normalizeComparable(label));
@@ -460,7 +507,10 @@ export function collectTvSourcesAndApps(hass, mediaEntityId, remoteEntityId = nu
     items.push({
       value: trimmed,
       label,
-      icon,
+      icon: brand.icon,
+      customSvg: brand.customSvg,
+      iconColor: brand.iconColor,
+      iconBg: brand.iconBg,
       category,
       launchKind,
       isActive,

@@ -484,7 +484,7 @@ export function generateMediaView(options, hass) {
         cards: [
           buildSectionHeading(t("media.tv", language), "mdi:television"),
           buildTvCard(hass, tvMediaEntities, {
-            gridOptions: { columns: "full" },
+            gridOptions: { columns: 12 },
             options,
             language,
           }),
@@ -531,7 +531,6 @@ export function generateMediaView(options, hass) {
           ],
         });
       } else {
-        const otherPlayerColumns = otherMediaEntities.length === 1 ? "full" : 12;
         sections.push({
           type: "grid",
           column_span: 3,
@@ -539,7 +538,7 @@ export function generateMediaView(options, hass) {
             buildSectionHeading(otherHeading, "mdi:cast-audio"),
             ...otherMediaEntities.map((entityId) =>
               buildMediaPlayerCard(hass, entityId, {
-                gridOptions: { columns: otherPlayerColumns },
+                gridOptions: { columns: 12 },
                 options,
                 language,
               })

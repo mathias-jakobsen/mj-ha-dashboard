@@ -26,7 +26,7 @@ import {
   resolveLocationContextLabel,
   setWeatherLocationHandoff,
 } from "../strategy/helpers/weather.js";
-import { getReducedMotionCss } from "./shared/card_styles.js";
+import { getNativeRippleSurfaceCss, getReducedMotionCss } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
   escapeHtml,
@@ -2292,6 +2292,7 @@ class MjWeatherCard extends HTMLElement {
         class="section-card astro-card ${isClickable ? "clickable" : ""}"
         ${isClickable ? `data-more-info="${escapeHtml(sunInfo.entityId)}" tabindex="0" role="button"` : ""}
       >
+        ${isClickable ? `<ha-ripple></ha-ripple>` : ""}
         <div class="card-header-row">
           <div class="card-header">
             <ha-icon icon="mdi:weather-sunny" style="color:#ffb300;"></ha-icon>
@@ -2331,6 +2332,7 @@ class MjWeatherCard extends HTMLElement {
         class="section-card astro-card ${moonEntityId ? "clickable" : ""}"
         ${moonEntityId ? `data-more-info="${escapeHtml(moonEntityId)}" tabindex="0" role="button"` : ""}
       >
+        ${moonEntityId ? `<ha-ripple></ha-ripple>` : ""}
         <div class="card-header-row">
           <div class="card-header">
             <ha-icon icon="mdi:moon-waning-crescent" style="color:#f3d98b;"></ha-icon>
@@ -2440,8 +2442,9 @@ class MjWeatherCard extends HTMLElement {
                   data-more-info="${escapeHtml(alertItem.entityId)}"
                   tabindex="0"
                   role="button"
-                  style="--alert-fg:${levelStyle.fg};--alert-bg:${levelStyle.bg};--alert-border:${levelStyle.border};"
+                  style="--alert-fg:${levelStyle.fg};--alert-bg:${levelStyle.bg};--alert-border:${levelStyle.border};--mj-ripple-color:${levelStyle.fg};"
                 >
+                  <ha-ripple></ha-ripple>
                   <div class="alert-main-row">
                     <div class="alert-icon"><ha-icon icon="${escapeHtml(alertIcon)}"></ha-icon></div>
                     <div class="alert-body">
@@ -2786,8 +2789,9 @@ class MjWeatherCard extends HTMLElement {
         data-more-info="${escapeHtml(weatherEntityId)}"
         tabindex="0"
         role="button"
-        style="--hero-fg:${accent.fg};--hero-tint:${accent.tint};--hero-border:${accent.border};"
+        style="--hero-fg:${accent.fg};--hero-tint:${accent.tint};--hero-border:${accent.border};--mj-ripple-color:${accent.fg};"
       >
+        <ha-ripple></ha-ripple>
         <div class="hero-top">
           <div class="hero-icon-box">
             <ha-icon icon="${condIcon}"></ha-icon>
@@ -2935,6 +2939,7 @@ class MjWeatherCard extends HTMLElement {
                     tabindex="0"
                     role="button"
                   >
+                    <ha-ripple></ha-ripple>
                     <div class="metric-icon" style="color:${m.color};background:color-mix(in srgb, ${m.color} 16%, transparent);">
                       <ha-icon icon="${m.icon}" ${m.iconRotate !== null && m.iconRotate !== undefined ? `style="transform:rotate(${m.iconRotate}deg);"` : ""}></ha-icon>
                     </div>
@@ -3213,9 +3218,7 @@ class MjWeatherCard extends HTMLElement {
           transition: background-color 140ms ease;
           -webkit-tap-highlight-color: transparent;
         }
-        ha-card.clickable:hover {
-          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 95%, var(--primary-text-color) 5%);
-        }
+        ${getNativeRippleSurfaceCss("ha-card.clickable", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         ha-card.hero-card {
           padding: 16px;
           display: flex;

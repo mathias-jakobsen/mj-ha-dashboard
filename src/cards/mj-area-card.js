@@ -11,7 +11,7 @@
  *   native Companion App haptic feedback, scroll-memory hook, full getConfigForm(), and en / da i18n.
  */
 
-import { getReducedMotionCss } from "./shared/card_styles.js";
+import { getNativeRippleSurfaceCss, getReducedMotionCss } from "./shared/card_styles.js";
 import {
   escapeHtml,
   navigateToDashboardPath,
@@ -861,7 +861,7 @@ class MjAreaCard extends HTMLElement {
 
     const cardInlineStyle =
       isAnyLightOn && lightingStyles.cardBackground
-        ? `background: ${lightingStyles.cardBackground}; border-color: ${lightingStyles.cardBorder};`
+        ? `background: ${lightingStyles.cardBackground}; border-color: ${lightingStyles.cardBorder}; --mj-ripple-color: ${lightingStyles.iconForeground};`
         : "";
 
     const activeIconInlineStyle =
@@ -914,23 +914,13 @@ class MjAreaCard extends HTMLElement {
           touch-action: pan-y;
           user-select: none;
           -webkit-user-select: none;
-          transition: background 220ms ease, border-color 220ms ease, box-shadow 160ms ease, transform 120ms ease;
+          transition: background 220ms ease, border-color 220ms ease;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
         ha-card:focus-visible {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
-        }
-        @media (any-hover: hover) {
-          ha-card:hover {
-            border-color: color-mix(
-              in srgb,
-              var(--primary-text-color) 28%,
-              var(--ha-card-border-color, var(--divider-color, transparent))
-            );
-            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.09);
-            transform: translateY(-1px);
-          }
         }
         .slide-fill {
           position: absolute;
@@ -1167,6 +1157,7 @@ class MjAreaCard extends HTMLElement {
         role="button"
         aria-label="${escapeHtml(areaEntry.name)}"
       >
+        <ha-ripple></ha-ripple>
         ${slideOverlayHtml}
         <div class="top-row">
           <div class="room-icon" style="${activeIconInlineStyle}">

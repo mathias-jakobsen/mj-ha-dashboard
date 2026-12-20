@@ -67,12 +67,15 @@ Home Assistant strategies execute only at dashboard/view load time — they do N
 Every first-party custom card MUST adhere to these standards:
 
 1. **Native visual fidelity**: Render using Shadow DOM and Home Assistant CSS custom properties (`--ha-card-background`, `--ha-card-border-radius`, `--ha-card-border-color`, `--primary-text-color`, `--secondary-text-color`, `--primary-color`, `--divider-color`, `--state-*-color`, `--green-color`, etc.). Never hardcode dark-only fallbacks like `#1c1c1c` that break Light mode.
-2. **Matching native controls**:
-   - Volume/level sliders MUST match Home Assistant's native `ha-control-slider` (rounded bar, minimum 18px filled cap with centered vertical white handle inside the fill, axis-locked vertical scroll protection on touch).
-   - Area subheadings MUST match native `heading_style: subtitle` with `hass.areas[areaId].icon`.
-   - Horizontal scroll strips MUST include dynamic edge overflow fades (`.has-more-left` / `.has-more-right` with `ResizeObserver`).
-   - CSS Grid containers mixing different tile heights MUST use `align-items: start` (never `height: 100%` stretching short tiles to tall neighbors).
-   - Never leave `animation-fill-mode: both` / `forwards` on elements whose `transform` or `opacity` is driven by inline pointer gestures.
+2. **Matching native controls & standardized shared UI primitives (`src/cards/shared/card_styles.js` & `ui_helpers.js`)**:
+   - **Native hover & ripple**: Always use Home Assistant's built-in `<ha-ripple></ha-ripple>` with `getNativeRippleSurfaceCss()` (setting `--mj-ripple-color` to the active accent/light color on colored cards and `--primary-text-color` on neutral cards). Never use ad-hoc `translateY(-1px)` hover lifts, artificial hover drop shadows, or darkened borders on tile/card surfaces.
+   - **Dropdown triggers & menus**: Always pair `getDropdownTriggerCss()` + `HA_FONT_FAMILY` with `openTopLayerDropdownMenu()` (never invent custom dropdown portals). `openTopLayerDropdownMenu()` uses a non-blocking Top-Layer popover (`pointer-events: none` wrapper) so outside clicks close the menu while still executing clicks on navigation/other controls, supports `align: "auto" | "left" | "right"`, and renders optional `badge`, `subtitle`, `icon`, `customSvg`, `iconColor`, and `iconBg`.
+   - **Filter pills & count badges**: Always use `getFilterChipCss()` (or `getDirectoryToolbarCss()`) with `.filter-chip-label` + `.chip-count` so text labels and numeric counts share the exact same optical vertical centerline (`line-height: 1`, `text-box-trim: trim-both`).
+   - **Volume/level sliders**: Always use `getNativeSliderCss()` + `renderNativeSliderHtml()` + `bindAxisLockedSlider()` so `.mj-slider-thumb` always mounts inside `.mj-slider-fill` (rounded bar, minimum 18px filled cap with centered vertical white handle, axis-locked vertical scroll protection on touch).
+   - **Area subheadings**: MUST match native `heading_style: subtitle` with `hass.areas[areaId].icon`.
+   - **Horizontal scroll strips**: MUST include dynamic edge overflow fades (`.has-more-left` / `.has-more-right` with `ResizeObserver`).
+   - **Mixed-height grids**: CSS Grid containers mixing different tile heights MUST use `align-items: start` (never `height: 100%` stretching short tiles to tall neighbors).
+   - **Gesture safety**: Never leave `animation-fill-mode: both` / `forwards` on elements whose `transform` or `opacity` is driven by inline pointer gestures.
 3. **Full GUI configurability**: Implement `static getConfigForm()`, `static getStubConfig()`, and guarded `window.customCards` registration.
 4. **Sections grid compatibility**: Implement both `getCardSize()` and `getGridOptions()`.
 5. **Multilingual i18n**: Maintain complete `"en"` and `"da"` translation tables with Sentence case and zero emojis.

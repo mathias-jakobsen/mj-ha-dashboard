@@ -731,7 +731,30 @@ test("ui_helpers openTopLayerDropdownMenu: dismisses on outside pointerdown and 
     };
 
     const triggerEl = createMockEl();
+    const otherNavEl = createMockEl();
     let closeCount = 0;
+    openTopLayerDropdownMenu({
+      triggerElement: triggerEl,
+      items: [
+        { value: "ma", label: "Music Assistant", badge: "3" },
+        { value: "tv", label: "TV", badge: "0" },
+      ],
+      selectedValue: "ma",
+      onClose: () => {
+        closeCount += 1;
+      },
+    });
+    assert.equal(triggerEl.classList.contains("is-open"), true);
+
+    // 1. Clicking an outside element (e.g. navbar link) closes the menu WITHOUT swallowing its click!
+    emitWin("pointerdown", { path: [otherNavEl] });
+    assert.equal(closeCount, 1);
+    assert.equal(triggerEl.classList.contains("is-open"), false);
+    const outsideClick = emitWin("click", { path: [otherNavEl] });
+    assert.equal(outsideClick.propagationStopped, false);
+    assert.equal(outsideClick.defaultPrevented, false);
+
+    // 2. Clicking the trigger button itself while open closes it AND suppresses only the trigger's trailing click (never reopens).
     openTopLayerDropdownMenu({
       triggerElement: triggerEl,
       items: [
@@ -743,30 +766,26 @@ test("ui_helpers openTopLayerDropdownMenu: dismisses on outside pointerdown and 
         closeCount += 1;
       },
     });
-    assert.equal(triggerEl.classList.contains("is-open"), true);
-
-    // 1. Outside pointerdown (e.g. tapping the backdrop over the trigger button) closes immediately...
-    const dismissDown = emitWin("pointerdown", { path: [] });
-    assert.equal(closeCount, 1);
+    const dismissDown = emitWin("pointerdown", { path: [triggerEl] });
+    assert.equal(closeCount, 2);
     assert.equal(triggerEl.classList.contains("is-open"), false);
 
-    // 2. ...and swallows the trailing synthetic click from the same tap so the trigger does not reopen!
-    const trailingClick = emitWin("click", { path: [triggerEl] });
-    assert.equal(trailingClick.propagationStopped, true);
-    assert.equal(trailingClick.defaultPrevented, true);
+    const trailingTriggerClick = emitWin("click", { path: [triggerEl] });
+    assert.equal(trailingTriggerClick.propagationStopped, true);
+    assert.equal(trailingTriggerClick.defaultPrevented, true);
 
-    // 3. A subsequent tap's click is NOT swallowed.
+    // 3. A subsequent tap's click on the trigger is NOT swallowed.
     const nextClick = emitWin("click", { path: [triggerEl] });
     assert.equal(nextClick.propagationStopped, false);
 
-    // 4. If a dismiss pointerdown is followed by a drag (no click), a later pointerdown disarms cleanly.
+    // 4. If a trigger pointerdown is followed by another pointerdown (no click), suppressor disarms cleanly.
     openTopLayerDropdownMenu({
       triggerElement: triggerEl,
       items: [{ value: "ma", label: "Music Assistant" }],
       selectedValue: "ma",
     });
-    emitWin("pointerdown", { path: [] });
     emitWin("pointerdown", { path: [triggerEl] });
+    emitWin("pointerdown", { path: [otherNavEl] });
     const clickAfterNewTap = emitWin("click", { path: [triggerEl] });
     assert.equal(clickAfterNewTap.propagationStopped, false);
     assert.ok(dismissDown);
@@ -1364,4 +1383,43 @@ test("tv_remote helper: discovers explicit, device, Universal Media Player activ
   assert.equal(drtv?.isActive, true);
   const youtube = catalog.find((item) => item.label === "YouTube");
   assert.equal(youtube?.launchKind, "activity");
+  assert.equal(youtube?.icon, "mdi:youtube");
+
+  // 7. Brand icons/SVGs & Danish input labels (Disney+, Netflix, Lydsystem, Spil, AV) must resolve cleanly
+  //    without leaking the active app's icon to unrelated sources.
+  hass.states["media_player.living_room_tv"].attributes.source_list = [
+    "HDMI 1",
+    "Lydsystem",
+    "Spil",
+    "AV",
+    "Disney+",
+    "Netflix",
+  ];
+  const enrichedCatalog = collectTvSourcesAndApps(
+    hass,
+    "media_player.living_room_tv",
+    "remote.living_room_android_tv"
+  );
+  assert.equal(enrichedCatalog.find((i) => i.value === "HDMI 1")?.icon, "mdi:hdmi-port");
+  assert.equal(enrichedCatalog.find((i) => i.value === "Lydsystem")?.icon, "mdi:soundbar");
+  assert.equal(enrichedCatalog.find((i) => i.value === "Lydsystem")?.category, "input");
+  assert.equal(enrichedCatalog.find((i) => i.value === "Spil")?.icon, "mdi:controller-classic-outline");
+  assert.equal(enrichedCatalog.find((i) => i.value === "Spil")?.category, "input");
+  assert.equal(enrichedCatalog.find((i) => i.value === "AV")?.icon, "mdi:video-input-component");
+  assert.equal(enrichedCatalog.find((i) => i.value === "Netflix")?.icon, "mdi:netflix");
+  assert.ok(enrichedCatalog.find((i) => i.value === "Disney+")?.customSvg.includes("D+"));
+});
+
+test("card_styles shared primitives: normalizes raw CSS var names in slider CSS and nests thumb inside fill", async () => {
+  const { getNativeSliderCss, renderNativeSliderHtml, getNativeRippleSurfaceCss, getDropdownTriggerCss } =
+    await import("../src/cards/shared/card_styles.js");
+
+  const css = getNativeSliderCss({ accentVar: "--tv-accent", accentRgbVar: "--tv-accent-rgb" });
+  assert.ok(css.includes("--mj-slider-accent: var(--tv-accent);"));
+  assert.ok(css.includes("--mj-slider-rail-bg: rgba(var(--tv-accent-rgb), 0.2);"));
+
+  const sliderHtml = renderNativeSliderHtml({ id: "vol", value: 40, ariaLabel: "Volume" });
+  assert.ok(sliderHtml.includes(`<div class="mj-slider-fill">\n          <div class="mj-slider-thumb"></div>\n        </div>`));
+  assert.ok(getNativeRippleSurfaceCss("ha-card").includes("--ha-ripple-hover-opacity"));
+  assert.ok(getDropdownTriggerCss(".picker").includes(".mj-dropdown-chevron"));
 });

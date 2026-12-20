@@ -7,6 +7,7 @@
  * - Zero hardcoded entity IDs, zero external dependencies, EN/DA i18n.
  */
 
+import { getNativeRippleSurfaceCss } from "./shared/card_styles.js";
 import {
   createUnavailableFilterContext,
   createVehicleUnavailableMatcher,
@@ -665,6 +666,7 @@ class MjSystemHealthCard extends HTMLElement {
         ${navPath ? `data-nav-path="${escapeHtml(navPath)}"` : ""}
         aria-label="${escapeHtml(title)}"
       >
+        <ha-ripple></ha-ripple>
         <div class="tile-icon">
           <ha-icon icon="${escapeHtml(icon)}"></ha-icon>
           ${showAlertDot ? `<span class="alert-badge"><ha-icon icon="mdi:exclamation"></ha-icon></span>` : ""}
@@ -1029,13 +1031,13 @@ class MjSystemHealthCard extends HTMLElement {
         ha-card.health-tile {
           cursor: pointer;
         }
+        ${getNativeRippleSurfaceCss("ha-card.health-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         ha-card.health-tile:active {
           transform: scale(0.985);
         }
-        ha-card.health-tile:hover,
         ha-card.health-tile:focus-visible {
-          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, var(--primary-text-color) 6%);
-          outline: none;
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
         }
         .tile-icon {
           position: relative;

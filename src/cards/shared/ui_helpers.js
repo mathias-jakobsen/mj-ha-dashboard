@@ -440,29 +440,35 @@ export function openTopLayerDropdownMenu({
   hostElement,
   mountContainer: explicitMountContainer = null,
   triggerElement,
+  anchorElement = null,
   items = [],
   selectedValue = "",
   variant = "default",
+  align = "auto",
+  minWidth = 200,
+  maxWidth = 280,
+  maxHeight = 300,
   ariaLabel = "Select option",
   onSelect,
   onClose,
 }) {
-  if (!triggerElement || !Array.isArray(items) || items.length === 0) {
+  const resolvedTrigger = triggerElement || anchorElement;
+  if (!resolvedTrigger || !Array.isArray(items) || items.length === 0) {
     return () => {};
   }
 
-  triggerElement.classList.add("is-open");
-  triggerElement.setAttribute("aria-expanded", "true");
+  resolvedTrigger.classList.add("is-open");
+  resolvedTrigger.setAttribute("aria-expanded", "true");
 
   const portalElement = document.createElement("div");
   const supportsPopoverApi = typeof portalElement.showPopover === "function";
   if (supportsPopoverApi) {
     portalElement.setAttribute("popover", "manual");
     portalElement.style.cssText =
-      "position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:none;background:transparent;overflow:visible;pointer-events:auto;";
+      "position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:none;background:transparent;overflow:visible;pointer-events:none;";
   } else {
     portalElement.style.cssText =
-      "position:fixed;inset:0;z-index:10000;margin:0;padding:0;pointer-events:auto;";
+      "position:fixed;inset:0;z-index:10000;margin:0;padding:0;pointer-events:none;";
   }
 
   try {
@@ -487,22 +493,41 @@ export function openTopLayerDropdownMenu({
   }
 
   const isNativeMenu = variant === "native-menu";
-  const triggerRect = triggerElement.getBoundingClientRect();
+  const triggerRect = resolvedTrigger.getBoundingClientRect();
+  const resolvedMinWidth = isNativeMenu ? 184 : Math.max(180, Number(minWidth) || 200);
+  const resolvedMaxWidth = isNativeMenu ? 248 : Math.max(resolvedMinWidth, Number(maxWidth) || 280);
+  const resolvedMaxHeight = Math.max(160, Number(maxHeight) || 300);
   const menuWidth = isNativeMenu
-    ? Math.max(180, Math.min(240, Math.round(window.innerWidth - 24)))
-    : Math.max(200, Math.min(280, Math.round(triggerRect.width + 56)));
-  const estimatedHeight = Math.min(300, items.length * (isNativeMenu ? 44 : 42) + 16);
+    ? Math.max(resolvedMinWidth, Math.min(resolvedMaxWidth, Math.round(window.innerWidth - 24)))
+    : Math.max(
+        resolvedMinWidth,
+        Math.min(resolvedMaxWidth, Math.round(triggerRect.width + 56), Math.round(window.innerWidth - 24))
+      );
+  const estimatedHeight = Math.min(resolvedMaxHeight, items.length * (isNativeMenu ? 44 : 42) + 16);
   const spaceBelow = window.innerHeight - triggerRect.bottom - 16;
   const spaceAbove = triggerRect.top - 16;
   const shouldOpenUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+
+  const resolvedAlign =
+    align === "left" || align === "right"
+      ? align
+      : triggerRect.left + triggerRect.width / 2 < window.innerWidth / 2
+        ? "left"
+        : "right";
+
   const clampedRight = Math.max(
     12,
     Math.min(window.innerWidth - 192, Math.round(window.innerWidth - triggerRect.right))
   );
+  const rawLeft =
+    resolvedAlign === "left"
+      ? Math.round(triggerRect.left)
+      : Math.round(triggerRect.right - menuWidth);
   const clampedLeft = Math.max(
     12,
-    Math.min(window.innerWidth - menuWidth - 12, Math.round(triggerRect.right - menuWidth))
+    Math.min(Math.max(12, window.innerWidth - menuWidth - 12), rawLeft)
   );
+  const originHorizontal = resolvedAlign === "left" && !isNativeMenu ? "left" : "right";
   const positionCss = isNativeMenu
     ? shouldOpenUpward
       ? `right:${clampedRight}px;bottom:${Math.max(12, Math.round(window.innerHeight - triggerRect.top + 4))}px;min-width:184px;max-width:248px;`
@@ -518,17 +543,11 @@ export function openTopLayerDropdownMenu({
         all: initial;
         font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif));
       }
-      .menu-backdrop {
-        position: fixed;
-        inset: 0;
-        background: transparent;
-        -webkit-tap-highlight-color: transparent;
-        touch-action: manipulation;
-      }
       .dropdown-menu {
         position: fixed;
+        pointer-events: auto;
         box-sizing: border-box;
-        max-height: 300px;
+        max-height: ${resolvedMaxHeight}px;
         overflow-y: auto;
         padding: ${isNativeMenu ? "6px 0" : "6px"};
         border-radius: ${isNativeMenu ? "12px" : "16px"};
@@ -542,12 +561,12 @@ export function openTopLayerDropdownMenu({
         box-shadow: ${
           isNativeMenu
             ? "0 6px 20px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16)"
-            : "0 10px 30px rgba(0, 0, 0, 0.28)"
+            : "0 10px 30px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.1)"
         };
         display: flex;
         flex-direction: column;
-        gap: ${isNativeMenu ? "0" : "3px"};
-        transform-origin: ${shouldOpenUpward ? "bottom right" : "top right"};
+        gap: ${isNativeMenu ? "0" : "2px"};
+        transform-origin: ${shouldOpenUpward ? "bottom" : "top"} ${originHorizontal};
         animation: mjDropdownMenuIn 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
       }
       @keyframes mjDropdownMenuIn {
@@ -566,6 +585,8 @@ export function openTopLayerDropdownMenu({
         }
       }
       .dropdown-option {
+        position: relative;
+        overflow: hidden;
         appearance: none;
         border: none;
         background: transparent;
@@ -577,17 +598,22 @@ export function openTopLayerDropdownMenu({
         text-align: left;
         width: 100%;
         min-height: ${isNativeMenu ? "44px" : "38px"};
-        padding: ${isNativeMenu ? "0 16px" : "8px 10px"};
+        padding: ${isNativeMenu ? "0 16px" : "7px 10px"};
         border-radius: ${isNativeMenu ? "0" : "10px"};
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: ${isNativeMenu ? "14px" : "10px"};
         cursor: pointer;
+        --ha-ripple-color: var(--primary-text-color);
+        --ha-ripple-hover-opacity: 0.06;
+        --ha-ripple-pressed-opacity: 0.12;
         -webkit-tap-highlight-color: transparent;
         transition: background-color 120ms ease;
       }
-      .dropdown-option:hover,
+      .dropdown-option > ha-ripple {
+        pointer-events: none;
+      }
       .dropdown-option:focus-visible {
         background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
         outline: none;
@@ -596,13 +622,34 @@ export function openTopLayerDropdownMenu({
         background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
         color: var(--primary-color, #03a9f4);
         font-weight: 600;
+        --ha-ripple-color: var(--primary-color, #03a9f4);
       }
       .dropdown-option-main {
         display: flex;
         align-items: center;
-        gap: ${isNativeMenu ? "14px" : "8px"};
+        gap: ${isNativeMenu ? "14px" : "9px"};
         min-width: 0;
         flex: 1;
+      }
+      .dropdown-option-icon {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .dropdown-option-icon svg {
+        width: 15px;
+        height: 15px;
+        display: block;
+      }
+      .dropdown-option-text {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        gap: 1px;
       }
       .dropdown-option-label {
         min-width: 0;
@@ -610,18 +657,73 @@ export function openTopLayerDropdownMenu({
         text-overflow: ellipsis;
         white-space: nowrap;
       }
+      .dropdown-option-subtitle {
+        font-size: 11.5px;
+        font-weight: 400;
+        color: var(--secondary-text-color);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dropdown-option.is-selected .dropdown-option-subtitle {
+        color: inherit;
+        opacity: 0.85;
+      }
+      .dropdown-option-trail {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .dropdown-option-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 20px;
+        min-width: 20px;
+        padding: 0 6px;
+        box-sizing: border-box;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.11);
+        color: var(--secondary-text-color);
+        text-box-trim: trim-both;
+        text-box-edge: cap alphabetic;
+      }
+      .dropdown-option.is-selected .dropdown-option-badge {
+        background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
+        color: var(--primary-color, #03a9f4);
+      }
       .dropdown-option ha-icon {
         --mdc-icon-size: ${isNativeMenu ? "20px" : "18px"};
         color: ${isNativeMenu ? "var(--secondary-text-color)" : "inherit"};
         flex-shrink: 0;
       }
     </style>
-    <div class="menu-backdrop" id="menu-backdrop" aria-hidden="true"></div>
     <div class="dropdown-menu" id="dropdown-menu" role="listbox" style="${positionCss}" aria-label="${escapeHtml(ariaLabel)}">
       ${items
         .map((item, itemIndex) => {
-          const isSelected = item.value === selectedValue;
-          const iconHtml = item.icon ? `<ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>` : "";
+          const isSelected =
+            item.selected === true || (selectedValue !== "" && item.value === selectedValue);
+          const hasCustomIconStyle = Boolean(item.iconBg || item.iconColor || item.customSvg);
+          const iconHtml = item.customSvg
+            ? `<span class="dropdown-option-icon" style="${item.iconBg ? `background:${item.iconBg};` : ""}${item.iconColor ? `color:${item.iconColor};` : ""}">${item.customSvg}</span>`
+            : item.icon
+              ? hasCustomIconStyle
+                ? `<span class="dropdown-option-icon" style="${item.iconBg ? `background:${item.iconBg};` : ""}${item.iconColor ? `color:${item.iconColor};` : ""}"><ha-icon icon="${escapeHtml(item.icon)}"></ha-icon></span>`
+                : `<ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>`
+              : "";
+          const badgeHtml =
+            item.badge !== undefined && item.badge !== null && String(item.badge) !== ""
+              ? `<span class="dropdown-option-badge">${escapeHtml(String(item.badge))}</span>`
+              : "";
+          const subtitleHtml =
+            item.subtitle && !badgeHtml
+              ? `<span class="dropdown-option-subtitle">${escapeHtml(item.subtitle)}</span>`
+              : "";
           return `
             <button
               type="button"
@@ -630,11 +732,18 @@ export function openTopLayerDropdownMenu({
               class="dropdown-option ${isSelected ? "is-selected" : ""}"
               data-option-index="${itemIndex}"
             >
+              <ha-ripple></ha-ripple>
               <span class="dropdown-option-main">
                 ${iconHtml}
-                <span class="dropdown-option-label">${escapeHtml(item.label)}</span>
+                <span class="dropdown-option-text">
+                  <span class="dropdown-option-label">${escapeHtml(item.label)}</span>
+                  ${subtitleHtml}
+                </span>
               </span>
-              ${isSelected ? `<ha-icon icon="mdi:check"></ha-icon>` : ""}
+              <span class="dropdown-option-trail">
+                ${badgeHtml}
+                ${isSelected ? `<ha-icon icon="mdi:check"></ha-icon>` : ""}
+              </span>
             </button>
           `;
         })
@@ -647,7 +756,7 @@ export function openTopLayerDropdownMenu({
     (supportsPopoverApi && hostElement?.shadowRoot ? hostElement.shadowRoot : document.body);
 
   let isClosed = false;
-  const armTrailingClickSuppressor = (originPointerEvent) => {
+  const armTriggerClickSuppressor = (originPointerEvent) => {
     let isDisarmed = false;
     let disarmTimer = null;
     const disarm = () => {
@@ -663,10 +772,14 @@ export function openTopLayerDropdownMenu({
       window.removeEventListener("pointerdown", handleNextPointerDown, true);
     };
     const handleTrailingClick = (clickEvent) => {
-      clickEvent.preventDefault();
-      clickEvent.stopPropagation();
-      if (typeof clickEvent.stopImmediatePropagation === "function") {
-        clickEvent.stopImmediatePropagation();
+      const clickPath =
+        typeof clickEvent.composedPath === "function" ? clickEvent.composedPath() : [];
+      if (clickPath.includes(resolvedTrigger)) {
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+        if (typeof clickEvent.stopImmediatePropagation === "function") {
+          clickEvent.stopImmediatePropagation();
+        }
       }
       disarm();
     };
@@ -681,7 +794,7 @@ export function openTopLayerDropdownMenu({
     disarmTimer = window.setTimeout(disarm, 450);
   };
 
-  const closeMenu = ({ suppressTrailingClick = false, originPointerEvent = null } = {}) => {
+  const closeMenu = ({ suppressTriggerClick = false, originPointerEvent = null } = {}) => {
     if (isClosed) {
       return;
     }
@@ -693,8 +806,8 @@ export function openTopLayerDropdownMenu({
     window.removeEventListener("scroll", handleWindowScroll, true);
     window.removeEventListener("touchmove", handleOutsideGesture, true);
     window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
-    if (suppressTrailingClick) {
-      armTrailingClickSuppressor(originPointerEvent);
+    if (suppressTriggerClick) {
+      armTriggerClickSuppressor(originPointerEvent);
     }
     if (supportsPopoverApi) {
       try {
@@ -706,8 +819,8 @@ export function openTopLayerDropdownMenu({
     if (portalElement.parentNode) {
       portalElement.parentNode.removeChild(portalElement);
     }
-    triggerElement.classList.remove("is-open");
-    triggerElement.setAttribute("aria-expanded", "false");
+    resolvedTrigger.classList.remove("is-open");
+    resolvedTrigger.setAttribute("aria-expanded", "false");
     if (typeof onClose === "function") {
       onClose();
     }
@@ -740,20 +853,15 @@ export function openTopLayerDropdownMenu({
   const handleOutsidePointerDown = (pointerEvent) => {
     const path = typeof pointerEvent.composedPath === "function" ? pointerEvent.composedPath() : [];
     const menuEl = shadow.getElementById("dropdown-menu");
-    if ((menuEl && path.includes(menuEl)) || path.includes(triggerElement)) {
+    if (menuEl && path.includes(menuEl)) {
       return;
     }
-    closeMenu({ suppressTrailingClick: true, originPointerEvent: pointerEvent });
-  };
-
-  const backdropEl = shadow.getElementById("menu-backdrop");
-  backdropEl?.addEventListener("pointerdown", (pointerEvent) => {
-    closeMenu({ suppressTrailingClick: true, originPointerEvent: pointerEvent });
-  });
-  backdropEl?.addEventListener("click", (clickEvent) => {
-    clickEvent.stopPropagation();
+    if (path.includes(resolvedTrigger)) {
+      closeMenu({ suppressTriggerClick: true, originPointerEvent: pointerEvent });
+      return;
+    }
     closeMenu();
-  });
+  };
 
   shadow.querySelectorAll(".dropdown-option").forEach((optionButton) => {
     optionButton.addEventListener("click", (clickEvent) => {

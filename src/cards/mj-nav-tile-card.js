@@ -5,6 +5,7 @@
  * so System shortcuts, health cards, and room Devices entries match the dashboard design language 1:1.
  */
 
+import { getNativeRippleSurfaceCss } from "./shared/card_styles.js";
 import {
   ATTENTION_SEEN_EVENT_NAME,
   buildWeatherAlertFingerprint,
@@ -806,13 +807,13 @@ class MjNavTileCard extends HTMLElement {
           transition: background-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
+        ${getNativeRippleSurfaceCss("ha-card.clickable", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         ha-card.clickable:active {
           transform: scale(0.985);
         }
-        ha-card.clickable:hover,
         ha-card.clickable:focus-visible {
-          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, var(--primary-text-color) 6%);
-          outline: none;
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
         }
         .icon-circle {
           position: relative;
@@ -923,6 +924,7 @@ class MjNavTileCard extends HTMLElement {
         role="${isClickable ? "button" : "region"}"
         aria-label="${escapeHtml(this._config.title)}"
       >
+        ${isClickable ? `<ha-ripple></ha-ripple>` : ""}
         <div class="icon-circle ${hasUnseenAttention ? "has-attention" : ""}">
           <ha-icon icon="${escapeHtml(icon)}"></ha-icon>
           ${badgeHtml}

@@ -4,6 +4,24 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0-beta02] - 2026-12-20
+
+### Added
+- **Dedicated native TV remote & sources popup:** Tapping **Remote** on any TV card now opens a native `<ha-adaptive-dialog>` popup (bottom sheet on mobile/tablet, centered dialog on desktop) with a tactile circular D-pad featuring round directional buttons, `Back`/`Home`/`Menu` navigation, transport controls, a pinned 42px native volume slider, and a **Sources & apps** tab.
+- **Standardized shared UI primitives:** Introduced reusable native Home Assistant primitives in `card_styles.js` and `ui_helpers.js` for `<ha-ripple>` hover/press state layers, dropdown trigger pills, optically centered filter chips, and native volume sliders so all cards share identical styling and interaction behavior.
+- **TV brand icons for popular streaming services and inputs:** Added recognizable brand icons and badges for Netflix, YouTube, Disney+, Prime Video, Max, Apple TV, Spotify, Plex, Kodi, Twitch, DRTV, TV 2 Play, Viaplay, SkyShowtime, Discovery+, Steam, Chromecast, HDMI, Soundbar/Lydsystem, Game/Spil, and AV inputs.
+
+### Improved
+- **Native Home Assistant hover across all cards and tiles:** Replaced custom lift, border-darken, and drop-shadow hover effects on Area cards, Right now tiles, Navigation tiles, Scene cards, System health tiles, Weather cards, and TV controls with Home Assistant's native `<ha-ripple>` state-layer tint.
+- **Revamped compact TV card:** Aligned `mj-tv-card` visually with `mj-music-card` using an inset rounded hero box, treated `idle` as an active awake TV state (showing **Turn off** instead of **Turn on**), and aligned desktop width to 1/3 (`columns: 12`).
+- **Non-blocking Top-Layer dropdowns and To-do list counts:** Clicking outside any dropdown menu (such as on navigation items or other cards) now closes the menu while letting the click execute immediately. Aligned `mj-todo-card` trigger styling and typography with Home Assistant and displayed active item count badges on every list option in the dropdown.
+- **Desktop Media view proportions:** Limited single non-TV players under **Other players** to 1/3 width (`columns: 12`) on desktop instead of stretching across the full viewport.
+
+### Fixed
+- **TV card volume slider, source dropdown, and icon leakage:** Fixed invisible TV volume slider styling and misplaced handle markup, fixed the non-functional hero source dropdown, and stopped the currently active TV app's icon from overriding unrelated sources in `source_list`.
+- **Filter pill text alignment:** Optically centered text labels and numeric count badges on the same vertical centerline across filter chips.
+- **Mini media player re-animating on view switches:** Prevented `mj-navbar-card` from tearing down and replaying the pop-in animation when switching between lazy views inside the same dashboard.
+
 ## [v1.3.0-beta01] - 2026-12-20
 
 ### Added

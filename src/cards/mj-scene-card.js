@@ -10,6 +10,7 @@
  * - Native getConfigForm(), getStubConfig(), getGridOptions(), and en / da i18n.
  */
 
+import { getNativeRippleSurfaceCss } from "./shared/card_styles.js";
 import { readStorageJson, writeStorageJson } from "../strategy/helpers/storage.js";
 import {
   escapeHtml,
@@ -599,11 +600,10 @@ class MjSceneCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           border-color: ${borderColor};
           background-image: ${ambientBg};
-          transition: transform 110ms ease, border-color 180ms ease, filter 140ms ease;
+          --mj-ripple-color: rgb(${primaryColor[0]}, ${primaryColor[1]}, ${primaryColor[2]});
+          transition: transform 110ms ease, border-color 180ms ease;
         }
-        ha-card:hover {
-          filter: brightness(1.04);
-        }
+        ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.06", pressedOpacity: "0.14", includePosition: false })}
         ha-card:focus-visible {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
@@ -672,6 +672,7 @@ class MjSceneCard extends HTMLElement {
         }
       </style>
       <ha-card id="scene-surface" role="button" tabindex="0">
+        <ha-ripple></ha-ripple>
         <div class="top-row">
           <span class="icon-badge">
             <ha-icon icon="${escapeHtml(icon)}"></ha-icon>

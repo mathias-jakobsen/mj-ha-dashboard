@@ -1,14 +1,57 @@
 /**
- * Shared native Home Assistant CSS primitives for first-party MJ custom cards.
- * Aligned 1:1 with Home Assistant frontend tokens (`ha-control-slider`, `hui-card-features`,
- * `hui-tile-card`, `hui-heading-card`) across Light and Dark themes.
+ * Shared native Home Assistant CSS & markup primitives for first-party MJ custom cards.
+ * Aligned 1:1 with Home Assistant frontend tokens (`ha-ripple`, `ha-control-slider`,
+ * `hui-card-features`, `hui-tile-card`, `hui-heading-card`) across Light and Dark themes.
  */
+
+export const HA_FONT_FAMILY =
+  "var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif))";
+
+function normalizeCssVarExpr(rawExpr, fallbackExpr) {
+  const trimmed = String(rawExpr || "").trim();
+  if (!trimmed) {
+    return fallbackExpr;
+  }
+  if (trimmed.startsWith("--")) {
+    return `var(${trimmed})`;
+  }
+  return trimmed;
+}
+
+/**
+ * Standardized native Home Assistant `<ha-ripple>` hover & press surface CSS.
+ * Matches Home Assistant's built-in Tile card interaction: flat state-layer tint with
+ * zero vertical lift, zero artificial hover drop-shadow, and theme-native ripple feedback.
+ */
+export function getNativeRippleSurfaceCss(
+  selector = "ha-card",
+  {
+    hoverOpacity = "0.05",
+    pressedOpacity = "0.12",
+    rippleColor = "var(--mj-ripple-color, var(--primary-text-color))",
+    includePosition = true,
+  } = {}
+) {
+  return `
+    ${selector} {
+      ${includePosition ? "position: relative; overflow: hidden;" : ""}
+      --ha-ripple-color: ${rippleColor};
+      --ha-ripple-hover-color: ${rippleColor};
+      --ha-ripple-pressed-color: ${rippleColor};
+      --ha-ripple-hover-opacity: ${hoverOpacity};
+      --ha-ripple-pressed-opacity: ${pressedOpacity};
+    }
+    ${selector} > ha-ripple {
+      pointer-events: none;
+    }
+  `;
+}
 
 /**
  * Native Home Assistant `ha-control-slider` matched stylesheet for `.mj-slider-track`.
  * - Standard tile feature height: `var(--feature-height, 42px)` (overridable via `--mj-slider-height`)
  * - Border radius: `var(--control-slider-border-radius, var(--ha-border-radius-md, 10px))`
- * - Handle: `4px` wide, `50%` height white pill inside fill with `thickness / 8` right margin
+ * - Handle: `4px` wide, `50%` height white pill inside `.mj-slider-fill` with `thickness / 8` right margin
  */
 export function getNativeSliderCss({
   defaultHeight = "var(--feature-height, 42px)",
@@ -17,12 +60,20 @@ export function getNativeSliderCss({
   accentRgbVar = "var(--rgb-green-color, 76, 175, 80)",
   borderRadius = "var(--control-slider-border-radius, var(--ha-border-radius-md, 10px))",
 } = {}) {
+  const resolvedAccent = normalizeCssVarExpr(
+    accentVar,
+    "var(--green-color, var(--success-color, #4caf50))"
+  );
+  const resolvedAccentRgb = normalizeCssVarExpr(
+    accentRgbVar,
+    "var(--rgb-green-color, 76, 175, 80)"
+  );
   return `
     .mj-slider-track {
       --mj-slider-height: ${defaultHeight};
       --mj-slider-radius: ${borderRadius};
-      --mj-slider-accent: ${accentVar};
-      --mj-slider-rail-bg: rgba(${accentRgbVar}, 0.2);
+      --mj-slider-accent: ${resolvedAccent};
+      --mj-slider-rail-bg: rgba(${resolvedAccentRgb}, 0.2);
       --mj-handle-size: 4px;
       --mj-handle-margin: calc(var(--mj-slider-height) / 8);
       position: relative;
@@ -83,6 +134,254 @@ export function getNativeSliderCss({
       pointer-events: none;
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
     }
+    .mj-slider-track.dragging .mj-slider-thumb {
+      height: 60%;
+      transform: translateY(-50%) scaleX(1.15);
+    }
+  `;
+}
+
+/**
+ * Canonical native-matched `.mj-slider-track` markup helper guaranteeing `.mj-slider-thumb`
+ * always mounts inside `.mj-slider-fill`.
+ */
+export function renderNativeSliderHtml({
+  id = "",
+  value = 0,
+  min = 0,
+  max = 100,
+  ariaLabel = "Slider",
+  isCompact = false,
+  isDisabled = false,
+  extraClass = "",
+  dataAttrs = "",
+} = {}) {
+  const clamped = Math.max(min, Math.min(max, Number(value) || 0));
+  const ratio = max > min ? (clamped - min) / (max - min) : 0;
+  const pct = Math.round(ratio * 100);
+  const classes = [
+    "mj-slider-track",
+    isCompact ? "is-compact" : "",
+    isDisabled ? "disabled" : "",
+    extraClass,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const escapedLabel = String(ariaLabel ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return `
+    <div
+      class="${classes}"
+      ${id ? `id="${id}"` : ""}
+      role="slider"
+      tabindex="${isDisabled ? "-1" : "0"}"
+      aria-valuemin="${min}"
+      aria-valuemax="${max}"
+      aria-valuenow="${clamped}"
+      aria-label="${escapedLabel}"
+      data-value="${clamped}"
+      ${dataAttrs}
+      style="--slider-pct:${pct}%;--slider-ratio:${ratio.toFixed(4)};"
+    >
+      <div class="mj-slider-rail">
+        <div class="mj-slider-fill">
+          <div class="mj-slider-thumb"></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Standardized dropdown trigger pill stylesheet matching Home Assistant typography,
+ * native `<ha-ripple>` hover feedback, optical text alignment, and chevron rotation.
+ */
+export function getDropdownTriggerCss(
+  selector = ".mj-dropdown-trigger",
+  {
+    height = "36px",
+    accentVar = "var(--primary-color, #03a9f4)",
+    accentRgbVar = "var(--rgb-primary-color, 3, 169, 244)",
+  } = {}
+) {
+  const resolvedAccent = normalizeCssVarExpr(accentVar, "var(--primary-color, #03a9f4)");
+  const resolvedAccentRgb = normalizeCssVarExpr(
+    accentRgbVar,
+    "var(--rgb-primary-color, 3, 169, 244)"
+  );
+  return `
+    ${selector} {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      border: var(--ha-card-border-width, 1px) solid
+        var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+      background: var(--ha-card-background, var(--card-background-color));
+      color: var(--primary-text-color);
+      height: ${height};
+      padding: 0 10px 0 12px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      max-width: 100%;
+      cursor: pointer;
+      font-family: ${HA_FONT_FAMILY};
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1;
+      box-sizing: border-box;
+      --mdc-icon-size: 17px;
+      --ha-ripple-color: var(--primary-text-color);
+      --ha-ripple-hover-opacity: 0.06;
+      --ha-ripple-pressed-opacity: 0.12;
+      transition: background-color 140ms ease, border-color 140ms ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    ${selector}:focus-visible {
+      outline: 2px solid ${resolvedAccent};
+      outline-offset: 2px;
+    }
+    ${selector}.is-open {
+      border-color: rgba(${resolvedAccentRgb}, 0.5);
+      background: rgba(${resolvedAccentRgb}, 0.1);
+    }
+    ${selector} > ha-ripple {
+      pointer-events: none;
+    }
+    ${selector} .mj-dropdown-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: 1;
+      text-box-trim: trim-both;
+      text-box-edge: cap alphabetic;
+    }
+    ${selector} .mj-dropdown-chevron {
+      --mdc-icon-size: 16px;
+      color: var(--secondary-text-color);
+      flex-shrink: 0;
+      transition: transform 150ms ease;
+    }
+    ${selector}.is-open .mj-dropdown-chevron {
+      transform: rotate(180deg);
+    }
+    ${selector} .mj-pill-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 19px;
+      min-width: 19px;
+      padding: 0 6px;
+      box-sizing: border-box;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      background: rgba(${resolvedAccentRgb}, 0.15);
+      color: ${resolvedAccent};
+      flex-shrink: 0;
+      text-box-trim: trim-both;
+      text-box-edge: cap alphabetic;
+    }
+  `;
+}
+
+/**
+ * Standardized optically-centered pill / filter-chip stylesheet (`filter-chip` + `chip-count`)
+ * ensuring label text and numeric count badges sit on the exact same vertical centerline.
+ */
+export function getFilterChipCss({
+  accentVar = "var(--primary-color, #03a9f4)",
+  accentRgbVar = "var(--rgb-primary-color, 3, 169, 244)",
+} = {}) {
+  const resolvedAccent = normalizeCssVarExpr(accentVar, "var(--primary-color, #03a9f4)");
+  const resolvedAccentRgb = normalizeCssVarExpr(
+    accentRgbVar,
+    "var(--rgb-primary-color, 3, 169, 244)"
+  );
+  return `
+    .filter-chip {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex-shrink: 0;
+      height: 34px;
+      padding: 0 12px;
+      box-sizing: border-box;
+      border-radius: 999px;
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
+      color: var(--primary-text-color);
+      font-family: ${HA_FONT_FAMILY};
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1;
+      cursor: pointer;
+      white-space: nowrap;
+      --ha-ripple-color: var(--primary-text-color);
+      --ha-ripple-hover-opacity: 0.06;
+      --ha-ripple-pressed-opacity: 0.12;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .filter-chip > ha-ripple {
+      pointer-events: none;
+    }
+    .filter-chip:focus-visible {
+      outline: 2px solid ${resolvedAccent};
+      outline-offset: 1px;
+    }
+    .filter-chip.active {
+      border-color: rgba(${resolvedAccentRgb}, 0.52);
+      background: rgba(${resolvedAccentRgb}, 0.16);
+      color: ${resolvedAccent};
+      font-weight: 600;
+      --ha-ripple-color: ${resolvedAccent};
+    }
+    .filter-chip ha-icon {
+      --mdc-icon-size: 16px;
+      flex-shrink: 0;
+    }
+    .filter-chip-label {
+      display: inline-flex;
+      align-items: center;
+      line-height: 1;
+      text-box-trim: trim-both;
+      text-box-edge: cap alphabetic;
+    }
+    .chip-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 18px;
+      min-width: 18px;
+      padding: 0 5px;
+      box-sizing: border-box;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+      text-box-trim: trim-both;
+      text-box-edge: cap alphabetic;
+    }
+    .filter-chip.active .chip-count {
+      background: rgba(${resolvedAccentRgb}, 0.22);
+      color: inherit;
+    }
   `;
 }
 
@@ -133,55 +432,7 @@ export function getDirectoryToolbarCss() {
       display: none;
     }
     ${getStripOverflowFadeCss(".filter-strip")}
-    .filter-chip {
-      appearance: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-      height: 34px;
-      padding: 0 12px;
-      border-radius: 999px;
-      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
-      color: var(--primary-text-color);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 500;
-      line-height: 1;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 90ms ease;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .filter-chip:active {
-      transform: scale(0.97);
-    }
-    .filter-chip:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 1px;
-    }
-    .filter-chip.active {
-      border-color: var(--primary-color, #03a9f4);
-      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
-      color: var(--primary-color, #03a9f4);
-    }
-    .filter-chip ha-icon {
-      --mdc-icon-size: 16px;
-    }
-    .chip-count {
-      font-size: 11px;
-      font-weight: 600;
-      padding: 2px 6px;
-      border-radius: 999px;
-      background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
-      color: var(--secondary-text-color);
-      font-variant-numeric: tabular-nums;
-    }
-    .filter-chip.active .chip-count {
-      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.22);
-      color: inherit;
-    }
+    ${getFilterChipCss()}
     .search-bar {
       display: flex;
       align-items: center;

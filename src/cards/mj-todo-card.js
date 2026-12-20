@@ -4,7 +4,11 @@
  * persisted in localStorage, preserving 100% native typography, item editing, due dates, and reordering.
  */
 
-import { getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  HA_FONT_FAMILY,
+  getDropdownTriggerCss,
+  getReducedMotionCss,
+} from "./shared/card_styles.js";
 import {
   escapeHtml,
   openTopLayerDropdownMenu,
@@ -210,6 +214,7 @@ class MjTodoCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
+          font-family: ${HA_FONT_FAMILY};
         }
         .todo-wrapper {
           display: flex;
@@ -225,63 +230,9 @@ class MjTodoCard extends HTMLElement {
         .switcher-bar[hidden] {
           display: none;
         }
+        ${getDropdownTriggerCss(".list-picker-btn")}
         .list-picker-btn {
-          appearance: none;
-          border: var(--ha-card-border-width, 1px) solid
-            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--primary-text-color);
-          height: 38px;
-          padding: 0 12px 0 13px;
-          border-radius: 999px;
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          min-width: 0;
-          max-width: 100%;
-          cursor: pointer;
-          font-family: inherit;
-          font-size: 13.5px;
-          font-weight: 500;
-          --mdc-icon-size: 18px;
           box-shadow: var(--ha-card-box-shadow, none);
-          transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
-          -webkit-tap-highlight-color: transparent;
-        }
-        @media (any-hover: hover) {
-          .list-picker-btn:hover {
-            border-color: var(--primary-color, #03a9f4);
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-          }
-        }
-        .list-picker-btn.is-open .picker-chevron {
-          transform: rotate(180deg);
-        }
-        .picker-chevron {
-          color: var(--secondary-text-color);
-          transition: transform 150ms ease;
-          flex-shrink: 0;
-        }
-        .list-picker-name {
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .list-count-badge {
-          font-size: 11px;
-          font-weight: 600;
-          height: 20px;
-          min-width: 20px;
-          padding: 0 6px;
-          box-sizing: border-box;
-          border-radius: 999px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
-          color: var(--primary-color, #03a9f4);
-          flex-shrink: 0;
-          font-variant-numeric: tabular-nums;
         }
         #native-todo-slot {
           display: block;
@@ -339,7 +290,7 @@ class MjTodoCard extends HTMLElement {
           selectedEntityId.replace(/^todo\./, "").replace(/_/g, " ");
         const rawCount = Number(activeStateObj?.state);
         const countBadgeHtml = Number.isFinite(rawCount)
-          ? `<span class="list-count-badge">${rawCount}</span>`
+          ? `<span class="mj-pill-count">${rawCount}</span>`
           : "";
 
         switcherBar.hidden = false;
@@ -348,13 +299,16 @@ class MjTodoCard extends HTMLElement {
             type="button"
             class="list-picker-btn"
             id="todo-list-picker-btn"
+            aria-haspopup="listbox"
+            aria-expanded="false"
             title="${escapeHtml(translate("todo.switch_list", language))}"
             aria-label="${escapeHtml(translate("todo.switch_list", language))}"
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:format-list-checks"></ha-icon>
-            <span class="list-picker-name">${escapeHtml(activeName)}</span>
+            <span class="mj-dropdown-label">${escapeHtml(activeName)}</span>
             ${countBadgeHtml}
-            <ha-icon class="picker-chevron" icon="mdi:chevron-down"></ha-icon>
+            <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
           </button>
         `;
 
@@ -372,17 +326,10 @@ class MjTodoCard extends HTMLElement {
               st?.attributes?.friendly_name ||
               listEntityId.replace(/^todo\./, "").replace(/_/g, " ");
             const countNum = Number(st?.state);
-            const countLabel = Number.isFinite(countNum)
-              ? translate(
-                  countNum === 1 ? "todo.item_count_one" : "todo.item_count_other",
-                  language,
-                  { count: countNum }
-                )
-              : "";
             return {
               value: listEntityId,
               label: listName,
-              subtitle: countLabel,
+              badge: Number.isFinite(countNum) ? String(countNum) : "",
               icon: "mdi:format-list-checks",
             };
           });
@@ -391,6 +338,7 @@ class MjTodoCard extends HTMLElement {
             triggerElement: pickerBtn,
             items: menuItems,
             selectedValue: selectedEntityId,
+            align: "left",
             ariaLabel: translate("todo.switch_list", language),
             onSelect: (chosenEntityId) => {
               this._closeMenuFn = null;

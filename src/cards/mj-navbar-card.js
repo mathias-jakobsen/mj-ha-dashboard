@@ -1069,6 +1069,7 @@ const NavbarPortalManager = {
   wasMediaFabVisible: false,
   wasGroupDrawerOpen: false,
   lastRenderedPathname: "",
+  lastBasePath: "",
   lastLayoutClearanceArgs: null,
   customizerOpen: false,
   navHoldTimer: null,
@@ -1453,10 +1454,17 @@ const NavbarPortalManager = {
       this.currentHost = remaining[remaining.length - 1] || null;
     }
     if (this.activeHosts.size === 0 && this.portalEl) {
-      // Defer portal teardown slightly so normal dashboard view switches never blink or replay enter animations.
+      // Defer portal teardown so lazy dashboard view switches (>140ms) never blink or replay
+      // mini-player enter animations while staying inside the same dashboard.
       if (this.unmountHideTimer !== null) {
         window.clearTimeout(this.unmountHideTimer);
       }
+      const currentPath = window.location.pathname || "/";
+      const isStillInsideDashboard =
+        !this.lastBasePath ||
+        currentPath === this.lastBasePath ||
+        currentPath.startsWith(`${this.lastBasePath}/`);
+      const hideDelayMs = isStillInsideDashboard ? 1800 : 140;
       this.unmountHideTimer = window.setTimeout(() => {
         this.unmountHideTimer = null;
         if (this.activeHosts.size === 0 && this.portalEl) {
@@ -1484,7 +1492,7 @@ const NavbarPortalManager = {
             this.themeMutationObserver = null;
           }
         }
-      }, 140);
+      }, hideDelayMs);
     } else {
       this.render(false);
     }
@@ -1550,6 +1558,9 @@ const NavbarPortalManager = {
     const effective = resolveEffectiveRoutes(config);
     const routes = effective.routes;
     const basePath = String(config.base_path || "").replace(/\/+$/, "");
+    if (basePath) {
+      this.lastBasePath = basePath;
+    }
     const pathname = window.location.pathname || "/";
     if (window.location.hash === CUSTOMIZE_NAVBAR_HASH && effective.canCustomize) {
       this.customizerOpen = true;
@@ -1741,7 +1752,9 @@ const NavbarPortalManager = {
     }
 
     if (!force && signature === this.lastRenderSignature) {
-      this.hadActiveMedia = hasActiveMedia;
+      if (hasStatesLoaded) {
+        this.hadActiveMedia = hasActiveMedia;
+      }
       this.wasOnMediaRoute = isMediaRoute;
       this.syncPausedExpiryTimer(rawPlayingPlayers);
       this.syncProgressTicker(primaryPlayer);
@@ -1822,8 +1835,11 @@ const NavbarPortalManager = {
     const shouldAnimatePillExit = wasMediaPillVisible && isMediaExiting;
     const shouldAnimateFabExit = wasMediaFabVisible && isMediaExiting;
     const shouldAnimateAppear =
-      (!prevHadActiveMedia && hasActiveMedia) ||
-      (prevWasOnMediaRoute && !isMediaRoute && hasActiveMedia);
+      hasStatesLoaded &&
+      !wasMediaPillVisible &&
+      !wasMediaFabVisible &&
+      ((!prevHadActiveMedia && hasActiveMedia) ||
+        (prevWasOnMediaRoute && !isMediaRoute && hasActiveMedia));
     const isGroupDrawerNowOpen = Boolean(
       primaryPlayer && !this.mediaMinimized && this.groupOpen && primaryPlayer.canGroup
     );
@@ -3432,7 +3448,9 @@ const NavbarPortalManager = {
     `;
     }
 
-    this.hadActiveMedia = hasActiveMedia;
+    if (hasStatesLoaded) {
+      this.hadActiveMedia = hasActiveMedia;
+    }
     this.wasOnMediaRoute = isMediaRoute;
     this.wasMediaPillVisible = Boolean(primaryPlayer) && !this.mediaMinimized;
     this.wasMediaFabVisible = Boolean(primaryPlayer) && this.mediaMinimized;

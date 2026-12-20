@@ -15,6 +15,7 @@
  * - Native getConfigForm(), getStubConfig(), getGridOptions(), and en / da i18n.
  */
 
+import { getNativeRippleSurfaceCss } from "./shared/card_styles.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
   ATTENTION_SEEN_EVENT_NAME,
@@ -3037,7 +3038,7 @@ class MjQuickLauncherCard extends HTMLElement {
       .map((item) => {
         const accent = ACCENT_STYLES[item.color] || ACCENT_STYLES.primary;
         const activeStyle = item.isActive
-          ? `background: linear-gradient(0deg, ${accent.activeBg}, ${accent.activeBg}), var(--ha-card-background, var(--card-background-color)); border-color: ${accent.activeBorder};`
+          ? `background: linear-gradient(0deg, ${accent.activeBg}, ${accent.activeBg}), var(--ha-card-background, var(--card-background-color)); border-color: ${accent.activeBorder}; --mj-ripple-color: ${accent.fg};`
           : "";
         const iconStyle = `color: ${accent.fg};`;
         const isEntering =
@@ -3066,6 +3067,7 @@ class MjQuickLauncherCard extends HTMLElement {
               style="${activeStyle}${attentionRingStyle}"
               aria-pressed="${item.isActive ? "true" : "false"}"
             >
+              <ha-ripple></ha-ripple>
               <span class="tile-icon-badge" style="${iconBadgeStyle}">
                 <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
               </span>
@@ -3085,6 +3087,7 @@ class MjQuickLauncherCard extends HTMLElement {
             style="${activeStyle}"
             aria-pressed="${item.isActive ? "true" : "false"}"
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="${escapeHtml(item.icon)}" style="${iconStyle}"></ha-icon>
             <span class="pill-label">${escapeHtml(item.name)}</span>
           </button>
@@ -3202,9 +3205,7 @@ class MjQuickLauncherCard extends HTMLElement {
           transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
-        .launcher-pill:hover {
-          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 92%, var(--primary-text-color) 8%);
-        }
+        ${getNativeRippleSurfaceCss(".launcher-pill", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .launcher-pill:focus-visible {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
@@ -3274,32 +3275,11 @@ class MjQuickLauncherCard extends HTMLElement {
           font-family: inherit;
           user-select: none;
           -webkit-user-select: none;
-          transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 120ms ease;
+          transition: background-color 160ms ease, border-color 160ms ease, transform 100ms ease;
           -webkit-tap-highlight-color: transparent;
           min-width: 0;
         }
-        @media (any-hover: hover) {
-          .launcher-tile:hover {
-            border-color: color-mix(
-              in srgb,
-              var(--primary-text-color) 32%,
-              var(--ha-card-border-color, var(--divider-color, transparent))
-            );
-            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
-            transform: translateY(-1px);
-          }
-          .launcher-tile:not(.active):hover {
-            background: color-mix(
-              in srgb,
-              var(--ha-card-background, var(--card-background-color)) 93%,
-              var(--primary-text-color) 7%
-            );
-          }
-          .launcher-tile.active:hover {
-            filter: saturate(1.08) contrast(1.03);
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.13);
-          }
-        }
+        ${getNativeRippleSurfaceCss(".launcher-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         .launcher-tile:focus-visible {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
