@@ -1156,7 +1156,7 @@ test("storage & weather helpers: batteries filter handoff, Dynamic Weather refre
   assert.equal(formatDurationMinutes(85, "en"), "1h 25m");
 });
 
-test("localization helper: resolves explicit overrides, custom terms, and common HA vocabulary", async () => {
+test("localization helper: resolves per-language overrides, language maps, global strings, and fallback", async () => {
   const {
     localizeAreaName,
     localizeEntityName,
@@ -1165,25 +1165,64 @@ test("localization helper: resolves explicit overrides, custom terms, and common
     pickCardLocalizationConfig,
   } = await import("../src/strategy/helpers/localization.js");
 
-  const options = {
+  // 1. Language-grouped blocks apply strictly to the matching language and fall back cleanly for others.
+  const perLanguageOptions = {
     localization: {
       translate_common_terms: true,
-      floors: { ground_floor: "Stueplan" },
-      areas: { victuals_room: "Viktualierum" },
-      entities: { "light.special": "Hygge-lampe" },
-      terms: { "PIR detection": "PIR-sensor" },
+      da: {
+        floors: { ground_floor: "Stueplan" },
+        areas: { victuals_room: "Viktualierum" },
+        entities: { "light.special": "Hygge-lampe" },
+        terms: { "PIR detection": "PIR-sensor" },
+      },
+      en: {
+        areas: { victuals_room: "Pantry" },
+      },
     },
   };
 
-  assert.equal(localizeFloorName({ floor_id: "ground_floor", name: "Ground floor" }, options, "da"), "Stueplan");
-  assert.equal(localizeFloorName({ floor_id: "first_floor", name: "First floor" }, options, "da"), "1. sal");
-  assert.equal(localizeAreaName({ area_id: "victuals_room", name: "Victuals room" }, options, "da"), "Viktualierum");
-  assert.equal(localizeAreaName({ area_id: "living_room", name: "Living room" }, options, "da"), "Stue");
-  assert.equal(localizeEntityName("light.special", "Special", options, "da"), "Hygge-lampe");
-  assert.equal(localizeEntityName("binary_sensor.pir", "PIR detection", options, "da"), "PIR-sensor");
-  assert.equal(localizeEntityName("sensor.temp", "Temperature", options, "da"), "Temperatur");
-  assert.equal(localizeTerm("Living room · Vibration", options, "da"), "Stue · Vibration");
+  assert.equal(localizeFloorName({ floor_id: "ground_floor", name: "Ground floor" }, perLanguageOptions, "da"), "Stueplan");
+  assert.equal(localizeFloorName({ floor_id: "ground_floor", name: "Ground floor" }, perLanguageOptions, "en"), "Ground floor");
+  assert.equal(localizeFloorName({ floor_id: "first_floor", name: "First floor" }, perLanguageOptions, "da"), "1. sal");
+  assert.equal(localizeFloorName({ floor_id: "first_floor", name: "First floor" }, perLanguageOptions, "en"), "First floor");
+  assert.equal(localizeAreaName({ area_id: "victuals_room", name: "Victuals room" }, perLanguageOptions, "da"), "Viktualierum");
+  assert.equal(localizeAreaName({ area_id: "victuals_room", name: "Victuals room" }, perLanguageOptions, "en"), "Pantry");
+  assert.equal(localizeAreaName({ area_id: "victuals_room", name: "Victuals room" }, perLanguageOptions, "de"), "Victuals room");
+  assert.equal(localizeAreaName({ area_id: "living_room", name: "Living room" }, perLanguageOptions, "da"), "Stue");
+  assert.equal(localizeAreaName({ area_id: "living_room", name: "Living room" }, perLanguageOptions, "en"), "Living room");
+  assert.equal(localizeEntityName("light.special", "Special", perLanguageOptions, "da"), "Hygge-lampe");
+  assert.equal(localizeEntityName("light.special", "Special", perLanguageOptions, "en"), "Special");
+  assert.equal(localizeEntityName("binary_sensor.pir", "PIR detection", perLanguageOptions, "da"), "PIR-sensor");
+  assert.equal(localizeEntityName("binary_sensor.pir", "PIR detection", perLanguageOptions, "en"), "PIR detection");
+  assert.equal(localizeEntityName("sensor.temp", "Temperature", perLanguageOptions, "da"), "Temperatur");
+  assert.equal(localizeTerm("Living room · Vibration", perLanguageOptions, "da"), "Stue · Vibration");
+  assert.equal(localizeTerm("Living room · Vibration", perLanguageOptions, "en"), "Living room · Vibration");
+
+  // 2. Per-entry language maps & backwards-compatible global plain strings.
+  const mixedOptions = {
+    localization: {
+      areas: {
+        victuals_room: { da: "Viktualierum", en: "Pantry" },
+        kitchen: { da: "Køkken" },
+        global_room: "Always Renamed",
+      },
+      terms: {
+        "Camera Pre-siren": { da: "For-sirene" },
+      },
+    },
+  };
+
+  assert.equal(localizeAreaName({ area_id: "victuals_room", name: "Victuals room" }, mixedOptions, "da"), "Viktualierum");
+  assert.equal(localizeAreaName({ area_id: "victuals_room", name: "Victuals room" }, mixedOptions, "en"), "Pantry");
+  assert.equal(localizeAreaName({ area_id: "kitchen", name: "Kitchen" }, mixedOptions, "da"), "Køkken");
+  assert.equal(localizeAreaName({ area_id: "kitchen", name: "Kitchen" }, mixedOptions, "en"), "Kitchen");
+  assert.equal(localizeAreaName({ area_id: "global_room", name: "Original" }, mixedOptions, "en"), "Always Renamed");
+  assert.equal(localizeTerm("Camera Pre-siren", mixedOptions, "da"), "For-sirene");
+  assert.equal(localizeTerm("Camera Pre-siren", mixedOptions, "en"), "Camera Pre-siren");
   assert.equal(localizeAreaName({ area_id: "living_room", name: "Living room" }, {}, "da"), "Living room");
-  assert.ok(pickCardLocalizationConfig(options));
+
+  // 3. pickCardLocalizationConfig detects language-grouped blocks as well as top-level buckets.
+  assert.ok(pickCardLocalizationConfig({ localization: { da: { areas: { kitchen: "Køkken" } } } }));
+  assert.ok(pickCardLocalizationConfig(perLanguageOptions));
   assert.equal(pickCardLocalizationConfig({}), undefined);
 });

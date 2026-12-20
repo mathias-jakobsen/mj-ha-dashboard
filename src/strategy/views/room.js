@@ -304,6 +304,8 @@ export function generateRoomView(options, hass, areaId) {
         buildCoverCard(hass, entityId, {
           useEntityNameOnly: true,
           gridOptions: { columns: 6 },
+          options,
+          language,
         })
       ),
       ...fanEntities.map((entityId) => buildEntityTileCard(hass, entityId, climateTileOptions)),
@@ -333,6 +335,8 @@ export function generateRoomView(options, hass, areaId) {
         buildMediaPlayerCard(hass, entityId, {
           useEntityNameOnly: true,
           gridOptions: { columns: 12 },
+          options,
+          language,
         })
       ),
       ...mediaButtons.map((entityId) =>

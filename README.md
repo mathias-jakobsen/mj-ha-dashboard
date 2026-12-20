@@ -113,12 +113,18 @@ strategy:
       outdoor_area_ids: [] # Optional area IDs excluded from Indoor activity
 
     localization:
-      translate_common_terms: false # Set true to auto-translate generic English HA terms (Motion, Temperature, Living room, etc.) into the active dashboard language (da)
-      floors: {} # Map floor_id -> custom display name
-      areas: {} # Map area_id -> custom display name
-      entities: {} # Map entity_id -> custom display name
-      devices: {} # Map device_id -> custom display name
-      terms: {} # Custom phrase/label replacements applied across titles (case-insensitive)
+      translate_common_terms: false # Set true to auto-translate generic English HA terms (Motion, Temperature, Living room, etc.) when the active user's language is da
+      da: # Recommended: per-language override blocks (applies only when the active user's language matches; falls back to default HA names otherwise)
+        floors: {} # Map floor_id -> Danish display name
+        areas: {} # Map area_id -> Danish display name
+        entities: {} # Map entity_id -> Danish display name
+        devices: {} # Map device_id -> Danish display name
+        terms: {} # Danish phrase/label replacements (case-insensitive)
+      floors: {} # Optional: per-entry language maps (`{ da: "...", en: "..." }`) or global plain strings
+      areas: {}
+      entities: {}
+      devices: {}
+      terms: {}
 
     system:
       low_battery_threshold: 20
@@ -143,45 +149,74 @@ strategy:
 
 ## Display-name localization (`options.localization`)
 
-If your Home Assistant instance uses English floor, area, or entity names (for example for clean automation IDs) but you want Danish (or custom) labels in the dashboard without renaming entities in Home Assistant, configure `options.localization`:
+If your Home Assistant instance uses English floor, area, or entity names (for example for clean automation IDs) but you want localized labels per user language without renaming entities in Home Assistant, configure `options.localization`.
+
+> Leave `options.language` unset in your dashboard YAML so menus, built-in labels, and per-language `localization` overrides automatically follow each logged-in Home Assistant user's own language preference.
+
+### Option A: Language-grouped blocks (recommended for multi-language households)
+
+Overrides nested under a language key (`da`, `en`, etc.) apply **only** when the active user's language matches. Users running another language automatically see the default Home Assistant names (or their own language block if configured):
 
 ```yaml
 strategy:
   type: custom:mj-home
   options:
-    language: da
     localization:
-      # 1. Auto-translate standard English HA sensor, room, and floor terms into Danish
+      # Auto-translate standard English HA sensor, room, and floor terms when active language is da
       translate_common_terms: true
 
-      # 2. Override specific floors by floor_id (Settings -> Areas, labels & zones -> Floors)
-      floors:
-        ground_floor: Stueetage
-        first_floor: 1. sal
-        outside: Udendørs
+      da:
+        # Override specific floors by floor_id (Settings -> Areas, labels & zones -> Floors)
+        floors:
+          ground_floor: Stueetage
+          first_floor: 1. sal
+          outside: Udendørs
 
-      # 3. Override specific areas by area_id
+        # Override specific areas by area_id
+        areas:
+          living_room: Stue
+          victuals_room: Viktualierum
+          walkthrough: Gennemgang
+
+        # Override specific entities by entity_id (tiles, covers, media players, sensors, cameras)
+        entities:
+          light.living_room_table_lamp: Spisebordslampe
+          cover.living_room_roller_blind: Rullegardin
+          media_player.living_room_tv: Stue TV
+          binary_sensor.victuals_room_door: Viktualierumsdør
+
+        # Optional custom phrase replacements applied wherever the phrase appears
+        terms:
+          "Victuals room": Viktualierum
+          "Camera Pre-siren": For-sirene
+```
+
+### Option B: Per-entry language maps (or global plain strings)
+
+You can also place `{ da: "...", en: "..." }` maps directly under top-level `floors`, `areas`, `entities`, `devices`, or `terms` (and freely combine both styles). If a map omits the active user's language, it falls back cleanly to the default Home Assistant name. Plain string values on top-level buckets act as intentional global overrides across all languages.
+
+```yaml
+strategy:
+  type: custom:mj-home
+  options:
+    localization:
       areas:
-        living_room: Stue
-        victuals_room: Viktualierum
-        walkthrough: Gennemgang
-
-      # 4. Override specific entities by entity_id
+        victuals_room:
+          da: Viktualierum
+          en: Pantry
       entities:
-        light.living_room_table_lamp: Spisebordslampe
-        binary_sensor.victuals_room_door: Viktualierumsdør
-
-      # 5. Optional custom phrase replacements applied wherever the phrase appears
-      terms:
-        "Victuals room": Viktualierum
-        "Camera Pre-siren": For-sirene
+        light.living_room_table_lamp:
+          da: Spisebordslampe
 ```
 
 Resolution priority (highest first):
-1. Explicit ID overrides (`floors[floor_id]`, `areas[area_id]`, `entities[entity_id]`, `devices[device_id]`).
-2. User-defined `terms` replacements (case-insensitive, also splits `"Area · Label"` composite titles).
-3. Built-in common Home Assistant vocabulary (`translate_common_terms: true`, when language is `da`).
-4. Original Home Assistant registry/state name unchanged.
+1. Language-grouped ID overrides (`localization.<lang>.{floors,areas,entities,devices}[id]`).
+2. Per-entry localized ID maps (`localization.{floors,areas,entities,devices}[id][<lang>]`) or global top-level strings.
+3. Language-grouped or per-entry `terms` replacements (case-insensitive, also splits `"Area · Label"` composite titles).
+4. Built-in common Home Assistant vocabulary (`translate_common_terms: true`, when the active language is `da`).
+5. Original Home Assistant registry/state name unchanged.
+
+Applies across floors, areas, rooms, entity tiles, trend sensors, covers (`mj-cover-card`), media players (`mj-media-player-card`), cameras, and Security activity cards.
 
 ## Per-device navigation customization
 
@@ -195,7 +230,7 @@ Users can customize the navigation bar directly inside the dashboard without edi
 
 All cards are bundled automatically and can also be used standalone on any dashboard:
 
-- `custom:mj-activity-card` — Compact Active / All indoor motion and presence overview grouped by area
+- `custom:mj-activity-card` — Compact Active / All Floor -> Area sensor overview for Indoor activity, Outdoor activity, and Perimeter safety popups
 - `custom:mj-area-card` — Room summary card with multi-badge indicators and horizontal brightness slide
 - `custom:mj-automations-card` — Live searchable and area-grouped automations directory
 - `custom:mj-batteries-card` — Live battery health grid with threshold filters

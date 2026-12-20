@@ -685,6 +685,8 @@ export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
   const stateObj = hass?.states?.[coverEntityId];
   const isAssumedState = stateObj?.attributes?.assumed_state === true;
   const myPositionButtonId = resolveCoverMyPositionButton(hass, coverEntityId);
+  const locOptions = cardOptions.options;
+  const locLanguage = cardOptions.language || "en";
 
   if (isAssumedState || myPositionButtonId) {
     const coverCard = {
@@ -696,12 +698,27 @@ export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
       coverCard.my_position_entity = myPositionButtonId;
     }
     if (cardOptions.name) {
-      coverCard.name = cardOptions.name;
+      coverCard.name = locOptions
+        ? localizeEntityName(coverEntityId, cardOptions.name, locOptions, locLanguage)
+        : cardOptions.name;
     } else if (cardOptions.useEntityNameOnly !== false) {
       const entityEntry = getEntityRegistryEntry(hass, coverEntityId);
-      const shortName = entityEntry?.name || entityEntry?.original_name;
-      if (shortName && String(shortName).trim()) {
-        coverCard.name = String(shortName).trim();
+      const shortName = String(
+        entityEntry?.name ||
+          entityEntry?.original_name ||
+          stateObj?.attributes?.friendly_name ||
+          ""
+      ).trim();
+      if (shortName) {
+        coverCard.name = locOptions
+          ? localizeEntityName(coverEntityId, shortName, locOptions, locLanguage)
+          : shortName;
+      }
+    } else if (locOptions && pickCardLocalizationConfig(locOptions)) {
+      const rawName = String(stateObj?.attributes?.friendly_name || "").trim();
+      const localized = localizeEntityName(coverEntityId, rawName, locOptions, locLanguage);
+      if (localized && localized !== rawName) {
+        coverCard.name = localized;
       }
     }
     return coverCard;
@@ -709,8 +726,11 @@ export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
 
   return buildEntityTileCard(hass, coverEntityId, {
     useEntityNameOnly: cardOptions.useEntityNameOnly !== false,
+    name: cardOptions.name,
     featuresPosition: "bottom",
     gridOptions: cardOptions.gridOptions || { columns: 6 },
+    options: locOptions,
+    language: locLanguage,
   });
 }
 
@@ -720,22 +740,39 @@ export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
  *
  * @param {Object} hass - Home Assistant state object.
  * @param {string} entityId - Media player entity ID.
- * @param {Object} [cardOptions={}] - Optional name, useEntityNameOnly, visibility, gridOptions.
+ * @param {Object} [cardOptions={}] - Optional name, useEntityNameOnly, visibility, gridOptions, options, language.
  * @returns {Object} custom:mj-media-player-card configuration.
  */
 export function buildMediaPlayerCard(hass, entityId, cardOptions = {}) {
+  const locOptions = cardOptions.options;
+  const locLanguage = cardOptions.language || "en";
   const cardConfig = {
     type: "custom:mj-media-player-card",
     entity: entityId,
     grid_options: cardOptions.gridOptions || { columns: 12 },
   };
   if (cardOptions.name) {
-    cardConfig.name = cardOptions.name;
+    cardConfig.name = locOptions
+      ? localizeEntityName(entityId, cardOptions.name, locOptions, locLanguage)
+      : cardOptions.name;
   } else if (cardOptions.useEntityNameOnly) {
     const entityEntry = getEntityRegistryEntry(hass, entityId);
-    const shortName = entityEntry?.name || entityEntry?.original_name;
-    if (shortName && String(shortName).trim()) {
-      cardConfig.name = String(shortName).trim();
+    const shortName = String(
+      entityEntry?.name ||
+        entityEntry?.original_name ||
+        hass?.states?.[entityId]?.attributes?.friendly_name ||
+        ""
+    ).trim();
+    if (shortName) {
+      cardConfig.name = locOptions
+        ? localizeEntityName(entityId, shortName, locOptions, locLanguage)
+        : shortName;
+    }
+  } else if (locOptions && pickCardLocalizationConfig(locOptions)) {
+    const rawName = String(hass?.states?.[entityId]?.attributes?.friendly_name || "").trim();
+    const localized = localizeEntityName(entityId, rawName, locOptions, locLanguage);
+    if (localized && localized !== rawName) {
+      cardConfig.name = localized;
     }
   }
   if (cardOptions.showGracePaused === true) {

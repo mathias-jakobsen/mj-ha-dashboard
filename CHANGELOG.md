@@ -4,6 +4,36 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0] - 2026-12-20
+
+### Added
+- **Per-device customizable navigation bar:** Customize the bottom/side navigation bar directly in the dashboard via **More -> Customize navigation** (or by holding the More button). Home and More stay pinned while each device picks and reorders up to 4 shortcuts saved locally in `localStorage`.
+- **Per-language display-name localization (`options.localization`):** Localize English floor, area, entity, device, and sensor names per active Home Assistant user language via language-grouped blocks (`localization.da.{floors,areas,entities,devices,terms}`), per-entry `{ da, en }` maps, or built-in Danish vocabulary (`translate_common_terms: true`) without renaming entities in Home Assistant. Covers floors, areas, rooms, entity tiles, covers, media players, cameras, and Security activity cards.
+- **First-party To-do list wrapper (`custom:mj-todo-card`):** Wraps Home Assistant's native `todo-list` card beneath a Top-Layer list switcher dropdown so full native item editing, due dates, and drag-and-drop reordering work seamlessly alongside Calendar on desktop (`2 + 1`) and full-width on tablets and phones.
+- **Direct Vehicle charge-limit controls:** Added a compact charge-limit badge on `mj-vehicle-card` opening a Top-Layer popover with 3 vehicle-aware quick presets (Tesla, Renault, and generic EVs), an axis-locked native slider, and a `Custom / More info` shortcut, plus dynamic Charge/Wake/Trunk/Defrost/Frunk buttons.
+- **Weather rain forecast, live radar, and manual refresh:** Added a persistent hybrid rain map on both the Weather view and `#weather` popup (auto-discovered native radar camera/image entities or Windy ECMWF forward-looking rain `Forecast` with 1-tap `Radar` toggle), automatic 60-second live refresh for Sun/Moon/alerts/forecasts, and auto-discovered Dynamic Weather manual refresh buttons.
+- **Unified Floor -> Area Security popups (`custom:mj-activity-card`):** Added a dedicated `Outdoor activity` overview tile and `#security-outdoor` popup alongside `#security-activity` and `#security-perimeter`, with `Active` / `All` filtering and native Floor -> Area grouping while excluding outdoor floors/areas and camera sensors from Indoor activity.
+- **Music Assistant per-user library & private playlist scoping:** Passes the active Home Assistant user's `username` to `music_assistant.get_library` and `music_assistant.search` when supported (with per-user cache isolation and graceful fallback) so private playlists appear automatically.
+- **Inline Energy price thresholds:** Added a collapsible `Price thresholds` stepper panel directly inside `mj-energy-price-card` so Low, Medium, and High thresholds can be adjusted in-place.
+- **Vehicle climate 10-minute zone dwell filter:** Home overview only shows active vehicle climate after a vehicle stays in a zone for at least 10 minutes (`options.home.vehicle_climate_min_zone_minutes`), hiding driving climate and clearing immediately on zone change.
+- **Mouse minimize button on the mini media player:** Added a compact 1-click minimize button on mouse-equipped desktop and tablet devices.
+
+### Improved
+- **Balanced 2 + 1 desktop layouts across the entire dashboard:** Upgraded Home, Room, Weather, Energy, Security, Calendar, System, More, Updates, and Unavailable views to a cohesive 3-column desktop canvas, moving Home's "Right now" status into a whisper-subtle smart 2-column sidebar, pairing Room controls (left) with sensors/cameras/devices (right), and widening `#room-devices` into a multi-column grid.
+- **Responsive 1:1 Energy price chart & unified surfaces:** Replaced stretched SVG scaling with `ResizeObserver`-driven 1:1 coordinate rendering, aligned internal Energy card surfaces with the dashboard palette, removed duplicate sidebar cards, and aligned mobile Chart/Timeline/Thresholds controls cleanly.
+- **Unified camera, cover, and climate consistency:** Standardized integrated camera cards (heading, AI badges, Pre-siren, and live feed) across Room, Security, and `#cameras` popup, standardized 2-row roller blind cards (`mj-cover-card`) and climate cards across all views, aligned popup header "Full view" shortcuts to passive grey icon buttons, and removed redundant page headings.
+- **Smooth Music card loading and desktop proportions:** Added shimmer skeletons, locked artwork geometry with fade-in reveals, widened the desktop player hero with in-flow action buttons, added hover tooltips, and widened the tablet 2-player layout to full width.
+- **100% native Home Assistant visual fidelity and touch feel:** Standardized sliders (`42px` / `36px`), tile heights (`56px`), typography, theme tokens, smooth axis-locked touch sliding across every slider, low-battery filter handoff from Home/System tiles, device/area context on single-item Home tiles, and native `history.back()` navigation on multi-entry views.
+
+### Fixed
+- **Home "Right now" flash/unfold on track updates:** Kept a persistent `<ha-card>` shell on `mj-quick-launcher-card` and locked dynamic tile widths by kind so track changes never flash or jump height.
+- **Active media popup Pause button and Cast error:** Added live `visibility` and `only_active_states` filtering to `mj-popup-card` header buttons so `Pause` hides when all players are paused and never sends pause commands to idle Cast devices.
+- **Energy card hover height jump & mobile `Best` badge offset:** Locked the chart inspection bar to a single-line fixed height and edge-aligned the mobile `Best` window label.
+- **Music card thumbnails, pill alignment, tablet volume clipping, and speaker auto-scroll:** Fixed fade-in thumbnail specificity, optical vertical text centering in pills, tablet player deck height, and active speaker chip scrolling.
+- **Mouse hover contrast and touch-tablet hover feedback:** Switched hover rules to `@media (any-hover: hover)` and fixed light-theme off-state icon washout on `mj-area-card`.
+- **Vehicle charge-limit slider visibility, Renault presets, and 1-tap dismiss:** Fixed slider rail variables, guaranteed 3 valid presets within each vehicle's `min..max` range, removed double-tap dismissal friction, prioritized `Unlocked` over `Charging`, and excluded Ampere limits.
+- **Media player Source dropdown and Battery filter persistence:** Fixed `mj-media-player-card` Source dropdown error, Batteries card `Healthy` filter persistence, and consistent vehicle battery exclusion.
+
 ## [v1.2.0-beta13] - 2026-12-20
 
 ### Added

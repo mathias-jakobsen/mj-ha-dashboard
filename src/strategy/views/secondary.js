@@ -368,12 +368,16 @@ export function generateClimateView(options, hass) {
         return buildCoverCard(hass, entityId, {
           useEntityNameOnly: isInsideArea,
           gridOptions: { columns: 6 },
+          options,
+          language,
         });
       }
       return buildEntityTileCard(hass, entityId, {
         useEntityNameOnly: isInsideArea,
         featuresPosition: "bottom",
         gridOptions: { columns: 6 },
+        options,
+        language,
       });
     },
     { title: t("climate.thermostats", language), icon: "mdi:thermostat" }
@@ -479,6 +483,8 @@ export function generateMediaView(options, hass) {
             ...nonMaMediaEntities.map((entityId) =>
               buildMediaPlayerCard(hass, entityId, {
                 gridOptions: { columns: 18 },
+                options,
+                language,
               })
             ),
           ],
@@ -493,6 +499,8 @@ export function generateMediaView(options, hass) {
             ...nonMaMediaEntities.map((entityId) =>
               buildMediaPlayerCard(hass, entityId, {
                 gridOptions: { columns: 12 },
+                options,
+                language,
               })
             ),
           ],
@@ -507,6 +515,8 @@ export function generateMediaView(options, hass) {
             ...nonMaMediaEntities.map((entityId) =>
               buildMediaPlayerCard(hass, entityId, {
                 gridOptions: { columns: otherPlayerColumns },
+                options,
+                language,
               })
             ),
           ],
@@ -619,11 +629,12 @@ const PERIMETER_SAFETY_CLASSES = new Set([
   "problem",
 ]);
 
-function buildAreaQualifiedTileName(hass, entityId) {
+function buildAreaQualifiedTileName(hass, entityId, options = null, language = "en") {
   const stateObject = hass?.states?.[entityId];
   const rawFriendly = String(stateObject?.attributes?.friendly_name || entityId).trim();
   const areaId = resolveEntityAreaId(hass, entityId);
-  const areaName = areaId && hass?.areas?.[areaId]?.name ? String(hass.areas[areaId].name).trim() : "";
+  const areaEntry = areaId ? hass?.areas?.[areaId] : null;
+  const areaName = areaEntry?.name ? String(areaEntry.name).trim() : "";
 
   const entityEntry = getEntityRegistryEntry(hass, entityId);
   let deviceName = "";
@@ -652,8 +663,12 @@ function buildAreaQualifiedTileName(hass, entityId) {
   }
 
   if (!areaName) {
-    return label;
+    return options ? localizeTerm(label, options, language) : label;
   }
+
+  const localizedAreaName = options
+    ? localizeAreaName(areaEntry, options, language)
+    : areaName;
 
   // Strip area prefix if already present so we can format cleanly as "Area · Label".
   if (label.toLowerCase().startsWith(areaName.toLowerCase())) {
@@ -661,14 +676,15 @@ function buildAreaQualifiedTileName(hass, entityId) {
     if (rest.length >= 2) {
       label = rest.charAt(0).toUpperCase() + rest.slice(1);
     } else {
-      return areaName;
+      return localizedAreaName;
     }
   }
 
   // Trim trailing generic "sensor" word when qualified with room name so half-width tiles stay crisp.
   const compactLabel = label.replace(/\s+sensor$/i, "").trim();
   const finalLabel = compactLabel.length >= 2 ? compactLabel : label;
-  return `${areaName} · ${finalLabel}`;
+  const localizedLabel = options ? localizeTerm(finalLabel, options, language) : finalLabel;
+  return `${localizedAreaName} · ${localizedLabel}`;
 }
 
 /**
@@ -872,7 +888,7 @@ export function generateSecurityView(options, hass) {
         ...perimeterSafetyIds.map((entityId) => {
           const isControl = entityId.startsWith("lock.") || entityId.startsWith("valve.");
           return buildEntityTileCard(hass, entityId, {
-            name: localizeTerm(buildAreaQualifiedTileName(hass, entityId), options, language),
+            name: buildAreaQualifiedTileName(hass, entityId, options, language),
             compact: !isControl,
             inlineControl: isControl,
             gridOptions: isControl ? { columns: 12 } : { columns: 6 },

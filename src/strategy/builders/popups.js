@@ -320,6 +320,8 @@ export function buildActiveMediaPopup(hass, options, language, houseMediaEntitie
       gridOptions: { columns: 12 },
       showGracePaused: true,
       visibility: rules,
+      options,
+      language,
     });
   });
 
@@ -392,6 +394,8 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
       cards: areaGroup.entities.map((coverEntityId) =>
         buildCoverCard(hass, coverEntityId, {
           useEntityNameOnly: true,
+          options,
+          language,
         })
       ),
     });
@@ -439,6 +443,8 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
       cards: unassignedEntities.map((coverEntityId) =>
         buildCoverCard(hass, coverEntityId, {
           useEntityNameOnly: false,
+          options,
+          language,
         })
       ),
     });

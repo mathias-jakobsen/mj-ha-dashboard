@@ -318,4 +318,47 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.ok(Array.isArray(navbarCard?.available_routes) && navbarCard.available_routes.length >= 6);
   assert.equal(navbarCard.routes[0]?.locked, true);
   assert.equal(navbarCard.routes[navbarCard.routes.length - 1]?.locked, true);
+
+  // Verify per-language localization applies to covers (mj-cover-card) and media players (mj-media-player-card)
+  // only for the matching active user language and falls back cleanly for English users.
+  hass.entities["cover.living_room_blind"] = {
+    entity_id: "cover.living_room_blind",
+    area_id: "living_room",
+    original_name: "Roller blind",
+  };
+  hass.states["cover.living_room_blind"] = {
+    state: "unknown",
+    attributes: { friendly_name: "Living room Roller blind", assumed_state: true, supported_features: 11 },
+  };
+  const localizedOptions = resolveStrategyOptions({
+    localization: {
+      translate_common_terms: true,
+      da: {
+        areas: { living_room: "Stue" },
+        entities: {
+          "cover.living_room_blind": "Stue rullegardin",
+          "media_player.living_room_tv": "Stue TV",
+        },
+      },
+    },
+  });
+
+  const daHass = { ...hass, locale: { language: "da" }, language: "da" };
+  const daRoom = generateRoomView(localizedOptions, daHass, "living_room");
+  const daRoomCards = daRoom.sections.flatMap((section) => section.cards || []);
+  const daCover = daRoomCards.find((card) => card.entity === "cover.living_room_blind");
+  const daTv = daRoomCards.find((card) => card.entity === "media_player.living_room_tv");
+  assert.equal(daCover?.type, "custom:mj-cover-card");
+  assert.equal(daCover?.name, "Stue rullegardin");
+  assert.equal(daTv?.type, "custom:mj-media-player-card");
+  assert.equal(daTv?.name, "Stue TV");
+
+  const enRoom = generateRoomView(localizedOptions, hass, "living_room");
+  const enRoomCards = enRoom.sections.flatMap((section) => section.cards || []);
+  const enCover = enRoomCards.find((card) => card.entity === "cover.living_room_blind");
+  const enTv = enRoomCards.find((card) => card.entity === "media_player.living_room_tv");
+  assert.equal(enCover?.type, "custom:mj-cover-card");
+  assert.equal(enCover?.name, "Roller blind");
+  assert.equal(enTv?.type, "custom:mj-media-player-card");
+  assert.equal(enTv?.name, "Living room TV");
 });
