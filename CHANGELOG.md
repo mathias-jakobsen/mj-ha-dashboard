@@ -4,6 +4,27 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.3.0] - 2026-12-20
+
+### Added
+- **First-party TV controller card & unified TV popup:** Added a dedicated state-aware TV card (`custom:mj-tv-card`) for all TV media players across the Media view, Room views, and the active media popup, paired with a unified 2-column native popup featuring a circular tactile D-pad remote, **Sources & apps** browser (`All`, `Apps`, `Inputs`), recognizable streaming/input brand icons, 42px axis-locked volume slider with passthrough soundbar/AVR inheritance, and flexible automatic or manual (`options.media.tv_remotes`) remote linking.
+- **Unified More & System hub:** Merged the System overview directly into the More view in a balanced 2-column layout (*Explore* on the left, conditional *Needs attention* and *Maintenance & tools* on the right), with support for user-defined extra tiles (`options.more.extra_links`) and a dynamic zero-duplicate *Explore* grid that automatically hides pinned navbar routes and surfaces unpinned ones live.
+- **Mini media player switcher dropdown:** Turned the active-player counter badge (`1/2`) on the floating mini media player into a clickable button opening a Top-Layer switcher menu above the player listing all active players with icon, name, and current track or app.
+- **Standardized MJ Native UI Design System:** Introduced shared native Home Assistant primitives across all custom cards and popups for `<ha-ripple>` hover/press state layers, motion tokens, dropdown triggers and Top-Layer menus, optically centered filter chips, native sliders, circular icon buttons, segmented tabs, and desktop mouse drag-to-scroll on Weather strips.
+
+### Improved
+- **Live top-level vs. subview navigation headers:** Active navbar shortcuts now automatically behave as true top-level views (showing Home Assistant's native sidebar button without a redundant back arrow), while all subviews dynamically return to the exact previous dashboard view via Home Assistant's top-left back arrow.
+- **Native Home Assistant visual polish & consistency:** Upgraded *Customize navigation* to Home Assistant's native `<ha-adaptive-dialog>`, moved Power and Favorite actions into passive borderless popup headers with native area-above-title ordering, aligned TV and Media player cards to the same unified green media accent and button styling, made the Weather popup rain radar more compact with native 2-line metric tiles, tightened mobile mini media player typography, aligned Security cameras to full-width rows, matched Scene card height to native light tiles, and added full-height mobile bottom-sheet popups.
+- **Non-blocking dropdowns & To-do counts:** Clicking outside any Top-Layer dropdown menu now closes the menu while letting the target click execute immediately, with native typography (zero clipped descenders) and active item counts shown on every To-do list option.
+- **Vehicle card ETA pill readability:** Switched the active navigation ETA pill on vehicle cards from low-contrast indigo to high-contrast sky-blue info styling so arrival time and remaining distance are clearly legible in both Dark and Light mode.
+
+### Fixed
+- **Scene card instant palette loading and flash prevention:** Fixed a lifecycle race condition where scene cards waited for a later Home Assistant state update before loading cached colors or fetching scene configs, and stopped borrowing live room light colors while loading. Cached scenes now paint their true colors immediately on frame 0 with silent background refresh, while cold-cache loads show a clean neutral surface until real colors arrive.
+- **Vehicle card charge-limit pill toggle:** Fixed tapping an already-open charge-limit pill closing and immediately reopening its popover; tapping the active pill now cleanly toggles it closed while tapping another limit pill switches directly to it.
+- **TV card & popup reliability:** Fixed a configuration error when paired with same-area passthrough soundbars, fixed source dropdown/icon leakage and volume slider rendering, and locked the popup side-panel height so switching tabs or filtering sources never stretches rows or triggers outer scroll jumps.
+- **Mini media player stability:** Fixed the `1/2` switcher dropdown mounting inside the visible navbar portal, kept the minimize button hidden on touch devices without a mouse/trackpad, prevented stale state flashes on view switches, and stopped re-animating the pill when switching views.
+- **Energy price card `Best` label alignment:** Centered the `Best` badge directly above 1-hour edge slots across the full chart header lane.
+
 ## [v1.3.0-beta11] - 2026-12-20
 
 ### Fixed
