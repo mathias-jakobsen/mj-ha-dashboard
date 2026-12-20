@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.2.0-beta04] - 2026-12-20
+
+### Improved
+- **Multi-column Room devices popup on desktop:** Widened the `#room-devices` popup on desktop (`820px`) and tuned `mj-devices-card` container breakpoints (`540px` for 2 columns, `860px` for 3 columns) so room devices display cleanly in multiple columns on desktop and foldables instead of a single narrow list.
+
 ## [v1.2.0-beta03] - 2026-12-20
 
 ### Improved

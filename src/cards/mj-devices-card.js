@@ -1085,12 +1085,12 @@ class MjDevicesCard extends HTMLElement {
           grid-template-columns: 1fr;
           gap: 10px;
         }
-        @container (min-width: 600px) {
+        @container (min-width: 540px) {
           .device-list {
             grid-template-columns: repeat(2, minmax(0, 1fr));
           }
         }
-        @container (min-width: 980px) {
+        @container (min-width: 860px) {
           .device-list {
             grid-template-columns: repeat(3, minmax(0, 1fr));
           }

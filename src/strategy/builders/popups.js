@@ -769,7 +769,7 @@ export function buildRoomDevicesPopup(hass, areaEntry, areaDevices, options, lan
     t("rooms.devices_in_area", language, { area: areaEntry.name }),
     "mdi:devices",
     contentCards,
-    { widthDesktop: "600px" }
+    { widthDesktop: "820px" }
   );
 }
 
