@@ -2582,6 +2582,7 @@ class MjQuickLauncherCard extends HTMLElement {
         excluded_entities: rawItem.excluded_entities || this._config.excluded_entities || [],
         excluded_labels: rawItem.excluded_labels || [],
         vehicle_label: rawItem.vehicle_label || "vehicle",
+        language,
       });
       if (alertSummary.warnings.length === 0) {
         registerActiveAttention("weather_alerts", "", this._attentionSourceId);

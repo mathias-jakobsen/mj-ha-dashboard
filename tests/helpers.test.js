@@ -1173,6 +1173,77 @@ test("storage & weather helpers: batteries filter handoff, Dynamic Weather refre
   );
   assert.equal(formatDurationMinutes(85, "da"), "1t 25m");
   assert.equal(formatDurationMinutes(85, "en"), "1h 25m");
+
+  // Multilingual warning resolution: uses per-user language from translations when present, falls back cleanly.
+  const multilingualHass = {
+    locale: { language: "da" },
+    devices: { dev_dw: { id: "dev_dw", name: "Dynamic Weather Home", disabled_by: null } },
+    entities: {
+      "weather.home": { entity_id: "weather.home", device_id: "dev_dw", platform: "dynamic_weather" },
+      "binary_sensor.home_weather_warning": {
+        entity_id: "binary_sensor.home_weather_warning",
+        device_id: "dev_dw",
+        platform: "dynamic_weather",
+      },
+    },
+    states: {
+      "weather.home": {
+        state: "windy",
+        attributes: { friendly_name: "Home", latitude: 55.676, longitude: 12.568 },
+      },
+      "binary_sensor.home_weather_warning": {
+        state: "on",
+        attributes: {
+          device_class: "safety",
+          highest_level: "yellow",
+          region_code: "DK008",
+          region_name: "København og Nordsjælland",
+          warnings: [
+            {
+              id: "2.49.0.1.208.0.20261221",
+              headline: "Yellow Wind Warning",
+              event: "Wind",
+              level: "yellow",
+              level_rank: 2,
+              type: "wind",
+              description: "Strong wind gusts expected.",
+              impacts: "Loose objects may blow away.",
+              instruction: "Secure outdoor furniture.",
+              translations: {
+                en: {
+                  headline: "Yellow Wind Warning",
+                  event: "Wind",
+                  description: "Strong wind gusts expected.",
+                  impacts: "Loose objects may blow away.",
+                  instruction: "Secure outdoor furniture.",
+                },
+                da: {
+                  headline: "Gult varsel om blæst",
+                  event: "Blæst",
+                  description: "Kraftige vindstød forventes.",
+                  impacts: "Løse genstande kan blæse væk.",
+                  instruction: "Fastgør havemøbler.",
+                },
+              },
+            },
+          ],
+        },
+      },
+    },
+  };
+
+  const danishDiscovery = discoverWeatherLocations(multilingualHass, {});
+  assert.equal(danishDiscovery.locations[0].activeAlerts[0].headline, "Gult varsel om blæst");
+  assert.equal(danishDiscovery.locations[0].activeAlerts[0].description, "Kraftige vindstød forventes.");
+  assert.equal(danishDiscovery.locations[0].activeAlerts[0].impacts, "Løse genstande kan blæse væk.");
+  assert.equal(danishDiscovery.locations[0].activeAlerts[0].instruction, "Fastgør havemøbler.");
+
+  const englishDiscovery = discoverWeatherLocations(
+    { ...multilingualHass, locale: { language: "en" } },
+    {}
+  );
+  assert.equal(englishDiscovery.locations[0].activeAlerts[0].headline, "Yellow Wind Warning");
+  assert.equal(englishDiscovery.locations[0].activeAlerts[0].description, "Strong wind gusts expected.");
 });
 
 test("localization helper: resolves per-language overrides, language maps, global strings, and fallback", async () => {

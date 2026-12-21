@@ -744,3 +744,50 @@ test("mj-nav-tile-card: hidden_nav_grid stays 2-column on mobile matching Mainte
     "Explore grid must not collapse to 1 column on phones"
   );
 });
+
+test("mj-weather-card: renders expandable alerts with whole-card ripple and single non-duplicated description", () => {
+  const WeatherCard = registeredElements.get("mj-weather-card");
+  assert.ok(WeatherCard, "mj-weather-card must be registered");
+
+  const card = new WeatherCard();
+  card.setConfig({ type: "custom:mj-weather-card", mode: "compact" });
+
+  const alertsHtml = card._buildAlertsHtml(
+    [
+      {
+        id: "cap-test-1",
+        entityId: "binary_sensor.home_weather_warning",
+        level: "yellow",
+        type: "wind",
+        headline: "Yellow Wind Warning",
+        event: "Wind",
+        description: "Strong wind gusts expected across the coast.",
+        impacts: "Loose items may be displaced.",
+        instruction: "Secure outdoor furniture.",
+        onset: null,
+        expires: null,
+      },
+    ],
+    "en"
+  );
+
+  // Ripple belongs on the whole alert card with level-matched color, not clipped inside the top button.
+  assert.ok(
+    alertsHtml.includes("--mj-ripple-color:#f9a825;"),
+    "Expandable alert card must set --mj-ripple-color matching the alert severity"
+  );
+  assert.ok(
+    alertsHtml.includes("alert-banner expandable has-description"),
+    "Expandable alert card with description must include has-description class"
+  );
+  assert.ok(
+    !alertsHtml.includes("alert-preview"),
+    "Alert banner must not duplicate description into a separate alert-preview element"
+  );
+  const descOccurrences = alertsHtml.split("Strong wind gusts expected across the coast.").length - 1;
+  assert.equal(descOccurrences, 1, "Alert description must be rendered exactly once");
+  assert.ok(
+    alertsHtml.includes('<div class="alert-extra-details" inert>'),
+    "Collapsed extra alert details must be marked inert"
+  );
+});

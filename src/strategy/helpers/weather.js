@@ -499,6 +499,41 @@ function isWeatherAlertCandidate(
   return false;
 }
 
+function resolveAlertLanguage(hass, preferredLanguage = null) {
+  const documentLanguage =
+    typeof document !== "undefined" ? document.documentElement?.lang : "";
+  const rawLanguage =
+    preferredLanguage ||
+    hass?.locale?.language ||
+    hass?.language ||
+    documentLanguage ||
+    "en";
+  return String(rawLanguage).split("-")[0].toLowerCase();
+}
+
+function pickLocalizedWarningFields(entry, userLanguage) {
+  const translations =
+    entry?.translations && typeof entry.translations === "object"
+      ? entry.translations
+      : null;
+  if (!translations || !userLanguage) {
+    return null;
+  }
+  if (translations[userLanguage] && typeof translations[userLanguage] === "object") {
+    return translations[userLanguage];
+  }
+  for (const [langKey, langValue] of Object.entries(translations)) {
+    if (
+      langValue &&
+      typeof langValue === "object" &&
+      String(langKey).split("-")[0].toLowerCase() === userLanguage
+    ) {
+      return langValue;
+    }
+  }
+  return null;
+}
+
 /**
  * Extracts normalized active warning objects from a single alert entity.
  *
@@ -533,22 +568,30 @@ export function extractActiveWarningsFromEntity(hass, alertEntityId, locationMet
   ).trim();
   const locationEntityId = locationMeta.entityId || "";
   const locationName = locationMeta.name || "";
+  const userLanguage = resolveAlertLanguage(hass, locationMeta.language);
 
   // Format 1: Rich warnings array (e.g. dynamic_weather).
   if (Array.isArray(attrs.warnings) && attrs.warnings.length > 0) {
     const parsedWarnings = attrs.warnings
       .filter((entry) => entry && typeof entry === "object")
       .map((entry, index) => {
+        const localized = pickLocalizedWarningFields(entry, userLanguage);
         const level = normalizeAlertLevel(entry.level || entry.severity || attrs.highest_level);
         const levelRank = Number(entry.level_rank) || getAlertLevelRank(level);
         const headline = String(
-          entry.headline || entry.event || attrs.headline || attrs.friendly_name || alertEntityId
+          localized?.headline ||
+            entry.headline ||
+            localized?.event ||
+            entry.event ||
+            attrs.headline ||
+            attrs.friendly_name ||
+            alertEntityId
         ).trim();
-        const eventName = String(entry.event || headline).trim();
+        const eventName = String(localized?.event || entry.event || headline).trim();
         const normalizedType = normalizeAlertType(entry.type || eventName || headline);
         const dedupeId =
           entry.id ||
-          `${regionCode || regionName || alertEntityId}:${eventName || headline}:${entry.onset || index}`;
+          `${regionCode || regionName || alertEntityId}:${entry.event || eventName || headline}:${entry.onset || index}`;
         return {
           id: String(dedupeId),
           entityId: alertEntityId,
@@ -561,9 +604,9 @@ export function extractActiveWarningsFromEntity(hass, alertEntityId, locationMet
           type: normalizedType,
           headline,
           event: eventName,
-          description: String(entry.description || "").trim(),
-          impacts: String(entry.impacts || "").trim(),
-          instruction: String(entry.instruction || "").trim(),
+          description: String(localized?.description || entry.description || "").trim(),
+          impacts: String(localized?.impacts || entry.impacts || "").trim(),
+          instruction: String(localized?.instruction || entry.instruction || "").trim(),
           onset: entry.onset || null,
           expires: entry.expires || null,
         };
@@ -1272,11 +1315,13 @@ export function discoverWeatherLocations(hass, config = {}) {
   }
 
   // Evaluate live active alerts per location.
+  const preferredLanguage = config?.language || null;
   for (const loc of rawLocations) {
     const warnings = [];
     const seenIds = new Set();
+    const locationMeta = preferredLanguage ? { ...loc, language: preferredLanguage } : loc;
     for (const alertEntityId of loc.alertEntityIds) {
-      const extracted = extractActiveWarningsFromEntity(hass, alertEntityId, loc);
+      const extracted = extractActiveWarningsFromEntity(hass, alertEntityId, locationMeta);
       for (const warning of extracted) {
         if (!seenIds.has(warning.id)) {
           seenIds.add(warning.id);

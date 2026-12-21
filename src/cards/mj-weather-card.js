@@ -1539,6 +1539,7 @@ class MjWeatherCard extends HTMLElement {
     this._selectedHourIndex = 0;
     this._expandedDayIndex = null;
     this._expandedAlertIds = new Set();
+    this._alertAnimations = new Map();
     this._lastSignature = "";
     this._throttleTimer = null;
     this._liveTickTimer = null;
@@ -1655,6 +1656,7 @@ class MjWeatherCard extends HTMLElement {
     if (this._config.mode === "compact") {
       expireWeatherLocationHandoffSoon("full", 1500);
     }
+    this._cancelAlertAnimations();
     this._cleanupOverflowObservers();
   }
 
@@ -2426,6 +2428,167 @@ class MjWeatherCard extends HTMLElement {
     `;
   }
 
+  _cancelAlertAnimations(alertKey = null) {
+    if (alertKey !== null) {
+      const running = this._alertAnimations.get(alertKey);
+      if (Array.isArray(running)) {
+        for (const anim of running) {
+          try {
+            anim?.cancel?.();
+          } catch {
+            // Ignore already-finished animations.
+          }
+        }
+      }
+      this._alertAnimations.delete(alertKey);
+      return;
+    }
+    for (const running of this._alertAnimations.values()) {
+      if (Array.isArray(running)) {
+        for (const anim of running) {
+          try {
+            anim?.cancel?.();
+          } catch {
+            // Ignore already-finished animations.
+          }
+        }
+      }
+    }
+    this._alertAnimations.clear();
+  }
+
+  _toggleAlertCard(cardEl, toggleBtn, alertKey) {
+    if (!cardEl || !alertKey) {
+      return;
+    }
+    triggerHaptic("selection");
+    const isNowExpanded = !this._expandedAlertIds.has(alertKey);
+    if (isNowExpanded) {
+      this._expandedAlertIds.add(alertKey);
+    } else {
+      this._expandedAlertIds.delete(alertKey);
+    }
+    toggleBtn?.setAttribute("aria-expanded", isNowExpanded ? "true" : "false");
+
+    const contentWrap = cardEl.querySelector(".alert-content-wrap");
+    const extraDetails = cardEl.querySelector(".alert-extra-details");
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    this._cancelAlertAnimations(alertKey);
+
+    if (
+      !contentWrap ||
+      prefersReducedMotion ||
+      typeof contentWrap.animate !== "function"
+    ) {
+      cardEl.classList.remove("is-collapsing");
+      cardEl.classList.toggle("expanded", isNowExpanded);
+      if (contentWrap) {
+        contentWrap.style.height = "";
+      }
+      if (extraDetails) {
+        if (isNowExpanded) {
+          extraDetails.removeAttribute("inert");
+        } else {
+          extraDetails.setAttribute("inert", "");
+        }
+      }
+      return;
+    }
+
+    // Measure current rendered height (works seamlessly even mid-flight on rapid taps).
+    const startHeight = contentWrap.getBoundingClientRect().height;
+    contentWrap.style.height = "";
+
+    let endHeight = 0;
+    if (isNowExpanded) {
+      cardEl.classList.remove("is-collapsing");
+      cardEl.classList.add("expanded");
+      extraDetails?.removeAttribute("inert");
+      endHeight = contentWrap.getBoundingClientRect().height;
+    } else {
+      cardEl.classList.remove("is-collapsing");
+      cardEl.classList.remove("expanded");
+      // Measure the natural collapsed target height (2-line description or 0px).
+      endHeight = contentWrap.getBoundingClientRect().height;
+      // Keep full description + extra details laid out during slide-up so nothing snaps early.
+      cardEl.classList.add("is-collapsing");
+    }
+
+    if (Math.abs(endHeight - startHeight) < 0.5) {
+      cardEl.classList.remove("is-collapsing");
+      if (!isNowExpanded) {
+        extraDetails?.setAttribute("inert", "");
+      }
+      return;
+    }
+
+    contentWrap.style.height = `${endHeight}px`;
+    const durationMs = isNowExpanded ? 240 : 210;
+    const heightAnim = contentWrap.animate(
+      [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
+      {
+        duration: durationMs,
+        easing: "cubic-bezier(0.2, 0, 0, 1)",
+      }
+    );
+
+    const activeAnims = [heightAnim];
+    if (extraDetails && typeof extraDetails.animate === "function") {
+      const detailsAnim = isNowExpanded
+        ? extraDetails.animate(
+            [
+              { opacity: 0, transform: "translateY(-4px)" },
+              { opacity: 1, transform: "translateY(0)" },
+            ],
+            {
+              duration: 200,
+              delay: 35,
+              easing: "cubic-bezier(0.2, 0, 0, 1)",
+              fill: "backwards",
+            }
+          )
+        : extraDetails.animate(
+            [
+              { opacity: 1, transform: "translateY(0)" },
+              { opacity: 0, transform: "translateY(-3px)" },
+            ],
+            {
+              duration: 145,
+              easing: "ease",
+              fill: "forwards",
+            }
+          );
+      activeAnims.push(detailsAnim);
+    }
+
+    this._alertAnimations.set(alertKey, activeAnims);
+
+    const finalize = () => {
+      if (this._alertAnimations.get(alertKey) !== activeAnims) {
+        return;
+      }
+      this._alertAnimations.delete(alertKey);
+      for (const anim of activeAnims) {
+        try {
+          anim?.cancel?.();
+        } catch {
+          // Ignore cleanup errors.
+        }
+      }
+      contentWrap.style.height = "";
+      cardEl.classList.remove("is-collapsing");
+      if (!isNowExpanded) {
+        extraDetails?.setAttribute("inert", "");
+      }
+    };
+
+    heightAnim.onfinish = finalize;
+  }
+
   _buildAlertsHtml(activeAlerts, language) {
     if (!Array.isArray(activeAlerts) || activeAlerts.length === 0) {
       return "";
@@ -2439,6 +2602,7 @@ class MjWeatherCard extends HTMLElement {
             const alertIcon = getAlertIcon(alertItem.type, alertItem.level);
             const levelLabel = translate(`weather.alert_level_${alertItem.level}`, language);
             const timeRange = formatAlertTimeRange(alertItem.onset, alertItem.expires, language);
+            const hasDescription = Boolean(alertItem.description);
             const hasExtraDetails = Boolean(
               alertItem.description || alertItem.impacts || alertItem.instruction
             );
@@ -2468,67 +2632,67 @@ class MjWeatherCard extends HTMLElement {
 
             return `
               <ha-card
-                class="alert-banner expandable ${isExpanded ? "expanded" : ""}"
+                class="alert-banner expandable ${hasDescription ? "has-description" : ""} ${isExpanded ? "expanded" : ""}"
                 data-alert-card="${escapeHtml(alertKey)}"
-                style="--alert-fg:${levelStyle.fg};--alert-bg:${levelStyle.bg};--alert-border:${levelStyle.border};"
+                style="--alert-fg:${levelStyle.fg};--alert-bg:${levelStyle.bg};--alert-border:${levelStyle.border};--mj-ripple-color:${levelStyle.fg};"
               >
+                <ha-ripple></ha-ripple>
                 <button
                   type="button"
                   class="alert-toggle-btn"
                   data-alert-toggle="${escapeHtml(alertKey)}"
                   aria-expanded="${isExpanded ? "true" : "false"}"
                 >
-                  <ha-ripple></ha-ripple>
                   <div class="alert-icon"><ha-icon icon="${escapeHtml(alertIcon)}"></ha-icon></div>
                   <div class="alert-body">
                     <div class="alert-meta">${escapeHtml(metaLine)}</div>
                     <div class="alert-title">${escapeHtml(alertItem.headline || alertItem.event)}</div>
-                    ${
-                      alertItem.description
-                        ? `<div class="alert-preview">${escapeHtml(alertItem.description)}</div>`
-                        : ""
-                    }
                   </div>
                   <ha-icon class="alert-chevron" icon="mdi:chevron-down"></ha-icon>
                 </button>
-                <div class="alert-expanded-wrap">
-                <div class="alert-expanded-body">
-                  ${
-                    alertItem.description
-                      ? `<p class="alert-paragraph">${escapeHtml(alertItem.description)}</p>`
-                      : ""
-                  }
-                  ${
-                    alertItem.impacts
-                      ? `
-                        <div class="alert-subblock">
-                          <div class="alert-sublabel">${escapeHtml(translate("weather.alert_impacts", language))}</div>
-                          <p class="alert-paragraph">${escapeHtml(alertItem.impacts)}</p>
+                <div class="alert-content-shell">
+                  <div class="alert-content-wrap">
+                    <div class="alert-content-inner">
+                      ${
+                        hasDescription
+                          ? `<p class="alert-paragraph alert-description">${escapeHtml(alertItem.description)}</p>`
+                          : ""
+                      }
+                      <div class="alert-extra-details" ${isExpanded ? "" : "inert"}>
+                        ${
+                          alertItem.impacts
+                            ? `
+                              <div class="alert-subblock">
+                                <div class="alert-sublabel">${escapeHtml(translate("weather.alert_impacts", language))}</div>
+                                <p class="alert-paragraph">${escapeHtml(alertItem.impacts)}</p>
+                              </div>
+                            `
+                            : ""
+                        }
+                        ${
+                          alertItem.instruction
+                            ? `
+                              <div class="alert-subblock">
+                                <div class="alert-sublabel">${escapeHtml(translate("weather.alert_instruction", language))}</div>
+                                <p class="alert-paragraph">${escapeHtml(alertItem.instruction)}</p>
+                              </div>
+                            `
+                            : ""
+                        }
+                        <div class="alert-footer-actions">
+                          <button
+                            type="button"
+                            class="alert-more-btn"
+                            data-more-info="${escapeHtml(alertItem.entityId)}"
+                          >
+                            <ha-ripple></ha-ripple>
+                            <ha-icon icon="mdi:information-outline"></ha-icon>
+                            <span>${escapeHtml(translate("weather.alert_details", language))}</span>
+                          </button>
                         </div>
-                      `
-                      : ""
-                  }
-                  ${
-                    alertItem.instruction
-                      ? `
-                        <div class="alert-subblock">
-                          <div class="alert-sublabel">${escapeHtml(translate("weather.alert_instruction", language))}</div>
-                          <p class="alert-paragraph">${escapeHtml(alertItem.instruction)}</p>
-                        </div>
-                      `
-                      : ""
-                  }
-                  <div class="alert-footer-actions">
-                    <button
-                      type="button"
-                      class="alert-more-btn"
-                      data-more-info="${escapeHtml(alertItem.entityId)}"
-                    >
-                      <ha-icon icon="mdi:information-outline"></ha-icon>
-                      <span>${escapeHtml(translate("weather.alert_details", language))}</span>
-                    </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
                 </div>
               </ha-card>
             `;
@@ -2683,7 +2847,9 @@ class MjWeatherCard extends HTMLElement {
       radarEntityPic,
       this._config.show_radar !== false ? 1 : 0,
       outdoorSensors.map((s) => `${s.entityId}:${s.value}`).join(","),
-      activeAlerts.map((a) => `${a.id}:${a.level}:${a.headline}:${a.expires || ""}`).join(","),
+      activeAlerts
+        .map((a) => `${a.id}:${a.level}:${a.headline}:${a.description}:${a.expires || ""}`)
+        .join(","),
       alertTimeBucket,
     ].join("|");
 
@@ -3956,6 +4122,15 @@ class MjWeatherCard extends HTMLElement {
           border-color: var(--alert-border, rgba(var(--rgb-error-color, 244, 67, 54), 0.35));
           overflow: hidden;
         }
+        ha-card.alert-banner.expandable {
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+        }
+        ${getNativeRippleSurfaceCss("ha-card.alert-banner.expandable", { hoverOpacity: "0.05", pressedOpacity: "0.11" })}
+        ha-card.alert-banner.expandable:has(.alert-toggle-btn:focus-visible) {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
+        }
         .alert-main-row,
         .alert-toggle-btn {
           appearance: none;
@@ -3972,12 +4147,13 @@ class MjWeatherCard extends HTMLElement {
           box-sizing: border-box;
         }
         .alert-toggle-btn {
-          position: relative;
-          overflow: hidden;
           cursor: pointer;
+          outline: none;
           -webkit-tap-highlight-color: transparent;
         }
-        ${getNativeRippleSurfaceCss(".alert-toggle-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
+        ha-card.alert-banner.has-description .alert-toggle-btn {
+          padding: 12px 14px 4px;
+        }
         .alert-icon {
           width: 36px;
           height: 36px;
@@ -4006,46 +4182,34 @@ class MjWeatherCard extends HTMLElement {
           color: var(--primary-text-color);
           margin-top: 1px;
         }
-        .alert-preview {
-          font-size: 12px;
-          color: var(--secondary-text-color);
-          margin-top: 2px;
-          display: -webkit-box;
-          -webkit-line-clamp: 2;
-          -webkit-box-orient: vertical;
-          overflow: hidden;
-        }
-        ha-card.alert-banner.expanded .alert-preview {
-          display: none;
-        }
         .alert-chevron {
           color: var(--secondary-text-color);
           --mdc-icon-size: 18px;
           flex-shrink: 0;
-          transition: transform 160ms ease;
+          transition: transform 240ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1));
         }
         ha-card.alert-banner.expanded .alert-chevron {
           transform: rotate(180deg);
         }
-        .alert-expanded-wrap {
-          display: grid;
-          grid-template-rows: 0fr;
-          opacity: 0;
-          transition: grid-template-rows 200ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 170ms ease;
-        }
-        ha-card.alert-banner.expanded .alert-expanded-wrap {
-          grid-template-rows: 1fr;
-          opacity: 1;
-        }
-        .alert-expanded-body {
-          overflow: hidden;
+        .alert-content-shell {
           padding: 0 14px 0 62px;
+        }
+        ha-card.alert-banner.has-description .alert-content-shell {
+          padding: 0 14px 12px 62px;
+        }
+        .alert-content-wrap {
+          overflow: hidden;
+        }
+        ha-card.alert-banner.expandable:not(.has-description):not(.expanded):not(.is-collapsing) .alert-content-wrap {
+          height: 0;
+        }
+        .alert-content-inner {
           display: flex;
           flex-direction: column;
           gap: 8px;
         }
-        ha-card.alert-banner.expanded .alert-expanded-body {
-          padding: 0 14px 12px 62px;
+        ha-card.alert-banner.expandable:not(.has-description) .alert-content-inner {
+          padding-bottom: 12px;
         }
         .alert-paragraph {
           margin: 0;
@@ -4053,6 +4217,27 @@ class MjWeatherCard extends HTMLElement {
           line-height: 1.45;
           color: var(--primary-text-color);
           white-space: pre-line;
+        }
+        .alert-description {
+          color: var(--secondary-text-color);
+          transition: color 200ms ease;
+        }
+        ha-card.alert-banner.expandable:not(.expanded):not(.is-collapsing) .alert-description {
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+        ha-card.alert-banner.expanded .alert-description {
+          color: var(--primary-text-color);
+        }
+        .alert-extra-details {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        ha-card.alert-banner.expandable:not(.expanded):not(.is-collapsing) .alert-extra-details {
+          display: none;
         }
         .alert-subblock {
           display: flex;
@@ -4075,7 +4260,8 @@ class MjWeatherCard extends HTMLElement {
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
           color: var(--primary-text-color);
           border-radius: 999px;
-          padding: 5px 10px;
+          min-height: 30px;
+          padding: 4px 12px;
           font-family: inherit;
           font-size: 11.5px;
           font-weight: 500;
@@ -4084,6 +4270,17 @@ class MjWeatherCard extends HTMLElement {
           gap: 5px;
           cursor: pointer;
           --mdc-icon-size: 14px;
+          --mj-ripple-color: var(--alert-fg, var(--primary-text-color));
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 120ms ease, transform 90ms ease;
+        }
+        ${getNativeRippleSurfaceCss(".alert-more-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        .alert-more-btn:active {
+          transform: scale(0.96);
+        }
+        .alert-more-btn:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
         }
         ${getReducedMotionCss()}
       </style>
@@ -4099,6 +4296,7 @@ class MjWeatherCard extends HTMLElement {
 
     const alertsSlot = this.shadowRoot.getElementById("weather-alerts-slot");
     if (alertsSlot) {
+      this._cancelAlertAnimations();
       alertsSlot.style.display = alertsHtml ? "" : "none";
       alertsSlot.innerHTML = alertsHtml;
     }
@@ -4173,23 +4371,42 @@ class MjWeatherCard extends HTMLElement {
       });
     });
 
-    // In-place alert expand/collapse without re-render or scroll jump.
-    this.shadowRoot.querySelectorAll("[data-alert-toggle]").forEach((toggleBtn) => {
-      toggleBtn.addEventListener("click", () => {
-        const alertKey = toggleBtn.getAttribute("data-alert-toggle");
-        if (!alertKey) {
+    // In-place alert expand/collapse with smooth height animation and whole-card tap target.
+    this.shadowRoot.querySelectorAll("[data-alert-card]").forEach((cardEl) => {
+      const alertKey = cardEl.getAttribute("data-alert-card");
+      const toggleBtn = cardEl.querySelector("[data-alert-toggle]");
+      if (!alertKey) {
+        return;
+      }
+      cardEl.addEventListener("click", (clickEvent) => {
+        if (clickEvent.target?.closest?.("[data-more-info]")) {
           return;
         }
-        triggerHaptic("selection");
-        const isNowExpanded = !this._expandedAlertIds.has(alertKey);
-        if (isNowExpanded) {
-          this._expandedAlertIds.add(alertKey);
-        } else {
-          this._expandedAlertIds.delete(alertKey);
+        const selectionText =
+          typeof window !== "undefined" && typeof window.getSelection === "function"
+            ? String(window.getSelection()?.toString() || "")
+            : "";
+        if (selectionText.trim().length > 0) {
+          return;
         }
-        const cardEl = toggleBtn.closest("[data-alert-card]");
-        cardEl?.classList.toggle("expanded", isNowExpanded);
-        toggleBtn.setAttribute("aria-expanded", isNowExpanded ? "true" : "false");
+        this._toggleAlertCard(cardEl, toggleBtn, alertKey);
+      });
+    });
+
+    this.shadowRoot.querySelectorAll(".alert-more-btn").forEach((moreBtn) => {
+      moreBtn.addEventListener("pointerdown", (pointerEvent) => {
+        pointerEvent.stopPropagation();
+      });
+      moreBtn.addEventListener("mousedown", (mouseEvent) => {
+        mouseEvent.stopPropagation();
+      });
+      moreBtn.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
+      });
+      moreBtn.addEventListener("keydown", (keyEvent) => {
+        if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+          keyEvent.stopPropagation();
+        }
       });
     });
 

@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.2-beta01] - 2026-12-21
+
+### Improved
+- **Weather warning banner animation & ripple:** Moved `<ha-ripple>` onto the full expandable alert card with severity-matched ripple tinting (removing the clipped top-half ripple band), eliminated duplicated description preview text so the header icon, title, and first two lines stay rock-solid in place while expanding, and replaced the abrupt padding/preview snap with a smooth height and fade transition in both the Weather view and `#weather` popup.
+- **Per-user weather warning language support:** Resolved warning headlines, descriptions, impacts, and instructions in the logged-in user's Home Assistant UI language whenever a warning entity provides per-language `translations` metadata, falling back cleanly to the default warning text otherwise.
+
 ## [v1.4.1] - 2026-12-20
 
 ### Improved
