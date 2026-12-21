@@ -1,14 +1,17 @@
 /**
- * MJ Room Context Card (Model A — Frameless Native Tabs)
- * Frameless native Home Assistant tabbed sidebar for Room views (1/3 column on desktop, stacked on mobile).
- * - Clean segmented tab bar directly on the canvas (zero outer nested card box).
- * - Sensors tab: embeds genuine Home Assistant `<hui-tile-card>` elements via `window.loadCardHelpers()`
- *   with native 24h `trend-graph` footers, exact HA / MJ Sensors color palette (red temp, light-blue humidity,
- *   purple illuminance, teal air quality, amber power/energy), and native 14px typography.
- * - Devices tab: embeds frameless native `custom:mj-devices-card` with exact entity-present device counts
- *   and a live amber attention indicator dot.
- * - Automations tab: embeds frameless native `custom:mj-automations-card` scoped to the area with empty
- *   0-count filter chips suppressed and a live green running indicator dot.
+ * MJ Room Context Card
+ * Responsive native Home Assistant room context companion supporting two layouts:
+ * - `layout: "tabs"` (Desktop 1/3 sidebar): frameless segmented tab strip (Sensors, Devices,
+ *   Automations, Cameras) with clean icon + label + live attention/running dot (no count clutter).
+ * - `layout: "pills"` (Mobile & tablet top strip): compact horizontal pill row at the top of the
+ *   room view that opens each category in a native `<ha-adaptive-dialog>` bottom sheet / modal.
+ *
+ * Key design guarantees:
+ * - Sensors embed genuine Home Assistant `<hui-tile-card>` tiles (2-col grid) with 24h trend graphs
+ *   and exact HA / MJ Sensors semantic colors.
+ * - Cameras are lazy-mounted strictly on intentional open and unmounted immediately on tab switch,
+ *   dialog close, or disconnect so battery cameras are never woken unintentionally.
+ * - Android edge back-swipe and browser Back close open dialogs cleanly via scoped history state.
  */
 
 import {
@@ -20,11 +23,14 @@ import {
 import {
   getInteractiveTileCss,
   getMotionTokensCss,
+  getNativeRippleSurfaceCss,
   getReducedMotionCss,
   getSegmentedTabsCss,
   getSharedKeyframesCss,
+  getStripOverflowFadeCss,
 } from "./shared/card_styles.js";
 import {
+  attachStripOverflowFade,
   escapeHtml,
   getDeviceHierarchy,
   openMoreInfo,
@@ -35,7 +41,7 @@ import {
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Room context card",
-    "card.description": "Frameless tabbed room sidebar combining native sensor trend tiles, devices, and automations.",
+    "card.description": "Responsive room context sidebar (tabs) and mobile top-pills popup for sensors, devices, automations, and cameras.",
     "tab.sensors": "Sensors",
     "tab.devices": "Devices",
     "tab.automations": "Automations",
@@ -43,6 +49,7 @@ const TRANSLATIONS = {
     "cameras.reveal_title": "Camera stream paused",
     "cameras.reveal_sub": "Tap to wake and view live camera feed",
     "cameras.reveal_btn": "Show live camera",
+    "action.close": "Close",
     "state.unavailable": "Unavailable",
     "state.unknown": "Unknown",
     "binary.door.on": "Open",
@@ -71,12 +78,13 @@ const TRANSLATIONS = {
     "binary.default.off": "Off",
     "empty.none": "No room details available",
     "editor.area_id": "Area",
+    "editor.layout": "Layout",
     "editor.default_tab": "Default tab",
     "editor.low_battery_threshold": "Low battery threshold (%)",
   },
   da: {
     "card.name": "MJ Rum-overblikskort",
-    "card.description": "Rammeløst faneopdelt rum-sidepanel med ægte sensorgrafer, enheder og automatiseringer.",
+    "card.description": "Responsivt rum-sidepanel (faner) og mobil-pills med popups til sensorer, enheder, automatiseringer og kameraer.",
     "tab.sensors": "Sensorer",
     "tab.devices": "Enheder",
     "tab.automations": "Automatiseringer",
@@ -84,6 +92,7 @@ const TRANSLATIONS = {
     "cameras.reveal_title": "Kamerastream på pause",
     "cameras.reveal_sub": "Tryk for at vække og se live kamera",
     "cameras.reveal_btn": "Vis live kamera",
+    "action.close": "Luk",
     "state.unavailable": "Utilgængelig",
     "state.unknown": "Ukendt",
     "binary.door.on": "Åben",
@@ -112,12 +121,12 @@ const TRANSLATIONS = {
     "binary.default.off": "Fra",
     "empty.none": "Ingen rumdetaljer tilgængelige",
     "editor.area_id": "Område",
+    "editor.layout": "Layout",
     "editor.default_tab": "Standardfane",
     "editor.low_battery_threshold": "Grænse for lavt batteri (%)",
   },
 };
 
-// Exact semantic Home Assistant palette matching mj-sensors-card and builders/cards.js.
 const AIR_QUALITY_CLASSES = new Set([
   "aqi",
   "pm25",
@@ -277,6 +286,34 @@ class MjRoomContextCard extends HTMLElement {
     this._lastTabSignature = "";
     this._lastSensorsLayoutSignature = "";
     this._hassThrottleTimer = null;
+    this._stripOverflowCleanup = null;
+
+    // Mobile/tablet pill-popup dialog state
+    this._popupOpenTab = null;
+    this._popupDialogEl = null;
+    this._popupCloseTimer = null;
+    this._popupLiveChildren = [];
+    this._hasHistoryEntry = false;
+    this._historyToken = "";
+
+    this._boundPopState = (popEvent) => {
+      if (!this._popupOpenTab || !this._hasHistoryEntry) {
+        return;
+      }
+      if (window.history.state?.__mjRoomContextPopupToken !== this._historyToken) {
+        this._hasHistoryEntry = false;
+        this._historyToken = "";
+        popEvent.stopImmediatePropagation?.();
+        this._closePopup({ popHistory: false, animate: true });
+      }
+    };
+    this._boundLocationClose = () => {
+      if (this._popupOpenTab) {
+        this._hasHistoryEntry = false;
+        this._historyToken = "";
+        this._closePopup({ popHistory: false, animate: false });
+      }
+    };
   }
 
   connectedCallback() {
@@ -288,7 +325,12 @@ class MjRoomContextCard extends HTMLElement {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
     }
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
     this._unmountCameras();
+    this._closePopup({ popHistory: false, animate: false });
   }
 
   _ensureCardHelpers() {
@@ -314,6 +356,17 @@ class MjRoomContextCard extends HTMLElement {
       schema: [
         { name: "area_id", selector: { area: {} } },
         {
+          name: "layout",
+          selector: {
+            select: {
+              options: [
+                { value: "tabs", label: "Tabs (sidebar)" },
+                { value: "pills", label: "Pills (popup triggers)" },
+              ],
+            },
+          },
+        },
+        {
           name: "default_tab",
           selector: {
             select: {
@@ -321,6 +374,7 @@ class MjRoomContextCard extends HTMLElement {
                 { value: "sensors", label: "Sensors" },
                 { value: "devices", label: "Devices" },
                 { value: "automations", label: "Automations" },
+                { value: "cameras", label: "Cameras" },
               ],
             },
           },
@@ -343,6 +397,7 @@ class MjRoomContextCard extends HTMLElement {
   static getStubConfig() {
     return {
       area_id: "",
+      layout: "tabs",
       default_tab: "sensors",
       low_battery_threshold: 20,
     };
@@ -351,6 +406,8 @@ class MjRoomContextCard extends HTMLElement {
   setConfig(config) {
     this._config = {
       area_id: "",
+      area_name: "",
+      layout: "tabs",
       default_tab: "sensors",
       sensor_entities: null,
       binary_sensor_entities: null,
@@ -379,6 +436,7 @@ class MjRoomContextCard extends HTMLElement {
     this._devicesCardEl = null;
     this._automationsCardEl = null;
     this._unmountCameras();
+    this._closePopup({ popHistory: false, animate: false });
     this._camerasRevealed = false;
     this._ensureCardHelpers();
     if (this._hass) {
@@ -398,12 +456,17 @@ class MjRoomContextCard extends HTMLElement {
     if (this._automationsCardEl) {
       this._automationsCardEl.hass = hass;
     }
-    // Propagate live hass directly to cached native <hui-tile-card> elements without DOM rebuilds.
     for (const tileEl of this._tileCache.values()) {
       tileEl.hass = hass;
     }
     for (const camEl of this._mountedCameraEls) {
       camEl.hass = hass;
+    }
+    for (const popupChild of this._popupLiveChildren) {
+      popupChild.hass = hass;
+    }
+    if (this._popupDialogEl) {
+      this._popupDialogEl.hass = hass;
     }
     if (!this._lastTabSignature) {
       this._update(true);
@@ -421,12 +484,12 @@ class MjRoomContextCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 5;
+    return this._config?.layout === "pills" ? 1 : 5;
   }
 
   getGridOptions() {
     return {
-      columns: 12,
+      columns: this._config?.layout === "pills" ? "full" : 12,
       min_columns: 6,
       rows: "auto",
     };
@@ -501,10 +564,6 @@ class MjRoomContextCard extends HTMLElement {
     return { sensors, binaries, cameraButtons };
   }
 
-  /**
-   * Matches mj-devices-card's exact device discovery & entity-presence rules so the
-   * tab badge count is always 1:1 identical to the rendered Devices list.
-   */
   _collectAreaDeviceSummary() {
     const hass = this._hass;
     const areaId = this._config.area_id;
@@ -544,7 +603,6 @@ class MjRoomContextCard extends HTMLElement {
       return deviceId;
     };
 
-    // Index visible entities by effective device ID (mirrors mj-devices-card).
     const entitiesByDevice = new Map();
     for (const [entityId, entityEntry] of Object.entries(hass.entities || {})) {
       const rawDeviceId = entityEntry?.device_id;
@@ -617,10 +675,16 @@ class MjRoomContextCard extends HTMLElement {
           }
           if (
             stateObj.state === "unavailable" &&
-            !shouldIgnoreUnavailableEntity(hass, entityId, unavailableContext)
+            !shouldIgnoreUnavailableEntity(
+              entityId,
+              hass.entities?.[entityId],
+              stateObj,
+              chain,
+              unavailableContext
+            )
           ) {
-            const cooldown = evaluateUnavailableCooldown(entityId, stateObj, unavailableMinMs, nowMs);
-            if (cooldown.isConfirmed) {
+            const cooldown = evaluateUnavailableCooldown(stateObj, unavailableMinMs, nowMs);
+            if (cooldown.isEligible) {
               hasAttention = true;
               break;
             }
@@ -697,34 +761,13 @@ class MjRoomContextCard extends HTMLElement {
         .context-tab {
           height: 36px;
           padding: 0 8px;
-          gap: 5px;
+          gap: 6px;
           font-size: 13px;
         }
         .context-tab.active {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
           color: var(--primary-text-color);
           box-shadow: none;
-        }
-        .context-tab > .tab-count {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          min-width: 18px;
-          height: 18px;
-          padding: 0 5px;
-          box-sizing: border-box;
-          border-radius: 999px;
-          font-size: 11px;
-          font-weight: 600;
-          line-height: 1;
-          font-variant-numeric: tabular-nums;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.12);
-          color: var(--secondary-text-color);
-          flex-shrink: 0;
-        }
-        .context-tab.active > .tab-count {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
-          color: var(--primary-color, #03a9f4);
         }
         .tab-dot {
           width: 6px;
@@ -738,6 +781,57 @@ class MjRoomContextCard extends HTMLElement {
         .tab-dot.green {
           background: var(--success-color, #4caf50);
         }
+
+        /* Mobile & tablet top-pill launcher strip */
+        .pill-strip {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          -ms-overflow-style: none;
+          padding: 2px 0;
+        }
+        .pill-strip::-webkit-scrollbar {
+          display: none;
+        }
+        ${getStripOverflowFadeCss(".pill-strip")}
+        .context-pill {
+          position: relative;
+          overflow: hidden;
+          appearance: none;
+          flex-shrink: 0;
+          height: 36px;
+          padding: 0 13px;
+          box-sizing: border-box;
+          border-radius: 999px;
+          border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--primary-text-color);
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 500;
+          line-height: normal;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          cursor: pointer;
+          white-space: nowrap;
+          --mdc-icon-size: 17px;
+          -webkit-tap-highlight-color: transparent;
+          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
+        }
+        ${getNativeRippleSurfaceCss(".context-pill", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        .context-pill:active {
+          transform: scale(0.96);
+        }
+        .context-pill ha-icon {
+          color: var(--secondary-text-color);
+          flex-shrink: 0;
+        }
+
         .panel-pane {
           min-width: 0;
         }
@@ -899,12 +993,36 @@ class MjRoomContextCard extends HTMLElement {
             var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
           background: var(--ha-card-background, var(--card-background-color));
         }
-        @container roomcontext (max-width: 340px) {
-          .tab-count {
-            display: none;
+
+        /* Popup dialog host styling */
+        #popup-host ha-adaptive-dialog,
+        #popup-host ha-dialog {
+          --ha-dialog-max-width: 560px;
+          --ha-bottom-sheet-height: 82dvh;
+          --ha-bottom-sheet-max-height: 92dvh;
+          --dialog-content-padding: 8px 16px max(24px, calc(16px + env(safe-area-inset-bottom, 0px)));
+        }
+        .popup-content {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          min-width: 0;
+        }
+        .popup-tile-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 10px;
+          align-items: start;
+        }
+        @media (max-width: 340px) {
+          .popup-tile-grid {
+            grid-template-columns: minmax(0, 1fr);
           }
+        }
+        @container roomcontext (max-width: 340px) {
           .context-tab {
             padding: 0 6px;
+            gap: 4px;
             font-size: 12px;
           }
         }
@@ -918,7 +1036,41 @@ class MjRoomContextCard extends HTMLElement {
         <div class="panel-pane" id="pane-cameras" hidden></div>
         <div class="empty-state" id="pane-empty" hidden></div>
       </div>
+      <div id="popup-host"></div>
     `;
+  }
+
+  _buildDevicesCardConfig(deviceCount) {
+    return {
+      area_id: this._config.area_id,
+      embedded: false,
+      compact: false,
+      show_filters: deviceCount > 4,
+      show_manufacturer: true,
+      low_battery_threshold: Number(this._config.low_battery_threshold ?? 20),
+      unavailable_min_minutes: Number(this._config.unavailable_min_minutes ?? 15),
+      ignore_vehicle_unavailable: this._config.ignore_vehicle_unavailable !== false,
+      ignore_expected_unavailable: this._config.ignore_expected_unavailable !== false,
+      ignore_unavailable_label: this._config.ignore_unavailable_label || "ignore_unavailable",
+      unavailable_excluded_entities: this._config.unavailable_excluded_entities || [],
+      unavailable_excluded_devices: this._config.unavailable_excluded_devices || [],
+      unavailable_excluded_labels: this._config.unavailable_excluded_labels || [],
+      vehicle_label: this._config.vehicle_label || "vehicle",
+      vehicle_device_ids: this._config.vehicle_device_ids || [],
+      vehicle_device_names: this._config.vehicle_device_names || [],
+      excluded_devices: this._config.excluded_devices || [],
+      excluded_labels: this._config.excluded_labels || [],
+    };
+  }
+
+  _buildAutomationsCardConfig() {
+    return {
+      area_id: this._config.area_id,
+      embedded: false,
+      show_filters: true,
+      hide_empty_filters: true,
+      excluded_entities: this._config.excluded_entities || [],
+    };
   }
 
   _ensureDevicesChild(deviceCount) {
@@ -928,26 +1080,7 @@ class MjRoomContextCard extends HTMLElement {
     }
     if (!this._devicesCardEl) {
       const devicesEl = document.createElement("mj-devices-card");
-      devicesEl.setConfig({
-        area_id: this._config.area_id,
-        embedded: false,
-        compact: false,
-        show_filters: deviceCount > 4,
-        show_manufacturer: true,
-        low_battery_threshold: Number(this._config.low_battery_threshold ?? 20),
-        unavailable_min_minutes: Number(this._config.unavailable_min_minutes ?? 15),
-        ignore_vehicle_unavailable: this._config.ignore_vehicle_unavailable !== false,
-        ignore_expected_unavailable: this._config.ignore_expected_unavailable !== false,
-        ignore_unavailable_label: this._config.ignore_unavailable_label || "ignore_unavailable",
-        unavailable_excluded_entities: this._config.unavailable_excluded_entities || [],
-        unavailable_excluded_devices: this._config.unavailable_excluded_devices || [],
-        unavailable_excluded_labels: this._config.unavailable_excluded_labels || [],
-        vehicle_label: this._config.vehicle_label || "vehicle",
-        vehicle_device_ids: this._config.vehicle_device_ids || [],
-        vehicle_device_names: this._config.vehicle_device_names || [],
-        excluded_devices: this._config.excluded_devices || [],
-        excluded_labels: this._config.excluded_labels || [],
-      });
+      devicesEl.setConfig?.(this._buildDevicesCardConfig(deviceCount));
       pane.innerHTML = "";
       pane.appendChild(devicesEl);
       this._devicesCardEl = devicesEl;
@@ -964,13 +1097,7 @@ class MjRoomContextCard extends HTMLElement {
     }
     if (!this._automationsCardEl) {
       const autoEl = document.createElement("mj-automations-card");
-      autoEl.setConfig({
-        area_id: this._config.area_id,
-        embedded: false,
-        show_filters: true,
-        hide_empty_filters: true,
-        excluded_entities: this._config.excluded_entities || [],
-      });
+      autoEl.setConfig?.(this._buildAutomationsCardConfig());
       pane.innerHTML = "";
       pane.appendChild(autoEl);
       this._automationsCardEl = autoEl;
@@ -1050,24 +1177,107 @@ class MjRoomContextCard extends HTMLElement {
     this._mountedCameraEls = mounted;
   }
 
-  _getOrCreateNativeTile(tileConfig) {
+  _buildSensorTileSpecs(sensorCollection, language) {
+    const hass = this._hass;
+    const areaName =
+      this._config.area_name || (this._config.area_id ? hass?.areas?.[this._config.area_id]?.name || "" : "");
+    const specs = [];
+
+    for (const buttonId of sensorCollection.cameraButtons) {
+      const st = hass?.states?.[buttonId];
+      if (!st) continue;
+      const label = stripAreaPrefix(st.attributes?.friendly_name || buttonId, areaName);
+      specs.push({
+        tileConfig: { type: "tile", entity: buttonId, name: label, color: "orange" },
+        fallback: {
+          entityId: buttonId,
+          label,
+          valueText: "",
+          icon: st.attributes?.icon || "mdi:gesture-tap-button",
+          color: "var(--warning-color, #ff9800)",
+          bg: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.16)",
+        },
+      });
+    }
+
+    for (const sensorId of sensorCollection.sensors) {
+      const st = hass?.states?.[sensorId];
+      if (!st) continue;
+      const visual = resolveSensorCategoryVisual(st);
+      const label = stripAreaPrefix(st.attributes?.friendly_name || sensorId, areaName);
+      specs.push({
+        tileConfig: {
+          type: "tile",
+          entity: sensorId,
+          name: label,
+          color: visual.haColor,
+          features_position: "bottom",
+          features: [{ type: "trend-graph" }],
+        },
+        fallback: {
+          entityId: sensorId,
+          label,
+          valueText: formatNumericSensorValue(st, language),
+          icon: st.attributes?.icon || visual.icon,
+          color: visual.color,
+          bg: visual.bg,
+        },
+      });
+    }
+
+    for (const binaryId of sensorCollection.binaries) {
+      const st = hass?.states?.[binaryId];
+      if (!st) continue;
+      const deviceClass = String(st.attributes?.device_class || "").toLowerCase();
+      const label = stripAreaPrefix(st.attributes?.friendly_name || binaryId, areaName);
+      const isOn = st.state === "on";
+      specs.push({
+        tileConfig: { type: "tile", entity: binaryId, name: label },
+        fallback: {
+          entityId: binaryId,
+          label,
+          valueText: formatBinarySensorState(st, deviceClass, language),
+          icon: st.attributes?.icon || (isOn ? "mdi:radiobox-marked" : "mdi:radiobox-blank"),
+          color: isOn ? "var(--primary-color, #03a9f4)" : "var(--secondary-text-color)",
+          bg: isOn
+            ? "rgba(var(--rgb-primary-color, 3, 169, 244), 0.14)"
+            : "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1)",
+        },
+      });
+    }
+
+    return specs;
+  }
+
+  _getOrCreateNativeTile(tileConfig, useCache = true) {
     if (!this._cardHelpers || typeof this._cardHelpers.createCardElement !== "function") {
       return null;
     }
-    const cacheKey = JSON.stringify(tileConfig);
-    let tileEl = this._tileCache.get(cacheKey);
-    if (!tileEl) {
-      try {
-        tileEl = this._cardHelpers.createCardElement(tileConfig);
-        this._tileCache.set(cacheKey, tileEl);
-      } catch {
-        return null;
+    if (useCache) {
+      const cacheKey = JSON.stringify(tileConfig);
+      let tileEl = this._tileCache.get(cacheKey);
+      if (!tileEl) {
+        try {
+          tileEl = this._cardHelpers.createCardElement(tileConfig);
+          this._tileCache.set(cacheKey, tileEl);
+        } catch {
+          return null;
+        }
       }
+      if (this._hass) {
+        tileEl.hass = this._hass;
+      }
+      return tileEl;
     }
-    if (this._hass) {
-      tileEl.hass = this._hass;
+    try {
+      const freshTile = this._cardHelpers.createCardElement(tileConfig);
+      if (this._hass) {
+        freshTile.hass = this._hass;
+      }
+      return freshTile;
+    } catch {
+      return null;
     }
-    return tileEl;
   }
 
   _createFallbackTile({ entityId, label, valueText, icon, color, bg }) {
@@ -1098,7 +1308,6 @@ class MjRoomContextCard extends HTMLElement {
       return;
     }
     const hass = this._hass;
-    const areaName = this._config.area_id ? hass.areas?.[this._config.area_id]?.name || "" : "";
     const hasCardHelpers = Boolean(this._cardHelpers);
 
     const layoutSig = [
@@ -1107,13 +1316,11 @@ class MjRoomContextCard extends HTMLElement {
       sensorCollection.cameraButtons.join(","),
       sensorCollection.sensors.join(","),
       sensorCollection.binaries.join(","),
-      // Only include live state in signature when rendering static fallbacks (native tiles update via .hass).
       ...(hasCardHelpers
         ? []
-        : [
-            ...sensorCollection.sensors,
-            ...sensorCollection.binaries,
-          ].map((id) => `${id}:${hass.states?.[id]?.state || ""}`)),
+        : [...sensorCollection.sensors, ...sensorCollection.binaries].map(
+            (id) => `${id}:${hass.states?.[id]?.state || ""}`
+          )),
     ].join("|");
 
     if (layoutSig === this._lastSensorsLayoutSignature) {
@@ -1124,98 +1331,199 @@ class MjRoomContextCard extends HTMLElement {
     pane.innerHTML = "";
     const stackEl = document.createElement("div");
     stackEl.className = "native-sensors-stack";
+    const specs = this._buildSensorTileSpecs(sensorCollection, language);
 
-    const buildSectionGrid = (items) => {
+    if (specs.length > 0) {
       const gridEl = document.createElement("div");
       gridEl.className = "tile-grid";
-      for (const item of items) {
+      for (const item of specs) {
         const slotEl = document.createElement("div");
         slotEl.className = "tile-slot";
-        const nativeEl = this._getOrCreateNativeTile(item.tileConfig);
+        const nativeEl = this._getOrCreateNativeTile(item.tileConfig, true);
         slotEl.appendChild(nativeEl || this._createFallbackTile(item.fallback));
         gridEl.appendChild(slotEl);
       }
-      return gridEl;
-    };
-
-    const allItems = [];
-
-    for (const buttonId of sensorCollection.cameraButtons) {
-      const st = hass.states?.[buttonId];
-      if (!st) continue;
-      const label = stripAreaPrefix(st.attributes?.friendly_name || buttonId, areaName);
-      allItems.push({
-        tileConfig: {
-          type: "tile",
-          entity: buttonId,
-          name: label,
-          color: "orange",
-        },
-        fallback: {
-          entityId: buttonId,
-          label,
-          valueText: "",
-          icon: st.attributes?.icon || "mdi:gesture-tap-button",
-          color: "var(--warning-color, #ff9800)",
-          bg: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.16)",
-        },
-      });
-    }
-
-    for (const sensorId of sensorCollection.sensors) {
-      const st = hass.states?.[sensorId];
-      if (!st) continue;
-      const visual = resolveSensorCategoryVisual(st);
-      const label = stripAreaPrefix(st.attributes?.friendly_name || sensorId, areaName);
-      allItems.push({
-        tileConfig: {
-          type: "tile",
-          entity: sensorId,
-          name: label,
-          color: visual.haColor,
-          features_position: "bottom",
-          features: [{ type: "trend-graph" }],
-        },
-        fallback: {
-          entityId: sensorId,
-          label,
-          valueText: formatNumericSensorValue(st, language),
-          icon: st.attributes?.icon || visual.icon,
-          color: visual.color,
-          bg: visual.bg,
-        },
-      });
-    }
-
-    for (const binaryId of sensorCollection.binaries) {
-      const st = hass.states?.[binaryId];
-      if (!st) continue;
-      const deviceClass = String(st.attributes?.device_class || "").toLowerCase();
-      const label = stripAreaPrefix(st.attributes?.friendly_name || binaryId, areaName);
-      const isOn = st.state === "on";
-      allItems.push({
-        tileConfig: {
-          type: "tile",
-          entity: binaryId,
-          name: label,
-        },
-        fallback: {
-          entityId: binaryId,
-          label,
-          valueText: formatBinarySensorState(st, deviceClass, language),
-          icon: st.attributes?.icon || (isOn ? "mdi:radiobox-marked" : "mdi:radiobox-blank"),
-          color: isOn ? "var(--primary-color, #03a9f4)" : "var(--secondary-text-color)",
-          bg: isOn
-            ? "rgba(var(--rgb-primary-color, 3, 169, 244), 0.14)"
-            : "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1)",
-        },
-      });
-    }
-
-    if (allItems.length > 0) {
-      stackEl.appendChild(buildSectionGrid(allItems));
+      stackEl.appendChild(gridEl);
     }
     pane.appendChild(stackEl);
+  }
+
+  _openCategoryPopup(tabId, tabLabel, sensorCollection, deviceCount, language) {
+    this._closePopup({ popHistory: false, animate: false });
+    const popupHost = this.shadowRoot?.getElementById("popup-host");
+    if (!popupHost || !this._hass) {
+      return;
+    }
+
+    const dialogTag = customElements.get("ha-adaptive-dialog")
+      ? "ha-adaptive-dialog"
+      : customElements.get("ha-dialog")
+        ? "ha-dialog"
+        : null;
+    if (!dialogTag) {
+      return;
+    }
+
+    const areaName =
+      this._config.area_name ||
+      (this._config.area_id ? this._hass.areas?.[this._config.area_id]?.name || "" : "");
+
+    const dialogEl = document.createElement(dialogTag);
+    dialogEl.setAttribute("width", "medium");
+    dialogEl.setAttribute("flexcontent", "");
+    dialogEl.setAttribute("header-title", tabLabel);
+    dialogEl.headerTitle = tabLabel;
+    if (areaName) {
+      dialogEl.setAttribute("header-subtitle", areaName);
+      dialogEl.headerSubtitle = areaName;
+    }
+    dialogEl.width = "medium";
+    dialogEl.flexcontent = true;
+    dialogEl.hass = this._hass;
+
+    const bodyEl = document.createElement("div");
+    bodyEl.className = "popup-content";
+    const liveChildren = [];
+
+    if (tabId === "sensors") {
+      const specs = this._buildSensorTileSpecs(sensorCollection, language);
+      const gridEl = document.createElement("div");
+      gridEl.className = "popup-tile-grid";
+      for (const item of specs) {
+        const slotEl = document.createElement("div");
+        slotEl.className = "tile-slot";
+        const nativeEl = this._getOrCreateNativeTile(item.tileConfig, false);
+        if (nativeEl) {
+          liveChildren.push(nativeEl);
+        }
+        slotEl.appendChild(nativeEl || this._createFallbackTile(item.fallback));
+        gridEl.appendChild(slotEl);
+      }
+      bodyEl.appendChild(gridEl);
+    } else if (tabId === "devices") {
+      const devicesEl = document.createElement("mj-devices-card");
+      devicesEl.setConfig?.(this._buildDevicesCardConfig(deviceCount));
+      devicesEl.hass = this._hass;
+      liveChildren.push(devicesEl);
+      bodyEl.appendChild(devicesEl);
+    } else if (tabId === "automations") {
+      const autoEl = document.createElement("mj-automations-card");
+      autoEl.setConfig?.(this._buildAutomationsCardConfig());
+      autoEl.hass = this._hass;
+      liveChildren.push(autoEl);
+      bodyEl.appendChild(autoEl);
+    } else if (tabId === "cameras") {
+      const cameraCards = Array.isArray(this._config.camera_cards) ? this._config.camera_cards : [];
+      const stackEl = document.createElement("div");
+      stackEl.className = "cameras-stack";
+      if (this._cardHelpers && typeof this._cardHelpers.createCardElement === "function") {
+        for (const cardConfig of cameraCards) {
+          try {
+            const camEl = this._cardHelpers.createCardElement(cardConfig);
+            camEl.hass = this._hass;
+            liveChildren.push(camEl);
+            stackEl.appendChild(camEl);
+          } catch {
+            // Skip invalid camera card.
+          }
+        }
+      }
+      bodyEl.appendChild(stackEl);
+    }
+
+    dialogEl.appendChild(bodyEl);
+
+    const handleNativeClosed = () => {
+      if (this._popupDialogEl !== dialogEl) {
+        return;
+      }
+      this._finishPopupCleanup(dialogEl);
+    };
+    dialogEl.addEventListener("closed", handleNativeClosed);
+    dialogEl.addEventListener("after-hide", handleNativeClosed);
+
+    popupHost.innerHTML = "";
+    popupHost.appendChild(dialogEl);
+
+    this._popupOpenTab = tabId;
+    this._popupDialogEl = dialogEl;
+    this._popupLiveChildren = liveChildren;
+
+    try {
+      this._historyToken = `mj_room_ctx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      window.history.pushState(
+        { ...(window.history.state || {}), __mjRoomContextPopupToken: this._historyToken },
+        "",
+        window.location.href
+      );
+      this._hasHistoryEntry = true;
+    } catch {
+      this._hasHistoryEntry = false;
+      this._historyToken = "";
+    }
+    window.addEventListener("popstate", this._boundPopState, true);
+    window.addEventListener("location-changed", this._boundLocationClose);
+
+    window.requestAnimationFrame(() => {
+      if (this._popupDialogEl === dialogEl) {
+        dialogEl.open = true;
+      }
+    });
+  }
+
+  _finishPopupCleanup(dialogEl) {
+    if (this._popupCloseTimer !== null) {
+      window.clearTimeout(this._popupCloseTimer);
+      this._popupCloseTimer = null;
+    }
+    window.removeEventListener("popstate", this._boundPopState, true);
+    window.removeEventListener("location-changed", this._boundLocationClose);
+
+    if (this._hasHistoryEntry) {
+      this._hasHistoryEntry = false;
+      this._historyToken = "";
+      try {
+        window.history.back();
+      } catch {
+        // Ignore history errors.
+      }
+    }
+
+    // Clear live children immediately so any mounted camera streams stop cleanly.
+    this._popupLiveChildren = [];
+    this._popupOpenTab = null;
+    if (this._popupDialogEl === dialogEl) {
+      this._popupDialogEl = null;
+    }
+    dialogEl?.remove?.();
+  }
+
+  _closePopup({ popHistory = true, animate = true } = {}) {
+    if (this._popupCloseTimer !== null) {
+      window.clearTimeout(this._popupCloseTimer);
+      this._popupCloseTimer = null;
+    }
+    const dialogEl = this._popupDialogEl;
+    if (!dialogEl) {
+      this._popupOpenTab = null;
+      this._popupLiveChildren = [];
+      return;
+    }
+    if (!popHistory) {
+      this._hasHistoryEntry = false;
+      this._historyToken = "";
+    }
+    if (animate && dialogEl.open) {
+      dialogEl.open = false;
+      this._popupCloseTimer = window.setTimeout(() => {
+        this._popupCloseTimer = null;
+        if (this._popupDialogEl === dialogEl) {
+          this._finishPopupCleanup(dialogEl);
+        }
+      }, 380);
+    } else {
+      this._finishPopupCleanup(dialogEl);
+    }
   }
 
   _syncVisiblePane(activeTab, deviceCount, language, isSingleCameraOnly, animate = false) {
@@ -1236,7 +1544,6 @@ class MjRoomContextCard extends HTMLElement {
     if (activeTab === "cameras") {
       this._mountCameras(language, isSingleCameraOnly);
     } else if (this._mountedCameraEls.length > 0) {
-      // Unmount live camera streams when navigating away from the Cameras tab to protect battery cameras.
       this._unmountCameras();
     }
 
@@ -1263,6 +1570,7 @@ class MjRoomContextCard extends HTMLElement {
     }
     this._ensureShell();
     const language = resolveLanguage(this._config, this._hass);
+    const isPillsMode = this._config.layout === "pills";
 
     const sensorCollection = this._collectAreaSensorEntities();
     const sensorCount =
@@ -1281,7 +1589,6 @@ class MjRoomContextCard extends HTMLElement {
         id: "sensors",
         icon: "mdi:chart-line",
         label: translate("tab.sensors", language),
-        count: sensorCount,
         dotTone: "",
       });
     }
@@ -1290,7 +1597,6 @@ class MjRoomContextCard extends HTMLElement {
         id: "devices",
         icon: "mdi:devices",
         label: translate("tab.devices", language),
-        count: deviceSummary.count,
         dotTone: deviceSummary.hasAttention ? "amber" : "",
       });
     }
@@ -1299,7 +1605,6 @@ class MjRoomContextCard extends HTMLElement {
         id: "automations",
         icon: "mdi:robot-outline",
         label: translate("tab.automations", language),
-        count: automationSummary.count,
         dotTone: automationSummary.runningCount > 0 ? "green" : "",
       });
     }
@@ -1308,12 +1613,9 @@ class MjRoomContextCard extends HTMLElement {
         id: "cameras",
         icon: "mdi:cctv",
         label: translate("tab.cameras", language),
-        count: cameraCount,
         dotTone: "",
       });
     }
-
-    const isSingleCameraOnly = availableTabs.length === 1 && availableTabs[0].id === "cameras";
 
     if (availableTabs.length === 0) {
       this._activeTab = null;
@@ -1321,13 +1623,93 @@ class MjRoomContextCard extends HTMLElement {
       if (tabsSlot) {
         tabsSlot.innerHTML = "";
       }
-      const emptyPane = this.shadowRoot.getElementById("pane-empty");
-      if (emptyPane) {
-        emptyPane.textContent = translate("empty.none", language);
+      if (isPillsMode) {
+        this.style.display = "none";
+      } else {
+        this.style.display = "";
+        const emptyPane = this.shadowRoot.getElementById("pane-empty");
+        if (emptyPane) {
+          emptyPane.textContent = translate("empty.none", language);
+        }
       }
       this._syncVisiblePane(null, 0, language, false, false);
       return;
     }
+
+    this.style.display = "";
+
+    // Mobile & tablet pills mode: render compact top pills that open native dialogs on tap.
+    if (isPillsMode) {
+      const pillSig = [
+        "pills",
+        language,
+        ...availableTabs.map((tab) => `${tab.id}:${tab.dotTone}`),
+      ].join("|");
+
+      if (force || pillSig !== this._lastTabSignature) {
+        this._lastTabSignature = pillSig;
+        if (this._stripOverflowCleanup) {
+          this._stripOverflowCleanup();
+          this._stripOverflowCleanup = null;
+        }
+        const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
+        if (tabsSlot) {
+          tabsSlot.innerHTML = `
+            <div class="pill-strip" id="room-context-pills">
+              ${availableTabs
+                .map(
+                  (tab) => `
+                    <button
+                      type="button"
+                      class="context-pill"
+                      data-pill-tab="${tab.id}"
+                      aria-label="${escapeHtml(tab.label)}"
+                    >
+                      <ha-ripple></ha-ripple>
+                      <ha-icon icon="${escapeHtml(tab.icon)}"></ha-icon>
+                      <span>${escapeHtml(tab.label)}</span>
+                      ${tab.dotTone ? `<span class="tab-dot ${tab.dotTone}"></span>` : ""}
+                    </button>
+                  `
+                )
+                .join("")}
+            </div>
+          `;
+          const stripEl = tabsSlot.querySelector("#room-context-pills");
+          if (stripEl) {
+            this._stripOverflowCleanup = attachStripOverflowFade(stripEl);
+          }
+          tabsSlot.querySelectorAll("[data-pill-tab]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const targetTabId = btn.getAttribute("data-pill-tab");
+              const targetMeta = availableTabs.find((tab) => tab.id === targetTabId);
+              if (!targetMeta) {
+                return;
+              }
+              triggerHaptic("selection");
+              this._openCategoryPopup(
+                targetMeta.id,
+                targetMeta.label,
+                this._collectAreaSensorEntities(),
+                this._collectAreaDeviceSummary().count,
+                language
+              );
+            });
+          });
+        }
+      }
+
+      // Keep all inline tab panes hidden in pills mode.
+      this._syncVisiblePane(null, 0, language, false, false);
+      const emptyPane = this.shadowRoot.getElementById("pane-empty");
+      if (emptyPane) {
+        emptyPane.hidden = true;
+      }
+      return;
+    }
+
+    // Desktop tabs mode: clean icon + label segmented tabs (no count pills).
+    const isSingleCameraOnly = availableTabs.length === 1 && availableTabs[0].id === "cameras";
 
     if (!this._activeTab || !availableTabs.some((tab) => tab.id === this._activeTab)) {
       const preferred = this._config.default_tab || "sensors";
@@ -1337,9 +1719,10 @@ class MjRoomContextCard extends HTMLElement {
     }
 
     const tabSig = [
+      "tabs",
       language,
       this._activeTab,
-      ...availableTabs.map((tab) => `${tab.id}:${tab.count}:${tab.dotTone}`),
+      ...availableTabs.map((tab) => `${tab.id}:${tab.dotTone}`),
     ].join("|");
 
     if (force || tabSig !== this._lastTabSignature) {
@@ -1347,7 +1730,6 @@ class MjRoomContextCard extends HTMLElement {
       const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
       if (tabsSlot) {
         if (availableTabs.length <= 1) {
-          // Single-category room: omit redundant tab switcher entirely; section heading suffices.
           tabsSlot.innerHTML = "";
         } else {
           tabsSlot.innerHTML = `
@@ -1367,7 +1749,6 @@ class MjRoomContextCard extends HTMLElement {
                       <ha-icon icon="${escapeHtml(tab.icon)}"></ha-icon>
                       <span>${escapeHtml(tab.label)}</span>
                       ${tab.dotTone ? `<span class="tab-dot ${tab.dotTone}"></span>` : ""}
-                      <span class="tab-count">${tab.count}</span>
                     </button>
                   `;
                 })
@@ -1406,6 +1787,6 @@ if (!window.customCards.some((card) => card.type === "mj-room-context-card")) {
   window.customCards.push({
     type: "mj-room-context-card",
     name: "MJ Room context card",
-    description: "Frameless tabbed room sidebar combining native sensor trend tiles, devices, and automations.",
+    description: "Responsive room context sidebar (tabs) and mobile top-pills popup for sensors, devices, automations, and cameras.",
   });
 }

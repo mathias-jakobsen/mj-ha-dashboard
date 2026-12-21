@@ -261,141 +261,61 @@ export function generateSystemView(options, hass) {
 }
 
 /**
- * Generates one of the System detail subviews: devices, batteries, updates, or unavailable.
+ * Generates one of the unified System maintenance views (devices, batteries, updates, or unavailable),
+ * opening the shared tabbed `custom:mj-system-tabs-card` directly on the requested tab.
  */
 export function generateSystemDetailView(options, hass, detailMode) {
   const language = resolveLanguage(options, hass);
   const vehicleDiscovery = discoverVehicles(hass, options);
   const { vehicles, vehicleEntityIdSet } = vehicleDiscovery;
   const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
+  const deviceUnavailableConfig = buildDeviceCardUnavailableConfig(options, vehicleDiscovery);
   const navbarFlags = getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet);
-  const sections = [];
+  const resolvedMode = ["devices", "batteries", "updates", "unavailable"].includes(detailMode)
+    ? detailMode
+    : "devices";
 
-  if (detailMode === "devices") {
-    sections.push({
+  const modeMeta = {
+    devices: { titleKey: "views.devices", icon: "mdi:devices" },
+    batteries: { titleKey: "views.batteries", icon: "mdi:battery" },
+    updates: { titleKey: "views.updates", icon: "mdi:update" },
+    unavailable: { titleKey: "views.unavailable", icon: "mdi:cloud-off-outline" },
+  }[resolvedMode];
+
+  const sections = [
+    {
       type: "grid",
       column_span: 3,
       cards: [
         {
-          type: "custom:mj-devices-card",
+          type: "custom:mj-system-tabs-card",
+          default_tab: resolvedMode,
           low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
-          show_filters: true,
-          show_manufacturer: true,
-          show_unassigned: true,
-          ...buildDeviceCardUnavailableConfig(options, vehicleDiscovery),
+          ...liveHealthConfig,
+          ...deviceUnavailableConfig,
+          excluded_entities: options?.exclusions?.entities || [],
           excluded_devices: options?.exclusions?.devices || [],
           excluded_areas: options?.exclusions?.areas || [],
           excluded_labels: options?.exclusions?.labels || [],
           grid_options: { columns: "full" },
         },
       ],
-    });
+    },
+  ];
 
-    const devicesNavbar = buildNavbarSection(options, language, navbarFlags, 3);
-    if (devicesNavbar) {
-      sections.push(devicesNavbar);
-    }
-
-    return {
-      title: t("views.devices", language),
-      path: "system_devices",
-      icon: "mdi:devices",
-      subview: true,
-      type: "sections",
-      max_columns: 3,
-      sections,
-    };
-  }
-
-  if (detailMode === "batteries") {
-    sections.push({
-      type: "grid",
-      column_span: 3,
-      cards: [
-        {
-          type: "custom:mj-batteries-card",
-          low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
-          show_filters: true,
-          excluded_entities: options?.exclusions?.entities || [],
-          excluded_areas: options?.exclusions?.areas || [],
-          excluded_labels: options?.exclusions?.labels || [],
-          grid_options: { columns: "full" },
-        },
-      ],
-    });
-
-    const batteriesNavbar = buildNavbarSection(options, language, navbarFlags, 3);
-    if (batteriesNavbar) {
-      sections.push(batteriesNavbar);
-    }
-
-    return {
-      title: t("views.batteries", language),
-      path: "system_batteries",
-      icon: "mdi:battery",
-      subview: true,
-      type: "sections",
-      max_columns: 3,
-      dense_section_placement: true,
-      sections,
-    };
-  }
-
-  if (detailMode === "updates") {
-    sections.push({
-      type: "grid",
-      column_span: 3,
-      cards: [
-        {
-          type: "custom:mj-system-health-card",
-          mode: "updates",
-          show_heading: false,
-          ...liveHealthConfig,
-          grid_options: { columns: "full" },
-        },
-      ],
-    });
-    const updatesNavbar = buildNavbarSection(options, language, navbarFlags, 3);
-    if (updatesNavbar) {
-      sections.push(updatesNavbar);
-    }
-
-    return {
-      title: t("views.updates", language),
-      path: "system_updates",
-      icon: "mdi:update",
-      subview: true,
-      type: "sections",
-      max_columns: 3,
-      sections,
-    };
-  }
-
-  sections.push({
-    type: "grid",
-    column_span: 3,
-    cards: [
-      {
-        type: "custom:mj-system-health-card",
-        mode: "unavailable",
-        show_heading: false,
-        ...liveHealthConfig,
-        grid_options: { columns: "full" },
-      },
-    ],
-  });
-  const unavailableNavbar = buildNavbarSection(options, language, navbarFlags, 3);
-  if (unavailableNavbar) {
-    sections.push(unavailableNavbar);
+  const navbarSection = buildNavbarSection(options, language, navbarFlags, 3);
+  if (navbarSection) {
+    sections.push(navbarSection);
   }
 
   return {
-    title: t("views.unavailable", language),
-    path: "system_unavailable",
-    icon: "mdi:alert-circle-outline",
+    title: t(modeMeta.titleKey, language),
+    path: `system_${resolvedMode}`,
+    icon: modeMeta.icon,
     subview: true,
     type: "sections",
     max_columns: 3,
+    dense_section_placement: true,
     sections,
   };
 }

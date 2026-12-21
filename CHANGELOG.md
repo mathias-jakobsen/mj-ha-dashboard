@@ -4,6 +4,20 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.5.0-beta06] - 2026-12-21
+
+### Added
+- **Unified tabbed System maintenance view (`custom:mj-system-tabs-card`):** Consolidated **Devices**, **Batteries**, **Updates**, and **Unavailable** into a single frameless tabbed workspace with live status dots—keeping direct deep-link routes (`system_devices`, `system_batteries`, `system_updates`, `system_unavailable`) opening straight onto the requested tab.
+- **Mobile & tablet Room top-pills popups:** Replaced the bottom Overview section on phones and tablets (`< 1024px`) with a compact top pill strip (**Sensors**, **Devices**, **Automations**, **Cameras**) that opens each category in a native `<ha-adaptive-dialog>` bottom sheet (unmounting camera streams immediately on close).
+
+### Improved
+- **Device-grouped unavailable items & 3–4 column System health grid:** Grouped multi-entity unavailable devices (such as an offline camera) into a single device tile linking directly to `/config/devices/device/<id>` in both **Needs attention** and **Unavailable** while keeping single-entity and device-less sensors standalone, and expanded desktop grids up to 4 columns.
+- **Cleaner Room desktop tabs:** Removed numeric count pills from desktop **Overview** tabs so labels (**Sensors**, **Devices**, **Automations**, **Cameras**) breathe cleanly alongside live status dots.
+
+### Fixed
+- **Area card brightness bar mismatch:** Aligned the bottom brightness bar width with `dimmableAverageBrightnessPercent` whenever dimmable lights are on so mixed on/off + dimmable rooms (e.g., 22% dimmed) always match the displayed percentage and slider.
+- **Navbar active highlight on System views:** Preserved the `/system` match prefix on the **More** route in **MJ Navbar card** so **More** stays highlighted across Devices, Batteries, Updates, and Unavailable views.
+
 ## [v1.5.0-beta05] - 2026-12-21
 
 ### Improved

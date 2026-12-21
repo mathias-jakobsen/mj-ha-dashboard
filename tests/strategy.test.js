@@ -249,14 +249,16 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(systemView.back_path, undefined);
   assert.equal(kitchenView.back_path, undefined);
 
-  // Verify redundant headings are removed on updates & unavailable detail views.
+  // Verify System detail views delegate to the unified tabbed mj-system-tabs-card on the matching tab.
   const updatesDetail = generateSystemDetailView(options, hass, "updates");
-  const updatesHealthCard = updatesDetail.sections[0].cards[0];
-  assert.equal(updatesHealthCard.show_heading, false);
+  const updatesTabsCard = updatesDetail.sections[0].cards[0];
+  assert.equal(updatesTabsCard.type, "custom:mj-system-tabs-card");
+  assert.equal(updatesTabsCard.default_tab, "updates");
 
   const unavailableDetail = generateSystemDetailView(options, hass, "unavailable");
-  const unavailableHealthCard = unavailableDetail.sections[0].cards[0];
-  assert.equal(unavailableHealthCard.show_heading, false);
+  const unavailableTabsCard = unavailableDetail.sections[0].cards[0];
+  assert.equal(unavailableTabsCard.type, "custom:mj-system-tabs-card");
+  assert.equal(unavailableTabsCard.default_tab, "unavailable");
 
   // Verify climate cards are identical across Room and Climate views (columns: 6, features_position: bottom).
   hass.entities["climate.living_room_thermostat"] = {
@@ -288,10 +290,19 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const weatherPopup = buildWeatherPopup(hass, options, "en");
   assert.equal(weatherPopup?.cards?.[0]?.show_radar, true);
 
-  // Verify room view uses balanced 2 + 1 desktop layout (Controls left, tabbed Overview sidebar right).
+  // Verify room view emits mobile top pills (<1024px) + balanced 2 + 1 desktop layout (>=1024px).
   assert.equal(livingRoomView.max_columns, 3);
-  assert.equal(livingRoomView.sections[0].column_span, 2);
-  assert.equal(livingRoomView.sections[1].column_span, 1);
+  const mobilePillsSection = livingRoomView.sections.find(
+    (section) => section.visibility?.[0]?.media_query === "(max-width: 1023px)"
+  );
+  const desktopControlsSection = livingRoomView.sections.find((section) => section.column_span === 2);
+  const desktopSidebarSection = livingRoomView.sections.find(
+    (section) => section.column_span === 1 && section.visibility?.[0]?.media_query === "(min-width: 1024px)"
+  );
+  assert.equal(mobilePillsSection?.cards?.[0]?.type, "custom:mj-room-context-card");
+  assert.equal(mobilePillsSection?.cards?.[0]?.layout, "pills");
+  assert.ok(desktopControlsSection);
+  assert.ok(desktopSidebarSection);
   const kitchenCards = kitchenView.sections.flatMap((section) => section.cards || []);
   assert.ok(kitchenCards.some((card) => card.type === "heading" && card.icon === "mdi:view-dashboard-outline"));
   assert.ok(kitchenCards.some((card) => card.type === "custom:mj-room-context-card" && card.area_id === "kitchen"));

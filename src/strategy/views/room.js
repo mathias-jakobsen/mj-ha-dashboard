@@ -36,7 +36,7 @@ import {
 } from "../helpers/registries.js";
 import { buildDeviceCardUnavailableConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
-import { orCondition, stateCondition } from "../helpers/visibility.js";
+import { orCondition, screenCondition, stateCondition } from "../helpers/visibility.js";
 
 function buildRoomSceneAndModeCards(hass, entityIds) {
   return entityIds.map((entityId) => {
@@ -418,12 +418,11 @@ export function generateRoomView(options, hass, areaId) {
   const hasContextPanel =
     hasContextSensors || areaDevices.length > 0 || hasAreaAutomations || cameraCards.length > 0;
 
-  if (hasContextPanel) {
-    rightContextCards.push(
-      buildSectionHeading(t("rooms.overview", language), "mdi:view-dashboard-outline"),
-      {
+  const sharedRoomContextConfig = hasContextPanel
+    ? {
         type: "custom:mj-room-context-card",
         area_id: areaEntry.area_id,
+        area_name: displayAreaName,
         default_tab: "sensors",
         sensor_entities: graphSensorEntities,
         binary_sensor_entities: visibleStatusBinaryEntities,
@@ -434,6 +433,15 @@ export function generateRoomView(options, hass, areaId) {
         excluded_entities: options?.exclusions?.entities || [],
         excluded_devices: options?.exclusions?.devices || [],
         excluded_labels: options?.exclusions?.labels || [],
+      }
+    : null;
+
+  if (sharedRoomContextConfig) {
+    rightContextCards.push(
+      buildSectionHeading(t("rooms.overview", language), "mdi:view-dashboard-outline"),
+      {
+        ...sharedRoomContextConfig,
+        layout: "tabs",
         grid_options: { columns: 12 },
       }
     );
@@ -442,6 +450,22 @@ export function generateRoomView(options, hass, areaId) {
   const sections = [];
   const hasLeftColumn = leftControlCards.length > 0;
   const hasRightColumn = rightContextCards.length > 0;
+
+  // Mobile & tablet (< 1024px): compact top pills opening native popups (zero Overview section at bottom).
+  if (sharedRoomContextConfig) {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      visibility: [screenCondition("(max-width: 1023px)")],
+      cards: [
+        {
+          ...sharedRoomContextConfig,
+          layout: "pills",
+          grid_options: { columns: "full" },
+        },
+      ],
+    });
+  }
 
   if (hasLeftColumn) {
     sections.push({
@@ -454,6 +478,7 @@ export function generateRoomView(options, hass, areaId) {
     sections.push({
       type: "grid",
       column_span: hasLeftColumn ? 1 : 3,
+      visibility: [screenCondition("(min-width: 1024px)")],
       cards: rightContextCards,
     });
   }

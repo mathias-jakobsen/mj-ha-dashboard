@@ -47,6 +47,7 @@ const TRANSLATIONS = {
     "status.no_unavailable": "No unavailable entities",
     "status.no_unavailable_sub": "All monitored devices are responding.",
     "status.unavailable": "Unavailable",
+    "status.device_entities_unavailable": "{count} entities unavailable",
     "status.low_battery": "Low battery",
     "status.update_available": "Update available",
     "status.installing": "Installing...",
@@ -78,6 +79,7 @@ const TRANSLATIONS = {
     "status.no_unavailable": "Ingen utilgængelige enheder",
     "status.no_unavailable_sub": "Alle overvågede enheder svarer.",
     "status.unavailable": "Utilgængelig",
+    "status.device_entities_unavailable": "{count} entiteter utilgængelige",
     "status.low_battery": "Lavt batteri",
     "status.update_available": "Opdatering klar",
     "status.installing": "Installerer...",
@@ -231,6 +233,69 @@ function resolveEntityIcon(hass, entityId, fallbackIcon = "mdi:alert-circle-outl
     return "mdi:eye-outline";
   }
   return fallbackIcon;
+}
+
+const DEVICE_DOMAIN_ICON_PRIORITY = [
+  ["camera", "mdi:cctv"],
+  ["light", "mdi:lightbulb"],
+  ["climate", "mdi:thermostat"],
+  ["cover", "mdi:blinds-horizontal"],
+  ["fan", "mdi:air-purifier"],
+  ["media_player", "mdi:speaker"],
+  ["lock", "mdi:lock"],
+  ["switch", "mdi:toggle-switch"],
+  ["binary_sensor", "mdi:motion-sensor"],
+  ["sensor", "mdi:gauge"],
+];
+
+function resolveGroupedDeviceIcon(items) {
+  const domainSet = new Set(items.map((entry) => String(entry.entityId || "").split(".")[0]));
+  for (const [domain, icon] of DEVICE_DOMAIN_ICON_PRIORITY) {
+    if (domainSet.has(domain)) {
+      return icon;
+    }
+  }
+  return items[0]?.icon || "mdi:devices";
+}
+
+export function groupUnavailableItemsByDevice(unavailableItems) {
+  const byDevice = new Map();
+  const standalone = [];
+
+  for (const item of unavailableItems || []) {
+    if (item?.deviceId) {
+      if (!byDevice.has(item.deviceId)) {
+        byDevice.set(item.deviceId, []);
+      }
+      byDevice.get(item.deviceId).push(item);
+    } else if (item) {
+      standalone.push({ ...item, isDeviceGroup: false, entityCount: 1 });
+    }
+  }
+
+  const grouped = [...standalone];
+  for (const [deviceId, items] of byDevice.entries()) {
+    if (items.length === 1) {
+      grouped.push({ ...items[0], isDeviceGroup: false, entityCount: 1 });
+      continue;
+    }
+    const lead = items[0];
+    grouped.push({
+      isDeviceGroup: true,
+      deviceId,
+      navPath: `/config/devices/device/${deviceId}`,
+      entityId: "",
+      displayName: lead.deviceName || lead.displayName,
+      entityCount: items.length,
+      areaId: lead.areaId || null,
+      areaName: lead.areaName || "",
+      areaIcon: lead.areaIcon || "",
+      icon: resolveGroupedDeviceIcon(items),
+    });
+  }
+
+  grouped.sort((a, b) => a.displayName.localeCompare(b.displayName));
+  return grouped;
 }
 
 class MjSystemHealthCard extends HTMLElement {
@@ -551,8 +616,26 @@ class MjSystemHealthCard extends HTMLElement {
       ) {
         const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
         if (cooldown.isEligible) {
+          // Resolve effective parent device so child sub-devices in the same area group cleanly.
+          let effectiveDevice = deviceChain[0] || null;
+          if (effectiveDevice && deviceChain.length > 1) {
+            const parentDevice = deviceChain[deviceChain.length - 1];
+            const parentArea =
+              deviceChain
+                .slice(1)
+                .find((dev) => dev.area_id)?.area_id || null;
+            if (!effectiveDevice.area_id || effectiveDevice.area_id === parentArea) {
+              effectiveDevice = parentDevice;
+            }
+          }
+          const rawDeviceName = effectiveDevice
+            ? String(effectiveDevice.name_by_user || effectiveDevice.name || "").trim()
+            : "";
+          const deviceName = rawDeviceName ? stripAreaPrefix(rawDeviceName, areaName) || rawDeviceName : "";
           unavailable.push({
             entityId,
+            deviceId: effectiveDevice?.id || null,
+            deviceName,
             displayName,
             areaId,
             areaName,
@@ -589,12 +672,13 @@ class MjSystemHealthCard extends HTMLElement {
       }
       return a.displayName.localeCompare(b.displayName);
     });
-    unavailable.sort((a, b) => a.displayName.localeCompare(b.displayName));
+    const groupedUnavailable = groupUnavailableItemsByDevice(unavailable);
 
     return {
       updates,
       lowBatteries,
-      unavailable,
+      unavailable: groupedUnavailable,
+      rawUnavailableCount: unavailable.length,
       backupErrorEntity,
       soonestUnavailableExpiryMs,
     };
@@ -639,7 +723,7 @@ class MjSystemHealthCard extends HTMLElement {
       showHeading ? 1 : 0,
       updates.map((u) => `${u.entityId}:${u.latestVersion}:${u.inProgress ? 1 : 0}`).join(","),
       lowBatteries.map((b) => `${b.entityId}:${b.level}`).join(","),
-      unavailable.map((u) => u.entityId).join(","),
+      unavailable.map((u) => (u.isDeviceGroup ? `dev:${u.deviceId}:${u.entityCount}` : u.entityId)).join(","),
       backupErrorEntity ? backupErrorEntity.entityId : "",
     ].join("|");
 
@@ -757,6 +841,19 @@ class MjSystemHealthCard extends HTMLElement {
         const sortedAreas = Array.from(byArea.values()).sort((a, b) =>
           a.areaName.localeCompare(b.areaName)
         );
+        const renderUnavailableTile = (item) =>
+          renderTileHtml({
+            entityId: item.isDeviceGroup ? "" : item.entityId,
+            navPath: item.isDeviceGroup ? item.navPath : "",
+            title: item.displayName,
+            subtitle: item.isDeviceGroup
+              ? translate("status.device_entities_unavailable", language, { count: item.entityCount })
+              : translate("status.unavailable", language),
+            icon: item.icon,
+            tone: "orange",
+            showAlertDot: true,
+          });
+
         const sectionsHtml = [];
         for (const group of sortedAreas) {
           sectionsHtml.push(`
@@ -766,18 +863,7 @@ class MjSystemHealthCard extends HTMLElement {
                 <span>${escapeHtml(group.areaName)}</span>
               </div>
               <div class="health-grid">
-                ${group.items
-                  .map((item) =>
-                    renderTileHtml({
-                      entityId: item.entityId,
-                      title: item.displayName,
-                      subtitle: translate("status.unavailable", language),
-                      icon: item.icon,
-                      tone: "orange",
-                      showAlertDot: true,
-                    })
-                  )
-                  .join("")}
+                ${group.items.map(renderUnavailableTile).join("")}
               </div>
             </div>
           `);
@@ -796,18 +882,7 @@ class MjSystemHealthCard extends HTMLElement {
                   : ""
               }
               <div class="health-grid">
-                ${unassigned
-                  .map((item) =>
-                    renderTileHtml({
-                      entityId: item.entityId,
-                      title: item.displayName,
-                      subtitle: translate("status.unavailable", language),
-                      icon: item.icon,
-                      tone: "orange",
-                      showAlertDot: true,
-                    })
-                  )
-                  .join("")}
+                ${unassigned.map(renderUnavailableTile).join("")}
               </div>
             </div>
           `);
@@ -916,12 +991,14 @@ class MjSystemHealthCard extends HTMLElement {
 
         const shownUnavailable = unavailable.slice(0, maxPerGroup);
         for (const item of shownUnavailable) {
-          const subtitle = item.areaName
-            ? `${translate("status.unavailable", language)} · ${item.areaName}`
+          const baseStatus = item.isDeviceGroup
+            ? translate("status.device_entities_unavailable", language, { count: item.entityCount })
             : translate("status.unavailable", language);
+          const subtitle = item.areaName ? `${baseStatus} · ${item.areaName}` : baseStatus;
           tilesHtml.push(
             renderTileHtml({
-              entityId: item.entityId,
+              entityId: item.isDeviceGroup ? "" : item.entityId,
+              navPath: item.isDeviceGroup ? item.navPath : "",
               title: item.displayName,
               subtitle,
               icon: item.icon,
@@ -963,6 +1040,7 @@ class MjSystemHealthCard extends HTMLElement {
       <style>
         :host {
           display: block;
+          container-type: inline-size;
         }
         .wrap {
           display: flex;
@@ -1012,17 +1090,29 @@ class MjSystemHealthCard extends HTMLElement {
         }
         .health-grid {
           display: grid;
-          grid-template-columns: ${this._config.compact_sidebar ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))"};
-          gap: 8px;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 10px;
           align-items: start;
         }
-        .health-grid.single-col-mobile {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        @media (min-width: 720px) {
-          .health-grid.single-col-mobile {
+        ${
+          this._config.compact_sidebar
+            ? ""
+            : `
+        @container (min-width: 560px) {
+          .health-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
           }
+        }
+        @container (min-width: 860px) {
+          .health-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+        }
+        @container (min-width: 1180px) {
+          .health-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+          }
+        }`
         }
         .full-span {
           grid-column: 1 / -1;

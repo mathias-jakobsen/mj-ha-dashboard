@@ -817,8 +817,12 @@ class MjAreaCard extends HTMLElement {
     const showLightButton = this._config.show_light_toggle && lightEntityIds.length > 0;
     const canSlideBrightness =
       this._config.enable_brightness_slide !== false && activeDimmableLightIds.length > 0;
+    const displayedBrightnessPercent =
+      activeDimmableLightIds.length > 0
+        ? dimmableAverageBrightnessPercent
+        : averageBrightnessPercent;
     const showBrightnessBar =
-      isAnyLightOn && this._config.show_brightness_bar && averageBrightnessPercent > 0;
+      isAnyLightOn && this._config.show_brightness_bar && displayedBrightnessPercent > 0;
 
     const lightCountHtml =
       activeLightsCount > 1
@@ -890,7 +894,7 @@ class MjAreaCard extends HTMLElement {
     const brightnessBarHtml = showBrightnessBar
       ? `
         <div class="brightness-track" aria-hidden="true">
-          <div class="brightness-fill" id="brightness-bar-fill" style="width: ${averageBrightnessPercent}%; background: ${lightingStyles.barGradient || "var(--state-light-active-color, #ffc107)"};"></div>
+          <div class="brightness-fill" id="brightness-bar-fill" style="width: ${displayedBrightnessPercent}%; background: ${lightingStyles.barGradient || "var(--state-light-active-color, #ffc107)"};"></div>
         </div>
       `
       : "";

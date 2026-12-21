@@ -21,6 +21,7 @@ import "../cards/mj-room-context-card.js";
 import "../cards/mj-scene-card.js";
 import "../cards/mj-sensors-card.js";
 import "../cards/mj-system-health-card.js";
+import "../cards/mj-system-tabs-card.js";
 import "../cards/mj-todo-card.js";
 import "../cards/mj-tv-card.js";
 import "../cards/mj-vehicle-card.js";

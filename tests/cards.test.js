@@ -1180,11 +1180,9 @@ test("mj-room-context-card: renders frameless dynamic tabs with native trend til
   assert.ok(tabsHtml.includes('data-context-tab="devices"'), "Must include Devices tab");
   assert.ok(tabsHtml.includes('data-context-tab="automations"'), "Must include Automations tab");
   assert.ok(tabsHtml.includes("tab-dot green"), "Must show green dot when room automation is running");
+  assert.equal(tabsHtml.includes('class="tab-count"'), false, "Desktop tabs must omit count pills for a clean bar");
   // Empty virtual device must NOT inflate Devices count beyond 1.
-  assert.ok(
-    tabsHtml.includes('data-context-tab="devices"') && tabsHtml.includes('<span class="tab-count">1</span>'),
-    "Devices tab count must exclude devices with zero visible entities"
-  );
+  assert.equal(card._collectAreaDeviceSummary().count, 1);
   // Native tiles must embed trend-graph with exact HA semantic colors matching mj-sensors-card.
   const tempTile = createdTileConfigs.find((cfg) => cfg.entity === "sensor.living_temp");
   const luxTile = createdTileConfigs.find((cfg) => cfg.entity === "sensor.living_lux");
@@ -1273,4 +1271,67 @@ test("mj-area-card: displays uniform bottom-right brightness percentage above th
     false,
     "Area card bottom row must not mix inconsistent inline metric icons"
   );
+
+  // Mixed on/off + dimmable lights: bar width MUST match dimmable percentage (22%), not 61%.
+  card._hass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: {
+      bathroom: {
+        area_id: "bathroom",
+        name: "Bathroom",
+        temperature_entity_id: "sensor.bath_temp",
+      },
+    },
+    devices: {},
+    entities: {
+      "light.bath_mirror": { entity_id: "light.bath_mirror", area_id: "bathroom" },
+      "light.bath_ceiling": { entity_id: "light.bath_ceiling", area_id: "bathroom" },
+      "sensor.bath_temp": { entity_id: "sensor.bath_temp", area_id: "bathroom" },
+    },
+    states: {
+      "light.bath_mirror": {
+        state: "on",
+        attributes: { friendly_name: "Mirror", supported_color_modes: ["onoff"] },
+      },
+      "light.bath_ceiling": {
+        state: "on",
+        attributes: { friendly_name: "Ceiling", brightness: 56, supported_color_modes: ["brightness"] },
+      },
+      "sensor.bath_temp": {
+        state: "21.6",
+        attributes: { friendly_name: "Temp", device_class: "temperature", unit_of_measurement: "°C" },
+      },
+    },
+  };
+  card.setConfig({ area_id: "bathroom" });
+  card._evaluateAndRender(true);
+  assert.ok(card.shadowRoot.innerHTML.includes('<span class="brightness-pct">22%</span>'));
+  assert.ok(
+    card.shadowRoot.innerHTML.includes('id="brightness-bar-fill" style="width: 22%;'),
+    "Brightness bar width must match the displayed dimmable brightness percentage (22%)"
+  );
+});
+
+test("mj-system-health-card groupUnavailableItemsByDevice: collapses multi-entity offline devices while preserving standalone entities", async () => {
+  const { groupUnavailableItemsByDevice } = await import("../src/cards/mj-system-health-card.js");
+  const grouped = groupUnavailableItemsByDevice([
+    { entityId: "camera.driveway", deviceId: "dev_cam", deviceName: "Camera", displayName: "Camera Fluent", areaId: "driveway", areaName: "Driveway", icon: "mdi:cctv" },
+    { entityId: "sensor.driveway_battery", deviceId: "dev_cam", deviceName: "Camera", displayName: "Camera Battery", areaId: "driveway", areaName: "Driveway", icon: "mdi:battery-alert" },
+    { entityId: "switch.driveway_siren", deviceId: "dev_cam", deviceName: "Camera", displayName: "Camera Siren", areaId: "driveway", areaName: "Driveway", icon: "mdi:toggle-switch" },
+    { entityId: "sensor.single_device_sensor", deviceId: "dev_single", deviceName: "Temp sensor", displayName: "Kitchen temperature", areaId: "kitchen", areaName: "Kitchen", icon: "mdi:thermometer" },
+    { entityId: "sensor.standalone_template", deviceId: null, deviceName: "", displayName: "Template price", areaId: null, areaName: "", icon: "mdi:flash" },
+  ]);
+
+  assert.equal(grouped.length, 3);
+  const camGroup = grouped.find((item) => item.deviceId === "dev_cam");
+  assert.equal(camGroup?.isDeviceGroup, true);
+  assert.equal(camGroup?.entityCount, 3);
+  assert.equal(camGroup?.navPath, "/config/devices/device/dev_cam");
+  assert.equal(camGroup?.icon, "mdi:cctv");
+
+  const singleDev = grouped.find((item) => item.entityId === "sensor.single_device_sensor");
+  assert.equal(singleDev?.isDeviceGroup, false);
+  const standalone = grouped.find((item) => item.entityId === "sensor.standalone_template");
+  assert.equal(standalone?.isDeviceGroup, false);
 });

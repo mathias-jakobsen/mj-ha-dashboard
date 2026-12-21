@@ -1092,7 +1092,7 @@ function resolveEffectiveRoutes(config) {
 
   const adjustedMoreRoute = {
     ...moreRoute,
-    match_prefixes: Array.from(new Set(unpinnedMorePrefixes)),
+    match_prefixes: Array.from(new Set([...unpinnedMorePrefixes, "/system"])),
   };
 
   return {
