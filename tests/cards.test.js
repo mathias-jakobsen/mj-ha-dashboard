@@ -21,6 +21,9 @@ class MockHTMLElement {
   attachShadow() {
     this._shadowRoot = {
       innerHTML: "",
+      getElementById() {
+        return null;
+      },
       querySelector() {
         return null;
       },
@@ -852,4 +855,106 @@ test("mj-weather-card: skips forecast fetch while unavailable and refetches imme
   assert.equal(wsCallCount, 4, "Must refetch immediately when entity last_updated changes after empty cache");
   assert.equal(card._hourlyForecast.length, 1);
   assert.equal(card._dailyForecast.length, 1);
+});
+
+test("mj-music-card: never loops queue loading on external sources or failed get_queue calls", async () => {
+  const MusicCard = registeredElements.get("mj-music-card");
+  const card = new MusicCard();
+  const slots = new Map();
+  const makeSlot = () => ({
+    innerHTML: "",
+    querySelector() {
+      return null;
+    },
+    querySelectorAll() {
+      return [];
+    },
+  });
+  card.shadowRoot.getElementById = (id) => {
+    if (!slots.has(id)) {
+      slots.set(id, makeSlot());
+    }
+    return slots.get(id);
+  };
+  card.isConnected = true;
+  card.setConfig({ type: "custom:mj-music-card", default_tab: "queue" });
+  card._selectedEntityId = "media_player.living_room_soundbar";
+
+  let queueCalls = 0;
+  let shouldFailQueue = false;
+  const mockHass = {
+    language: "en",
+    entities: {
+      "media_player.living_room_soundbar": {
+        platform: "music_assistant",
+        area_id: "living_room",
+      },
+    },
+    devices: {},
+    areas: { living_room: { area_id: "living_room", name: "Living room" } },
+    floors: {},
+    services: { music_assistant: { get_queue: { fields: {} } } },
+    states: {
+      "media_player.living_room_soundbar": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Soundbar",
+          source: "TV",
+          media_title: "TV Audio",
+          supported_features: 2048,
+        },
+      },
+    },
+    async callWS(msg) {
+      if (msg?.service === "get_queue") {
+        queueCalls += 1;
+        if (shouldFailQueue) {
+          throw new Error("Connection lost");
+        }
+        return {
+          response: {
+            "media_player.living_room_soundbar": {
+              active: true,
+              items: 1,
+              current_item: { name: "Track A" },
+            },
+          },
+        };
+      }
+      return {};
+    },
+  };
+
+  card._hass = mockHass;
+  await card._loadQueue(false);
+  await card._loadQueue(false);
+  assert.equal(queueCalls, 0, "Must skip get_queue for known external TV passthrough source");
+  assert.equal(card._queueLoading, false);
+  assert.equal(card._queueError, "");
+  assert.ok(
+    slots.get("panel-slot").innerHTML.includes("Playing from an external source."),
+    "External source must render calm external-source message instead of error"
+  );
+
+  // Switch to Music Assistant source while get_queue fails -> must attempt once and settle without looping.
+  shouldFailQueue = true;
+  mockHass.states["media_player.living_room_soundbar"].attributes.source = "Music Assistant";
+  mockHass.states["media_player.living_room_soundbar"].attributes.media_title = "Track A";
+  await card._loadQueue(false);
+  await card._loadQueue(false);
+  await card._loadQueue(false);
+  assert.equal(queueCalls, 1, "Must not re-trigger get_queue in a loop after failure for the same queueKey");
+  assert.equal(card._queueLoading, false);
+  assert.ok(card._queueError.length > 0);
+  assert.ok(
+    slots.get("panel-slot").innerHTML.includes("queue-retry-btn"),
+    "Queue error state must include a manual retry button"
+  );
+
+  // Explicit user retry (force = true) must be allowed and recover cleanly.
+  shouldFailQueue = false;
+  await card._loadQueue(true);
+  assert.equal(queueCalls, 2, "Explicit force retry must query get_queue again");
+  assert.equal(card._queueError, "");
+  assert.ok(card._queueData);
 });

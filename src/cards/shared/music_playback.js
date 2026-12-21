@@ -8,6 +8,7 @@
  * - Plays tapped tracks directly from the Queue without clearing upcoming items (`enqueue: "play"`).
  */
 
+import { isTvAudioPassthrough } from "../../strategy/helpers/media_activity.js";
 import { getDeviceHierarchy } from "./ui_helpers.js";
 
 const LAST_PLAYED_STORAGE_KEY = "mj_music_last_played_v1";
@@ -19,6 +20,60 @@ const MEDIA_FEATURE_VOLUME_MUTE = 8;
 const MEDIA_FEATURE_GROUPING = 524288;
 const TV_PASSTHROUGH_PATTERN =
   /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
+const EXTERNAL_AUDIO_SOURCE_PATTERN =
+  /\b(tv|hdmi|e?arc|optical|spdif|line[- ]?in|aux|airplay|bluetooth|spotify\s*connect|external)\b/i;
+const MISSING_QUEUE_ERROR_PATTERN =
+  /(queue\s*not\s*found|no\s*active\s*queue|no\s*queue|not\s*a\s*music\s*assistant|does\s*not\s*have\s*a\s*queue|invalid\s*queue|player\s*queue.*not\s*found)/i;
+
+export function isExternalPlaybackSource(player) {
+  if (!player || typeof player !== "object") {
+    return false;
+  }
+  const sourceText = String(player.currentSource ?? player.source ?? "").trim();
+  const titleText = String(player.title ?? player.mediaTitle ?? "").trim();
+  const artistText = String(player.artist ?? player.mediaArtist ?? "").trim();
+  const appText = String(player.appName ?? "").trim();
+  const mediaDuration = Number(player.mediaDuration || 0);
+
+  if (
+    isTvAudioPassthrough({
+      isTv: Boolean(player.isTv),
+      source: sourceText,
+      mediaTitle: titleText,
+      appName: appText,
+      mediaArtist: artistText,
+      mediaDuration,
+    })
+  ) {
+    return true;
+  }
+
+  if (sourceText) {
+    const normalizedSource = sourceText.toLowerCase();
+    if (normalizedSource.includes("music assistant") || normalizedSource.includes("queue")) {
+      return false;
+    }
+    if (EXTERNAL_AUDIO_SOURCE_PATTERN.test(sourceText)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isQueueUnavailableForExternalPlayback(player, error) {
+  if (isExternalPlaybackSource(player)) {
+    return true;
+  }
+  const sourceText = String(player?.currentSource ?? player?.source ?? "").trim();
+  if (sourceText) {
+    const normalizedSource = sourceText.toLowerCase();
+    if (!normalizedSource.includes("music assistant") && !normalizedSource.includes("queue")) {
+      return true;
+    }
+  }
+  const errorMessage = String(error?.message || error?.code || error || "").trim();
+  return Boolean(errorMessage && MISSING_QUEUE_ERROR_PATTERN.test(errorMessage));
+}
 
 export function cleanSpeakerName(rawName) {
   return String(rawName || "")

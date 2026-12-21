@@ -22,6 +22,8 @@ import {
   cleanSpeakerName,
   extractPlayableQueueItem,
   findFavoriteCurrentSongButton,
+  isExternalPlaybackSource,
+  isQueueUnavailableForExternalPlayback,
   isTrackLocallyFavorited,
   playQueueTrack,
   pressFavoriteCurrentSong,
@@ -560,6 +562,7 @@ class MjMusicCard extends HTMLElement {
     this._queueShowPrevious = false;
     this._queueError = "";
     this._lastQueueKey = "";
+    this._queueSettledKey = "";
     this._queueRequestSeq = 0;
     this._queueRetryTimer = null;
     this._queueRefreshTimer = null;
@@ -643,9 +646,7 @@ class MjMusicCard extends HTMLElement {
       // Ignore storage errors.
     }
     if (didChange) {
-      this._lastQueueKey = "";
-      this._queueData = null;
-      this._queueShowPrevious = false;
+      this._resetQueueState();
     }
     this._shouldScrollSelectedChip = true;
     if (this.isConnected) {
@@ -679,9 +680,7 @@ class MjMusicCard extends HTMLElement {
       const storedId = window.localStorage.getItem(SELECTED_PLAYER_STORAGE_KEY);
       if (storedId && storedId !== this._selectedEntityId) {
         this._selectedEntityId = storedId;
-        this._lastQueueKey = "";
-        this._queueData = null;
-        this._queueShowPrevious = false;
+        this._resetQueueState();
         this._shouldScrollSelectedChip = true;
       }
     } catch {
@@ -1475,6 +1474,22 @@ class MjMusicCard extends HTMLElement {
     }
   }
 
+  _resetQueueState() {
+    if (this._queueRetryTimer !== null) {
+      window.clearTimeout(this._queueRetryTimer);
+      this._queueRetryTimer = null;
+    }
+    this._queueRequestSeq += 1;
+    this._lastQueueKey = "";
+    this._queueSettledKey = "";
+    this._queueData = null;
+    this._queueEntityId = "";
+    this._queueLoading = false;
+    this._queueLoadingMore = false;
+    this._queueShowPrevious = false;
+    this._queueError = "";
+  }
+
   async _loadQueue(force = false, isRetry = false, silent = false) {
     const speakers = this._discoverSpeakers();
     const activeSpeaker = this._pickSelectedSpeaker(speakers);
@@ -1485,18 +1500,40 @@ class MjMusicCard extends HTMLElement {
     const queueKey = [
       queueEntityId,
       activeSpeaker.state,
+      activeSpeaker.currentSource,
       activeSpeaker.title,
       activeSpeaker.artist,
       activeSpeaker.shuffle ? 1 : 0,
       activeSpeaker.repeat,
       activeSpeaker.mediaDuration,
     ].join("|");
-    if (!force && queueKey === this._lastQueueKey && this._queueData) {
+    if (
+      !force &&
+      (queueKey === this._queueSettledKey ||
+        (this._queueLoading && queueKey === this._lastQueueKey))
+    ) {
       return;
     }
     if (this._queueRetryTimer !== null) {
       window.clearTimeout(this._queueRetryTimer);
       this._queueRetryTimer = null;
+    }
+    if (!force && isExternalPlaybackSource(activeSpeaker)) {
+      this._queueRequestSeq += 1;
+      this._lastQueueKey = queueKey;
+      this._queueSettledKey = queueKey;
+      if (this._queueEntityId !== queueEntityId) {
+        this._queueShowPrevious = false;
+      }
+      this._queueEntityId = queueEntityId;
+      this._queueData = null;
+      this._queueLoading = false;
+      this._queueLoadingMore = false;
+      this._queueError = "";
+      if (this.isConnected && this._activeTab === "queue") {
+        this._renderActivePanel();
+      }
+      return;
     }
     this._lastQueueKey = queueKey;
     const requestSeq = ++this._queueRequestSeq;
@@ -1601,18 +1638,30 @@ class MjMusicCard extends HTMLElement {
       if (this._queueEntityId !== queueEntityId) {
         this._queueShowPrevious = false;
       }
+      this._queueSettledKey = queueKey;
       this._queueData = queueData;
       this._queueEntityId = queueEntityId;
       this._queueLoading = false;
       this._queueLoadingMore = false;
       this._queueError = "";
-    } catch {
+    } catch (error) {
       if (requestSeq !== this._queueRequestSeq) {
         return;
       }
+      this._queueSettledKey = queueKey;
       this._queueLoading = false;
       this._queueLoadingMore = false;
-      this._queueError = translate("queue.error", language);
+      if (this._queueEntityId !== queueEntityId) {
+        this._queueData = null;
+        this._queueEntityId = queueEntityId;
+        this._queueShowPrevious = false;
+      }
+      if (isQueueUnavailableForExternalPlayback(activeSpeaker, error)) {
+        this._queueData = null;
+        this._queueError = "";
+      } else {
+        this._queueError = translate("queue.error", language);
+      }
     }
     if (this.isConnected && this._activeTab === "queue") {
       this._renderActivePanel();
@@ -3289,8 +3338,7 @@ class MjMusicCard extends HTMLElement {
         } catch {
           // Ignore storage write errors.
         }
-        this._lastQueueKey = "";
-        this._queueData = null;
+        this._resetQueueState();
         this._renderAll(true);
       });
     });
@@ -4828,7 +4876,21 @@ class MjMusicCard extends HTMLElement {
       return;
     }
     if (this._queueError) {
-      slot.innerHTML = `<div class="status-msg">${escapeHtml(this._queueError)}</div>`;
+      slot.innerHTML = `
+        <div class="status-msg">
+          <div>${escapeHtml(this._queueError)}</div>
+          <div style="margin-top: 12px;">
+            <button type="button" class="filter-chip" id="queue-retry-btn">
+              <ha-icon icon="mdi:refresh"></ha-icon>
+              <span>${escapeHtml(translate("library.retry", language))}</span>
+            </button>
+          </div>
+        </div>
+      `;
+      slot.querySelector("#queue-retry-btn")?.addEventListener("click", () => {
+        triggerHaptic("selection");
+        this._loadQueue(true);
+      });
       return;
     }
     const activeSpeaker = this._pickSelectedSpeaker(this._discoverSpeakers());

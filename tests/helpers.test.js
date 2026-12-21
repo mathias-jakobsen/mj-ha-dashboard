@@ -70,6 +70,8 @@ const {
   discoverGroupablePeers,
   findFavoriteCurrentSongButton,
   findSameAreaPassthroughVolumeTarget,
+  isExternalPlaybackSource,
+  isQueueUnavailableForExternalPlayback,
   isTrackLocallyFavorited,
   pressFavoriteCurrentSong,
   recordLastPlayedMusic,
@@ -1575,4 +1577,61 @@ test("card_styles shared primitives: normalizes raw CSS var names in slider CSS,
   assert.ok(chipHtml.includes("<ha-ripple></ha-ripple>"));
   assert.ok(chipHtml.includes("filter-chip-label"));
   assert.ok(chipHtml.includes(`<span class="chip-count ">7</span>`));
+});
+
+test("music_playback: detects external playback sources and missing-queue errors cleanly", () => {
+  assert.equal(
+    isExternalPlaybackSource({
+      isTv: false,
+      currentSource: "TV",
+      title: "TV Audio",
+      artist: "",
+      mediaDuration: 0,
+    }),
+    true
+  );
+  assert.equal(
+    isExternalPlaybackSource({
+      isTv: false,
+      currentSource: "AirPlay",
+      title: "Some Song",
+      artist: "Some Artist",
+      mediaDuration: 210,
+    }),
+    true
+  );
+  assert.equal(
+    isExternalPlaybackSource({
+      isTv: false,
+      currentSource: "Music Assistant",
+      title: "Some Song",
+      artist: "Some Artist",
+      mediaDuration: 210,
+    }),
+    false
+  );
+  assert.equal(
+    isExternalPlaybackSource({
+      isTv: false,
+      currentSource: "",
+      title: "Some Song",
+      artist: "Some Artist",
+      mediaDuration: 210,
+    }),
+    false
+  );
+  assert.equal(
+    isQueueUnavailableForExternalPlayback(
+      { currentSource: "Music Assistant", title: "Track", artist: "Artist", mediaDuration: 180 },
+      new Error("Queue not found for player")
+    ),
+    true
+  );
+  assert.equal(
+    isQueueUnavailableForExternalPlayback(
+      { currentSource: "Music Assistant", title: "Track", artist: "Artist", mediaDuration: 180 },
+      new Error("Connection lost")
+    ),
+    false
+  );
 });

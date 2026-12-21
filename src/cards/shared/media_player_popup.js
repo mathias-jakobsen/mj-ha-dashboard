@@ -36,6 +36,8 @@ import {
   extractPlayableQueueItem,
   findFavoriteCurrentSongButton,
   findSameAreaPassthroughVolumeTarget,
+  isExternalPlaybackSource,
+  isQueueUnavailableForExternalPlayback,
   isTrackLocallyFavorited,
   playQueueTrack,
   pressFavoriteCurrentSong,
@@ -357,6 +359,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     this._queueData = null;
     this._queueEntityId = "";
     this._queueKey = "";
+    this._queueSettledKey = "";
     this._queueLoading = false;
     this._queueError = "";
     this._queueRequestSeq = 0;
@@ -1168,6 +1171,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     this._queueData = null;
     this._queueEntityId = "";
     this._queueKey = "";
+    this._queueSettledKey = "";
     this._queueLoading = false;
     this._queueError = "";
     this._queueRequestSeq += 1;
@@ -1569,13 +1573,31 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const queueKey = [
       queueEntityId,
       snap.rawState,
+      snap.currentSource,
       snap.mediaTitle,
       snap.mediaArtist,
       snap.shuffle ? 1 : 0,
       snap.repeat,
       snap.mediaDuration,
     ].join("|");
-    if (!force && queueKey === this._queueKey && this._queueData) {
+    if (
+      !force &&
+      (queueKey === this._queueSettledKey ||
+        (this._queueLoading && queueKey === this._queueKey))
+    ) {
+      return;
+    }
+    if (!force && isExternalPlaybackSource(snap)) {
+      this._queueRequestSeq += 1;
+      this._queueKey = queueKey;
+      this._queueSettledKey = queueKey;
+      this._queueEntityId = queueEntityId;
+      this._queueData = null;
+      this._queueLoading = false;
+      this._queueError = "";
+      if (this._isOpen) {
+        this._refreshSidePanelOnly(snap);
+      }
       return;
     }
     this._queueKey = queueKey;
@@ -1633,16 +1655,27 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           }
         }
       }
+      this._queueSettledKey = queueKey;
       this._queueData = queueData;
       this._queueEntityId = queueEntityId;
       this._queueLoading = false;
       this._queueError = "";
-    } catch {
+    } catch (error) {
       if (requestSeq !== this._queueRequestSeq || !this._isOpen) {
         return;
       }
+      this._queueSettledKey = queueKey;
       this._queueLoading = false;
-      this._queueError = translate("queue.error", snap.language);
+      if (this._queueEntityId !== queueEntityId) {
+        this._queueData = null;
+        this._queueEntityId = queueEntityId;
+      }
+      if (isQueueUnavailableForExternalPlayback(snap, error)) {
+        this._queueData = null;
+        this._queueError = "";
+      } else {
+        this._queueError = translate("queue.error", snap.language);
+      }
     }
     if (this._isOpen) {
       const latestSnap = this._collectSnapshot();
@@ -3630,8 +3663,9 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           this._showToast(translate("group.transfer_ok", snap.language, { name: targetName }));
           this._entityId = targetId;
           this._clearPendingState();
-    this._queueData = null;
+          this._queueData = null;
           this._queueKey = "";
+          this._queueSettledKey = "";
           this._lastRenderSignature = "";
           this._refreshIfChanged();
         } catch {

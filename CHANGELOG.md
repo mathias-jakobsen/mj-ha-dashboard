@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.2-beta03] - 2026-12-21
+
+### Fixed
+- **Music card & Media player popup infinite queue reload loop:** Prevented `music_assistant.get_queue` from re-triggering on every Home Assistant state update when a speaker plays an external source (such as TV Audio passthrough on a soundbar) or when a queue request fails, eliminating the continuous preload skeleton flicker. External sources now display the calm external-source notice immediately, and genuine queue errors include a manual **Try again** button.
+
 ## [v1.4.2-beta02] - 2026-12-21
 
 ### Fixed
