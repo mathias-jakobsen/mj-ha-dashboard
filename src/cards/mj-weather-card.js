@@ -3049,16 +3049,18 @@ class MjWeatherCard extends HTMLElement {
           </div>
           <div class="hero-right">
             ${refreshBtnHtml}
-            ${
-              todayHigh && todayLow
-                ? `<div class="hero-hl">${escapeHtml(translate("weather.high_low", language, { high: todayHigh, low: todayLow }))}</div>`
-                : ""
-            }
-            ${
-              showFeelsLike
-                ? `<div class="hero-feels">${escapeHtml(translate("weather.feels_like", language, { temp: formatTemp(apparentRaw, tempUnit) }))}</div>`
-                : ""
-            }
+            <div class="hero-right-meta">
+              ${
+                todayHigh && todayLow
+                  ? `<div class="hero-hl">${escapeHtml(translate("weather.high_low", language, { high: todayHigh, low: todayLow }))}</div>`
+                  : ""
+              }
+              ${
+                showFeelsLike
+                  ? `<div class="hero-feels">${escapeHtml(translate("weather.feels_like", language, { temp: formatTemp(apparentRaw, tempUnit) }))}</div>`
+                  : ""
+              }
+            </div>
           </div>
         </div>
         ${heroPillsHtml}
@@ -3298,7 +3300,7 @@ class MjWeatherCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           cursor: pointer;
-          margin-bottom: 2px;
+          margin-bottom: 8px;
           transition: background-color 140ms ease, color 140ms ease, transform 90ms ease;
           --mdc-icon-size: 17px;
           -webkit-tap-highlight-color: transparent;
@@ -3603,9 +3605,17 @@ class MjWeatherCard extends HTMLElement {
           display: flex;
           flex-direction: column;
           align-items: flex-end;
-          gap: 3px;
+          justify-content: space-between;
+          align-self: stretch;
+          gap: 10px;
           flex-shrink: 0;
           text-align: right;
+        }
+        .hero-right-meta {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 3px;
         }
         .hero-hl {
           font-size: 13px;

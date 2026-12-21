@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.5.0-beta05] - 2026-12-21
+
+### Improved
+- **Room overview Cameras tab & 2-column Sensors grid:** Moved room cameras into an on-demand **Cameras** tab inside **MJ Room context card** that only mounts live streams when explicitly opened (and unmounts them on tab switch or navigation to protect battery-powered cameras), and arranged room sensor trend tiles in a balanced 2-column grid matching left-hand room controls.
+- **Uniform Area card brightness percentage:** Placed dimmable lighting brightness percentage cleanly at the bottom-right above the brightness bar on every room card—keeping left-hand climate/status text free of mixed icons and leaving top-right status badges uncluttered.
+- **Weather card refresh button spacing:** Added generous vertical spacing in the Weather hero card so the refresh button sits cleanly in the top-right corner clear of the high/low temperature line.
+
+### Fixed
+- **Segmented tab count-badge vertical centering:** Scoped `getSegmentedTabsCss()` label rules away from `.tab-count` and `.tab-dot` so tab count badges keep flexbox centering instead of being pushed to the top of the pill.
+
 ## [v1.5.0-beta04] - 2026-12-21
 
 ### Improved

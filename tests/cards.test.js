@@ -84,7 +84,11 @@ globalThis.document = {
   querySelector() {
     return null;
   },
-  createElement() {
+  createElement(tagName) {
+    const CustomCtor = registeredElements.get(String(tagName || "").toLowerCase());
+    if (CustomCtor) {
+      return new CustomCtor();
+    }
     return new MockHTMLElement();
   },
   addEventListener() {},
@@ -1188,9 +1192,41 @@ test("mj-room-context-card: renders frameless dynamic tabs with native trend til
   assert.deepEqual(tempTile?.features, [{ type: "trend-graph" }]);
   assert.equal(luxTile?.color, "purple");
   assert.deepEqual(luxTile?.features, [{ type: "trend-graph" }]);
+
+  // Camera tab must NOT mount camera stream until explicitly selected (protects battery cameras).
+  const cameraSlot = makeSlot("pane-cameras");
+  slotEls.set("pane-cameras", cameraSlot);
+  const createdCamConfigs = [];
+  const camCard = new RoomContextCard();
+  camCard.isConnected = true;
+  camCard._cardHelpers = {
+    createCardElement(config) {
+      createdCamConfigs.push(config);
+      return { tagName: "HUI-VERTICAL-STACK-CARD", config, hass: null };
+    },
+  };
+  camCard.shadowRoot.getElementById = (id) => slotEls.get(id) || null;
+  camCard.setConfig({
+    area_id: "driveway",
+    camera_cards: [{ type: "vertical-stack", cards: [{ type: "picture-entity", entity: "camera.driveway" }] }],
+  });
+  camCard.hass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: { driveway: { area_id: "driveway", name: "Driveway" } },
+    devices: { dev_cam: { id: "dev_cam", area_id: "driveway", name: "Argus 4 Pro", disabled_by: null } },
+    entities: {
+      "camera.driveway": { entity_id: "camera.driveway", device_id: "dev_cam", area_id: "driveway" },
+    },
+    states: {
+      "camera.driveway": { state: "idle", attributes: { friendly_name: "Camera" } },
+    },
+  };
+  assert.equal(camCard._activeTab, "devices", "Default tab must stay Devices so battery cameras do not wake on room open");
+  assert.equal(createdCamConfigs.length, 0, "Camera stream must remain unmounted while Devices tab is active");
 });
 
-test("mj-area-card: displays inline brightness percentage alongside temperature when dimmable lights are on", () => {
+test("mj-area-card: displays uniform bottom-right brightness percentage above the bar without extra icons", () => {
   const AreaCard = registeredElements.get("mj-area-card");
   assert.ok(AreaCard, "mj-area-card must be registered");
   const card = new AreaCard();
@@ -1229,7 +1265,12 @@ test("mj-area-card: displays inline brightness percentage alongside temperature 
   card._evaluateAndRender(true);
   assert.ok(card.shadowRoot.innerHTML.includes("21.7 °C"), "Area card must keep temperature metric");
   assert.ok(
-    card.shadowRoot.innerHTML.includes("mdi:brightness-6") && card.shadowRoot.innerHTML.includes("55%"),
-    "Area card must display inline brightness percentage with brightness icon alongside temperature"
+    card.shadowRoot.innerHTML.includes('<span class="brightness-pct">55%</span>'),
+    "Area card must display clean bottom-right brightness percentage above the brightness bar"
+  );
+  assert.equal(
+    card.shadowRoot.innerHTML.includes("mdi:brightness-6"),
+    false,
+    "Area card bottom row must not mix inconsistent inline metric icons"
   );
 });

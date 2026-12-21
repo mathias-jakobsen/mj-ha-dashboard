@@ -619,8 +619,7 @@ class MjAreaCard extends HTMLElement {
     }
 
     const hasClimateMetrics = metricSegments.length > 0;
-    const showInlineBrightnessMetric =
-      hasClimateMetrics && activeLightsCount > 0 && activeDimmableLightIds.length > 0;
+    const showBrightnessPct = activeLightsCount > 0 && activeDimmableLightIds.length > 0;
 
     if (!hasClimateMetrics) {
       if (activeLightsCount > 0) {
@@ -628,11 +627,7 @@ class MjAreaCard extends HTMLElement {
           activeLightsCount === 1
             ? translate("status.light_on", language)
             : translate("status.lights_on", language, { count: activeLightsCount });
-        metricSegments.push(
-          activeDimmableLightIds.length > 0
-            ? `${countText} · ${dimmableAverageBrightnessPercent}%`
-            : countText
-        );
+        metricSegments.push(countText);
       } else if (isMediaPlaying) {
         metricSegments.push(translate("status.playing", language));
       } else if (lightEntityIds.length > 0) {
@@ -703,7 +698,7 @@ class MjAreaCard extends HTMLElement {
       isHeating,
       tempText,
       humidityText,
-      showInlineBrightnessMetric,
+      showBrightnessPct,
       metricText: metricSegments.join(" · "),
       statusBadges: visibleBadges,
       signature,
@@ -812,7 +807,7 @@ class MjAreaCard extends HTMLElement {
       averageBrightnessPercent,
       dimmableAverageBrightnessPercent,
       isHeating,
-      showInlineBrightnessMetric,
+      showBrightnessPct,
       metricText,
       statusBadges,
       language,
@@ -1087,15 +1082,13 @@ class MjAreaCard extends HTMLElement {
         .meta-line {
           display: flex;
           align-items: center;
-          gap: 5px;
+          justify-content: space-between;
+          gap: 8px;
           margin-top: 2px;
           min-height: 18px;
           min-width: 0;
         }
         .metrics {
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
           font-size: 12px;
           font-weight: 400;
           color: var(--secondary-text-color);
@@ -1103,28 +1096,19 @@ class MjAreaCard extends HTMLElement {
           overflow: hidden;
           text-overflow: ellipsis;
           font-variant-numeric: tabular-nums;
-        }
-        .metrics-text {
           min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
         }
-        .metrics-sep {
-          opacity: 0.7;
+        .brightness-pct {
+          font-size: 12px;
+          font-weight: 500;
+          color: var(--secondary-text-color);
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
           flex-shrink: 0;
+          transition: opacity 120ms ease;
         }
-        .metrics-brightness {
-          display: inline-flex;
-          align-items: center;
-          gap: 2px;
-          flex-shrink: 0;
-          --mdc-icon-size: 13px;
-        }
-        .metrics-brightness ha-icon {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          opacity: 0.85;
+        ha-card.is-sliding .brightness-pct {
+          opacity: 0;
         }
         .metrics.heating {
           color: color-mix(in srgb, var(--secondary-text-color) 65%, var(--error-color, #f44336) 35%);
@@ -1203,15 +1187,8 @@ class MjAreaCard extends HTMLElement {
         <div class="bottom-block">
           <div class="room-name">${escapeHtml(areaEntry.name)}</div>
           <div class="meta-line">
-            ${
-              metricText
-                ? `<span class="metrics ${isHeating ? "heating" : ""}"><span class="metrics-text">${escapeHtml(metricText)}</span>${
-                    showInlineBrightnessMetric
-                      ? `<span class="metrics-sep">·</span><span class="metrics-brightness"><ha-icon icon="mdi:brightness-6"></ha-icon><span>${dimmableAverageBrightnessPercent}%</span></span>`
-                      : ""
-                  }</span>`
-                : ""
-            }
+            ${metricText ? `<span class="metrics ${isHeating ? "heating" : ""}">${escapeHtml(metricText)}</span>` : "<span></span>"}
+            ${showBrightnessPct ? `<span class="brightness-pct">${dimmableAverageBrightnessPercent}%</span>` : ""}
           </div>
         </div>
         ${brightnessBarHtml}

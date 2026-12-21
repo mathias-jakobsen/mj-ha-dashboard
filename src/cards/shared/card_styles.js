@@ -352,9 +352,9 @@ export function getSegmentedTabsCss(
       justify-content: center;
       flex-shrink: 0;
     }
-    ${tabSelector} > span {
+    ${tabSelector} > span:not(.tab-count):not(.tab-dot) {
       display: inline-block;
-      line-height: 1.25;
+      line-height: normal;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;

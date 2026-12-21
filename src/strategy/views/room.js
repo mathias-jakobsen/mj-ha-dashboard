@@ -388,18 +388,13 @@ export function generateRoomView(options, hass, areaId) {
     (entityId) => !cameraExtras.assignedSensorIds.has(entityId)
   );
 
-  if (cameraEntities.length > 0) {
-    rightContextCards.push(
-      ...cameraEntities.map((entityId) =>
-        buildIntegratedCameraCard(hass, entityId, options, language, {
-          extras: cameraExtras,
-          includeNavigation: false,
-          preferEntityName: cameraEntities.length > 1,
-          gridOptions: { columns: 12 },
-        })
-      )
-    );
-  }
+  const cameraCards = cameraEntities.map((entityId) =>
+    buildIntegratedCameraCard(hass, entityId, options, language, {
+      extras: cameraExtras,
+      includeNavigation: false,
+      preferEntityName: cameraEntities.length > 1,
+    })
+  );
 
   const displayAreaName = localizeAreaName(areaEntry, options, language);
   const areaDevices =
@@ -420,7 +415,8 @@ export function generateRoomView(options, hass, areaId) {
     cameraButtons.length > 0 ||
     graphSensorEntities.length > 0 ||
     visibleStatusBinaryEntities.length > 0;
-  const hasContextPanel = hasContextSensors || areaDevices.length > 0 || hasAreaAutomations;
+  const hasContextPanel =
+    hasContextSensors || areaDevices.length > 0 || hasAreaAutomations || cameraCards.length > 0;
 
   if (hasContextPanel) {
     rightContextCards.push(
@@ -432,6 +428,7 @@ export function generateRoomView(options, hass, areaId) {
         sensor_entities: graphSensorEntities,
         binary_sensor_entities: visibleStatusBinaryEntities,
         camera_button_entities: cameraButtons,
+        camera_cards: cameraCards,
         low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
         ...buildDeviceCardUnavailableConfig(options),
         excluded_entities: options?.exclusions?.entities || [],

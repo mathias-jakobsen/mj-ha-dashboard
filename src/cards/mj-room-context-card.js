@@ -39,6 +39,10 @@ const TRANSLATIONS = {
     "tab.sensors": "Sensors",
     "tab.devices": "Devices",
     "tab.automations": "Automations",
+    "tab.cameras": "Cameras",
+    "cameras.reveal_title": "Camera stream paused",
+    "cameras.reveal_sub": "Tap to wake and view live camera feed",
+    "cameras.reveal_btn": "Show live camera",
     "state.unavailable": "Unavailable",
     "state.unknown": "Unknown",
     "binary.door.on": "Open",
@@ -76,6 +80,10 @@ const TRANSLATIONS = {
     "tab.sensors": "Sensorer",
     "tab.devices": "Enheder",
     "tab.automations": "Automatiseringer",
+    "tab.cameras": "Kameraer",
+    "cameras.reveal_title": "Kamerastream på pause",
+    "cameras.reveal_sub": "Tryk for at vække og se live kamera",
+    "cameras.reveal_btn": "Vis live kamera",
     "state.unavailable": "Utilgængelig",
     "state.unknown": "Ukendt",
     "binary.door.on": "Åben",
@@ -264,6 +272,8 @@ class MjRoomContextCard extends HTMLElement {
     this._tileCache = new Map();
     this._devicesCardEl = null;
     this._automationsCardEl = null;
+    this._mountedCameraEls = [];
+    this._camerasRevealed = false;
     this._lastTabSignature = "";
     this._lastSensorsLayoutSignature = "";
     this._hassThrottleTimer = null;
@@ -278,6 +288,7 @@ class MjRoomContextCard extends HTMLElement {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
     }
+    this._unmountCameras();
   }
 
   _ensureCardHelpers() {
@@ -344,6 +355,7 @@ class MjRoomContextCard extends HTMLElement {
       sensor_entities: null,
       binary_sensor_entities: null,
       camera_button_entities: [],
+      camera_cards: [],
       low_battery_threshold: 20,
       unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
@@ -366,6 +378,8 @@ class MjRoomContextCard extends HTMLElement {
     this._tileCache.clear();
     this._devicesCardEl = null;
     this._automationsCardEl = null;
+    this._unmountCameras();
+    this._camerasRevealed = false;
     this._ensureCardHelpers();
     if (this._hass) {
       this._update(true);
@@ -387,6 +401,9 @@ class MjRoomContextCard extends HTMLElement {
     // Propagate live hass directly to cached native <hui-tile-card> elements without DOM rebuilds.
     for (const tileEl of this._tileCache.values()) {
       tileEl.hass = hass;
+    }
+    for (const camEl of this._mountedCameraEls) {
+      camEl.hass = hass;
     }
     if (!this._lastTabSignature) {
       this._update(true);
@@ -688,7 +705,7 @@ class MjRoomContextCard extends HTMLElement {
           color: var(--primary-text-color);
           box-shadow: none;
         }
-        .tab-count {
+        .context-tab > .tab-count {
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -699,13 +716,13 @@ class MjRoomContextCard extends HTMLElement {
           border-radius: 999px;
           font-size: 11px;
           font-weight: 600;
-          line-height: normal;
+          line-height: 1;
           font-variant-numeric: tabular-nums;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.12);
           color: var(--secondary-text-color);
           flex-shrink: 0;
         }
-        .context-tab.active .tab-count {
+        .context-tab.active > .tab-count {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
           color: var(--primary-color, #03a9f4);
         }
@@ -738,14 +755,79 @@ class MjRoomContextCard extends HTMLElement {
         }
         .tile-grid {
           display: grid;
-          grid-template-columns: minmax(0, 1fr);
+          grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 10px;
           align-items: start;
         }
-        @container roomcontext (min-width: 500px) {
+        @container roomcontext (max-width: 260px) {
           .tile-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-columns: minmax(0, 1fr);
           }
+        }
+        .cameras-stack {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          min-width: 0;
+        }
+        .camera-reveal-card {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 10px;
+          padding: 24px 16px;
+          text-align: center;
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
+        }
+        .camera-reveal-icon {
+          width: 44px;
+          height: 44px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-color, #03a9f4);
+          --mdc-icon-size: 22px;
+        }
+        .camera-reveal-title {
+          font-size: 14px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+        }
+        .camera-reveal-sub {
+          font-size: 12.5px;
+          color: var(--secondary-text-color);
+        }
+        .camera-reveal-btn {
+          position: relative;
+          overflow: hidden;
+          appearance: none;
+          border: none;
+          height: 36px;
+          padding: 0 16px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          color: var(--primary-color, #03a9f4);
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 600;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          cursor: pointer;
+          --mdc-icon-size: 17px;
+          --ha-ripple-color: var(--primary-color, #03a9f4);
+          --ha-ripple-hover-opacity: 0.08;
+          --ha-ripple-pressed-opacity: 0.16;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .camera-reveal-btn > ha-ripple {
+          pointer-events: none;
         }
         .tile-slot {
           min-width: 0;
@@ -833,6 +915,7 @@ class MjRoomContextCard extends HTMLElement {
         <div class="panel-pane" id="pane-sensors" hidden></div>
         <div class="panel-pane" id="pane-devices" hidden></div>
         <div class="panel-pane" id="pane-automations" hidden></div>
+        <div class="panel-pane" id="pane-cameras" hidden></div>
         <div class="empty-state" id="pane-empty" hidden></div>
       </div>
     `;
@@ -895,6 +978,76 @@ class MjRoomContextCard extends HTMLElement {
     if (this._hass && this._automationsCardEl) {
       this._automationsCardEl.hass = this._hass;
     }
+  }
+
+  _unmountCameras() {
+    this._mountedCameraEls = [];
+    const pane = this.shadowRoot?.getElementById("pane-cameras");
+    if (pane) {
+      pane.innerHTML = "";
+    }
+  }
+
+  _mountCameras(language, requireExplicitClick = false) {
+    const pane = this.shadowRoot?.getElementById("pane-cameras");
+    const cameraCards = Array.isArray(this._config.camera_cards) ? this._config.camera_cards : [];
+    if (!pane || cameraCards.length === 0) {
+      return;
+    }
+    if (requireExplicitClick && !this._camerasRevealed) {
+      if (!pane.querySelector("#camera-reveal-btn")) {
+        pane.innerHTML = `
+          <div class="camera-reveal-card">
+            <span class="camera-reveal-icon"><ha-icon icon="mdi:cctv"></ha-icon></span>
+            <div class="camera-reveal-title">${escapeHtml(translate("cameras.reveal_title", language))}</div>
+            <div class="camera-reveal-sub">${escapeHtml(translate("cameras.reveal_sub", language))}</div>
+            <button type="button" class="camera-reveal-btn" id="camera-reveal-btn">
+              <ha-ripple></ha-ripple>
+              <ha-icon icon="mdi:play-circle-outline"></ha-icon>
+              <span>${escapeHtml(translate("cameras.reveal_btn", language))}</span>
+            </button>
+          </div>
+        `;
+        pane.querySelector("#camera-reveal-btn")?.addEventListener("click", () => {
+          triggerHaptic("selection");
+          this._camerasRevealed = true;
+          this._mountCameras(language, false);
+        });
+      }
+      return;
+    }
+
+    if (this._mountedCameraEls.length > 0) {
+      for (const camEl of this._mountedCameraEls) {
+        if (this._hass) {
+          camEl.hass = this._hass;
+        }
+      }
+      return;
+    }
+
+    if (!this._cardHelpers || typeof this._cardHelpers.createCardElement !== "function") {
+      return;
+    }
+
+    pane.innerHTML = "";
+    const stackEl = document.createElement("div");
+    stackEl.className = "cameras-stack";
+    const mounted = [];
+    for (const cardConfig of cameraCards) {
+      try {
+        const camEl = this._cardHelpers.createCardElement(cardConfig);
+        if (this._hass) {
+          camEl.hass = this._hass;
+        }
+        stackEl.appendChild(camEl);
+        mounted.push(camEl);
+      } catch {
+        // Skip invalid camera config gracefully.
+      }
+    }
+    pane.appendChild(stackEl);
+    this._mountedCameraEls = mounted;
   }
 
   _getOrCreateNativeTile(tileConfig) {
@@ -1065,11 +1218,12 @@ class MjRoomContextCard extends HTMLElement {
     pane.appendChild(stackEl);
   }
 
-  _syncVisiblePane(activeTab, deviceCount, animate = false) {
+  _syncVisiblePane(activeTab, deviceCount, language, isSingleCameraOnly, animate = false) {
     const panes = {
       sensors: this.shadowRoot?.getElementById("pane-sensors"),
       devices: this.shadowRoot?.getElementById("pane-devices"),
       automations: this.shadowRoot?.getElementById("pane-automations"),
+      cameras: this.shadowRoot?.getElementById("pane-cameras"),
     };
     const emptyPane = this.shadowRoot?.getElementById("pane-empty");
 
@@ -1077,6 +1231,13 @@ class MjRoomContextCard extends HTMLElement {
       this._ensureDevicesChild(deviceCount);
     } else if (activeTab === "automations") {
       this._ensureAutomationsChild();
+    }
+
+    if (activeTab === "cameras") {
+      this._mountCameras(language, isSingleCameraOnly);
+    } else if (this._mountedCameraEls.length > 0) {
+      // Unmount live camera streams when navigating away from the Cameras tab to protect battery cameras.
+      this._unmountCameras();
     }
 
     for (const [key, paneEl] of Object.entries(panes)) {
@@ -1110,6 +1271,9 @@ class MjRoomContextCard extends HTMLElement {
       sensorCollection.cameraButtons.length;
     const deviceSummary = this._collectAreaDeviceSummary();
     const automationSummary = this._collectAreaAutomationSummary();
+    const cameraCount = Array.isArray(this._config.camera_cards)
+      ? this._config.camera_cards.length
+      : 0;
 
     const availableTabs = [];
     if (sensorCount > 0) {
@@ -1139,6 +1303,17 @@ class MjRoomContextCard extends HTMLElement {
         dotTone: automationSummary.runningCount > 0 ? "green" : "",
       });
     }
+    if (cameraCount > 0) {
+      availableTabs.push({
+        id: "cameras",
+        icon: "mdi:cctv",
+        label: translate("tab.cameras", language),
+        count: cameraCount,
+        dotTone: "",
+      });
+    }
+
+    const isSingleCameraOnly = availableTabs.length === 1 && availableTabs[0].id === "cameras";
 
     if (availableTabs.length === 0) {
       this._activeTab = null;
@@ -1150,7 +1325,7 @@ class MjRoomContextCard extends HTMLElement {
       if (emptyPane) {
         emptyPane.textContent = translate("empty.none", language);
       }
-      this._syncVisiblePane(null, 0, false);
+      this._syncVisiblePane(null, 0, language, false, false);
       return;
     }
 
@@ -1208,7 +1383,7 @@ class MjRoomContextCard extends HTMLElement {
               triggerHaptic("selection");
               this._activeTab = nextTab;
               this._update(true);
-              this._syncVisiblePane(this._activeTab, deviceSummary.count, true);
+              this._syncVisiblePane(this._activeTab, deviceSummary.count, language, isSingleCameraOnly, true);
             });
           });
         }
@@ -1218,7 +1393,7 @@ class MjRoomContextCard extends HTMLElement {
     if (this._activeTab === "sensors") {
       this._renderSensorsPane(sensorCollection, language);
     }
-    this._syncVisiblePane(this._activeTab, deviceSummary.count, false);
+    this._syncVisiblePane(this._activeTab, deviceSummary.count, language, isSingleCameraOnly, false);
   }
 }
 
