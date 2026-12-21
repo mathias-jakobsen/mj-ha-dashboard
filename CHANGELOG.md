@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.5.0-beta04] - 2026-12-21
+
+### Improved
+- **Frameless native Room overview & Home Right now sidebars:** Rebuilt **MJ Room context card** without an outer wrapper box—embedding genuine Home Assistant `<hui-tile-card>` sensor tiles with 24-hour trend graphs, native 14 px typography, and the exact Sensors-view color palette (red temperature, light-blue humidity, purple illuminance, teal air quality, amber power)—and switched the desktop **Home** *Right now* sidebar to the same frameless canvas style for visual consistency.
+- **Cleaner room Devices & Automations tabs:** Aligned the **Devices** tab badge count 1:1 with entity-bearing devices shown in **MJ Devices card**, and suppressed empty `0`-count filter chips (`Running 0`, `Off 0`) and redundant single-chip toolbars inside room sidebars.
+- **Area card inline brightness percentage:** Displayed dimmable lighting brightness alongside temperature/humidity metrics with a subtle brightness icon on **MJ Area card** whenever dimmable lights are on, preventing any ambiguity with humidity percentages.
+
+### Fixed
+- **Pill & count-badge vertical text alignment:** Removed `text-box-trim: trim-both` from shared filter chips, count badges, dropdown badges, and status pills across all cards so labels and numbers sit centered on every browser and operating system.
+- **Favorite button hidden on external playback sources:** Hid the Music Assistant favorite heart button across **MJ Music card**, **Media player popup**, and **MJ Media player card** whenever a speaker plays from an external source such as TV audio, Bluetooth, AirPlay, or Line-in.
+
 ## [v1.5.0-beta03] - 2026-12-21
 
 ### Added

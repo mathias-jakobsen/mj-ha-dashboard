@@ -443,7 +443,7 @@ export function generateHomeView(options, hass) {
           {
             type: "custom:mj-quick-launcher-card",
             layout: "sidebar",
-            card_surface: true,
+            card_surface: false,
             excluded_entities: excludedEntities,
             items: launcherItems,
             grid_options: { columns: "full" },

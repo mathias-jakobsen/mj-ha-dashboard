@@ -838,7 +838,11 @@ class MjDevicesCard extends HTMLElement {
     const batteryCount = allRecords.filter((record) => record.hasBattery).length;
     const attentionCount = allRecords.filter((record) => record.needsAttention).length;
 
-    const showFilters = this._config.show_filters !== false && allRecords.length > 3;
+    const hasSubFilters = batteryCount > 0 || attentionCount > 0;
+    const showFilters =
+      this._config.show_filters !== false &&
+      allRecords.length > 3 &&
+      (hasSubFilters || !this._config.area_id || allRecords.length > 8);
     if (
       !showFilters ||
       (this._activeFilter === "battery" && batteryCount === 0) ||
@@ -853,12 +857,16 @@ class MjDevicesCard extends HTMLElement {
       ? `
         <div class="toolbar-row">
           <div class="filter-bar" role="tablist">
-            ${renderFilterChipHtml({
-              label: translate("filter.all", language),
-              count: allRecords.length,
-              isActive: this._activeFilter === "all",
-              attrs: `data-filter="all"`,
-            })}
+            ${
+              hasSubFilters || !this._config.area_id
+                ? renderFilterChipHtml({
+                    label: translate("filter.all", language),
+                    count: allRecords.length,
+                    isActive: this._activeFilter === "all",
+                    attrs: `data-filter="all"`,
+                  })
+                : ""
+            }
             ${
               batteryCount > 0
                 ? renderFilterChipHtml({

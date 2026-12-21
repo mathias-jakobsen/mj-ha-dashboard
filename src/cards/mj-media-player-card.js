@@ -20,6 +20,7 @@ import {
   findFavoriteCurrentSongButton,
   findSameAreaActiveTvForPassthrough,
   findSameAreaPassthroughVolumeTarget,
+  isExternalPlaybackSource,
   isTrackLocallyFavorited,
   pressFavoriteCurrentSong,
   resolveMediaPlayerIcon as resolvePlayerIcon,
@@ -508,8 +509,18 @@ class MjMediaPlayerCard extends HTMLElement {
       ? findFavoriteCurrentSongButton(hass, groupLeaderId, entityId)
       : null;
     const trackFavKey = buildTrackFavoriteKey(mediaTitle, mediaArtist);
+    const isExternalSource =
+      !isTv &&
+      isExternalPlaybackSource({
+        isTv,
+        source: rawCurrentSource,
+        mediaTitle,
+        mediaArtist,
+        appName,
+        mediaDuration: Number(attributes.media_duration || 0),
+      });
     const favoriteButtonId =
-      isActive && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
+      isActive && !isExternalSource && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
         ? rawFavButtonId
         : null;
     const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));

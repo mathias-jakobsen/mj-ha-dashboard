@@ -2369,8 +2369,17 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       isMusicAssistant &&
       this._queueEntityId === groupLeaderId &&
       this._queueData?.current_item?.media_item?.favorite === true;
+    const isExternalSource = isExternalPlaybackSource({
+      isTv,
+      source: rawCurrentSource,
+      mediaTitle,
+      mediaArtist,
+      appName,
+      mediaDuration,
+    });
     const canFavoriteCurrent = Boolean(
       favoriteButtonId &&
+        !isExternalSource &&
         !isUnavailable &&
         !isOff &&
         (isActive || hasLoadedMedia) &&

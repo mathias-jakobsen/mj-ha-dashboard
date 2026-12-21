@@ -2338,15 +2338,7 @@ class MjMusicCard extends HTMLElement {
         }
         .filter-chip span {
           display: inline-block;
-          line-height: 1;
-          text-box-trim: trim-both;
-          text-box-edge: cap alphabetic;
-        }
-        @supports not (text-box-trim: trim-both) {
-          .filter-chip span,
-          .hero-pill span {
-            transform: translateY(1px);
-          }
+          line-height: normal;
         }
         .filter-chip ha-icon {
           display: inline-flex;
@@ -3425,8 +3417,12 @@ class MjMusicCard extends HTMLElement {
       speaker.groupLeaderId || speaker.entityId,
       speaker.entityId
     );
+    const isExternalSource = isExternalPlaybackSource(speaker);
     const hasFavoriteTrack = Boolean(
-      favoriteButtonId && (speaker.isPlaying || speaker.isPaused || Boolean(speaker.title)) && !isLoadingTrack
+      favoriteButtonId &&
+        !isExternalSource &&
+        (speaker.isPlaying || speaker.isPaused || Boolean(speaker.title)) &&
+        !isLoadingTrack
     );
     const trackFavKey = buildTrackFavoriteKey(speaker.title, speaker.artist);
     const queueCurrentFav =

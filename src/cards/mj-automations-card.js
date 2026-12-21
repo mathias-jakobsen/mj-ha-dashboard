@@ -199,6 +199,7 @@ class MjAutomationsCard extends HTMLElement {
     this._config = {
       area_id: null,
       show_filters: true,
+      hide_empty_filters: false,
       embedded: false,
       excluded_entities: [],
       ...(config || {}),
@@ -584,19 +585,30 @@ class MjAutomationsCard extends HTMLElement {
     const disabledCount = allRecords.filter((record) => !record.isOn).length;
     const contentHtml = this._buildResultsHtml(allRecords, language);
 
+    const hideEmpty = Boolean(this._config.hide_empty_filters);
     const filterChips = [
       ...(!this._config.area_id
         ? [{ key: "by_area", label: translate("filter.by_area", language), count: allRecords.length, tone: "" }]
         : []),
       { key: "recent", label: translate("filter.recent", language), count: allRecords.length, tone: "" },
-      {
-        key: "running",
-        label: translate("filter.running", language),
-        count: totalRunningInstances,
-        tone: totalRunningInstances > 0 ? "running-active" : "",
-      },
-      { key: "disabled", label: translate("filter.disabled", language), count: disabledCount, tone: "" },
+      ...(!hideEmpty || totalRunningInstances > 0 || this._activeFilter === "running"
+        ? [
+            {
+              key: "running",
+              label: translate("filter.running", language),
+              count: totalRunningInstances,
+              tone: totalRunningInstances > 0 ? "running-active" : "",
+            },
+          ]
+        : []),
+      ...(!hideEmpty || disabledCount > 0 || this._activeFilter === "disabled"
+        ? [{ key: "disabled", label: translate("filter.disabled", language), count: disabledCount, tone: "" }]
+        : []),
     ];
+    const hasMeaningfulFilterChips = filterChips.length > 1;
+    const shouldShowToolbar =
+      this._config.show_filters !== false &&
+      (hasMeaningfulFilterChips || !hideEmpty || allRecords.length > 10);
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -896,21 +908,25 @@ class MjAutomationsCard extends HTMLElement {
       </style>
       <div class="wrapper">
         ${
-          this._config.show_filters !== false
+          shouldShowToolbar
             ? `
               <div class="toolbar-row">
                 <div class="filter-strip">
-                  ${filterChips
-                    .map((chip) =>
-                      renderFilterChipHtml({
-                        label: chip.label,
-                        count: chip.count,
-                        isActive: this._activeFilter === chip.key,
-                        extraClass: chip.tone,
-                        attrs: `data-filter="${chip.key}"`,
-                      })
-                    )
-                    .join("")}
+                  ${
+                    hasMeaningfulFilterChips
+                      ? filterChips
+                          .map((chip) =>
+                            renderFilterChipHtml({
+                              label: chip.label,
+                              count: chip.count,
+                              isActive: this._activeFilter === chip.key,
+                              extraClass: chip.tone,
+                              attrs: `data-filter="${chip.key}"`,
+                            })
+                          )
+                          .join("")
+                      : ""
+                  }
                 </div>
                 <button
                   type="button"

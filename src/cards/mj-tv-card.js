@@ -1302,9 +1302,7 @@ class MjTvCard extends HTMLElement {
           flex-shrink: 0;
         }
         .status-pill span {
-          line-height: 1;
-          text-box-trim: trim-both;
-          text-box-edge: cap alphabetic;
+          line-height: normal;
         }
 
         .action-bar {

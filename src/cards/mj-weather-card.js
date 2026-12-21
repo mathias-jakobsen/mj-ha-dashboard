@@ -3579,9 +3579,7 @@ class MjWeatherCard extends HTMLElement {
         ${getNativeRippleSurfaceCss(".hour-pill", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         ${getNativeRippleSurfaceCss(".daily-row", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         .loc-chip-label {
-          line-height: 1;
-          text-box-trim: trim-both;
-          text-box-edge: cap alphabetic;
+          line-height: normal;
         }
         .loc-chip.selected {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);

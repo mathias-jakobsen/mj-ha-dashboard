@@ -184,7 +184,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(homeDesktopSidebar.cards?.[0]?.type, "heading");
   assert.equal(homeDesktopSidebar.cards?.[1]?.type, "custom:mj-quick-launcher-card");
   assert.equal(homeDesktopSidebar.cards?.[1]?.layout, "sidebar");
-  assert.equal(homeDesktopSidebar.cards?.[1]?.card_surface, true);
+  assert.equal(homeDesktopSidebar.cards?.[1]?.card_surface, false);
 
   const mediaView = generateMediaView(options, hass);
   assert.equal(mediaView.type, "sections");

@@ -46,6 +46,7 @@ class MockHTMLElement {
     return null;
   }
   setAttribute() {}
+  appendChild() {}
 }
 
 globalThis.HTMLElement = MockHTMLElement;
@@ -1091,11 +1092,19 @@ test("mj-navbar-card computeTopBarLayout: centers inside panel, clamps around lo
   assert.ok(narrowDesktop.centerX >= 410 + 105 && narrowDesktop.centerX <= 830 - 105);
 });
 
-test("mj-room-context-card: renders dynamic tabs for room sensors, devices, and automations without empty tabs", () => {
+test("mj-room-context-card: renders frameless dynamic tabs with native trend tiles and exact entity-present device counts", () => {
   const RoomContextCard = registeredElements.get("mj-room-context-card");
   assert.ok(RoomContextCard, "mj-room-context-card must be registered");
   const card = new RoomContextCard();
   card.isConnected = true;
+
+  const createdTileConfigs = [];
+  card._cardHelpers = {
+    createCardElement(config) {
+      createdTileConfigs.push(config);
+      return { tagName: "HUI-TILE-CARD", config, hass: null };
+    },
+  };
 
   const slotEls = new Map();
   const makeSlot = (id) => ({
@@ -1104,11 +1113,14 @@ test("mj-room-context-card: renders dynamic tabs for room sensors, devices, and 
     textContent: "",
     hidden: false,
     offsetWidth: 0,
+    children: [],
     classList: {
       add() {},
       remove() {},
     },
-    appendChild() {},
+    appendChild(child) {
+      this.children.push(child);
+    },
     querySelectorAll() {
       return [];
     },
@@ -1120,7 +1132,7 @@ test("mj-room-context-card: renders dynamic tabs for room sensors, devices, and 
 
   card.setConfig({
     area_id: "living_room",
-    sensor_entities: ["sensor.living_temp"],
+    sensor_entities: ["sensor.living_temp", "sensor.living_lux"],
     binary_sensor_entities: ["binary_sensor.living_door"],
   });
   card.hass = {
@@ -1129,16 +1141,24 @@ test("mj-room-context-card: renders dynamic tabs for room sensors, devices, and 
     areas: { living_room: { area_id: "living_room", name: "Living room" } },
     devices: {
       dev_1: { id: "dev_1", area_id: "living_room", name: "Living lamp", disabled_by: null },
+      dev_empty: { id: "dev_empty", area_id: "living_room", name: "Empty virtual device", disabled_by: null },
     },
     entities: {
+      "light.living_lamp": { entity_id: "light.living_lamp", device_id: "dev_1", area_id: "living_room" },
       "sensor.living_temp": { entity_id: "sensor.living_temp", area_id: "living_room" },
+      "sensor.living_lux": { entity_id: "sensor.living_lux", area_id: "living_room" },
       "binary_sensor.living_door": { entity_id: "binary_sensor.living_door", area_id: "living_room" },
       "automation.living_evening": { entity_id: "automation.living_evening", area_id: "living_room" },
     },
     states: {
+      "light.living_lamp": { state: "on", attributes: { friendly_name: "Living lamp" } },
       "sensor.living_temp": {
         state: "21.4",
         attributes: { friendly_name: "Living room temperature", device_class: "temperature", unit_of_measurement: "°C" },
+      },
+      "sensor.living_lux": {
+        state: "14",
+        attributes: { friendly_name: "Living room illuminance", device_class: "illuminance", unit_of_measurement: "lx" },
       },
       "binary_sensor.living_door": {
         state: "on",
@@ -1156,7 +1176,60 @@ test("mj-room-context-card: renders dynamic tabs for room sensors, devices, and 
   assert.ok(tabsHtml.includes('data-context-tab="devices"'), "Must include Devices tab");
   assert.ok(tabsHtml.includes('data-context-tab="automations"'), "Must include Automations tab");
   assert.ok(tabsHtml.includes("tab-dot green"), "Must show green dot when room automation is running");
-  const sensorsHtml = slotEls.get("pane-sensors").innerHTML;
-  assert.ok(sensorsHtml.includes("21.4 °C"), "Sensors tab must render numeric sensor value");
-  assert.ok(sensorsHtml.includes("Open"), "Sensors tab must render localized binary sensor state");
+  // Empty virtual device must NOT inflate Devices count beyond 1.
+  assert.ok(
+    tabsHtml.includes('data-context-tab="devices"') && tabsHtml.includes('<span class="tab-count">1</span>'),
+    "Devices tab count must exclude devices with zero visible entities"
+  );
+  // Native tiles must embed trend-graph with exact HA semantic colors matching mj-sensors-card.
+  const tempTile = createdTileConfigs.find((cfg) => cfg.entity === "sensor.living_temp");
+  const luxTile = createdTileConfigs.find((cfg) => cfg.entity === "sensor.living_lux");
+  assert.equal(tempTile?.color, "red");
+  assert.deepEqual(tempTile?.features, [{ type: "trend-graph" }]);
+  assert.equal(luxTile?.color, "purple");
+  assert.deepEqual(luxTile?.features, [{ type: "trend-graph" }]);
+});
+
+test("mj-area-card: displays inline brightness percentage alongside temperature when dimmable lights are on", () => {
+  const AreaCard = registeredElements.get("mj-area-card");
+  assert.ok(AreaCard, "mj-area-card must be registered");
+  const card = new AreaCard();
+  card.isConnected = true;
+  card.setConfig({ area_id: "living_room" });
+  card._hass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: {
+      living_room: {
+        area_id: "living_room",
+        name: "Living room",
+        temperature_entity_id: "sensor.living_temp",
+      },
+    },
+    devices: {},
+    entities: {
+      "light.living_sofa": { entity_id: "light.living_sofa", area_id: "living_room" },
+      "sensor.living_temp": { entity_id: "sensor.living_temp", area_id: "living_room" },
+    },
+    states: {
+      "light.living_sofa": {
+        state: "on",
+        attributes: {
+          friendly_name: "Sofa lamp",
+          brightness: 140,
+          supported_color_modes: ["color_temp"],
+        },
+      },
+      "sensor.living_temp": {
+        state: "21.7",
+        attributes: { friendly_name: "Temperature", device_class: "temperature", unit_of_measurement: "°C" },
+      },
+    },
+  };
+  card._evaluateAndRender(true);
+  assert.ok(card.shadowRoot.innerHTML.includes("21.7 °C"), "Area card must keep temperature metric");
+  assert.ok(
+    card.shadowRoot.innerHTML.includes("mdi:brightness-6") && card.shadowRoot.innerHTML.includes("55%"),
+    "Area card must display inline brightness percentage with brightness icon alongside temperature"
+  );
 });

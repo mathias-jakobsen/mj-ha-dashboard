@@ -1,12 +1,14 @@
 /**
- * MJ Room Context Card
- * Unified native-style tabbed sidebar card for Room views (1/3 column on desktop, stacked on mobile).
- * Consolidates a room's secondary context into one cohesive <ha-card> with segmented tabs:
- * - Sensors: numeric environment sensors, binary status sensors, and optional camera action buttons.
- * - Devices: embeds custom:mj-devices-card scoped to the room (with live attention dot).
- * - Automations: embeds custom:mj-automations-card scoped to the room (with live running dot).
- * Automatically hides empty tabs, defaults to Sensors (then Devices, then Automations),
- * updates panels in-place with zero scroll jumps, and supports EN + DA i18n.
+ * MJ Room Context Card (Model A — Frameless Native Tabs)
+ * Frameless native Home Assistant tabbed sidebar for Room views (1/3 column on desktop, stacked on mobile).
+ * - Clean segmented tab bar directly on the canvas (zero outer nested card box).
+ * - Sensors tab: embeds genuine Home Assistant `<hui-tile-card>` elements via `window.loadCardHelpers()`
+ *   with native 24h `trend-graph` footers, exact HA / MJ Sensors color palette (red temp, light-blue humidity,
+ *   purple illuminance, teal air quality, amber power/energy), and native 14px typography.
+ * - Devices tab: embeds frameless native `custom:mj-devices-card` with exact entity-present device counts
+ *   and a live amber attention indicator dot.
+ * - Automations tab: embeds frameless native `custom:mj-automations-card` scoped to the area with empty
+ *   0-count filter chips suppressed and a live green running indicator dot.
  */
 
 import {
@@ -33,7 +35,7 @@ import {
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Room context card",
-    "card.description": "Tabbed room sidebar combining sensors, devices, and automations in one native card.",
+    "card.description": "Frameless tabbed room sidebar combining native sensor trend tiles, devices, and automations.",
     "tab.sensors": "Sensors",
     "tab.devices": "Devices",
     "tab.automations": "Automations",
@@ -61,15 +63,8 @@ const TRANSLATIONS = {
     "binary.gas.off": "Clear",
     "binary.problem.on": "Problem",
     "binary.problem.off": "OK",
-    "binary.connectivity.on": "Connected",
-    "binary.connectivity.off": "Disconnected",
-    "binary.plug.on": "Plugged in",
-    "binary.plug.off": "Unplugged",
-    "binary.battery.on": "Low",
-    "binary.battery.off": "Normal",
     "binary.default.on": "On",
     "binary.default.off": "Off",
-    "action.press_sent": "Triggered {name}",
     "empty.none": "No room details available",
     "editor.area_id": "Area",
     "editor.default_tab": "Default tab",
@@ -77,7 +72,7 @@ const TRANSLATIONS = {
   },
   da: {
     "card.name": "MJ Rum-overblikskort",
-    "card.description": "Faneopdelt rum-sidepanel der samler sensorer, enheder og automatiseringer i ét kort.",
+    "card.description": "Rammeløst faneopdelt rum-sidepanel med ægte sensorgrafer, enheder og automatiseringer.",
     "tab.sensors": "Sensorer",
     "tab.devices": "Enheder",
     "tab.automations": "Automatiseringer",
@@ -105,15 +100,8 @@ const TRANSLATIONS = {
     "binary.gas.off": "Klar",
     "binary.problem.on": "Problem",
     "binary.problem.off": "OK",
-    "binary.connectivity.on": "Forbundet",
-    "binary.connectivity.off": "Afbrudt",
-    "binary.plug.on": "Tilsluttet",
-    "binary.plug.off": "Frakoblet",
-    "binary.battery.on": "Lavt",
-    "binary.battery.off": "Normalt",
     "binary.default.on": "Til",
     "binary.default.off": "Fra",
-    "action.press_sent": "Aktiverede {name}",
     "empty.none": "Ingen rumdetaljer tilgængelige",
     "editor.area_id": "Område",
     "editor.default_tab": "Standardfane",
@@ -121,52 +109,86 @@ const TRANSLATIONS = {
   },
 };
 
-const BINARY_ALERT_CLASSES = new Set([
-  "door",
-  "window",
-  "garage_door",
-  "opening",
-  "moisture",
-  "smoke",
-  "gas",
+// Exact semantic Home Assistant palette matching mj-sensors-card and builders/cards.js.
+const AIR_QUALITY_CLASSES = new Set([
+  "aqi",
+  "pm25",
+  "pm10",
+  "carbon_dioxide",
   "carbon_monoxide",
-  "tamper",
-  "problem",
+  "volatile_organic_compounds",
+  "volatile_organic_compounds_parts",
+  "nitrogen_dioxide",
+  "ozone",
 ]);
 
-const SENSOR_CLASS_META = {
-  temperature: { icon: "mdi:thermometer", tone: "amber" },
-  humidity: { icon: "mdi:water-percent", tone: "blue" },
-  power: { icon: "mdi:flash-outline", tone: "green" },
-  energy: { icon: "mdi:lightning-bolt-outline", tone: "green" },
-  illuminance: { icon: "mdi:brightness-6", tone: "amber" },
-  carbon_dioxide: { icon: "mdi:molecule-co2", tone: "teal" },
-  pm25: { icon: "mdi:air-filter", tone: "teal" },
-  pm10: { icon: "mdi:air-filter", tone: "teal" },
-  aqi: { icon: "mdi:air-filter", tone: "teal" },
-  volatile_organic_compounds: { icon: "mdi:air-filter", tone: "teal" },
-  pressure: { icon: "mdi:gauge", tone: "blue" },
-  atmospheric_pressure: { icon: "mdi:gauge", tone: "blue" },
-  voltage: { icon: "mdi:sine-wave", tone: "primary" },
-  current: { icon: "mdi:current-ac", tone: "primary" },
-  signal_strength: { icon: "mdi:wifi", tone: "primary" },
+const POWER_ENERGY_CLASSES = new Set([
+  "power",
+  "energy",
+  "current",
+  "voltage",
+  "apparent_power",
+  "reactive_power",
+  "monetary",
+]);
+
+const CATEGORY_VISUALS = {
+  temperature: {
+    haColor: "red",
+    icon: "mdi:thermometer",
+    color: "var(--error-color, #f44336)",
+    bg: "rgba(var(--rgb-error-color, 244, 67, 54), 0.14)",
+  },
+  humidity: {
+    haColor: "light-blue",
+    icon: "mdi:water-percent",
+    color: "var(--info-color, #03a9f4)",
+    bg: "rgba(var(--rgb-info-color, 3, 169, 244), 0.14)",
+  },
+  illuminance: {
+    haColor: "purple",
+    icon: "mdi:brightness-6",
+    color: "var(--purple-color, #ab47bc)",
+    bg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.14)",
+  },
+  air_quality: {
+    haColor: "teal",
+    icon: "mdi:air-filter",
+    color: "#26a69a",
+    bg: "rgba(38, 166, 154, 0.16)",
+  },
+  power_energy: {
+    haColor: "amber",
+    icon: "mdi:flash",
+    color: "var(--state-light-active-color, #ffc107)",
+    bg: "rgba(var(--rgb-state-light-color, 255, 193, 7), 0.16)",
+  },
+  battery: {
+    haColor: "green",
+    icon: "mdi:battery",
+    color: "var(--success-color, #4caf50)",
+    bg: "rgba(var(--rgb-success-color, 76, 175, 80), 0.14)",
+  },
+  other: {
+    haColor: "primary",
+    icon: "mdi:chart-line",
+    color: "var(--primary-color, #03a9f4)",
+    bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.14)",
+  },
 };
 
-const BINARY_CLASS_ICONS = {
-  door: ["mdi:door-open", "mdi:door-closed"],
-  window: ["mdi:window-open-variant", "mdi:window-closed-variant"],
-  garage_door: ["mdi:garage-open", "mdi:garage"],
-  opening: ["mdi:door-open", "mdi:door-closed"],
-  motion: ["mdi:motion-sensor", "mdi:motion-sensor-off"],
-  occupancy: ["mdi:home-account", "mdi:home-outline"],
-  presence: ["mdi:home-account", "mdi:home-outline"],
-  moisture: ["mdi:water-alert", "mdi:water-check-outline"],
-  smoke: ["mdi:smoke-detector-alert", "mdi:smoke-detector"],
-  gas: ["mdi:alert-octagon", "mdi:shield-check-outline"],
-  problem: ["mdi:alert-circle", "mdi:check-circle-outline"],
-  connectivity: ["mdi:lan-connect", "mdi:lan-disconnect"],
-  plug: ["mdi:power-plug", "mdi:power-plug-off"],
-};
+let sharedRoomCardHelpersPromise = null;
+
+function resolveSensorCategoryVisual(stateObj) {
+  const deviceClass = String(stateObj?.attributes?.device_class || "").toLowerCase();
+  if (deviceClass === "temperature") return CATEGORY_VISUALS.temperature;
+  if (deviceClass === "humidity") return CATEGORY_VISUALS.humidity;
+  if (deviceClass === "illuminance") return CATEGORY_VISUALS.illuminance;
+  if (deviceClass === "battery") return CATEGORY_VISUALS.battery;
+  if (AIR_QUALITY_CLASSES.has(deviceClass)) return CATEGORY_VISUALS.air_quality;
+  if (POWER_ENERGY_CLASSES.has(deviceClass)) return CATEGORY_VISUALS.power_energy;
+  return CATEGORY_VISUALS.other;
+}
 
 function translate(translationKey, language = "en", parameters = {}) {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
@@ -238,11 +260,17 @@ class MjRoomContextCard extends HTMLElement {
     this._hass = null;
     this._activeTab = null;
     this._shellMounted = false;
+    this._cardHelpers = null;
+    this._tileCache = new Map();
     this._devicesCardEl = null;
     this._automationsCardEl = null;
     this._lastTabSignature = "";
-    this._lastSensorsSignature = "";
+    this._lastSensorsLayoutSignature = "";
     this._hassThrottleTimer = null;
+  }
+
+  connectedCallback() {
+    this._ensureCardHelpers();
   }
 
   disconnectedCallback() {
@@ -250,6 +278,24 @@ class MjRoomContextCard extends HTMLElement {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
     }
+  }
+
+  _ensureCardHelpers() {
+    if (this._cardHelpers || typeof window?.loadCardHelpers !== "function") {
+      return;
+    }
+    if (!sharedRoomCardHelpersPromise) {
+      sharedRoomCardHelpersPromise = Promise.resolve(window.loadCardHelpers()).catch(() => null);
+    }
+    sharedRoomCardHelpersPromise.then((helpers) => {
+      if (helpers && !this._cardHelpers) {
+        this._cardHelpers = helpers;
+        if (this.isConnected && this._hass) {
+          this._lastSensorsLayoutSignature = "";
+          this._update(false);
+        }
+      }
+    });
   }
 
   static getConfigForm() {
@@ -316,9 +362,11 @@ class MjRoomContextCard extends HTMLElement {
     };
     this._activeTab = null;
     this._lastTabSignature = "";
-    this._lastSensorsSignature = "";
+    this._lastSensorsLayoutSignature = "";
+    this._tileCache.clear();
     this._devicesCardEl = null;
     this._automationsCardEl = null;
+    this._ensureCardHelpers();
     if (this._hass) {
       this._update(true);
     }
@@ -329,11 +377,16 @@ class MjRoomContextCard extends HTMLElement {
     if (!this._config) {
       return;
     }
+    this._ensureCardHelpers();
     if (this._devicesCardEl) {
       this._devicesCardEl.hass = hass;
     }
     if (this._automationsCardEl) {
       this._automationsCardEl.hass = hass;
+    }
+    // Propagate live hass directly to cached native <hui-tile-card> elements without DOM rebuilds.
+    for (const tileEl of this._tileCache.values()) {
+      tileEl.hass = hass;
     }
     if (!this._lastTabSignature) {
       this._update(true);
@@ -421,7 +474,7 @@ class MjRoomContextCard extends HTMLElement {
         if (deviceClass === "battery") {
           continue;
         }
-        if (stateObj.attributes?.unit_of_measurement || SENSOR_CLASS_META[deviceClass]) {
+        if (stateObj.attributes?.unit_of_measurement) {
           sensors.push(entityId);
         }
       } else {
@@ -431,6 +484,10 @@ class MjRoomContextCard extends HTMLElement {
     return { sensors, binaries, cameraButtons };
   }
 
+  /**
+   * Matches mj-devices-card's exact device discovery & entity-presence rules so the
+   * tab badge count is always 1:1 identical to the rendered Devices list.
+   */
   _collectAreaDeviceSummary() {
     const hass = this._hass;
     const areaId = this._config.area_id;
@@ -443,84 +500,119 @@ class MjRoomContextCard extends HTMLElement {
     const unavailableContext = createUnavailableFilterContext(hass, this._config);
     const unavailableMinMs = resolveUnavailableMinMs(this._config);
     const nowMs = Date.now();
+    const devices = hass.devices || {};
 
-    const matchedDeviceIds = new Set();
-    for (const [deviceId, deviceEntry] of Object.entries(hass.devices)) {
-      if (!deviceEntry || excludedDevices.has(deviceId) || deviceEntry.disabled_by != null) {
+    const resolveDeviceArea = (deviceId) => {
+      for (const dev of getDeviceHierarchy(hass, deviceId)) {
+        if (dev.area_id) {
+          return dev.area_id;
+        }
+      }
+      return null;
+    };
+
+    const resolveEffectiveDeviceId = (deviceId, visitedIds = new Set(), depth = 0) => {
+      if (!deviceId || visitedIds.has(deviceId) || depth >= 6) {
+        return deviceId;
+      }
+      visitedIds.add(deviceId);
+      const dev = devices[deviceId];
+      if (!dev?.parent_device_id) {
+        return deviceId;
+      }
+      const parentArea = resolveDeviceArea(dev.parent_device_id);
+      if (!dev.area_id || dev.area_id === parentArea) {
+        return resolveEffectiveDeviceId(dev.parent_device_id, visitedIds, depth + 1);
+      }
+      return deviceId;
+    };
+
+    // Index visible entities by effective device ID (mirrors mj-devices-card).
+    const entitiesByDevice = new Map();
+    for (const [entityId, entityEntry] of Object.entries(hass.entities || {})) {
+      const rawDeviceId = entityEntry?.device_id;
+      if (!rawDeviceId) {
         continue;
       }
-      const chain = getDeviceHierarchy(hass, deviceId);
+      if (entityEntry.hidden === true || entityEntry.hidden_by != null || entityEntry.disabled_by != null) {
+        continue;
+      }
+      if (!hass.states?.[entityId]) {
+        continue;
+      }
+      const effectiveId = resolveEffectiveDeviceId(rawDeviceId);
+      if (!entitiesByDevice.has(effectiveId)) {
+        entitiesByDevice.set(effectiveId, []);
+      }
+      entitiesByDevice.get(effectiveId).push({ entityId, stateObj: hass.states[entityId] });
+    }
+
+    let count = 0;
+    let hasAttention = false;
+    for (const deviceEntry of Object.values(devices)) {
+      if (!deviceEntry) {
+        continue;
+      }
+      if (deviceEntry.parent_device_id) {
+        const parentArea = resolveDeviceArea(deviceEntry.parent_device_id);
+        if (!deviceEntry.area_id || deviceEntry.area_id === parentArea) {
+          continue;
+        }
+      }
+      const chain = getDeviceHierarchy(hass, deviceEntry.id);
       if (chain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
         continue;
       }
       if (
+        excludedLabels.size > 0 &&
         chain.some(
           (dev) => Array.isArray(dev.labels) && dev.labels.some((label) => excludedLabels.has(label))
         )
       ) {
         continue;
       }
-      const resolvedArea = deviceEntry.area_id || chain.find((dev) => dev.area_id)?.area_id || null;
-      if (resolvedArea !== areaId) {
+      if (resolveDeviceArea(deviceEntry.id) !== areaId) {
         continue;
       }
-      const parentId = deviceEntry.parent_device_id;
-      if (parentId && hass.devices[parentId]) {
-        const parentArea =
-          hass.devices[parentId].area_id ||
-          getDeviceHierarchy(hass, parentId).find((dev) => dev.area_id)?.area_id ||
-          null;
-        if (!deviceEntry.area_id || deviceEntry.area_id === parentArea) {
-          continue;
-        }
+      const deviceEntities = entitiesByDevice.get(deviceEntry.id) || [];
+      if (deviceEntities.length === 0) {
+        continue;
       }
-      matchedDeviceIds.add(deviceId);
-    }
+      count += 1;
 
-    if (matchedDeviceIds.size === 0) {
-      return { count: 0, hasAttention: false };
-    }
-
-    let hasAttention = false;
-    for (const [entityId, entityEntry] of Object.entries(hass.entities || {})) {
-      if (!entityEntry || entityEntry.hidden || entityEntry.hidden_by || entityEntry.disabled_by) {
-        continue;
-      }
-      const chain = getDeviceHierarchy(hass, entityEntry.device_id);
-      const ownerId = chain.find((dev) => matchedDeviceIds.has(dev.id))?.id;
-      if (!ownerId) {
-        continue;
-      }
-      const stateObj = hass.states?.[entityId];
-      if (!stateObj) {
-        continue;
-      }
-      if (entityId.startsWith("update.") && stateObj.state === "on") {
-        hasAttention = true;
-        break;
-      }
-      if (
-        entityId.startsWith("sensor.") &&
-        stateObj.attributes?.device_class === "battery" &&
-        stateObj.state !== "unavailable" &&
-        stateObj.state !== "unknown"
-      ) {
-        const pct = Number(stateObj.state);
-        if (Number.isFinite(pct) && pct <= lowBatteryThreshold) {
-          hasAttention = true;
-          break;
-        }
-      }
-      if (stateObj.state === "unavailable" && !shouldIgnoreUnavailableEntity(hass, entityId, unavailableContext)) {
-        const cooldown = evaluateUnavailableCooldown(entityId, stateObj, unavailableMinMs, nowMs);
-        if (cooldown.isConfirmed) {
-          hasAttention = true;
-          break;
+      if (!hasAttention) {
+        for (const { entityId, stateObj } of deviceEntities) {
+          if (entityId.startsWith("update.") && stateObj.state === "on") {
+            hasAttention = true;
+            break;
+          }
+          if (
+            entityId.startsWith("sensor.") &&
+            stateObj.attributes?.device_class === "battery" &&
+            stateObj.state !== "unavailable" &&
+            stateObj.state !== "unknown"
+          ) {
+            const pct = Number(stateObj.state);
+            if (Number.isFinite(pct) && pct <= lowBatteryThreshold) {
+              hasAttention = true;
+              break;
+            }
+          }
+          if (
+            stateObj.state === "unavailable" &&
+            !shouldIgnoreUnavailableEntity(hass, entityId, unavailableContext)
+          ) {
+            const cooldown = evaluateUnavailableCooldown(entityId, stateObj, unavailableMinMs, nowMs);
+            if (cooldown.isConfirmed) {
+              hasAttention = true;
+              break;
+            }
+          }
         }
       }
     }
 
-    return { count: matchedDeviceIds.size, hasAttention };
+    return { count, hasAttention };
   }
 
   _collectAreaAutomationSummary() {
@@ -568,47 +660,53 @@ class MjRoomContextCard extends HTMLElement {
           ${getMotionTokensCss()}
         }
         ${getSharedKeyframesCss()}
-        ha-card.context-card {
-          border-radius: var(--ha-card-border-radius, 12px);
-          background: var(--ha-card-background, var(--card-background-color));
-          border: var(--ha-card-border-width, 1px) solid
-            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          box-shadow: var(--ha-card-box-shadow, none);
-          padding: 12px;
+        .context-shell {
           display: flex;
           flex-direction: column;
           gap: 12px;
-          overflow: hidden;
+          min-width: 0;
         }
         ${getSegmentedTabsCss(".context-tabs", ".context-tab", {
           accentVar: "var(--primary-color, #03a9f4)",
         })}
         .context-tabs {
           grid-template-columns: repeat(var(--tab-count, 2), minmax(0, 1fr));
+          background: var(--ha-card-background, var(--card-background-color));
+          border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          border-radius: var(--ha-card-border-radius, 12px);
+          padding: 4px;
         }
         .context-tab {
+          height: 36px;
           padding: 0 8px;
           gap: 5px;
+          font-size: 13px;
+        }
+        .context-tab.active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-text-color);
+          box-shadow: none;
         }
         .tab-count {
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          min-width: 17px;
-          height: 17px;
+          min-width: 18px;
+          height: 18px;
           padding: 0 5px;
           box-sizing: border-box;
           border-radius: 999px;
-          font-size: 10.5px;
+          font-size: 11px;
           font-weight: 600;
-          line-height: 1;
+          line-height: normal;
           font-variant-numeric: tabular-nums;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.11);
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.12);
           color: var(--secondary-text-color);
           flex-shrink: 0;
         }
         .context-tab.active .tab-count {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
           color: var(--primary-color, #03a9f4);
         }
         .tab-dot {
@@ -623,25 +721,6 @@ class MjRoomContextCard extends HTMLElement {
         .tab-dot.green {
           background: var(--success-color, #4caf50);
         }
-        .single-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          padding: 2px 2px 0;
-        }
-        .single-header-left {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          font-size: 14px;
-          font-weight: 600;
-          color: var(--primary-text-color);
-          --mdc-icon-size: 18px;
-        }
-        .single-header-left ha-icon {
-          color: var(--primary-color, #03a9f4);
-        }
         .panel-pane {
           min-width: 0;
         }
@@ -651,118 +730,92 @@ class MjRoomContextCard extends HTMLElement {
         .panel-pane.animate-in {
           animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
         }
-        .sensor-grid {
+        .native-sensors-stack {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          min-width: 0;
+        }
+        .tile-grid {
           display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 8px;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 10px;
           align-items: start;
         }
-        .sensor-tile {
+        @container roomcontext (min-width: 500px) {
+          .tile-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        .tile-slot {
+          min-width: 0;
+        }
+        .fallback-tile {
           appearance: none;
           box-sizing: border-box;
           width: 100%;
-          min-height: 54px;
-          padding: 9px 10px;
+          min-height: 56px;
+          padding: 10px 12px;
           border-radius: var(--ha-card-border-radius, 12px);
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.05);
+          border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
           font-family: inherit;
           text-align: left;
           display: flex;
           align-items: center;
-          gap: 10px;
+          gap: 12px;
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
           transition: transform 100ms ease, border-color 140ms ease, background-color 140ms ease;
         }
-        ${getInteractiveTileCss(".sensor-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
-        .sensor-tile.is-alert {
-          border-color: rgba(var(--rgb-warning-color, 255, 152, 0), 0.42);
-          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.1);
-          --mj-ripple-color: var(--warning-color, #ff9800);
-        }
-        .sensor-tile.is-active-binary {
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.34);
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.08);
-          --mj-ripple-color: var(--primary-color, #03a9f4);
-        }
-        .sensor-tile.is-button {
-          border-color: rgba(var(--rgb-warning-color, 255, 152, 0), 0.28);
-        }
-        .sensor-icon {
-          width: 34px;
-          height: 34px;
+        ${getInteractiveTileCss(".fallback-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
+        .fallback-icon {
+          width: 36px;
+          height: 36px;
           border-radius: 50%;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          --mdc-icon-size: 18px;
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
-          color: var(--secondary-text-color);
+          --mdc-icon-size: 20px;
         }
-        .sensor-icon.tone-amber {
-          background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.16);
-          color: var(--amber-color, var(--warning-color, #ff9800));
-        }
-        .sensor-icon.tone-blue {
-          background: rgba(var(--rgb-blue-color, 33, 150, 243), 0.16);
-          color: var(--blue-color, var(--primary-color, #2196f3));
-        }
-        .sensor-icon.tone-green {
-          background: rgba(var(--rgb-green-color, 76, 175, 80), 0.16);
-          color: var(--green-color, var(--success-color, #4caf50));
-        }
-        .sensor-icon.tone-teal {
-          background: rgba(var(--rgb-teal-color, 0, 150, 136), 0.16);
-          color: var(--teal-color, #009688);
-        }
-        .sensor-icon.tone-primary {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
-          color: var(--primary-color, #03a9f4);
-        }
-        .sensor-icon.tone-orange {
-          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.18);
-          color: var(--warning-color, #ff9800);
-        }
-        .sensor-meta {
+        .fallback-meta {
           min-width: 0;
           flex: 1;
           display: flex;
           flex-direction: column;
           gap: 2px;
         }
-        .sensor-name {
-          font-size: 12.5px;
+        .fallback-name {
+          font-size: 14px;
           font-weight: 500;
-          line-height: 1.2;
+          line-height: 1.25;
           color: var(--primary-text-color);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
         }
-        .sensor-value {
+        .fallback-value {
           font-size: 12px;
-          font-weight: 600;
-          line-height: 1.2;
+          font-weight: 400;
+          line-height: 1.25;
           color: var(--secondary-text-color);
           font-variant-numeric: tabular-nums;
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
         }
-        .sensor-tile.is-alert .sensor-value {
-          color: var(--warning-color, #ff9800);
-        }
-        .sensor-tile.is-active-binary .sensor-value {
-          color: var(--primary-color, #03a9f4);
-        }
         .empty-state {
           padding: 18px 12px;
           text-align: center;
           font-size: 13px;
           color: var(--secondary-text-color);
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
         }
         @container roomcontext (max-width: 340px) {
           .tab-count {
@@ -773,20 +826,15 @@ class MjRoomContextCard extends HTMLElement {
             font-size: 12px;
           }
         }
-        @container roomcontext (max-width: 280px) {
-          .sensor-grid {
-            grid-template-columns: 1fr;
-          }
-        }
         ${getReducedMotionCss()}
       </style>
-      <ha-card class="context-card">
+      <div class="context-shell">
         <div id="tabs-slot"></div>
         <div class="panel-pane" id="pane-sensors" hidden></div>
         <div class="panel-pane" id="pane-devices" hidden></div>
         <div class="panel-pane" id="pane-automations" hidden></div>
         <div class="empty-state" id="pane-empty" hidden></div>
-      </ha-card>
+      </div>
     `;
   }
 
@@ -799,8 +847,8 @@ class MjRoomContextCard extends HTMLElement {
       const devicesEl = document.createElement("mj-devices-card");
       devicesEl.setConfig({
         area_id: this._config.area_id,
-        embedded: true,
-        compact: true,
+        embedded: false,
+        compact: false,
         show_filters: deviceCount > 4,
         show_manufacturer: true,
         low_battery_threshold: Number(this._config.low_battery_threshold ?? 20),
@@ -826,7 +874,7 @@ class MjRoomContextCard extends HTMLElement {
     }
   }
 
-  _ensureAutomationsChild(automationCount) {
+  _ensureAutomationsChild() {
     const pane = this.shadowRoot?.getElementById("pane-automations");
     if (!pane) {
       return;
@@ -835,8 +883,9 @@ class MjRoomContextCard extends HTMLElement {
       const autoEl = document.createElement("mj-automations-card");
       autoEl.setConfig({
         area_id: this._config.area_id,
-        embedded: true,
-        show_filters: automationCount > 4,
+        embedded: false,
+        show_filters: true,
+        hide_empty_filters: true,
         excluded_entities: this._config.excluded_entities || [],
       });
       pane.innerHTML = "";
@@ -848,6 +897,48 @@ class MjRoomContextCard extends HTMLElement {
     }
   }
 
+  _getOrCreateNativeTile(tileConfig) {
+    if (!this._cardHelpers || typeof this._cardHelpers.createCardElement !== "function") {
+      return null;
+    }
+    const cacheKey = JSON.stringify(tileConfig);
+    let tileEl = this._tileCache.get(cacheKey);
+    if (!tileEl) {
+      try {
+        tileEl = this._cardHelpers.createCardElement(tileConfig);
+        this._tileCache.set(cacheKey, tileEl);
+      } catch {
+        return null;
+      }
+    }
+    if (this._hass) {
+      tileEl.hass = this._hass;
+    }
+    return tileEl;
+  }
+
+  _createFallbackTile({ entityId, label, valueText, icon, color, bg }) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "fallback-tile";
+    btn.setAttribute("aria-label", `${label}: ${valueText}`);
+    btn.innerHTML = `
+      <ha-ripple></ha-ripple>
+      <span class="fallback-icon" style="background:${bg};color:${color};">
+        <ha-icon icon="${escapeHtml(icon)}"></ha-icon>
+      </span>
+      <span class="fallback-meta">
+        <span class="fallback-name">${escapeHtml(label)}</span>
+        <span class="fallback-value">${escapeHtml(valueText)}</span>
+      </span>
+    `;
+    btn.addEventListener("click", () => {
+      triggerHaptic("selection");
+      openMoreInfo(this, entityId);
+    });
+    return btn;
+  }
+
   _renderSensorsPane(sensorCollection, language) {
     const pane = this.shadowRoot?.getElementById("pane-sensors");
     if (!pane || !this._hass) {
@@ -855,145 +946,126 @@ class MjRoomContextCard extends HTMLElement {
     }
     const hass = this._hass;
     const areaName = this._config.area_id ? hass.areas?.[this._config.area_id]?.name || "" : "";
-    const allIds = [
-      ...sensorCollection.cameraButtons,
-      ...sensorCollection.sensors,
-      ...sensorCollection.binaries,
-    ];
-    const sensorsSig = [
+    const hasCardHelpers = Boolean(this._cardHelpers);
+
+    const layoutSig = [
       language,
-      ...allIds.map((entityId) => {
-        const st = hass.states?.[entityId];
-        return `${entityId}:${st?.state || ""}:${st?.attributes?.friendly_name || ""}`;
-      }),
+      hasCardHelpers ? 1 : 0,
+      sensorCollection.cameraButtons.join(","),
+      sensorCollection.sensors.join(","),
+      sensorCollection.binaries.join(","),
+      // Only include live state in signature when rendering static fallbacks (native tiles update via .hass).
+      ...(hasCardHelpers
+        ? []
+        : [
+            ...sensorCollection.sensors,
+            ...sensorCollection.binaries,
+          ].map((id) => `${id}:${hass.states?.[id]?.state || ""}`)),
     ].join("|");
-    if (sensorsSig === this._lastSensorsSignature) {
+
+    if (layoutSig === this._lastSensorsLayoutSignature) {
       return;
     }
-    this._lastSensorsSignature = sensorsSig;
+    this._lastSensorsLayoutSignature = layoutSig;
 
-    const tilesHtml = [];
+    pane.innerHTML = "";
+    const stackEl = document.createElement("div");
+    stackEl.className = "native-sensors-stack";
+
+    const buildSectionGrid = (items) => {
+      const gridEl = document.createElement("div");
+      gridEl.className = "tile-grid";
+      for (const item of items) {
+        const slotEl = document.createElement("div");
+        slotEl.className = "tile-slot";
+        const nativeEl = this._getOrCreateNativeTile(item.tileConfig);
+        slotEl.appendChild(nativeEl || this._createFallbackTile(item.fallback));
+        gridEl.appendChild(slotEl);
+      }
+      return gridEl;
+    };
+
+    const allItems = [];
 
     for (const buttonId of sensorCollection.cameraButtons) {
       const st = hass.states?.[buttonId];
-      if (!st) {
-        continue;
-      }
-      const rawName = st.attributes?.friendly_name || buttonId;
-      const label = stripAreaPrefix(rawName, areaName);
-      const icon = st.attributes?.icon || "mdi:gesture-tap-button";
-      tilesHtml.push(`
-        <button
-          type="button"
-          class="sensor-tile is-button"
-          data-press-entity="${escapeHtml(buttonId)}"
-          data-press-name="${escapeHtml(label)}"
-          aria-label="${escapeHtml(label)}"
-        >
-          <ha-ripple></ha-ripple>
-          <span class="sensor-icon tone-orange"><ha-icon icon="${escapeHtml(icon)}"></ha-icon></span>
-          <span class="sensor-meta">
-            <span class="sensor-name">${escapeHtml(label)}</span>
-          </span>
-        </button>
-      `);
+      if (!st) continue;
+      const label = stripAreaPrefix(st.attributes?.friendly_name || buttonId, areaName);
+      allItems.push({
+        tileConfig: {
+          type: "tile",
+          entity: buttonId,
+          name: label,
+          color: "orange",
+        },
+        fallback: {
+          entityId: buttonId,
+          label,
+          valueText: "",
+          icon: st.attributes?.icon || "mdi:gesture-tap-button",
+          color: "var(--warning-color, #ff9800)",
+          bg: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.16)",
+        },
+      });
     }
 
     for (const sensorId of sensorCollection.sensors) {
       const st = hass.states?.[sensorId];
-      if (!st) {
-        continue;
-      }
-      const deviceClass = String(st.attributes?.device_class || "").toLowerCase();
-      const meta = SENSOR_CLASS_META[deviceClass] || { icon: "mdi:chart-line", tone: "primary" };
-      const icon = st.attributes?.icon || meta.icon;
-      const rawName = st.attributes?.friendly_name || sensorId;
-      const label = stripAreaPrefix(rawName, areaName);
-      const valueText = formatNumericSensorValue(st, language);
-      tilesHtml.push(`
-        <button
-          type="button"
-          class="sensor-tile"
-          data-more-info="${escapeHtml(sensorId)}"
-          aria-label="${escapeHtml(`${label}: ${valueText}`)}"
-        >
-          <ha-ripple></ha-ripple>
-          <span class="sensor-icon tone-${meta.tone}"><ha-icon icon="${escapeHtml(icon)}"></ha-icon></span>
-          <span class="sensor-meta">
-            <span class="sensor-name">${escapeHtml(label)}</span>
-            <span class="sensor-value">${escapeHtml(valueText)}</span>
-          </span>
-        </button>
-      `);
+      if (!st) continue;
+      const visual = resolveSensorCategoryVisual(st);
+      const label = stripAreaPrefix(st.attributes?.friendly_name || sensorId, areaName);
+      allItems.push({
+        tileConfig: {
+          type: "tile",
+          entity: sensorId,
+          name: label,
+          color: visual.haColor,
+          features_position: "bottom",
+          features: [{ type: "trend-graph" }],
+        },
+        fallback: {
+          entityId: sensorId,
+          label,
+          valueText: formatNumericSensorValue(st, language),
+          icon: st.attributes?.icon || visual.icon,
+          color: visual.color,
+          bg: visual.bg,
+        },
+      });
     }
 
     for (const binaryId of sensorCollection.binaries) {
       const st = hass.states?.[binaryId];
-      if (!st) {
-        continue;
-      }
+      if (!st) continue;
       const deviceClass = String(st.attributes?.device_class || "").toLowerCase();
+      const label = stripAreaPrefix(st.attributes?.friendly_name || binaryId, areaName);
       const isOn = st.state === "on";
-      const isAlert = isOn && BINARY_ALERT_CLASSES.has(deviceClass);
-      const iconPair = BINARY_CLASS_ICONS[deviceClass] || ["mdi:radiobox-marked", "mdi:radiobox-blank"];
-      const icon = st.attributes?.icon || (isOn ? iconPair[0] : iconPair[1]);
-      const rawName = st.attributes?.friendly_name || binaryId;
-      const label = stripAreaPrefix(rawName, areaName);
-      const stateText = formatBinarySensorState(st, deviceClass, language);
-      const tileStateClass = isAlert ? "is-alert" : isOn ? "is-active-binary" : "";
-      const iconToneClass = isAlert ? "tone-orange" : isOn ? "tone-primary" : "";
-      tilesHtml.push(`
-        <button
-          type="button"
-          class="sensor-tile ${tileStateClass}"
-          data-more-info="${escapeHtml(binaryId)}"
-          aria-label="${escapeHtml(`${label}: ${stateText}`)}"
-        >
-          <ha-ripple></ha-ripple>
-          <span class="sensor-icon ${iconToneClass}"><ha-icon icon="${escapeHtml(icon)}"></ha-icon></span>
-          <span class="sensor-meta">
-            <span class="sensor-name">${escapeHtml(label)}</span>
-            <span class="sensor-value">${escapeHtml(stateText)}</span>
-          </span>
-        </button>
-      `);
+      allItems.push({
+        tileConfig: {
+          type: "tile",
+          entity: binaryId,
+          name: label,
+        },
+        fallback: {
+          entityId: binaryId,
+          label,
+          valueText: formatBinarySensorState(st, deviceClass, language),
+          icon: st.attributes?.icon || (isOn ? "mdi:radiobox-marked" : "mdi:radiobox-blank"),
+          color: isOn ? "var(--primary-color, #03a9f4)" : "var(--secondary-text-color)",
+          bg: isOn
+            ? "rgba(var(--rgb-primary-color, 3, 169, 244), 0.14)"
+            : "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1)",
+        },
+      });
     }
 
-    pane.innerHTML = `<div class="sensor-grid">${tilesHtml.join("")}</div>`;
-
-    pane.querySelectorAll("[data-more-info]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const entityId = btn.getAttribute("data-more-info");
-        if (entityId) {
-          triggerHaptic("selection");
-          openMoreInfo(this, entityId);
-        }
-      });
-    });
-
-    pane.querySelectorAll("[data-press-entity]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const entityId = btn.getAttribute("data-press-entity");
-        const label = btn.getAttribute("data-press-name") || entityId;
-        if (entityId && this._hass) {
-          triggerHaptic("light");
-          this._hass.callService("button", "press", { entity_id: entityId });
-          this.dispatchEvent(
-            new CustomEvent("hass-notification", {
-              detail: {
-                message: translate("action.press_sent", language, { name: label }),
-                duration: 2400,
-              },
-              bubbles: true,
-              composed: true,
-            })
-          );
-        }
-      });
-    });
+    if (allItems.length > 0) {
+      stackEl.appendChild(buildSectionGrid(allItems));
+    }
+    pane.appendChild(stackEl);
   }
 
-  _syncVisiblePane(activeTab, deviceCount, automationCount, animate = false) {
+  _syncVisiblePane(activeTab, deviceCount, animate = false) {
     const panes = {
       sensors: this.shadowRoot?.getElementById("pane-sensors"),
       devices: this.shadowRoot?.getElementById("pane-devices"),
@@ -1004,7 +1076,7 @@ class MjRoomContextCard extends HTMLElement {
     if (activeTab === "devices") {
       this._ensureDevicesChild(deviceCount);
     } else if (activeTab === "automations") {
-      this._ensureAutomationsChild(automationCount);
+      this._ensureAutomationsChild();
     }
 
     for (const [key, paneEl] of Object.entries(panes)) {
@@ -1078,7 +1150,7 @@ class MjRoomContextCard extends HTMLElement {
       if (emptyPane) {
         emptyPane.textContent = translate("empty.none", language);
       }
-      this._syncVisiblePane(null, 0, 0, false);
+      this._syncVisiblePane(null, 0, false);
       return;
     }
 
@@ -1099,18 +1171,9 @@ class MjRoomContextCard extends HTMLElement {
       this._lastTabSignature = tabSig;
       const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
       if (tabsSlot) {
-        if (availableTabs.length === 1) {
-          const onlyTab = availableTabs[0];
-          tabsSlot.innerHTML = `
-            <div class="single-header">
-              <span class="single-header-left">
-                <ha-icon icon="${escapeHtml(onlyTab.icon)}"></ha-icon>
-                <span>${escapeHtml(onlyTab.label)}</span>
-                ${onlyTab.dotTone ? `<span class="tab-dot ${onlyTab.dotTone}"></span>` : ""}
-              </span>
-              <span class="tab-count">${onlyTab.count}</span>
-            </div>
-          `;
+        if (availableTabs.length <= 1) {
+          // Single-category room: omit redundant tab switcher entirely; section heading suffices.
+          tabsSlot.innerHTML = "";
         } else {
           tabsSlot.innerHTML = `
             <div class="context-tabs" role="tablist" style="--tab-count:${availableTabs.length};">
@@ -1145,12 +1208,7 @@ class MjRoomContextCard extends HTMLElement {
               triggerHaptic("selection");
               this._activeTab = nextTab;
               this._update(true);
-              this._syncVisiblePane(
-                this._activeTab,
-                deviceSummary.count,
-                automationSummary.count,
-                true
-              );
+              this._syncVisiblePane(this._activeTab, deviceSummary.count, true);
             });
           });
         }
@@ -1160,7 +1218,7 @@ class MjRoomContextCard extends HTMLElement {
     if (this._activeTab === "sensors") {
       this._renderSensorsPane(sensorCollection, language);
     }
-    this._syncVisiblePane(this._activeTab, deviceSummary.count, automationSummary.count, false);
+    this._syncVisiblePane(this._activeTab, deviceSummary.count, false);
   }
 }
 
@@ -1173,6 +1231,6 @@ if (!window.customCards.some((card) => card.type === "mj-room-context-card")) {
   window.customCards.push({
     type: "mj-room-context-card",
     name: "MJ Room context card",
-    description: "Tabbed room sidebar combining sensors, devices, and automations in one native card.",
+    description: "Frameless tabbed room sidebar combining native sensor trend tiles, devices, and automations.",
   });
 }

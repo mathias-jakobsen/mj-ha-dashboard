@@ -693,12 +693,10 @@ export function openTopLayerDropdownMenu({
         border-radius: 999px;
         font-size: 11px;
         font-weight: 600;
-        line-height: 1;
+        line-height: normal;
         font-variant-numeric: tabular-nums;
         background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.11);
         color: var(--secondary-text-color);
-        text-box-trim: trim-both;
-        text-box-edge: cap alphabetic;
       }
       .dropdown-option.is-selected .dropdown-option-badge {
         background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);

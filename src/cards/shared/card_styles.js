@@ -654,8 +654,6 @@ export function getDropdownTriggerCss(
       background: rgba(${resolvedAccentRgb}, 0.15);
       color: ${resolvedAccent};
       flex-shrink: 0;
-      text-box-trim: trim-both;
-      text-box-edge: cap alphabetic;
     }
   `;
 }
@@ -723,9 +721,7 @@ export function getFilterChipCss({
     .filter-chip-label {
       display: inline-flex;
       align-items: center;
-      line-height: 1;
-      text-box-trim: trim-both;
-      text-box-edge: cap alphabetic;
+      line-height: normal;
     }
     .chip-count {
       display: inline-flex;
@@ -737,13 +733,11 @@ export function getFilterChipCss({
       box-sizing: border-box;
       font-size: 11px;
       font-weight: 600;
-      line-height: 1;
+      line-height: normal;
       border-radius: 999px;
       background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
       color: var(--secondary-text-color);
       font-variant-numeric: tabular-nums;
-      text-box-trim: trim-both;
-      text-box-edge: cap alphabetic;
     }
     .filter-chip.active .chip-count {
       background: rgba(${resolvedAccentRgb}, 0.22);

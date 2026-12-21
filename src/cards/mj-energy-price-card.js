@@ -2860,9 +2860,7 @@ class MjEnergyPriceCard extends HTMLElement {
         }
         .pill-btn span,
         .dur-btn span {
-          line-height: 1;
-          text-box-trim: trim-both;
-          text-box-edge: cap alphabetic;
+          line-height: normal;
         }
         .pill-btn:active:not(.disabled),
         .dur-btn:active {
