@@ -11,7 +11,12 @@
 
 import { resolveLanguage, t } from "../config/translations.js";
 import { buildSectionHeading } from "../builders/headings.js";
-import { buildNavbarSection } from "../builders/navbar.js";
+import { buildNavbarCard } from "../builders/navbar.js";
+import {
+  buildOverlayFooterSection,
+  buildSystemUnavailablePopup,
+  buildSystemUpdatesPopup,
+} from "../builders/popups.js";
 import {
   getAllActiveDevices,
   getEntitiesByDomain,
@@ -39,6 +44,7 @@ function buildMoreTile(title, subtitle, icon, color, navigationPath, columns = 6
   if (badgeOptions.badgeCount > 0) tileConfig.badge_count = badgeOptions.badgeCount;
   if (badgeOptions.liveMetric) tileConfig.live_metric = badgeOptions.liveMetric;
   if (badgeOptions.liveConfig) Object.assign(tileConfig, badgeOptions.liveConfig);
+  if (badgeOptions.systemTab) tileConfig.system_tab = badgeOptions.systemTab;
   return tileConfig;
 }
 
@@ -249,8 +255,9 @@ export function generateMoreView(options, hass) {
       t("system.devices_count", language, { count: activeDevices.length }),
       "mdi:devices",
       "primary",
-      "system_devices",
-      6
+      "system",
+      6,
+      { systemTab: "devices" }
     ),
     buildMoreTile(
       t("views.batteries", language),
@@ -259,7 +266,7 @@ export function generateMoreView(options, hass) {
         : t("system.all_good", language),
       maintenance.lowBatteryEntities.length > 0 ? "mdi:battery-alert" : "mdi:battery-check-outline",
       maintenance.lowBatteryEntities.length > 0 ? "red" : "green",
-      "system_batteries",
+      "system",
       6,
       {
         ...(maintenance.lowBatteryEntities.length > 0
@@ -267,6 +274,7 @@ export function generateMoreView(options, hass) {
           : {}),
         liveMetric: "low_batteries",
         liveConfig: liveHealthConfig,
+        systemTab: "batteries",
       }
     ),
   ];
@@ -280,7 +288,7 @@ export function generateMoreView(options, hass) {
           : t("system.all_good", language),
         "mdi:update",
         maintenance.pendingUpdateEntities.length > 0 ? "blue" : "green",
-        "system_updates",
+        "#system-updates",
         6,
         {
           ...(maintenance.pendingUpdateEntities.length > 0
@@ -304,7 +312,7 @@ export function generateMoreView(options, hass) {
           ? "mdi:cloud-off-outline"
           : "mdi:check-circle-outline",
         maintenance.unavailableEntities.length > 0 ? "orange" : "green",
-        "system_unavailable",
+        "#system-unavailable",
         6,
         {
           ...(maintenance.unavailableEntities.length > 0
@@ -417,9 +425,16 @@ export function generateMoreView(options, hass) {
     { type: "grid", column_span: 1, cards: rightCards },
   ];
 
-  const navbarSection = buildNavbarSection(options, language, { hasEnergy, hasVehicles }, 2);
-  if (navbarSection) {
-    sections.push(navbarSection);
+  const overlaySection = buildOverlayFooterSection(
+    [
+      buildNavbarCard(options, language, { hasEnergy, hasVehicles }),
+      buildSystemUpdatesPopup(options, language, liveHealthConfig),
+      buildSystemUnavailablePopup(options, language, liveHealthConfig),
+    ],
+    2
+  );
+  if (overlaySection) {
+    sections.push(overlaySection);
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;

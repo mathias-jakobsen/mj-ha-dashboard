@@ -327,6 +327,8 @@ export function markAttentionSeenForDestination(pathname = "", hash = "") {
     markAttentionKeyViewed("cameras");
   }
   if (
+    cleanHash === "#system-updates" ||
+    cleanHash === "#system-unavailable" ||
     lastSegment === "system" ||
     lastSegment === "system_batteries" ||
     lastSegment === "system_updates" ||

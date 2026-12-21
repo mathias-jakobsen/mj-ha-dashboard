@@ -1373,6 +1373,8 @@ class MjRoomContextCard extends HTMLElement {
     dialogEl.setAttribute("flexcontent", "");
     dialogEl.setAttribute("header-title", tabLabel);
     dialogEl.headerTitle = tabLabel;
+    dialogEl.setAttribute("header-subtitle-position", "above");
+    dialogEl.headerSubtitlePosition = "above";
     if (areaName) {
       dialogEl.setAttribute("header-subtitle", areaName);
       dialogEl.headerSubtitle = areaName;

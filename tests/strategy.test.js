@@ -242,23 +242,41 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   }
 
   const batteriesDetail = generateSystemDetailView(options, hass, "batteries");
+  assert.equal(batteriesDetail.title, "System");
   assert.equal(batteriesDetail.subview, true);
   assert.equal(batteriesDetail.back_path, undefined);
+  assert.equal(batteriesDetail.sections[0].cards[0].default_tab, "batteries");
   const devicesDetail = generateSystemDetailView(options, hass, "devices");
+  assert.equal(devicesDetail.title, "System");
   assert.equal(devicesDetail.back_path, undefined);
+  assert.equal(systemView.title, "System");
   assert.equal(systemView.back_path, undefined);
   assert.equal(kitchenView.back_path, undefined);
 
-  // Verify System detail views delegate to the unified tabbed mj-system-tabs-card on the matching tab.
-  const updatesDetail = generateSystemDetailView(options, hass, "updates");
-  const updatesTabsCard = updatesDetail.sections[0].cards[0];
-  assert.equal(updatesTabsCard.type, "custom:mj-system-tabs-card");
-  assert.equal(updatesTabsCard.default_tab, "updates");
+  // Verify the unified System view pairs a compact top status strip (Updates/Unavailable popups)
+  // with the 2-tab Devices/Batteries workspace and mounts native popups on System, More, and Home.
+  const systemTabsCard = systemView.sections[0].cards[0];
+  assert.equal(systemTabsCard.type, "custom:mj-system-tabs-card");
+  assert.equal(systemTabsCard.default_tab, "devices");
+  assert.ok(
+    Array.isArray(systemTabsCard.status_tiles) &&
+      systemTabsCard.status_tiles.some((tile) => tile.navigation_path === "#system-updates") &&
+      systemTabsCard.status_tiles.some((tile) => tile.navigation_path === "#system-unavailable"),
+    "System view must include compact status tiles opening #system-updates and #system-unavailable popups"
+  );
+  const systemOverlayCards = systemView.sections[systemView.sections.length - 1].cards;
+  assert.ok(systemOverlayCards.some((card) => card.type === "custom:mj-popup-card" && card.hash === "#system-updates"));
+  assert.ok(systemOverlayCards.some((card) => card.type === "custom:mj-popup-card" && card.hash === "#system-unavailable"));
+  const moreOverlayCards = moreView.sections[moreView.sections.length - 1].cards;
+  assert.ok(moreOverlayCards.some((card) => card.type === "custom:mj-popup-card" && card.hash === "#system-updates"));
+  assert.ok(moreOverlayCards.some((card) => card.type === "custom:mj-popup-card" && card.hash === "#system-unavailable"));
 
+  const updatesDetail = generateSystemDetailView(options, hass, "updates");
+  assert.equal(updatesDetail.title, "System");
+  assert.equal(updatesDetail.sections[0].cards[0].type, "custom:mj-system-tabs-card");
   const unavailableDetail = generateSystemDetailView(options, hass, "unavailable");
-  const unavailableTabsCard = unavailableDetail.sections[0].cards[0];
-  assert.equal(unavailableTabsCard.type, "custom:mj-system-tabs-card");
-  assert.equal(unavailableTabsCard.default_tab, "unavailable");
+  assert.equal(unavailableDetail.title, "System");
+  assert.equal(unavailableDetail.sections[0].cards[0].type, "custom:mj-system-tabs-card");
 
   // Verify climate cards are identical across Room and Climate views (columns: 6, features_position: bottom).
   hass.entities["climate.living_room_thermostat"] = {

@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.5.0-beta07] - 2026-12-21
+
+### Improved
+- **Redesigned unified System hub (`custom:mj-system-tabs-card` & `system` view):** Replaced the 4-tab layout with a coherent **System** view (always displaying **System** in the header) featuring a compact live status row at the top (**Updates**, **Unavailable**, **Backup**, **Repairs** — 4-up on desktop, 2x2 on tablet/mobile) above a full-width 2-tab **Devices** / **Batteries** catalog.
+- **Native Updates & Unavailable popups (`#system-updates`, `#system-unavailable`):** Moved transient **Updates** and **Unavailable** lists into right-sized native `<ha-adaptive-dialog>` popups mounted on **System**, **More**, and **Home**—eliminating empty full-width status pages while allowing 1-tap inspection without leaving the current view.
+- **Seamless System tab handoff:** Navigating to **Devices** or **Batteries** from **More**, **Needs attention**, or **Quick actions** opens the unified **System** view straight onto the requested tab.
+
+### Fixed
+- **Room mobile popup header hierarchy:** Set `header-subtitle-position="above"` on room category `<ha-adaptive-dialog>` popups in **MJ Room context card** so the smaller room subtitle appears above the bold category title, matching Home Assistant's native More Info dialog.
+
 ## [v1.5.0-beta06] - 2026-12-21
 
 ### Added

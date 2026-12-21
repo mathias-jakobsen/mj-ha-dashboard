@@ -23,6 +23,8 @@ import {
   buildEnergyPopup,
   buildHouseModePopup,
   buildOverlayFooterSection,
+  buildSystemUnavailablePopup,
+  buildSystemUpdatesPopup,
   buildVehiclePreheatPopup,
   buildWeatherPopup,
   isPopupsEnabled,
@@ -452,6 +454,7 @@ export function generateHomeView(options, hass) {
       }
     : null;
 
+  const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
   const overlayFooterSection = buildOverlayFooterSection(
     [
       buildNavbarCard(options, language, { hasEnergy, hasVehicles }),
@@ -463,6 +466,8 @@ export function generateHomeView(options, hass) {
       buildVehiclePreheatPopup(hass, options, language, vehicles),
       buildHouseModePopup(hass, options, language),
       buildWeatherPopup(hass, options, language),
+      buildSystemUpdatesPopup(options, language, liveHealthConfig),
+      buildSystemUnavailablePopup(options, language, liveHealthConfig),
     ],
     3
   );

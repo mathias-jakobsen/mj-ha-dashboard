@@ -46,7 +46,7 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
-import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
+import { setBatteriesFilterHandoff, setSystemTabHandoff } from "../strategy/helpers/storage.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import {
   evaluateVehicleClimateZoneEligibility,
@@ -2414,7 +2414,7 @@ class MjQuickLauncherCard extends HTMLElement {
               attentionFingerprint: systemAttentionFingerprint,
               tapAction: {
                 type: "navigate_batteries",
-                navigationPath: "system_batteries",
+                navigationPath: "system",
                 filter: "low",
               },
               holdAction: { type: "navigate", navigationPath: "system" },
@@ -2433,7 +2433,7 @@ class MjQuickLauncherCard extends HTMLElement {
             attentionFingerprint: systemAttentionFingerprint,
             tapAction: {
               type: "navigate_batteries",
-              navigationPath: "system_batteries",
+              navigationPath: "system",
               filter: "low",
             },
             holdAction: { type: "navigate", navigationPath: "system" },
@@ -2448,7 +2448,7 @@ class MjQuickLauncherCard extends HTMLElement {
               icon: "mdi:update",
               color: "blue",
               isActive: true,
-              tapAction: { type: "navigate", navigationPath: "system_updates" },
+              tapAction: { type: "navigate", navigationPath: "#system-updates" },
               holdAction: { type: "navigate", navigationPath: "system" },
             };
           }
@@ -2458,7 +2458,7 @@ class MjQuickLauncherCard extends HTMLElement {
             icon: "mdi:update",
             color: "blue",
             isActive: true,
-            tapAction: { type: "navigate", navigationPath: "system_updates" },
+            tapAction: { type: "navigate", navigationPath: "#system-updates" },
             holdAction: { type: "navigate", navigationPath: "system" },
           };
         }
@@ -2476,7 +2476,7 @@ class MjQuickLauncherCard extends HTMLElement {
               isActive: true,
               attentionKey: "system_attention",
               attentionFingerprint: systemAttentionFingerprint,
-              tapAction: { type: "navigate", navigationPath: "system_unavailable" },
+              tapAction: { type: "navigate", navigationPath: "#system-unavailable" },
               holdAction: { type: "navigate", navigationPath: "system" },
             };
           }
@@ -2488,7 +2488,7 @@ class MjQuickLauncherCard extends HTMLElement {
             isActive: true,
             attentionKey: "system_attention",
             attentionFingerprint: systemAttentionFingerprint,
-            tapAction: { type: "navigate", navigationPath: "system_unavailable" },
+            tapAction: { type: "navigate", navigationPath: "#system-unavailable" },
             holdAction: { type: "navigate", navigationPath: "system" },
           };
         }
@@ -2815,6 +2815,7 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     if (actionSpec.type === "navigate_batteries") {
+      setSystemTabHandoff("batteries", { ttlMs: 5000 });
       if (actionSpec.filter) {
         setBatteriesFilterHandoff(actionSpec.filter, { ttlMs: 5000 });
       }

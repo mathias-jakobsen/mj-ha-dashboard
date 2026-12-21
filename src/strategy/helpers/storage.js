@@ -223,3 +223,38 @@ export function consumeBatteriesFilterHandoff(nowMs = Date.now()) {
   }
   return pendingHandoff.filter ? String(pendingHandoff.filter) : null;
 }
+
+const SYSTEM_TAB_HANDOFF_KEY = "__mjSystemTabHandoff";
+
+/**
+ * Sets a short-lived transient tab handoff (e.g. `"devices"` or `"batteries"`) when
+ * navigating into the unified System view from More, Needs attention, or Quick actions.
+ */
+export function setSystemTabHandoff(tabValue, { ttlMs = 5000 } = {}) {
+  const normalizedTab = String(tabValue || "").trim().toLowerCase();
+  if (!normalizedTab || typeof window === "undefined") {
+    return;
+  }
+  window[SYSTEM_TAB_HANDOFF_KEY] = {
+    tab: normalizedTab,
+    expiresAt: Date.now() + Math.max(500, Number(ttlMs) || 5000),
+  };
+}
+
+/**
+ * Consumes and clears any unexpired transient System tab handoff.
+ */
+export function consumeSystemTabHandoff(nowMs = Date.now()) {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const pendingHandoff = window[SYSTEM_TAB_HANDOFF_KEY];
+  delete window[SYSTEM_TAB_HANDOFF_KEY];
+  if (!pendingHandoff || typeof pendingHandoff !== "object") {
+    return null;
+  }
+  if (Number(pendingHandoff.expiresAt) > 0 && nowMs > Number(pendingHandoff.expiresAt)) {
+    return null;
+  }
+  return pendingHandoff.tab ? String(pendingHandoff.tab) : null;
+}

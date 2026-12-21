@@ -23,7 +23,7 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
-import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
+import { setBatteriesFilterHandoff, setSystemTabHandoff } from "../strategy/helpers/storage.js";
 import {
   collectHomeRelevantWeatherAlerts,
   discoverWeatherLocations,
@@ -394,7 +394,8 @@ class MjNavTileCard extends HTMLElement {
       subtitle: "View all devices",
       icon: "mdi:devices",
       color: "primary",
-      navigation_path: "system_devices",
+      navigation_path: "system",
+      system_tab: "devices",
       show_chevron: true,
     };
   }
@@ -406,6 +407,7 @@ class MjNavTileCard extends HTMLElement {
       icon: "mdi:chevron-right",
       color: "neutral",
       navigation_path: "",
+      system_tab: "",
       show_chevron: true,
       show_badge: false,
       badge_color: "",
@@ -1194,6 +1196,9 @@ class MjNavTileCard extends HTMLElement {
       const handleNavigate = () => {
         if (this._currentAttentionKey && this._currentAttentionFingerprint) {
           markAttentionSeen(this._currentAttentionKey, this._currentAttentionFingerprint);
+        }
+        if (this._config.system_tab) {
+          setSystemTabHandoff(this._config.system_tab, { ttlMs: 5000 });
         }
         if (this._config.live_metric === "low_batteries" && badgeCount > 0) {
           setBatteriesFilterHandoff("low", { ttlMs: 5000 });

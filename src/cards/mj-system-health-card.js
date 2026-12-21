@@ -16,7 +16,7 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
-import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
+import { setBatteriesFilterHandoff, setSystemTabHandoff } from "../strategy/helpers/storage.js";
 import {
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
@@ -949,7 +949,7 @@ class MjSystemHealthCard extends HTMLElement {
         if (updates.length > maxPerGroup) {
           tilesHtml.push(
             renderTileHtml({
-              navPath: "system_updates",
+              navPath: "#system-updates",
               title: translate("action.more_updates", language, {
                 count: updates.length - maxPerGroup,
               }),
@@ -978,7 +978,7 @@ class MjSystemHealthCard extends HTMLElement {
         if (lowBatteries.length > maxPerGroup) {
           tilesHtml.push(
             renderTileHtml({
-              navPath: "system_batteries",
+              navPath: "system",
               title: translate("action.more_batteries", language, {
                 count: lowBatteries.length - maxPerGroup,
               }),
@@ -1010,7 +1010,7 @@ class MjSystemHealthCard extends HTMLElement {
         if (unavailable.length > maxPerGroup) {
           tilesHtml.push(
             renderTileHtml({
-              navPath: "system_unavailable",
+              navPath: "#system-unavailable",
               title: translate("action.more_unavailable", language, {
                 count: unavailable.length - maxPerGroup,
               }),
@@ -1224,7 +1224,8 @@ class MjSystemHealthCard extends HTMLElement {
       const navPath = tileEl.getAttribute("data-nav-path");
       const activate = () => {
         if (navPath) {
-          if (navPath === "system_batteries") {
+          if (navPath === "system" || navPath === "system_batteries") {
+            setSystemTabHandoff("batteries", { ttlMs: 5000 });
             setBatteriesFilterHandoff("low", { ttlMs: 5000 });
           }
           navigateToTarget(navPath);

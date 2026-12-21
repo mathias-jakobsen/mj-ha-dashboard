@@ -1335,3 +1335,105 @@ test("mj-system-health-card groupUnavailableItemsByDevice: collapses multi-entit
   const standalone = grouped.find((item) => item.entityId === "sensor.standalone_template");
   assert.equal(standalone?.isDeviceGroup, false);
 });
+
+test("mj-room-context-card popup: positions room subtitle above category title matching native HA dialogs", () => {
+  const RoomContextCard = registeredElements.get("mj-room-context-card");
+  assert.ok(RoomContextCard, "mj-room-context-card must be registered");
+  const prevAdaptiveDialog = registeredElements.get("ha-adaptive-dialog");
+  class MockAdaptiveDialog extends MockHTMLElement {
+    constructor() {
+      super("ha-adaptive-dialog");
+      this.attrs = new Map();
+    }
+    setAttribute(name, value) {
+      this.attrs.set(name, String(value));
+    }
+    getAttribute(name) {
+      return this.attrs.get(name) ?? null;
+    }
+  }
+  registeredElements.set("ha-adaptive-dialog", MockAdaptiveDialog);
+  try {
+    const card = new RoomContextCard();
+    card.isConnected = true;
+    const popupHost = new MockHTMLElement("div");
+    card.shadowRoot.getElementById = (id) => (id === "popup-host" ? popupHost : null);
+    card.setConfig({ area_id: "living_room", area_name: "Living room", layout: "pills" });
+    card._hass = {
+      language: "en",
+      locale: { language: "en" },
+      areas: { living_room: { area_id: "living_room", name: "Living room" } },
+      devices: {},
+      entities: {},
+      states: {},
+    };
+    card._openCategoryPopup("sensors", "Sensors", { sensors: [], binaries: [], cameraButtons: [] }, 0, "en");
+    const dialogEl = card._popupDialogEl;
+    assert.ok(dialogEl, "Popup dialog must be mounted");
+    assert.equal(dialogEl.headerTitle, "Sensors");
+    assert.equal(dialogEl.headerSubtitle, "Living room");
+    assert.equal(dialogEl.headerSubtitlePosition, "above");
+    assert.equal(dialogEl.getAttribute("header-subtitle-position"), "above");
+    card._closePopup({ popHistory: false, animate: false });
+  } finally {
+    if (prevAdaptiveDialog) {
+      registeredElements.set("ha-adaptive-dialog", prevAdaptiveDialog);
+    } else {
+      registeredElements.delete("ha-adaptive-dialog");
+    }
+  }
+});
+
+test("mj-system-tabs-card: renders compact status strip with 2 catalog tabs and honors tab handoff", async () => {
+  const { setSystemTabHandoff } = await import("../src/strategy/helpers/storage.js");
+  const SystemTabsCard = registeredElements.get("mj-system-tabs-card");
+  assert.ok(SystemTabsCard, "mj-system-tabs-card must be registered");
+
+  setSystemTabHandoff("batteries", { ttlMs: 5000 });
+  const card = new SystemTabsCard();
+  card.isConnected = true;
+
+  const makeSlot = () => {
+    const el = new MockHTMLElement("div");
+    el.querySelectorAll = () => [];
+    el.classList = { remove() {}, add() {} };
+    el.style = { setProperty() {} };
+    return el;
+  };
+  const statusStrip = makeSlot();
+  const tabsSlot = makeSlot();
+  const paneDevices = makeSlot();
+  const paneBatteries = makeSlot();
+  const slots = new Map([
+    ["status-strip", statusStrip],
+    ["tabs-slot", tabsSlot],
+    ["pane-devices", paneDevices],
+    ["pane-batteries", paneBatteries],
+  ]);
+  card.shadowRoot.getElementById = (id) => slots.get(id) || null;
+
+  card.setConfig({
+    default_tab: "devices",
+    status_tiles: [
+      { title: "Updates", subtitle: "All good", icon: "mdi:update", color: "green", navigation_path: "#system-updates" },
+      { title: "Unavailable", subtitle: "All good", icon: "mdi:check-circle-outline", color: "green", navigation_path: "#system-unavailable" },
+    ],
+  });
+  card.hass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: {},
+    devices: {},
+    entities: {},
+    states: {
+      "sensor.low_batt": { state: "12", attributes: { device_class: "battery", friendly_name: "Door battery" } },
+    },
+  };
+
+  assert.equal(card._activeTab, "batteries", "Transient System tab handoff must activate Batteries tab");
+  assert.equal(card._statusTileEls.length, 2, "Status strip must mount compact native status tiles");
+  assert.ok(tabsSlot.innerHTML.includes('data-system-tab="devices"'));
+  assert.ok(tabsSlot.innerHTML.includes('data-system-tab="batteries"'));
+  assert.equal(tabsSlot.innerHTML.includes('data-system-tab="updates"'), false, "Updates must live in compact status popup, not as a full-width tab");
+  assert.ok(tabsSlot.innerHTML.includes("tab-dot red"), "Batteries tab must display red status dot when low battery exists");
+});

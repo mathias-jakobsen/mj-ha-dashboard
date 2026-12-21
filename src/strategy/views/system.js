@@ -1,15 +1,21 @@
 /**
- * Unified System dashboard and maintenance subviews (v6):
- * - Zero legacy type: button cards: uses custom:mj-nav-tile-card matching native tile cards 1:1.
- * - Immediately surfaces live pending updates, low batteries, and unavailable entities.
- * - system_devices powered by custom:mj-devices-card with filter pills and localStorage persistence.
+ * Unified System workspace view (v7):
+ * - Single coherent "System" header title regardless of active catalog tab.
+ * - Top compact live status row (Updates popup, Unavailable popup, Backup, Repairs) —
+ *   4-up on desktop, 2x2 on tablet/mobile; transient Updates & Unavailable open in
+ *   right-sized native `<ha-adaptive-dialog>` popups instead of empty full-width pages.
+ * - Full-width 2-tab catalog (`Devices | Batteries`) exploiting all 3 desktop columns.
+ * - Legacy `system_*` detail routes stay supported as backwards-compatible aliases.
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
-import { buildSectionHeading } from "../builders/headings.js";
-import { buildNavbarSection } from "../builders/navbar.js";
+import { buildNavbarCard } from "../builders/navbar.js";
 import {
-  getAllActiveDevices,
+  buildOverlayFooterSection,
+  buildSystemUnavailablePopup,
+  buildSystemUpdatesPopup,
+} from "../builders/popups.js";
+import {
   getSystemMaintenanceCollections,
   hasEnergyView,
 } from "../helpers/registries.js";
@@ -26,7 +32,7 @@ function getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet = null) {
   };
 }
 
-function buildNavTile(title, subtitle, icon, color, navigationPath, columns = 6, badgeOptions = {}) {
+function buildStatusTile(title, subtitle, icon, color, navigationPath, badgeOptions = {}) {
   const tileConfig = {
     type: "custom:mj-nav-tile-card",
     title,
@@ -34,7 +40,6 @@ function buildNavTile(title, subtitle, icon, color, navigationPath, columns = 6,
     icon,
     color,
     navigation_path: navigationPath,
-    grid_options: { columns },
   };
   if (badgeOptions.showBadge) tileConfig.show_badge = true;
   if (badgeOptions.badgeColor) tileConfig.badge_color = badgeOptions.badgeColor;
@@ -45,78 +50,25 @@ function buildNavTile(title, subtitle, icon, color, navigationPath, columns = 6,
 }
 
 /**
- * Generates the System hub view with live runtime health alerts + live-metric navigation cards.
+ * Builds the compact live status strip shown at the top of the System view
+ * (Updates popup, Unavailable popup, Backup, Repairs).
  */
-export function generateSystemView(options, hass) {
-  const language = resolveLanguage(options, hass);
-  const vehicleDiscovery = discoverVehicles(hass, options);
-  const { vehicles } = vehicleDiscovery;
-  const activeDevices = getAllActiveDevices(hass, options);
-  const maintenance = getSystemMaintenanceCollections(hass, options, vehicleDiscovery);
-  const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
-
-  const sections = [];
-
-  // 1. Live System health / Needs attention section (2/3 width left on desktop).
-  sections.push({
-    type: "grid",
-    column_span: 2,
-    cards: [
-      {
-        type: "custom:mj-system-health-card",
-        mode: "attention",
-        max_items_per_group: 6,
-        show_heading: true,
-        ...liveHealthConfig,
-        grid_options: { columns: "full" },
-      },
-    ],
-  });
-
-  // 2. Maintenance & tools uniform tile grid with live counts & badges.
-  const shortcutCards = [
-    buildSectionHeading(t("system.quick_access", language), "mdi:wrench-outline"),
-    buildNavTile(
-      t("views.devices", language),
-      t("system.devices_count", language, { count: activeDevices.length }),
-      "mdi:devices",
-      "primary",
-      "system_devices"
-    ),
-    buildNavTile(
-      t("views.batteries", language),
-      maintenance.lowBatteryEntities.length > 0
-        ? t("system.low_batteries_count", language, { count: maintenance.lowBatteryEntities.length })
-        : t("system.all_good", language),
-      maintenance.lowBatteryEntities.length > 0 ? "mdi:battery-alert" : "mdi:battery-check-outline",
-      maintenance.lowBatteryEntities.length > 0 ? "red" : "green",
-      "system_batteries",
-      6,
-      {
-        ...(maintenance.lowBatteryEntities.length > 0
-          ? { badgeColor: "red", badgeCount: maintenance.lowBatteryEntities.length }
-          : {}),
-        liveMetric: "low_batteries",
-        liveConfig: liveHealthConfig,
-      }
-    ),
-  ];
+export function buildSystemStatusTiles(options, hass, language, maintenance, liveHealthConfig) {
+  const tiles = [];
 
   if (options?.system?.show_updates !== false) {
-    shortcutCards.push(
-      buildNavTile(
+    const updatesCount = maintenance.pendingUpdateEntities.length;
+    tiles.push(
+      buildStatusTile(
         t("views.updates", language),
-        maintenance.pendingUpdateEntities.length > 0
-          ? t("system.updates_count", language, { count: maintenance.pendingUpdateEntities.length })
+        updatesCount > 0
+          ? t("system.updates_count", language, { count: updatesCount })
           : t("system.all_good", language),
         "mdi:update",
-        maintenance.pendingUpdateEntities.length > 0 ? "blue" : "green",
-        "system_updates",
-        6,
+        updatesCount > 0 ? "blue" : "green",
+        "#system-updates",
         {
-          ...(maintenance.pendingUpdateEntities.length > 0
-            ? { badgeColor: "blue", badgeCount: maintenance.pendingUpdateEntities.length }
-            : {}),
+          ...(updatesCount > 0 ? { badgeColor: "blue", badgeCount: updatesCount } : {}),
           liveMetric: "pending_updates",
           liveConfig: liveHealthConfig,
         }
@@ -125,37 +77,21 @@ export function generateSystemView(options, hass) {
   }
 
   if (options?.system?.show_unavailable !== false) {
-    shortcutCards.push(
-      buildNavTile(
+    const unavailableCount = maintenance.unavailableEntities.length;
+    tiles.push(
+      buildStatusTile(
         t("views.unavailable", language),
-        maintenance.unavailableEntities.length > 0
-          ? t("system.unavailable_count", language, { count: maintenance.unavailableEntities.length })
+        unavailableCount > 0
+          ? t("system.unavailable_count", language, { count: unavailableCount })
           : t("system.all_good", language),
-        maintenance.unavailableEntities.length > 0
-          ? "mdi:cloud-off-outline"
-          : "mdi:check-circle-outline",
-        maintenance.unavailableEntities.length > 0 ? "orange" : "green",
-        "system_unavailable",
-        6,
+        unavailableCount > 0 ? "mdi:cloud-off-outline" : "mdi:check-circle-outline",
+        unavailableCount > 0 ? "orange" : "green",
+        "#system-unavailable",
         {
-          ...(maintenance.unavailableEntities.length > 0
-            ? { badgeColor: "orange", badgeCount: maintenance.unavailableEntities.length }
-            : {}),
+          ...(unavailableCount > 0 ? { badgeColor: "orange", badgeCount: unavailableCount } : {}),
           liveMetric: "unavailable",
           liveConfig: liveHealthConfig,
         }
-      )
-    );
-  }
-
-  if (options?.system?.show_repairs !== false) {
-    shortcutCards.push(
-      buildNavTile(
-        t("views.repairs", language),
-        t("system.ha_admin", language),
-        "mdi:wrench-check-outline",
-        "neutral",
-        "/config/repairs"
       )
     );
   }
@@ -202,14 +138,13 @@ export function generateSystemView(options, hass) {
       }
     }
 
-    shortcutCards.push(
-      buildNavTile(
+    tiles.push(
+      buildStatusTile(
         t("system.backup_title", language),
         backupSubtitle,
         isHealthyBackup ? "mdi:cloud-check-outline" : "mdi:cloud-alert-outline",
         isHealthyBackup ? "green" : "orange",
         "/config/backup",
-        6,
         {
           ...(!isHealthyBackup ? { showBadge: true, badgeColor: "red" } : {}),
           liveMetric: "backup",
@@ -219,68 +154,36 @@ export function generateSystemView(options, hass) {
     );
   }
 
-  shortcutCards.push(
-    buildNavTile(
-      t("system.open_settings", language),
-      t("system.ha_admin", language),
-      "mdi:home-assistant",
-      "neutral",
-      "/config/dashboard"
-    )
-  );
-
-  sections.push({
-    type: "grid",
-    column_span: 1,
-    cards: shortcutCards,
-  });
-
-  const navbarSection = buildNavbarSection(
-    options,
-    language,
-    getNavbarFlags(hass, options, vehicles, vehicleDiscovery.vehicleEntityIdSet),
-    3
-  );
-  if (navbarSection) {
-    sections.push(navbarSection);
+  if (options?.system?.show_repairs !== false) {
+    tiles.push(
+      buildStatusTile(
+        t("views.repairs", language),
+        t("system.ha_admin", language),
+        "mdi:wrench-check-outline",
+        "neutral",
+        "/config/repairs"
+      )
+    );
   }
 
-  const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
-
-  return {
-    title: t("views.system", language),
-    path: "system",
-    icon: "mdi:cog-outline",
-    ...(useNavbar ? { subview: true } : {}),
-    type: "sections",
-    max_columns: 3,
-    dense_section_placement: true,
-    sections,
-  };
+  return tiles;
 }
 
-/**
- * Generates one of the unified System maintenance views (devices, batteries, updates, or unavailable),
- * opening the shared tabbed `custom:mj-system-tabs-card` directly on the requested tab.
- */
-export function generateSystemDetailView(options, hass, detailMode) {
+function buildUnifiedSystemViewConfig(options, hass, { path = "system", defaultTab = "devices" } = {}) {
   const language = resolveLanguage(options, hass);
   const vehicleDiscovery = discoverVehicles(hass, options);
   const { vehicles, vehicleEntityIdSet } = vehicleDiscovery;
+  const maintenance = getSystemMaintenanceCollections(hass, options, vehicleDiscovery);
   const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
   const deviceUnavailableConfig = buildDeviceCardUnavailableConfig(options, vehicleDiscovery);
   const navbarFlags = getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet);
-  const resolvedMode = ["devices", "batteries", "updates", "unavailable"].includes(detailMode)
-    ? detailMode
-    : "devices";
-
-  const modeMeta = {
-    devices: { titleKey: "views.devices", icon: "mdi:devices" },
-    batteries: { titleKey: "views.batteries", icon: "mdi:battery" },
-    updates: { titleKey: "views.updates", icon: "mdi:update" },
-    unavailable: { titleKey: "views.unavailable", icon: "mdi:cloud-off-outline" },
-  }[resolvedMode];
+  const statusTiles = buildSystemStatusTiles(
+    options,
+    hass,
+    language,
+    maintenance,
+    liveHealthConfig
+  );
 
   const sections = [
     {
@@ -289,7 +192,8 @@ export function generateSystemDetailView(options, hass, detailMode) {
       cards: [
         {
           type: "custom:mj-system-tabs-card",
-          default_tab: resolvedMode,
+          default_tab: defaultTab === "batteries" ? "batteries" : "devices",
+          status_tiles: statusTiles,
           low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
           ...liveHealthConfig,
           ...deviceUnavailableConfig,
@@ -303,19 +207,50 @@ export function generateSystemDetailView(options, hass, detailMode) {
     },
   ];
 
-  const navbarSection = buildNavbarSection(options, language, navbarFlags, 3);
-  if (navbarSection) {
-    sections.push(navbarSection);
+  const overlaySection = buildOverlayFooterSection(
+    [
+      buildNavbarCard(options, language, navbarFlags),
+      buildSystemUpdatesPopup(options, language, liveHealthConfig),
+      buildSystemUnavailablePopup(options, language, liveHealthConfig),
+    ],
+    3
+  );
+  if (overlaySection) {
+    sections.push(overlaySection);
   }
 
+  const useNavbar = options?.navigation?.use_navbar !== false;
+
   return {
-    title: t(modeMeta.titleKey, language),
-    path: `system_${resolvedMode}`,
-    icon: modeMeta.icon,
-    subview: true,
+    title: t("views.system", language),
+    path,
+    icon: "mdi:cog-outline",
+    ...(useNavbar || path !== "system" ? { subview: true } : {}),
     type: "sections",
     max_columns: 3,
     dense_section_placement: true,
     sections,
   };
+}
+
+/**
+ * Generates the unified System view (top status row + full-width Devices / Batteries tabs
+ * + native Updates & Unavailable popups).
+ */
+export function generateSystemView(options, hass) {
+  return buildUnifiedSystemViewConfig(options, hass, { path: "system", defaultTab: "devices" });
+}
+
+/**
+ * Backwards-compatible alias for legacy `system_*` bookmarks, opening the unified System
+ * view with a consistent "System" title on the corresponding catalog tab.
+ */
+export function generateSystemDetailView(options, hass, detailMode) {
+  const resolvedMode = ["devices", "batteries", "updates", "unavailable"].includes(detailMode)
+    ? detailMode
+    : "devices";
+  return buildUnifiedSystemViewConfig(options, hass, {
+    path: `system_${resolvedMode}`,
+    defaultTab: resolvedMode === "batteries" ? "batteries" : "devices",
+  });
 }

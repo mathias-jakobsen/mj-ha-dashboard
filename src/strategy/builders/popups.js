@@ -877,3 +877,55 @@ export function buildWeatherPopup(hass, options, language) {
     }
   );
 }
+
+/**
+ * Builds the #system-updates native popup showing live pending updates (or a compact
+ * healthy status card) inside a right-sized dialog instead of an empty full-width view.
+ */
+export function buildSystemUpdatesPopup(options, language, liveHealthConfig = {}) {
+  if (options?.system?.show_updates === false) {
+    return null;
+  }
+
+  return buildNativeStylePopup(
+    "#system-updates",
+    t("views.updates", language),
+    "mdi:update",
+    [
+      {
+        type: "custom:mj-system-health-card",
+        mode: "updates",
+        show_heading: false,
+        ...liveHealthConfig,
+        grid_options: { columns: "full" },
+      },
+    ],
+    { widthDesktop: "560px" }
+  );
+}
+
+/**
+ * Builds the #system-unavailable native popup showing live device-grouped unavailable
+ * entities (or a compact healthy status card) inside a right-sized dialog.
+ */
+export function buildSystemUnavailablePopup(options, language, liveHealthConfig = {}) {
+  if (options?.system?.show_unavailable === false) {
+    return null;
+  }
+
+  return buildNativeStylePopup(
+    "#system-unavailable",
+    t("views.unavailable", language),
+    "mdi:cloud-off-outline",
+    [
+      {
+        type: "custom:mj-system-health-card",
+        mode: "unavailable",
+        show_heading: false,
+        ...liveHealthConfig,
+        grid_options: { columns: "full" },
+      },
+    ],
+    { widthDesktop: "560px" }
+  );
+}

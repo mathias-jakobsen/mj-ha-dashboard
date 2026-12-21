@@ -1,21 +1,19 @@
 /**
  * MJ System Tabs Card
- * Unified native-style tabbed System & maintenance hub consolidating Devices, Batteries,
- * Updates, and Unavailable views into one frameless segmented-tab workspace.
- * - Clean segmented tab bar (icon + label + subtle live status dot, zero count-pill clutter).
- * - Lazily mounts and persists custom:mj-devices-card, custom:mj-batteries-card, and
- *   custom:mj-system-health-card in-place with zero scroll jumps.
- * - Supports default_tab ("devices" | "batteries" | "updates" | "unavailable") for direct deep links.
+ * Unified native-style System workspace combining:
+ * - Optional responsive top status strip of native `mj-nav-tile-card` tiles (Updates popup,
+ *   Unavailable popup, Backup, Repairs) — 4-up on desktop, crisp 2x2 on tablet/mobile.
+ * - Clean 2-tab segmented switcher (`Devices | Batteries`) with optional live red low-battery dot.
+ * - Full-width lazy-mounted `custom:mj-devices-card` and `custom:mj-batteries-card` panes.
+ * - Honors transient `consumeSystemTabHandoff()` so links from More / Needs attention open on
+ *   the intended tab while the view title always remains truthfully "System".
  */
 
 import {
-  createUnavailableFilterContext,
   createVehicleUnavailableMatcher,
-  evaluateUnavailableCooldown,
   isVehicleEntityForUnavailable,
-  resolveUnavailableMinMs,
-  shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
+import { consumeSystemTabHandoff } from "../strategy/helpers/storage.js";
 import {
   getMotionTokensCss,
   getReducedMotionCss,
@@ -29,26 +27,22 @@ import {
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
-const VALID_TABS = new Set(["devices", "batteries", "updates", "unavailable"]);
+const VALID_TABS = new Set(["devices", "batteries"]);
 
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ System tabs card",
-    "card.description": "Unified tabbed maintenance hub combining Devices, Batteries, Updates, and Unavailable.",
+    "card.description": "Unified System workspace with compact status tiles and Devices / Batteries tabs.",
     "tab.devices": "Devices",
     "tab.batteries": "Batteries",
-    "tab.updates": "Updates",
-    "tab.unavailable": "Unavailable",
     "editor.default_tab": "Default tab",
     "editor.low_battery_threshold": "Low battery threshold (%)",
   },
   da: {
     "card.name": "MJ System-fanekort",
-    "card.description": "Samlet faneopdelt vedligeholdelsesoversigt med Enheder, Batterier, Opdateringer og Utilgængelige.",
+    "card.description": "Samlet System-oversigt med kompakte statusfliser og faner til Enheder og Batterier.",
     "tab.devices": "Enheder",
     "tab.batteries": "Batterier",
-    "tab.updates": "Opdateringer",
-    "tab.unavailable": "Utilgængelige",
     "editor.default_tab": "Standardfane",
     "editor.low_battery_threshold": "Grænse for lavt batteri (%)",
   },
@@ -68,8 +62,21 @@ class MjSystemTabsCard extends HTMLElement {
     this._activeTab = "devices";
     this._shellMounted = false;
     this._mountedChildren = new Map();
+    this._statusTileEls = [];
+    this._statusStripBuilt = false;
     this._lastTabSignature = "";
     this._hassThrottleTimer = null;
+  }
+
+  connectedCallback() {
+    const handoffTab = consumeSystemTabHandoff();
+    if (handoffTab && VALID_TABS.has(handoffTab) && handoffTab !== this._activeTab) {
+      this._activeTab = handoffTab;
+      this._lastTabSignature = "";
+      if (this._hass) {
+        this._update(true);
+      }
+    }
   }
 
   disconnectedCallback() {
@@ -89,8 +96,6 @@ class MjSystemTabsCard extends HTMLElement {
               options: [
                 { value: "devices", label: "Devices" },
                 { value: "batteries", label: "Batteries" },
-                { value: "updates", label: "Updates" },
-                { value: "unavailable", label: "Unavailable" },
               ],
             },
           },
@@ -118,9 +123,15 @@ class MjSystemTabsCard extends HTMLElement {
   }
 
   setConfig(config) {
-    const requestedTab = VALID_TABS.has(config?.default_tab) ? config.default_tab : "devices";
+    const handoffTab = consumeSystemTabHandoff();
+    const requestedTab = VALID_TABS.has(handoffTab)
+      ? handoffTab
+      : VALID_TABS.has(config?.default_tab)
+        ? config.default_tab
+        : "devices";
     this._config = {
       default_tab: requestedTab,
+      status_tiles: [],
       low_battery_threshold: 20,
       unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
@@ -142,6 +153,8 @@ class MjSystemTabsCard extends HTMLElement {
     this._activeTab = requestedTab;
     this._lastTabSignature = "";
     this._mountedChildren.clear();
+    this._statusTileEls = [];
+    this._statusStripBuilt = false;
     if (this._hass) {
       this._update(true);
     }
@@ -151,6 +164,9 @@ class MjSystemTabsCard extends HTMLElement {
     this._hass = hass;
     if (!this._config) {
       return;
+    }
+    for (const tileEl of this._statusTileEls) {
+      tileEl.hass = hass;
     }
     for (const childEl of this._mountedChildren.values()) {
       childEl.hass = hass;
@@ -182,47 +198,34 @@ class MjSystemTabsCard extends HTMLElement {
     };
   }
 
-  _collectTabIndicators() {
+  _hasLowBatteries() {
     const hass = this._hass;
     const config = this._config;
     if (!hass?.states) {
-      return { hasUpdates: false, hasLowBattery: false, hasUnavailable: false };
+      return false;
     }
     const lowThreshold = Number(config.low_battery_threshold ?? 20);
-    const minUnavailableMs = resolveUnavailableMinMs(config);
-    const nowMs = Date.now();
-    const unavailableContext = createUnavailableFilterContext(hass, config);
     const vehicleMatcher = createVehicleUnavailableMatcher(hass, config);
     const excludedEntities = new Set(config.excluded_entities || []);
     const excludedDevices = new Set(config.excluded_devices || []);
     const excludedAreas = new Set(config.excluded_areas || []);
     const excludedLabels = new Set(config.excluded_labels || []);
 
-    let hasUpdates = false;
-    let hasLowBattery = false;
-    let hasUnavailable = false;
-
     for (const [entityId, stateObject] of Object.entries(hass.states)) {
       if (!stateObject || excludedEntities.has(entityId)) {
         continue;
       }
-      if (hasUpdates && hasLowBattery && hasUnavailable) {
-        break;
-      }
       const stateVal = stateObject.state;
-      const isCandidateUpdate = !hasUpdates && entityId.startsWith("update.") && stateVal === "on";
       const isCandidateBattery =
-        !hasLowBattery &&
-        ((entityId.startsWith("sensor.") &&
+        (entityId.startsWith("sensor.") &&
           stateObject.attributes?.device_class === "battery" &&
           stateVal !== "unavailable" &&
           stateVal !== "unknown") ||
-          (entityId.startsWith("binary_sensor.") &&
-            stateObject.attributes?.device_class === "battery" &&
-            stateVal === "on"));
-      const isCandidateUnavailable = !hasUnavailable && stateVal === "unavailable";
+        (entityId.startsWith("binary_sensor.") &&
+          stateObject.attributes?.device_class === "battery" &&
+          stateVal === "on");
 
-      if (!isCandidateUpdate && !isCandidateBattery && !isCandidateUnavailable) {
+      if (!isCandidateBattery) {
         continue;
       }
 
@@ -253,35 +256,20 @@ class MjSystemTabsCard extends HTMLElement {
           continue;
         }
       }
+      if (isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)) {
+        continue;
+      }
 
-      if (isCandidateUpdate) {
-        hasUpdates = true;
+      if (entityId.startsWith("binary_sensor.")) {
+        return true;
       }
-      if (
-        isCandidateBattery &&
-        !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
-      ) {
-        if (entityId.startsWith("binary_sensor.")) {
-          hasLowBattery = true;
-        } else {
-          const numVal = Number(stateVal);
-          if (Number.isFinite(numVal) && numVal <= lowThreshold) {
-            hasLowBattery = true;
-          }
-        }
-      }
-      if (
-        isCandidateUnavailable &&
-        !shouldIgnoreUnavailableEntity(entityId, entityEntry, stateObject, deviceChain, unavailableContext)
-      ) {
-        const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
-        if (cooldown.isEligible) {
-          hasUnavailable = true;
-        }
+      const numVal = Number(stateVal);
+      if (Number.isFinite(numVal) && numVal <= lowThreshold) {
+        return true;
       }
     }
 
-    return { hasUpdates, hasLowBattery, hasUnavailable };
+    return false;
   }
 
   _ensureShell() {
@@ -301,27 +289,56 @@ class MjSystemTabsCard extends HTMLElement {
         .system-shell {
           display: flex;
           flex-direction: column;
-          gap: 14px;
+          gap: 16px;
+          min-width: 0;
+        }
+        .status-strip {
+          display: grid;
+          grid-template-columns: repeat(var(--status-count, 4), minmax(0, 1fr));
+          gap: 10px;
+          align-items: stretch;
+          min-width: 0;
+        }
+        .status-strip[hidden] {
+          display: none !important;
+        }
+        .status-strip > * {
+          min-width: 0;
+        }
+        @container systemtabs (max-width: 859px) {
+          .status-strip {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        @container systemtabs (max-width: 340px) {
+          .status-strip {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        .catalog-shell {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
           min-width: 0;
         }
         ${getSegmentedTabsCss(".system-tabs", ".system-tab", {
           accentVar: "var(--primary-color, #03a9f4)",
         })}
         .system-tabs {
-          grid-template-columns: repeat(4, minmax(0, 1fr));
+          grid-template-columns: repeat(2, minmax(0, 1fr));
           background: var(--ha-card-background, var(--card-background-color));
           border: var(--ha-card-border-width, 1px) solid
             var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
           border-radius: var(--ha-card-border-radius, 12px);
           padding: 4px;
-          max-width: 720px;
+          max-width: 420px;
           width: 100%;
           box-sizing: border-box;
         }
         .system-tab {
           height: 38px;
-          padding: 0 10px;
-          gap: 6px;
+          padding: 0 12px;
+          gap: 7px;
           font-size: 13px;
         }
         .system-tab.active {
@@ -338,12 +355,6 @@ class MjSystemTabsCard extends HTMLElement {
         .tab-dot.red {
           background: var(--error-color, #f44336);
         }
-        .tab-dot.blue {
-          background: var(--info-color, #03a9f4);
-        }
-        .tab-dot.orange {
-          background: var(--warning-color, #ff9800);
-        }
         .panel-pane {
           min-width: 0;
         }
@@ -354,31 +365,57 @@ class MjSystemTabsCard extends HTMLElement {
           animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
         }
         @container systemtabs (max-width: 520px) {
-          .system-tab {
-            padding: 0 6px;
-            gap: 4px;
-            font-size: 12px;
-            --mdc-icon-size: 16px;
-          }
-        }
-        @container systemtabs (max-width: 390px) {
-          .system-tab > span:not(.tab-dot) {
-            display: none;
-          }
-          .system-tab {
-            --mdc-icon-size: 19px;
+          .system-tabs {
+            max-width: none;
           }
         }
         ${getReducedMotionCss()}
       </style>
       <div class="system-shell">
-        <div id="tabs-slot"></div>
-        <div class="panel-pane" id="pane-devices" hidden></div>
-        <div class="panel-pane" id="pane-batteries" hidden></div>
-        <div class="panel-pane" id="pane-updates" hidden></div>
-        <div class="panel-pane" id="pane-unavailable" hidden></div>
+        <div class="status-strip" id="status-strip" hidden></div>
+        <div class="catalog-shell">
+          <div id="tabs-slot"></div>
+          <div class="panel-pane" id="pane-devices" hidden></div>
+          <div class="panel-pane" id="pane-batteries" hidden></div>
+        </div>
       </div>
     `;
+  }
+
+  _ensureStatusStrip() {
+    if (this._statusStripBuilt) {
+      return;
+    }
+    this._statusStripBuilt = true;
+    const stripEl = this.shadowRoot?.getElementById("status-strip");
+    if (!stripEl) {
+      return;
+    }
+    const tileConfigs = Array.isArray(this._config.status_tiles) ? this._config.status_tiles : [];
+    if (tileConfigs.length === 0) {
+      stripEl.hidden = true;
+      stripEl.innerHTML = "";
+      this._statusTileEls = [];
+      return;
+    }
+
+    stripEl.hidden = false;
+    stripEl.style.setProperty("--status-count", String(Math.min(4, tileConfigs.length)));
+    stripEl.innerHTML = "";
+    this._statusTileEls = [];
+
+    for (const tileConfig of tileConfigs) {
+      if (!tileConfig || typeof tileConfig !== "object") {
+        continue;
+      }
+      const tileEl = document.createElement("mj-nav-tile-card");
+      tileEl.setConfig?.(tileConfig);
+      if (this._hass) {
+        tileEl.hass = this._hass;
+      }
+      stripEl.appendChild(tileEl);
+      this._statusTileEls.push(tileEl);
+    }
   }
 
   _ensureChildForTab(tabId) {
@@ -416,7 +453,7 @@ class MjSystemTabsCard extends HTMLElement {
           show_manufacturer: true,
           show_unassigned: true,
         });
-      } else if (tabId === "batteries") {
+      } else {
         childEl = document.createElement("mj-batteries-card");
         childEl.setConfig?.({
           low_battery_threshold: Number(cfg.low_battery_threshold ?? 20),
@@ -424,20 +461,6 @@ class MjSystemTabsCard extends HTMLElement {
           excluded_entities: cfg.excluded_entities || [],
           excluded_areas: cfg.excluded_areas || [],
           excluded_labels: cfg.excluded_labels || [],
-        });
-      } else if (tabId === "updates") {
-        childEl = document.createElement("mj-system-health-card");
-        childEl.setConfig?.({
-          ...sharedHealthFields,
-          mode: "updates",
-          show_heading: false,
-        });
-      } else {
-        childEl = document.createElement("mj-system-health-card");
-        childEl.setConfig?.({
-          ...sharedHealthFields,
-          mode: "unavailable",
-          show_heading: false,
         });
       }
 
@@ -473,16 +496,11 @@ class MjSystemTabsCard extends HTMLElement {
       return;
     }
     this._ensureShell();
+    this._ensureStatusStrip();
     const language = resolveLanguage(this._config, this._hass);
-    const indicators = this._collectTabIndicators();
+    const hasLowBattery = this._hasLowBatteries();
 
-    const tabSig = [
-      language,
-      this._activeTab,
-      indicators.hasLowBattery ? 1 : 0,
-      indicators.hasUpdates ? 1 : 0,
-      indicators.hasUnavailable ? 1 : 0,
-    ].join("|");
+    const tabSig = [language, this._activeTab, hasLowBattery ? 1 : 0].join("|");
 
     if (force || tabSig !== this._lastTabSignature) {
       this._lastTabSignature = tabSig;
@@ -492,19 +510,7 @@ class MjSystemTabsCard extends HTMLElement {
           id: "batteries",
           icon: "mdi:battery",
           label: translate("tab.batteries", language),
-          dot: indicators.hasLowBattery ? "red" : "",
-        },
-        {
-          id: "updates",
-          icon: "mdi:update",
-          label: translate("tab.updates", language),
-          dot: indicators.hasUpdates ? "blue" : "",
-        },
-        {
-          id: "unavailable",
-          icon: "mdi:cloud-off-outline",
-          label: translate("tab.unavailable", language),
-          dot: indicators.hasUnavailable ? "orange" : "",
+          dot: hasLowBattery ? "red" : "",
         },
       ];
       const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
@@ -561,6 +567,6 @@ if (!window.customCards.some((card) => card.type === "mj-system-tabs-card")) {
   window.customCards.push({
     type: "mj-system-tabs-card",
     name: "MJ System tabs card",
-    description: "Unified tabbed maintenance hub combining Devices, Batteries, Updates, and Unavailable.",
+    description: "Unified System workspace with compact status tiles and Devices / Batteries tabs.",
   });
 }
