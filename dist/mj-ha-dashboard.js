@@ -1015,20 +1015,20 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           font-weight: 500;
           line-height: 24px;
           letter-spacing: 0.1px;
-          padding: 2px 2px 0;
+          padding: 4px 4px 0;
           --mdc-icon-size: 18px;
         }
         .area-group {
           display: flex;
           flex-direction: column;
-          gap: 6px;
+          gap: 8px;
         }
         /* Native Home Assistant hui-heading-card subtitle typography */
         .area-heading {
           appearance: none;
           border: none;
           background: transparent;
-          padding: 0 2px;
+          padding: 2px 4px 0;
           display: inline-flex;
           align-items: center;
           gap: 6px;
@@ -1632,7 +1632,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .floor-section {
           display: flex;
           flex-direction: column;
-          gap: 12px;
+          gap: 10px;
         }
         .floor-section + .floor-section {
           margin-top: 8px;
@@ -1646,8 +1646,8 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           line-height: 24px;
           letter-spacing: 0.1px;
           color: var(--primary-text-color);
-          padding: 4px 2px 0;
-          --mdc-icon-size: 20px;
+          padding: 4px 4px 0;
+          --mdc-icon-size: 18px;
         }
         .floor-heading ha-icon {
           flex-shrink: 0;
@@ -1667,7 +1667,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           line-height: 20px;
           letter-spacing: 0.1px;
           color: var(--secondary-text-color);
-          padding: 4px 2px 2px;
+          padding: 4px 4px 0;
           --mdc-icon-size: 18px;
         }
         .group-heading ha-icon {
@@ -2015,7 +2015,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .floor-section {
           display: flex;
           flex-direction: column;
-          gap: 12px;
+          gap: 10px;
         }
         .floor-section + .floor-section {
           margin-top: 8px;
@@ -2029,8 +2029,8 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           line-height: 24px;
           letter-spacing: 0.1px;
           color: var(--primary-text-color);
-          padding: 4px 2px 0;
-          --mdc-icon-size: 20px;
+          padding: 4px 4px 0;
+          --mdc-icon-size: 18px;
         }
         .floor-heading ha-icon {
           flex-shrink: 0;
@@ -2050,7 +2050,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           line-height: 20px;
           letter-spacing: 0.1px;
           color: var(--secondary-text-color);
-          padding: 4px 2px 2px;
+          padding: 4px 4px 0;
           --mdc-icon-size: 18px;
         }
         .group-heading ha-icon {
@@ -2060,7 +2060,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .batt-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 10px;
+          gap: 8px;
         }
         @container (min-width: 640px) {
           .batt-grid {
@@ -2525,7 +2525,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .floor-section {
           display: flex;
           flex-direction: column;
-          gap: 12px;
+          gap: 10px;
         }
         .floor-section + .floor-section {
           margin-top: 8px;
@@ -2539,8 +2539,8 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           line-height: 24px;
           letter-spacing: 0.1px;
           color: var(--primary-text-color);
-          padding: 4px 2px 0;
-          --mdc-icon-size: 20px;
+          padding: 4px 4px 0;
+          --mdc-icon-size: 18px;
         }
         .floor-heading ha-icon {
           flex-shrink: 0;
@@ -2560,7 +2560,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           line-height: 20px;
           letter-spacing: 0.1px;
           color: var(--secondary-text-color);
-          padding: 4px 2px 2px;
+          padding: 4px 4px 0;
           --mdc-icon-size: 18px;
         }
         .group-header ha-icon {
@@ -2570,7 +2570,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .device-list {
           display: grid;
           grid-template-columns: 1fr;
-          gap: ${this._config.embedded?"8px":"10px"};
+          gap: 8px;
         }
         ${this._config.embedded?"":`
         @container (min-width: 540px) {
@@ -8212,6 +8212,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           gap: 8px;
         }
         ha-card.hidden-nav-tile {
+          height: 56px;
           min-height: 56px;
           box-sizing: border-box;
           display: flex;
@@ -8272,7 +8273,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .tile-title {
           font-size: 14px;
           font-weight: 500;
-          line-height: 20px;
+          line-height: 1.3;
           color: var(--primary-text-color);
           white-space: nowrap;
           overflow: hidden;
@@ -8280,11 +8281,13 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         }
         .tile-subtitle {
           font-size: 12px;
-          line-height: 16px;
+          font-weight: 400;
+          line-height: 1.3;
           color: var(--secondary-text-color);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
+          margin-top: 1px;
         }
         .chevron {
           color: var(--secondary-text-color);
@@ -10461,13 +10464,13 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .native-sensors-stack {
           display: flex;
           flex-direction: column;
-          gap: 10px;
+          gap: 8px;
           min-width: 0;
         }
         .tile-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 10px;
+          gap: 8px;
           align-items: start;
         }
         @container roomcontext (max-width: 260px) {
@@ -10622,13 +10625,13 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .popup-content {
           display: flex;
           flex-direction: column;
-          gap: 10px;
+          gap: 8px;
           min-width: 0;
         }
         .popup-tile-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 10px;
+          gap: 8px;
           align-items: start;
         }
         @media (max-width: 340px) {
@@ -11015,7 +11018,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .floor-section {
           display: flex;
           flex-direction: column;
-          gap: 12px;
+          gap: 10px;
         }
         .floor-section + .floor-section {
           margin-top: 8px;
@@ -11029,8 +11032,8 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           line-height: 24px;
           letter-spacing: 0.1px;
           color: var(--primary-text-color);
-          padding: 4px 2px 0;
-          --mdc-icon-size: 20px;
+          padding: 4px 4px 0;
+          --mdc-icon-size: 18px;
         }
         .floor-heading ha-icon {
           flex-shrink: 0;
@@ -11050,7 +11053,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           line-height: 20px;
           letter-spacing: 0.1px;
           color: var(--secondary-text-color);
-          padding: 4px 2px 2px;
+          padding: 4px 4px 0;
           --mdc-icon-size: 18px;
         }
         .group-heading ha-icon {
@@ -11060,7 +11063,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .sensor-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 10px;
+          gap: 8px;
           align-items: start;
         }
         @container (min-width: 640px) {
@@ -11317,21 +11320,23 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .wrap {
           display: flex;
           flex-direction: column;
-          gap: 10px;
+          gap: 8px;
+          ${this._config.compact_sidebar&&a?"padding-bottom: 16px;":""}
         }
         .section-heading {
           display: flex;
           align-items: center;
           gap: 8px;
-          padding: 4px 2px 2px;
+          padding: 4px 4px 0;
           color: var(--primary-text-color);
           font-size: var(--ha-heading-card-title-font-size, 16px);
           font-weight: var(--ha-heading-card-title-font-weight, 500);
           line-height: 24px;
-          --mdc-icon-size: 20px;
+          --mdc-icon-size: 18px;
         }
         .section-heading ha-icon {
-          color: var(--secondary-text-color);
+          color: var(--primary-text-color);
+          flex-shrink: 0;
         }
         .heading-count {
           margin-left: 2px;
@@ -11353,7 +11358,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           display: flex;
           align-items: center;
           gap: 6px;
-          padding: 4px 2px 0;
+          padding: 4px 4px 0;
           color: var(--secondary-text-color);
           font-size: 14px;
           font-weight: 500;
@@ -11363,7 +11368,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .health-grid {
           display: grid;
           grid-template-columns: minmax(0, 1fr);
-          gap: 10px;
+          gap: 8px;
           align-items: start;
         }
         ${this._config.compact_sidebar?"":`
@@ -11503,7 +11508,7 @@ var Ti="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .status-strip {
           display: grid;
           grid-template-columns: repeat(var(--status-count, 4), minmax(0, 1fr));
-          gap: 10px;
+          gap: 8px;
           align-items: stretch;
           min-width: 0;
         }

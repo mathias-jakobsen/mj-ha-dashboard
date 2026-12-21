@@ -544,20 +544,20 @@ class MjActivityCard extends HTMLElement {
           font-weight: 500;
           line-height: 24px;
           letter-spacing: 0.1px;
-          padding: 2px 2px 0;
+          padding: 4px 4px 0;
           --mdc-icon-size: 18px;
         }
         .area-group {
           display: flex;
           flex-direction: column;
-          gap: 6px;
+          gap: 8px;
         }
         /* Native Home Assistant hui-heading-card subtitle typography */
         .area-heading {
           appearance: none;
           border: none;
           background: transparent;
-          padding: 0 2px;
+          padding: 2px 4px 0;
           display: inline-flex;
           align-items: center;
           gap: 6px;

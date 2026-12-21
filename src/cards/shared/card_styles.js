@@ -831,22 +831,22 @@ export function getDirectoryToolbarCss() {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 6px 2px 2px;
+      padding: 4px 4px 0;
       color: var(--primary-text-color);
       font-size: var(--ha-heading-card-title-font-size, 16px);
       font-weight: var(--ha-heading-card-title-font-weight, 500);
       line-height: 24px;
-      --mdc-icon-size: 20px;
+      --mdc-icon-size: 18px;
     }
     .floor-heading ha-icon {
-      color: var(--secondary-text-color);
+      color: var(--primary-text-color);
     }
     .area-heading,
     .group-heading {
       display: flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 2px 0;
+      padding: 4px 4px 0;
       color: var(--secondary-text-color);
       font-size: var(--ha-heading-card-subtitle-font-size, 14px);
       font-weight: 500;

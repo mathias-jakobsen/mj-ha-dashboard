@@ -844,13 +844,13 @@ class MjRoomContextCard extends HTMLElement {
         .native-sensors-stack {
           display: flex;
           flex-direction: column;
-          gap: 10px;
+          gap: 8px;
           min-width: 0;
         }
         .tile-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 10px;
+          gap: 8px;
           align-items: start;
         }
         @container roomcontext (max-width: 260px) {
@@ -1005,13 +1005,13 @@ class MjRoomContextCard extends HTMLElement {
         .popup-content {
           display: flex;
           flex-direction: column;
-          gap: 10px;
+          gap: 8px;
           min-width: 0;
         }
         .popup-tile-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 10px;
+          gap: 8px;
           align-items: start;
         }
         @media (max-width: 340px) {

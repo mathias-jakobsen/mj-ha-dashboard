@@ -1045,21 +1045,23 @@ class MjSystemHealthCard extends HTMLElement {
         .wrap {
           display: flex;
           flex-direction: column;
-          gap: 10px;
+          gap: 8px;
+          ${this._config.compact_sidebar && showHeading ? "padding-bottom: 16px;" : ""}
         }
         .section-heading {
           display: flex;
           align-items: center;
           gap: 8px;
-          padding: 4px 2px 2px;
+          padding: 4px 4px 0;
           color: var(--primary-text-color);
           font-size: var(--ha-heading-card-title-font-size, 16px);
           font-weight: var(--ha-heading-card-title-font-weight, 500);
           line-height: 24px;
-          --mdc-icon-size: 20px;
+          --mdc-icon-size: 18px;
         }
         .section-heading ha-icon {
-          color: var(--secondary-text-color);
+          color: var(--primary-text-color);
+          flex-shrink: 0;
         }
         .heading-count {
           margin-left: 2px;
@@ -1081,7 +1083,7 @@ class MjSystemHealthCard extends HTMLElement {
           display: flex;
           align-items: center;
           gap: 6px;
-          padding: 4px 2px 0;
+          padding: 4px 4px 0;
           color: var(--secondary-text-color);
           font-size: 14px;
           font-weight: 500;
@@ -1091,7 +1093,7 @@ class MjSystemHealthCard extends HTMLElement {
         .health-grid {
           display: grid;
           grid-template-columns: minmax(0, 1fr);
-          gap: 10px;
+          gap: 8px;
           align-items: start;
         }
         ${

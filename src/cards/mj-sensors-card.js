@@ -1296,7 +1296,7 @@ class MjSensorsCard extends HTMLElement {
         .floor-section {
           display: flex;
           flex-direction: column;
-          gap: 12px;
+          gap: 10px;
         }
         .floor-section + .floor-section {
           margin-top: 8px;
@@ -1310,8 +1310,8 @@ class MjSensorsCard extends HTMLElement {
           line-height: 24px;
           letter-spacing: 0.1px;
           color: var(--primary-text-color);
-          padding: 4px 2px 0;
-          --mdc-icon-size: 20px;
+          padding: 4px 4px 0;
+          --mdc-icon-size: 18px;
         }
         .floor-heading ha-icon {
           flex-shrink: 0;
@@ -1331,7 +1331,7 @@ class MjSensorsCard extends HTMLElement {
           line-height: 20px;
           letter-spacing: 0.1px;
           color: var(--secondary-text-color);
-          padding: 4px 2px 2px;
+          padding: 4px 4px 0;
           --mdc-icon-size: 18px;
         }
         .group-heading ha-icon {
@@ -1341,7 +1341,7 @@ class MjSensorsCard extends HTMLElement {
         .sensor-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 10px;
+          gap: 8px;
           align-items: start;
         }
         @container (min-width: 640px) {

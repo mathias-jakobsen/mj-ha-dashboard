@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.5.0-beta08] - 2026-12-21
+
+### Fixed
+- **Uniform heading-to-tile & section spacing across all views:** Matched custom section and floor headings (**MJ System health**, **MJ Devices**, **MJ Batteries**, **MJ Automations**, **MJ Sensors**, **MJ Activity**, and shared card styles) 1:1 with Home Assistant's native `hui-heading-card` (`4px` inline inset, `18px` primary-colored icon, `8px` heading-to-tile and tile-to-tile grid gap), added matching bottom section separation below **Needs attention** on **More**, and locked **Explore** tiles in **MJ Navigation tile** to the exact `56px` height and typography of standalone tiles.
+
 ## [v1.5.0-beta07] - 2026-12-21
 
 ### Improved

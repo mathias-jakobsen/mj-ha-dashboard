@@ -295,7 +295,7 @@ class MjSystemTabsCard extends HTMLElement {
         .status-strip {
           display: grid;
           grid-template-columns: repeat(var(--status-count, 4), minmax(0, 1fr));
-          gap: 10px;
+          gap: 8px;
           align-items: stretch;
           min-width: 0;
         }

@@ -858,6 +858,7 @@ class MjNavTileCard extends HTMLElement {
           gap: 8px;
         }
         ha-card.hidden-nav-tile {
+          height: 56px;
           min-height: 56px;
           box-sizing: border-box;
           display: flex;
@@ -918,7 +919,7 @@ class MjNavTileCard extends HTMLElement {
         .tile-title {
           font-size: 14px;
           font-weight: 500;
-          line-height: 20px;
+          line-height: 1.3;
           color: var(--primary-text-color);
           white-space: nowrap;
           overflow: hidden;
@@ -926,11 +927,13 @@ class MjNavTileCard extends HTMLElement {
         }
         .tile-subtitle {
           font-size: 12px;
-          line-height: 16px;
+          font-weight: 400;
+          line-height: 1.3;
           color: var(--secondary-text-color);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
+          margin-top: 1px;
         }
         .chevron {
           color: var(--secondary-text-color);
