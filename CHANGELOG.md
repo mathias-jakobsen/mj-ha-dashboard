@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.5.0-beta02] - 2026-12-21
+
+### Fixed
+- **Desktop top-bar navbar sidebar & window resize tracking:** Observed Home Assistant's `ha-sidebar`, `ha-drawer`, `home-assistant-main`, and `.toolbar` directly (with synchronized animation-frame tracking and in-place coordinate updates instead of rebuilding the portal DOM on every pixel change), measured the actual free corridor between the page title and header action buttons so the pill centers smoothly and switches cleanly to compact mode without ever overlapping, and refined the attention-dot ring on the **More** icon.
+
 ## [v1.5.0-beta01] - 2026-12-21
 
 ### Added

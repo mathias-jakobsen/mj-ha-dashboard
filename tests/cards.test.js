@@ -1041,3 +1041,52 @@ test("mj-navbar-card: defaults desktop_position to top bar with zero side or bot
   card._applyLayoutClearance(true, "top", "docked", false);
   assert.equal(spacer.style.height, "0px");
 });
+
+test("mj-navbar-card computeTopBarLayout: centers inside panel, clamps around long titles, and switches to compact cleanly", async () => {
+  const { computeTopBarLayout } = await import("../src/cards/mj-navbar-card.js");
+
+  // Wide desktop with minimized 56px sidebar -> full pill centered in panel.
+  const wideMinSidebar = computeTopBarLayout({
+    panelRect: { left: 56, width: 1384 },
+    headerRect: { top: 0, height: 56 },
+    freeSpan: { left: 190, right: 1240 },
+    routeCount: 5,
+    showLabels: true,
+  });
+  assert.equal(wideMinSidebar.isCompact, false);
+  assert.equal(wideMinSidebar.topPx, 8);
+  assert.equal(wideMinSidebar.centerX, 56 + 692);
+
+  // Expanded 256px sidebar shifts center smoothly to the right.
+  const wideExpandedSidebar = computeTopBarLayout({
+    panelRect: { left: 256, width: 1184 },
+    headerRect: { top: 0, height: 56 },
+    freeSpan: { left: 390, right: 1240 },
+    routeCount: 5,
+    showLabels: true,
+  });
+  assert.equal(wideExpandedSidebar.isCompact, false);
+  assert.equal(wideExpandedSidebar.centerX, 256 + 592);
+
+  // Long page title pushes freeLeft inward -> centerX clamps right to prevent overlap.
+  const longTitleLayout = computeTopBarLayout({
+    panelRect: { left: 256, width: 960 },
+    headerRect: { top: 0, height: 56 },
+    freeSpan: { left: 520, right: 1080 },
+    routeCount: 5,
+    showLabels: true,
+  });
+  assert.equal(longTitleLayout.isCompact, false);
+  assert.ok(longTitleLayout.centerX >= 520 + 254, "Center must clamp clear of long left page title");
+
+  // Narrow desktop window with expanded sidebar -> switches automatically to compact icon pill.
+  const narrowDesktop = computeTopBarLayout({
+    panelRect: { left: 256, width: 768 },
+    headerRect: { top: 0, height: 56 },
+    freeSpan: { left: 410, right: 830 },
+    routeCount: 5,
+    showLabels: true,
+  });
+  assert.equal(narrowDesktop.isCompact, true);
+  assert.ok(narrowDesktop.centerX >= 410 + 105 && narrowDesktop.centerX <= 830 - 105);
+});

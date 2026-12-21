@@ -153,17 +153,106 @@ function translate(translationKey, language = "en", parameters = {}) {
   return resolved;
 }
 
-function findLovelacePanelElement() {
+function findHomeAssistantMainElement() {
   try {
     return (
       document
         .querySelector("home-assistant")
-        ?.shadowRoot?.querySelector("home-assistant-main")
-        ?.shadowRoot?.querySelector("ha-panel-lovelace") || null
+        ?.shadowRoot?.querySelector("home-assistant-main") || null
     );
   } catch {
     return null;
   }
+}
+
+function findLovelacePanelElement() {
+  try {
+    return (
+      findHomeAssistantMainElement()?.shadowRoot?.querySelector("ha-panel-lovelace") || null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function measureTextContentRightEdge(element) {
+  if (!element) {
+    return 0;
+  }
+  try {
+    if (typeof document.createRange === "function") {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let maxRight = 0;
+      let currentNode = walker.nextNode();
+      while (currentNode) {
+        if (currentNode.nodeValue && currentNode.nodeValue.trim()) {
+          const range = document.createRange();
+          range.selectNodeContents(currentNode);
+          const rect = range.getBoundingClientRect();
+          if (rect.width > 0 && rect.right > maxRight) {
+            maxRight = rect.right;
+          }
+        }
+        currentNode = walker.nextNode();
+      }
+      if (maxRight > 0) {
+        return Math.ceil(maxRight);
+      }
+    }
+    const fallbackRect = element.getBoundingClientRect();
+    return fallbackRect.width > 0 ? Math.ceil(fallbackRect.right) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function computeTopBarLayout({
+  panelRect,
+  headerRect,
+  freeSpan = null,
+  routeCount = 5,
+  showLabels = true,
+}) {
+  const safeLeft = Number(panelRect?.left ?? 0);
+  const safeWidth = Math.max(0, Number(panelRect?.width ?? 0));
+  const safeHeaderTop = Math.max(0, Number(headerRect?.top ?? 0));
+  const safeHeaderHeight = Math.max(36, Number(headerRect?.height ?? 56));
+  const count = Math.max(1, Number(routeCount || 5));
+
+  const defaultFreeLeft = safeLeft + 184;
+  const defaultFreeRight = safeLeft + safeWidth - 196;
+  const freeLeft =
+    freeSpan && Number.isFinite(freeSpan.left)
+      ? Math.max(safeLeft + 12, Math.round(freeSpan.left))
+      : defaultFreeLeft;
+  const freeRight =
+    freeSpan && Number.isFinite(freeSpan.right)
+      ? Math.min(safeLeft + safeWidth - 12, Math.round(freeSpan.right))
+      : defaultFreeRight;
+
+  const estimatedFullWidth = count * 98 + 18;
+  const estimatedCompactWidth = count * 40 + 10;
+  const availableWidth = Math.max(0, freeRight - freeLeft);
+  const isCompact = !showLabels || availableWidth < estimatedFullWidth + 12;
+  const activeWidth = isCompact ? estimatedCompactWidth : estimatedFullWidth;
+
+  const idealCenterX = safeLeft + Math.round(safeWidth / 2);
+  const minCenterX = freeLeft + Math.ceil(activeWidth / 2);
+  const maxCenterX = freeRight - Math.ceil(activeWidth / 2);
+  const centerX =
+    minCenterX <= maxCenterX
+      ? Math.max(minCenterX, Math.min(maxCenterX, idealCenterX))
+      : Math.round((freeLeft + freeRight) / 2);
+
+  const pillHeight = 40;
+  const topPx = safeHeaderTop + Math.max(4, Math.round((safeHeaderHeight - pillHeight) / 2));
+
+  return {
+    isCompact,
+    centerX,
+    topPx,
+    availableWidth,
+  };
 }
 
 function findEnclosingSectionsContainer(startNode) {
@@ -1059,14 +1148,20 @@ const NavbarPortalManager = {
   lastHass: null,
   hasRenderedWithHass: false,
   resizeObserver: null,
+  sidebarMutationObserver: null,
   themeMutationObserver: null,
   colorSchemeMediaQuery: null,
   observedPanel: null,
+  observedElements: new Set(),
+  transitionBoundElements: new Set(),
+  layoutTrackRafId: null,
+  layoutTrackUntil: 0,
   listenersInstalled: false,
   lastRenderSignature: "",
   lastThemeKey: "",
   panelRect: { left: 0, width: window.innerWidth },
   headerRect: { top: 0, height: 56 },
+  topBarFreeSpan: null,
   selectedMediaEntityId: null,
   mediaMinimized: readStoredMediaMinimized(),
   volumeOpen: false,
@@ -1345,7 +1440,9 @@ const NavbarPortalManager = {
     }
     if (!this.listenersInstalled) {
       this.listenersInstalled = true;
-      const onLocationOrResize = () => {
+      const onLocationOrResize = (event) => {
+        const isResize = event?.type === "resize";
+        this.observePanel(false);
         this.measurePanelBounds();
         if (window.location.hash === CUSTOMIZE_NAVBAR_HASH && !this.customizerOpen) {
           this.customizerOpen = true;
@@ -1358,6 +1455,13 @@ const NavbarPortalManager = {
           return;
         }
         this.render(false);
+        if (isResize || event?.type === "location-changed") {
+          this.startLayoutTransitionTracking(isResize ? 180 : 280);
+        }
+      };
+      const onSidebarAction = () => {
+        this.observePanel(false);
+        this.startLayoutTransitionTracking(380);
       };
       const onThemeEnvironmentChange = () => {
         window.requestAnimationFrame(() => {
@@ -1402,6 +1506,8 @@ const NavbarPortalManager = {
       window.addEventListener("popstate", onLocationOrResize);
       window.addEventListener("hashchange", onLocationOrResize);
       window.addEventListener("resize", onLocationOrResize);
+      window.addEventListener("hass-toggle-menu", onSidebarAction, true);
+      window.addEventListener("hass-dock-sidebar", onSidebarAction, true);
       window.addEventListener("keydown", onKeyDown);
       window.addEventListener("focus", onAppForeground);
       document.addEventListener("visibilitychange", onAppForeground);
@@ -1425,29 +1531,117 @@ const NavbarPortalManager = {
     this.observePanel();
   },
 
-  observePanel() {
+  startLayoutTransitionTracking(durationMs = 360) {
+    const targetUntil = Date.now() + Math.max(80, Number(durationMs || 360));
+    this.layoutTrackUntil = Math.max(this.layoutTrackUntil, targetUntil);
+    if (this.layoutTrackRafId !== null) {
+      return;
+    }
+    const tick = () => {
+      this.layoutTrackRafId = null;
+      if (this.activeHosts.size === 0 || !this.portalEl || this.portalEl.style.display === "none") {
+        this.layoutTrackUntil = 0;
+        return;
+      }
+      this.observePanel(false);
+      this.measurePanelBounds();
+      this.render(false);
+      if (Date.now() < this.layoutTrackUntil) {
+        this.layoutTrackRafId = window.requestAnimationFrame(tick);
+      }
+    };
+    this.layoutTrackRafId = window.requestAnimationFrame(tick);
+  },
+
+  stopLayoutTransitionTracking() {
+    if (this.layoutTrackRafId !== null) {
+      window.cancelAnimationFrame(this.layoutTrackRafId);
+      this.layoutTrackRafId = null;
+    }
+    this.layoutTrackUntil = 0;
+  },
+
+  observePanel(shouldMeasure = true) {
+    const haMain = findHomeAssistantMainElement();
     const panel = findLovelacePanelElement();
+    const drawer = haMain?.shadowRoot?.querySelector("ha-drawer") || null;
+    const sidebar = haMain?.shadowRoot?.querySelector("ha-sidebar") || null;
+    const huiRoot = panel?.shadowRoot?.querySelector("hui-root") || null;
+    const toolbar =
+      huiRoot?.shadowRoot?.querySelector(".toolbar") ||
+      huiRoot?.shadowRoot?.querySelector(".header") ||
+      huiRoot?.shadowRoot?.querySelector("app-toolbar") ||
+      null;
+
     if (panel && panel !== this.observedPanel) {
       if (this.resizeObserver) {
         this.resizeObserver.disconnect();
       }
+      this.observedElements.clear();
       this.observedPanel = panel;
-      if (typeof ResizeObserver === "function") {
+    }
+
+    if (typeof ResizeObserver === "function") {
+      if (!this.resizeObserver) {
         this.resizeObserver = new ResizeObserver(() => {
           this.measurePanelBounds();
           this.render(false);
+          this.startLayoutTransitionTracking(220);
         });
-        this.resizeObserver.observe(panel);
+      }
+      for (const candidate of [panel, sidebar, drawer, toolbar]) {
+        if (candidate && !this.observedElements.has(candidate)) {
+          this.observedElements.add(candidate);
+          this.resizeObserver.observe(candidate);
+        }
       }
     }
-    this.measurePanelBounds();
+
+    if (typeof MutationObserver === "function" && (haMain || drawer)) {
+      if (!this.sidebarMutationObserver) {
+        this.sidebarMutationObserver = new MutationObserver(() => {
+          this.startLayoutTransitionTracking(380);
+        });
+      }
+      for (const target of [haMain, drawer, sidebar]) {
+        if (target && !target.__mjNavbarMutObserved) {
+          target.__mjNavbarMutObserved = true;
+          this.sidebarMutationObserver.observe(target, {
+            attributes: true,
+            attributeFilter: ["expanded", "narrow", "open", "type", "class", "style"],
+          });
+        }
+      }
+    }
+
+    for (const animatedTarget of [drawer, sidebar, panel]) {
+      if (animatedTarget && !this.transitionBoundElements.has(animatedTarget)) {
+        this.transitionBoundElements.add(animatedTarget);
+        const onTransition = () => this.startLayoutTransitionTracking(340);
+        animatedTarget.addEventListener("transitionstart", onTransition, { passive: true });
+        animatedTarget.addEventListener("transitionend", onTransition, { passive: true });
+      }
+    }
+
+    if (shouldMeasure) {
+      this.measurePanelBounds();
+    }
   },
 
   measurePanelBounds() {
     const panel = findLovelacePanelElement();
     let headerTop = 0;
     let headerHeight = 56;
+    let measuredPanelLeft = null;
+    let measuredPanelWidth = null;
+    let freeSpan = null;
+
     if (panel) {
+      const panelBounds = panel.getBoundingClientRect();
+      if (panelBounds.width > 0) {
+        measuredPanelLeft = Math.max(0, Math.round(panelBounds.left));
+        measuredPanelWidth = Math.round(panelBounds.width);
+      }
       try {
         const huiRoot = panel.shadowRoot?.querySelector("hui-root");
         const headerEl =
@@ -1460,19 +1654,70 @@ const NavbarPortalManager = {
             headerTop = Math.max(0, Math.round(headerBounds.top));
             headerHeight = Math.round(headerBounds.height);
           }
+          if (headerBounds.width > 0) {
+            measuredPanelLeft = Math.max(0, Math.round(headerBounds.left));
+            measuredPanelWidth = Math.round(headerBounds.width);
+          }
+
+          if (measuredPanelLeft !== null && measuredPanelWidth !== null && measuredPanelWidth > 0) {
+            const barRight = measuredPanelLeft + measuredPanelWidth;
+            const barMidX = measuredPanelLeft + measuredPanelWidth / 2;
+            let freeLeft = measuredPanelLeft + 16;
+            let freeRight = barRight - 16;
+
+            const navLeftCandidates = headerEl.querySelectorAll(
+              "ha-menu-button, ha-icon-button-arrow-prev, [slot='navigationIcon']"
+            );
+            navLeftCandidates.forEach((el) => {
+              const rect = el.getBoundingClientRect();
+              if (rect.width > 0 && rect.height > 0 && rect.right < barMidX) {
+                freeLeft = Math.max(freeLeft, Math.ceil(rect.right) + 12);
+              }
+            });
+
+            const titleEl = headerEl.querySelector("[main-title], .main-title");
+            if (titleEl) {
+              const textRight = measureTextContentRightEdge(titleEl);
+              if (textRight > 0 && textRight < barRight - 80) {
+                freeLeft = Math.max(freeLeft, textRight + 16);
+              }
+            }
+
+            const actionContainer = headerEl.querySelector(".action-items");
+            if (actionContainer) {
+              const actRect = actionContainer.getBoundingClientRect();
+              if (actRect.width > 0 && actRect.left > measuredPanelLeft + 80) {
+                freeRight = Math.min(freeRight, Math.floor(actRect.left) - 14);
+              }
+            } else {
+              const rightCandidates = headerEl.querySelectorAll(
+                "ha-icon-button, ha-button-menu, ha-assist-chip, [slot='actionItems']"
+              );
+              rightCandidates.forEach((el) => {
+                const rect = el.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0 && rect.left > barMidX) {
+                  freeRight = Math.min(freeRight, Math.floor(rect.left) - 14);
+                }
+              });
+            }
+
+            if (freeRight > freeLeft + 40) {
+              freeSpan = { left: freeLeft, right: freeRight };
+            }
+          }
         }
       } catch {
         // Fall back to Home Assistant's default 56px header dimensions.
       }
-      this.headerRect = { top: headerTop, height: headerHeight };
-      const rect = panel.getBoundingClientRect();
-      if (rect.width > 0) {
-        this.panelRect = { left: Math.max(0, Math.round(rect.left)), width: Math.round(rect.width) };
-        return;
-      }
     }
+
     this.headerRect = { top: headerTop, height: headerHeight };
-    this.panelRect = { left: 0, width: window.innerWidth };
+    this.topBarFreeSpan = freeSpan;
+    if (measuredPanelLeft !== null && measuredPanelWidth !== null && measuredPanelWidth > 0) {
+      this.panelRect = { left: measuredPanelLeft, width: measuredPanelWidth };
+    } else {
+      this.panelRect = { left: 0, width: window.innerWidth };
+    }
   },
 
   getLiveHass(hostElement = this.currentHost) {
@@ -2052,11 +2297,18 @@ const NavbarPortalManager = {
           this.wasGroupDrawerOpen = false;
           this.clearExitLayer();
           this.clearMediaTimers();
+          this.stopLayoutTransitionTracking();
           if (this.resizeObserver) {
             this.resizeObserver.disconnect();
             this.resizeObserver = null;
             this.observedPanel = null;
+            this.observedElements.clear();
           }
+          if (this.sidebarMutationObserver) {
+            this.sidebarMutationObserver.disconnect();
+            this.sidebarMutationObserver = null;
+          }
+          this.transitionBoundElements.clear();
           if (this.themeMutationObserver) {
             this.themeMutationObserver.disconnect();
             this.themeMutationObserver = null;
@@ -2172,6 +2424,8 @@ const NavbarPortalManager = {
     this.portalEl.style.display = "block";
     this.syncDynamicSubviewBackPath(pathname, basePath, effective, hass);
 
+    this.observePanel(false);
+    this.measurePanelBounds();
     const desktopMinWidth = Number(config.desktop_min_width ?? 1024);
     const isDesktop = window.innerWidth >= desktopMinWidth;
     const configuredDesktopPosition = config.desktop_position || "top";
@@ -2185,9 +2439,16 @@ const NavbarPortalManager = {
       ? config.desktop_show_labels !== false
       : config.mobile_show_labels !== false;
     const isDesktopTop = isDesktop && desktopPosition === "top";
-    const estimatedTopPillWidth = routes.length * 100 + 20;
-    const isDesktopTopCompact =
-      isDesktopTop && (!showLabels || this.panelRect.width < estimatedTopPillWidth + 420);
+    const topBarLayout = isDesktopTop
+      ? computeTopBarLayout({
+          panelRect: this.panelRect,
+          headerRect: this.headerRect,
+          freeSpan: this.topBarFreeSpan,
+          routeCount: routes.length,
+          showLabels,
+        })
+      : null;
+    const isDesktopTopCompact = Boolean(topBarLayout?.isCompact);
     const language = resolveLanguage(config, hass);
     const prefersDark = Boolean(window.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
     const themeKey = `${hass?.themes?.theme || ""}|${hass?.themes?.darkMode ? 1 : 0}|${prefersDark ? 1 : 0}`;
@@ -2316,6 +2577,69 @@ const NavbarPortalManager = {
         ].join("|")
       : "";
 
+    let positionInlineStyle = "";
+    if (isDesktop && desktopPosition === "top" && topBarLayout) {
+      positionInlineStyle = `top: ${topBarLayout.topPx}px; left: ${topBarLayout.centerX}px; transform: translateX(-50%);`;
+    } else if (isDesktop && desktopPosition === "left") {
+      positionInlineStyle = `left: ${this.panelRect.left + 12}px;`;
+    } else if (isDesktop && desktopPosition === "right") {
+      positionInlineStyle = `right: 12px;`;
+    } else if (isDesktop && desktopPosition === "bottom") {
+      positionInlineStyle = `left: ${this.panelRect.left + Math.round(this.panelRect.width / 2)}px; transform: translateX(-50%);`;
+    } else if (!isDesktop && mobileMode === "docked") {
+      positionInlineStyle = `left: ${this.panelRect.left}px; width: ${this.panelRect.width}px;`;
+    } else if (!isDesktop && mobileMode === "floating") {
+      positionInlineStyle = `left: ${this.panelRect.left + Math.round(this.panelRect.width / 2)}px; transform: translateX(-50%); max-width: ${Math.max(260, this.panelRect.width - 24)}px;`;
+    }
+
+    let mediaBarStyle = "";
+    let groupDrawerStyle = "";
+    let mediaFabStyle = "";
+    let mediaPositionProps = null;
+    if (primaryPlayer) {
+      if (isDesktop) {
+        const desktopWidth =
+          desktopPosition === "bottom" || desktopPosition === "top"
+            ? Math.min(520, Math.max(420, Math.round(this.panelRect.width * 0.42)))
+            : Math.min(
+                520,
+                Math.max(
+                  420,
+                  Math.min(Math.round(this.panelRect.width * 0.44), this.panelRect.width - 124)
+                )
+              );
+        if (desktopPosition === "right") {
+          const leftPx = `${this.panelRect.left + 20}px`;
+          const widthPx = `${desktopWidth}px`;
+          mediaBarStyle = `left: ${leftPx}; bottom: 20px; width: ${widthPx};`;
+          groupDrawerStyle = `left: ${leftPx}; bottom: 106px; width: ${widthPx};`;
+          mediaFabStyle = `left: ${leftPx}; bottom: 20px;`;
+          mediaPositionProps = { left: leftPx, right: "", bottom: "20px", drawerBottom: "106px", width: widthPx };
+        } else {
+          const widthPx = `${desktopWidth}px`;
+          mediaBarStyle = `right: 20px; bottom: 20px; width: ${widthPx};`;
+          groupDrawerStyle = `right: 20px; bottom: 106px; width: ${widthPx};`;
+          mediaFabStyle = `right: 20px; bottom: 20px;`;
+          mediaPositionProps = { left: "", right: "20px", bottom: "20px", drawerBottom: "106px", width: widthPx };
+        }
+      } else if (this.panelRect.width >= 600) {
+        const compactWidth = Math.min(480, Math.max(360, this.panelRect.width - 32));
+        const widthPx = `${compactWidth}px`;
+        mediaBarStyle = `right: 16px; width: ${widthPx};`;
+        groupDrawerStyle = `right: 16px; width: ${widthPx};`;
+        mediaFabStyle = `right: 16px;`;
+        mediaPositionProps = { left: "", right: "16px", bottom: "", drawerBottom: "", width: widthPx };
+      } else {
+        const barWidth = Math.max(240, this.panelRect.width - 24);
+        const leftPx = `${this.panelRect.left + 12}px`;
+        const widthPx = `${barWidth}px`;
+        mediaBarStyle = `left: ${leftPx}; width: ${widthPx};`;
+        groupDrawerStyle = `left: ${leftPx}; width: ${widthPx};`;
+        mediaFabStyle = `right: 14px;`;
+        mediaPositionProps = { left: leftPx, right: "", bottom: "", drawerBottom: "", width: widthPx, fabRight: "14px" };
+      }
+    }
+
     const signature = [
       language,
       themeKey,
@@ -2327,10 +2651,6 @@ const NavbarPortalManager = {
       showLabels ? 1 : 0,
       this.customizerOpen ? 1 : 0,
       effective.middleIds.join(","),
-      this.panelRect.left,
-      this.panelRect.width,
-      this.headerRect.top,
-      this.headerRect.height,
       mediaSig,
       evaluatedRoutes.map((r) => `${r.url}:${r.selected ? 1 : 0}:${r.hasBadge ? 1 : 0}:${r.label}`).join("|"),
     ].join("#");
@@ -2343,6 +2663,39 @@ const NavbarPortalManager = {
     }
 
     if (!force && signature === this.lastRenderSignature) {
+      // Update coordinates in-place so sidebar toggles and window resizes track smoothly at 60fps
+      // without destroying and rebuilding the portal DOM on every pixel change.
+      const existingNavEl = this.shadowRoot?.getElementById("mj-nav-shell");
+      if (existingNavEl) {
+        existingNavEl.style.cssText = positionInlineStyle;
+      }
+      if (mediaPositionProps) {
+        const applyBoxCoords = (element, useDrawerBottom = false) => {
+          if (!element) return;
+          element.style.left = mediaPositionProps.left;
+          element.style.right = mediaPositionProps.right;
+          element.style.width = mediaPositionProps.width;
+          const nextBottom = useDrawerBottom ? mediaPositionProps.drawerBottom : mediaPositionProps.bottom;
+          if (nextBottom) {
+            element.style.bottom = nextBottom;
+          } else {
+            element.style.removeProperty("bottom");
+          }
+        };
+        applyBoxCoords(this.shadowRoot?.getElementById("media-pill"), false);
+        applyBoxCoords(this.shadowRoot?.getElementById("media-swipe-hint"), false);
+        applyBoxCoords(this.shadowRoot?.getElementById("media-group-drawer"), true);
+        const fabEl = this.shadowRoot?.getElementById("media-fab");
+        if (fabEl) {
+          fabEl.style.left = mediaPositionProps.fabRight ? "" : mediaPositionProps.left;
+          fabEl.style.right = mediaPositionProps.fabRight || mediaPositionProps.right;
+          if (mediaPositionProps.bottom) {
+            fabEl.style.bottom = mediaPositionProps.bottom;
+          } else {
+            fabEl.style.removeProperty("bottom");
+          }
+        }
+      }
       if (hasStatesLoaded) {
         this.hadActiveMedia = hasActiveMedia;
       }
@@ -2367,62 +2720,6 @@ const NavbarPortalManager = {
       : mobileMode === "floating"
         ? "mobile-floating"
         : "mobile-docked";
-
-    let positionInlineStyle = "";
-    if (isDesktop && desktopPosition === "top") {
-      const topPillHeight = 40;
-      const topOffset =
-        this.headerRect.top + Math.max(4, Math.round((this.headerRect.height - topPillHeight) / 2));
-      positionInlineStyle = `top: ${topOffset}px; left: ${this.panelRect.left + Math.round(this.panelRect.width / 2)}px; transform: translateX(-50%);`;
-    } else if (isDesktop && desktopPosition === "left") {
-      positionInlineStyle = `left: ${this.panelRect.left + 12}px;`;
-    } else if (isDesktop && desktopPosition === "right") {
-      positionInlineStyle = `right: 12px;`;
-    } else if (isDesktop && desktopPosition === "bottom") {
-      positionInlineStyle = `left: ${this.panelRect.left + Math.round(this.panelRect.width / 2)}px; transform: translateX(-50%);`;
-    } else if (!isDesktop && mobileMode === "docked") {
-      positionInlineStyle = `left: ${this.panelRect.left}px; width: ${this.panelRect.width}px;`;
-    } else if (!isDesktop && mobileMode === "floating") {
-      positionInlineStyle = `left: ${this.panelRect.left + Math.round(this.panelRect.width / 2)}px; transform: translateX(-50%); max-width: ${Math.max(260, this.panelRect.width - 24)}px;`;
-    }
-
-    let mediaBarStyle = "";
-    let groupDrawerStyle = "";
-    let mediaFabStyle = "";
-    if (primaryPlayer) {
-      if (isDesktop) {
-        const desktopWidth =
-          desktopPosition === "bottom"
-            ? Math.min(520, Math.max(440, Math.round(this.panelRect.width * 0.42)))
-            : Math.min(
-                520,
-                Math.max(
-                  420,
-                  Math.min(Math.round(this.panelRect.width * 0.44), this.panelRect.width - 124)
-                )
-              );
-        if (desktopPosition === "right") {
-          mediaBarStyle = `left: ${this.panelRect.left + 20}px; bottom: 20px; width: ${desktopWidth}px;`;
-          groupDrawerStyle = `left: ${this.panelRect.left + 20}px; bottom: 106px; width: ${desktopWidth}px;`;
-          mediaFabStyle = `left: ${this.panelRect.left + 20}px; bottom: 20px;`;
-        } else {
-          mediaBarStyle = `right: 20px; bottom: 20px; width: ${desktopWidth}px;`;
-          groupDrawerStyle = `right: 20px; bottom: 106px; width: ${desktopWidth}px;`;
-          mediaFabStyle = `right: 20px; bottom: 20px;`;
-        }
-      } else if (this.panelRect.width >= 600) {
-        // Foldables (unfolded) and tablets: wider floating pill on the right so long track titles remain readable.
-        const compactWidth = Math.min(480, Math.max(360, this.panelRect.width - 32));
-        mediaBarStyle = `right: 16px; width: ${compactWidth}px;`;
-        groupDrawerStyle = `right: 16px; width: ${compactWidth}px;`;
-        mediaFabStyle = `right: 16px;`;
-      } else {
-        const barWidth = Math.max(240, this.panelRect.width - 24);
-        mediaBarStyle = `left: ${this.panelRect.left + 12}px; width: ${barWidth}px;`;
-        groupDrawerStyle = `left: ${this.panelRect.left + 12}px; width: ${barWidth}px;`;
-        mediaFabStyle = `right: 14px;`;
-      }
-    }
 
     const prevHadActiveMedia = this.hadActiveMedia;
     const prevWasOnMediaRoute = this.wasOnMediaRoute;
@@ -3668,6 +3965,7 @@ const NavbarPortalManager = {
           gap: 2px;
           background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 84%, transparent);
           box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+          transition: none;
         }
         .nav-shell.desktop-bottom {
           bottom: 16px;
@@ -3771,6 +4069,7 @@ const NavbarPortalManager = {
         .desktop-top .badge-dot {
           top: -2px;
           right: -3px;
+          box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 84%, transparent);
         }
         .desktop-top .nav-label {
           font-size: 13px;
@@ -4005,7 +4304,7 @@ const NavbarPortalManager = {
     if (this.mainLayerEl) {
       this.mainLayerEl.innerHTML = `
       ${mediaOverlayHtml}
-      <nav class="nav-shell ${modeClass}" style="${positionInlineStyle}" aria-label="Dashboard navigation">
+      <nav class="nav-shell ${modeClass}" id="mj-nav-shell" style="${positionInlineStyle}" aria-label="Dashboard navigation">
         ${evaluatedRoutes
           .map(
             (route) => `
