@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.4.2-beta02] - 2026-12-21
+
+### Fixed
+- **Weather alert attention pulse re-triggering after viewing:** Used the deduplicated `collectHomeRelevantWeatherAlerts()` summary inside the Weather card when marking `weather_alerts` as seen (and hardened `buildWeatherAlertFingerprint()` and multi-source `registerActiveAttention()`), fixing a bug where overlapping dynamic + Home locations overwrote the seen fingerprint with duplicate warning IDs and caused the yellow warning tile to keep pulsing after clicking through.
+- **Dynamic weather "Forecast unavailable" after restart:** Skipped fetching or negatively caching forecasts while a weather entity is `unavailable`/`unknown`, invalidated empty forecast cache entries immediately when the entity's `last_updated` changes, and added a 10-second automatic retry instead of waiting 45–60 seconds.
+
 ## [v1.4.2-beta01] - 2026-12-21
 
 ### Improved

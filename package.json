@@ -1,6 +1,6 @@
 {
   "name": "mj-ha-dashboard",
-  "version": "1.4.2-beta01",
+  "version": "1.4.2-beta02",
   "description": "Zero-dependency, registry-driven Home Assistant Lovelace dashboard strategy and custom cards suite.",
   "type": "module",
   "private": true,

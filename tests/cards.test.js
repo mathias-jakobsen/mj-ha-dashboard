@@ -791,3 +791,65 @@ test("mj-weather-card: renders expandable alerts with whole-card ripple and sing
     "Collapsed extra alert details must be marked inert"
   );
 });
+
+test("mj-weather-card: skips forecast fetch while unavailable and refetches immediately upon entity recovery", async () => {
+  const WeatherCard = registeredElements.get("mj-weather-card");
+  const card = new WeatherCard();
+  card.setConfig({ type: "custom:mj-weather-card", entity: "weather.dynamic_test", mode: "compact" });
+
+  let wsCallCount = 0;
+  let shouldReturnEmpty = true;
+  const mockHass = {
+    language: "en",
+    states: {
+      "weather.dynamic_test": {
+        state: "unavailable",
+        last_updated: "2026-12-21T06:00:00Z",
+        attributes: {
+          friendly_name: "Dynamic Test",
+          supported_features: 3,
+          latitude: 55.68,
+          longitude: 12.57,
+        },
+      },
+    },
+    async callWS(msg) {
+      wsCallCount += 1;
+      if (shouldReturnEmpty) {
+        return { response: { "weather.dynamic_test": { forecast: [] } } };
+      }
+      return {
+        response: {
+          "weather.dynamic_test": {
+            forecast: [
+              {
+                datetime: "2026-12-21T08:00:00+01:00",
+                condition: "cloudy",
+                temperature: 6.2,
+              },
+            ],
+          },
+        },
+      };
+    },
+  };
+
+  card._hass = mockHass;
+  await card._ensureForecasts();
+  assert.equal(wsCallCount, 0, "Must not call weather.get_forecasts while entity is unavailable");
+
+  // Entity comes online but momentarily returns empty forecast.
+  mockHass.states["weather.dynamic_test"].state = "cloudy";
+  mockHass.states["weather.dynamic_test"].last_updated = "2026-12-21T06:00:10Z";
+  await card._ensureForecasts();
+  assert.equal(wsCallCount, 2, "Should query hourly and daily once entity is online");
+  assert.equal(card._hourlyForecast.length, 0);
+
+  // Entity updates with fresh last_updated -> empty cache must invalidate immediately (no 45s wait).
+  shouldReturnEmpty = false;
+  mockHass.states["weather.dynamic_test"].last_updated = "2026-12-21T06:00:12Z";
+  await card._ensureForecasts();
+  assert.equal(wsCallCount, 4, "Must refetch immediately when entity last_updated changes after empty cache");
+  assert.equal(card._hourlyForecast.length, 1);
+  assert.equal(card._dailyForecast.length, 1);
+});

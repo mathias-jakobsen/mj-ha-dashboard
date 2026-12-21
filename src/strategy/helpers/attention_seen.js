@@ -108,7 +108,14 @@ export function registerActiveAttention(attentionKey, fingerprint, sourceId = "d
   }
   const normalizedFingerprint = String(fingerprint || "").trim();
   if (!normalizedFingerprint) {
-    activeAttentionByKey.delete(attentionKey);
+    const existingSourceMap = activeAttentionByKey.get(attentionKey);
+    if (existingSourceMap) {
+      existingSourceMap.delete(sourceId);
+      if (existingSourceMap.size > 0) {
+        return;
+      }
+      activeAttentionByKey.delete(attentionKey);
+    }
     clearAttentionSeen(attentionKey);
     return;
   }
@@ -273,13 +280,28 @@ export function buildWeatherAlertFingerprint(alertSummary) {
   if (warnings.length === 0) {
     return "";
   }
-  const warningTokens = warnings
-    .map(
-      (warning) =>
-        `${warning.id || warning.event || warning.headline || "alert"}:${warning.level || "yellow"}`
+  const levelPriority = { yellow: 2, orange: 3, red: 4 };
+  let resolvedHighestLevel = alertSummary?.highestLevel || "";
+  if (!resolvedHighestLevel) {
+    let bestRank = 0;
+    for (const warning of warnings) {
+      const levelKey = String(warning?.level || "yellow").toLowerCase();
+      const rank = levelPriority[levelKey] || 2;
+      if (rank > bestRank) {
+        bestRank = rank;
+        resolvedHighestLevel = levelKey;
+      }
+    }
+  }
+  const warningTokens = Array.from(
+    new Set(
+      warnings.map(
+        (warning) =>
+          `${warning.id || warning.event || warning.headline || "alert"}:${warning.level || "yellow"}`
+      )
     )
-    .sort();
-  return `${alertSummary.highestLevel || "yellow"}|${warningTokens.join(",")}`;
+  ).sort();
+  return `${resolvedHighestLevel || "yellow"}|${warningTokens.join(",")}`;
 }
 
 /**

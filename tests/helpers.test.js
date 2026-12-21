@@ -93,6 +93,7 @@ const {
 } = await import("../src/cards/shared/ui_helpers.js");
 
 const {
+  buildWeatherAlertFingerprint,
   createAttentionSourceId,
   registerActiveAttention,
   markAttentionSeen,
@@ -497,6 +498,39 @@ test("attention_seen: tracks unseen fingerprints and cleans up stale prefixes", 
 
   clearAttentionPrefix("indoor_air:", "indoor_air:bedroom");
   assert.equal(isAttentionSeen("indoor_air:kitchen", "kitchen:bad"), false);
+
+  // Weather alert fingerprint deduplicates identical warnings across overlapping dynamic + Home regions
+  // and derives highestLevel cleanly even when omitted.
+  const dedupedFp = buildWeatherAlertFingerprint({
+    highestLevel: "yellow",
+    warnings: [{ id: "cap-1", level: "yellow" }],
+  });
+  const duplicateInputFp = buildWeatherAlertFingerprint({
+    warnings: [
+      { id: "cap-1", level: "yellow" },
+      { id: "cap-1", level: "yellow" },
+    ],
+  });
+  assert.equal(duplicateInputFp, dedupedFp);
+  assert.equal(
+    buildWeatherAlertFingerprint({
+      warnings: [
+        { id: "cap-1", level: "yellow" },
+        { id: "cap-2", level: "orange" },
+      ],
+    }),
+    "orange|cap-1:yellow,cap-2:orange"
+  );
+
+  // Clearing an inactive secondary source must not wipe seen state while another source is still active.
+  const srcA = createAttentionSourceId();
+  const srcB = createAttentionSourceId();
+  registerActiveAttention("weather_alerts", dedupedFp, srcA);
+  markAttentionSeen("weather_alerts", dedupedFp);
+  registerActiveAttention("weather_alerts", "", srcB);
+  assert.equal(isAttentionSeen("weather_alerts", dedupedFp), true);
+  registerActiveAttention("weather_alerts", "", srcA);
+  assert.equal(isAttentionSeen("weather_alerts", dedupedFp), false);
 });
 
 test("ui_helpers: escapes HTML, resolves language/floor icons, formats media duration, and walks device hierarchy", () => {
