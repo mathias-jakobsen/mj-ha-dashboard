@@ -58,7 +58,7 @@ import {
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Navbar card",
-    "card.description": "Responsive docked bottom bar and desktop side rail with live attention badges.",
+    "card.description": "Responsive docked bottom bar and desktop top-bar pill with live attention badges.",
     "editor.base_path": "Dashboard base path",
     "editor.desktop_position": "Desktop position",
     "editor.desktop_min_width": "Desktop breakpoint (px)",
@@ -92,6 +92,7 @@ const TRANSLATIONS = {
     "nav.add": "Add",
     "nav.reset": "Reset to default",
     "nav.done": "Done",
+    "editor.position_top": "Top bar",
     "editor.position_left": "Left rail",
     "editor.position_right": "Right rail",
     "editor.position_bottom": "Bottom bar",
@@ -100,7 +101,7 @@ const TRANSLATIONS = {
   },
   da: {
     "card.name": "MJ Navigationsbar",
-    "card.description": "Responsiv bundbar på mobil og sidebjælke på desktop med live statusprik.",
+    "card.description": "Responsiv bundbar på mobil og topbjælke på desktop med live statusprik.",
     "editor.base_path": "Dashboard basissti",
     "editor.desktop_position": "Desktop-placering",
     "editor.desktop_min_width": "Desktop-skillepunkt (px)",
@@ -134,6 +135,7 @@ const TRANSLATIONS = {
     "nav.add": "Tilføj",
     "nav.reset": "Nulstil til standard",
     "nav.done": "Færdig",
+    "editor.position_top": "Topbjælke",
     "editor.position_left": "Venstre sidebjælke",
     "editor.position_right": "Højre sidebjælke",
     "editor.position_bottom": "Bundbar",
@@ -1064,6 +1066,7 @@ const NavbarPortalManager = {
   lastRenderSignature: "",
   lastThemeKey: "",
   panelRect: { left: 0, width: window.innerWidth },
+  headerRect: { top: 0, height: 56 },
   selectedMediaEntityId: null,
   mediaMinimized: readStoredMediaMinimized(),
   volumeOpen: false,
@@ -1442,13 +1445,33 @@ const NavbarPortalManager = {
 
   measurePanelBounds() {
     const panel = findLovelacePanelElement();
+    let headerTop = 0;
+    let headerHeight = 56;
     if (panel) {
+      try {
+        const huiRoot = panel.shadowRoot?.querySelector("hui-root");
+        const headerEl =
+          huiRoot?.shadowRoot?.querySelector(".toolbar") ||
+          huiRoot?.shadowRoot?.querySelector(".header") ||
+          huiRoot?.shadowRoot?.querySelector("app-toolbar");
+        if (headerEl) {
+          const headerBounds = headerEl.getBoundingClientRect();
+          if (headerBounds.height >= 36 && headerBounds.height <= 96) {
+            headerTop = Math.max(0, Math.round(headerBounds.top));
+            headerHeight = Math.round(headerBounds.height);
+          }
+        }
+      } catch {
+        // Fall back to Home Assistant's default 56px header dimensions.
+      }
+      this.headerRect = { top: headerTop, height: headerHeight };
       const rect = panel.getBoundingClientRect();
       if (rect.width > 0) {
         this.panelRect = { left: Math.max(0, Math.round(rect.left)), width: Math.round(rect.width) };
         return;
       }
     }
+    this.headerRect = { top: headerTop, height: headerHeight };
     this.panelRect = { left: 0, width: window.innerWidth };
   },
 
@@ -2151,11 +2174,20 @@ const NavbarPortalManager = {
 
     const desktopMinWidth = Number(config.desktop_min_width ?? 1024);
     const isDesktop = window.innerWidth >= desktopMinWidth;
-    const desktopPosition = config.desktop_position || "left";
+    const configuredDesktopPosition = config.desktop_position || "top";
+    const isLovelaceEditMode = /(?:^|[?&])edit=1(?:&|$)/.test(window.location.search || "");
+    const desktopPosition =
+      configuredDesktopPosition === "top" && isLovelaceEditMode
+        ? "bottom"
+        : configuredDesktopPosition;
     const mobileMode = config.mobile_mode || "docked";
     const showLabels = isDesktop
       ? config.desktop_show_labels !== false
       : config.mobile_show_labels !== false;
+    const isDesktopTop = isDesktop && desktopPosition === "top";
+    const estimatedTopPillWidth = routes.length * 100 + 20;
+    const isDesktopTopCompact =
+      isDesktopTop && (!showLabels || this.panelRect.width < estimatedTopPillWidth + 420);
     const language = resolveLanguage(config, hass);
     const prefersDark = Boolean(window.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
     const themeKey = `${hass?.themes?.theme || ""}|${hass?.themes?.darkMode ? 1 : 0}|${prefersDark ? 1 : 0}`;
@@ -2290,12 +2322,15 @@ const NavbarPortalManager = {
       pathname,
       isDesktop ? "D" : "M",
       desktopPosition,
+      isDesktopTopCompact ? 1 : 0,
       mobileMode,
       showLabels ? 1 : 0,
       this.customizerOpen ? 1 : 0,
       effective.middleIds.join(","),
       this.panelRect.left,
       this.panelRect.width,
+      this.headerRect.top,
+      this.headerRect.height,
       mediaSig,
       evaluatedRoutes.map((r) => `${r.url}:${r.selected ? 1 : 0}:${r.hasBadge ? 1 : 0}:${r.label}`).join("|"),
     ].join("#");
@@ -2320,17 +2355,26 @@ const NavbarPortalManager = {
     this.lastRenderedPathname = pathname;
 
     const modeClass = isDesktop
-      ? desktopPosition === "bottom"
-        ? "desktop-bottom"
-        : desktopPosition === "right"
-          ? "desktop-rail rail-right"
-          : "desktop-rail rail-left"
+      ? desktopPosition === "top"
+        ? isDesktopTopCompact
+          ? "desktop-top desktop-top-compact"
+          : "desktop-top"
+        : desktopPosition === "bottom"
+          ? "desktop-bottom"
+          : desktopPosition === "right"
+            ? "desktop-rail rail-right"
+            : "desktop-rail rail-left"
       : mobileMode === "floating"
         ? "mobile-floating"
         : "mobile-docked";
 
     let positionInlineStyle = "";
-    if (isDesktop && desktopPosition === "left") {
+    if (isDesktop && desktopPosition === "top") {
+      const topPillHeight = 40;
+      const topOffset =
+        this.headerRect.top + Math.max(4, Math.round((this.headerRect.height - topPillHeight) / 2));
+      positionInlineStyle = `top: ${topOffset}px; left: ${this.panelRect.left + Math.round(this.panelRect.width / 2)}px; transform: translateX(-50%);`;
+    } else if (isDesktop && desktopPosition === "left") {
       positionInlineStyle = `left: ${this.panelRect.left + 12}px;`;
     } else if (isDesktop && desktopPosition === "right") {
       positionInlineStyle = `right: 12px;`;
@@ -3617,6 +3661,14 @@ const NavbarPortalManager = {
           gap: 4px;
           width: auto;
         }
+        .nav-shell.desktop-top {
+          height: 40px;
+          border-radius: 999px;
+          padding: 3px;
+          gap: 2px;
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 84%, transparent);
+          box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+        }
         .nav-shell.desktop-bottom {
           bottom: 16px;
           border-radius: 999px;
@@ -3651,6 +3703,28 @@ const NavbarPortalManager = {
           -webkit-tap-highlight-color: transparent;
           transition: color 140ms ease, transform 90ms ease;
         }
+        .desktop-top .nav-btn {
+          position: relative;
+          overflow: hidden;
+          flex: 0 0 auto;
+          flex-direction: row;
+          gap: 6px;
+          height: 34px;
+          min-width: 0;
+          padding: 0 13px;
+          border-radius: 999px;
+          transition: color 140ms ease, background-color 160ms ease, transform 90ms ease;
+        }
+        ${getNativeRippleSurfaceCss(".desktop-top .nav-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
+        .desktop-top .nav-btn.selected {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          --mj-ripple-color: var(--primary-color, #03a9f4);
+        }
+        .desktop-top.desktop-top-compact .nav-btn {
+          width: 38px;
+          padding: 0;
+          gap: 0;
+        }
         .desktop-rail .nav-btn {
           flex: 0 0 auto;
           width: 60px;
@@ -3681,6 +3755,28 @@ const NavbarPortalManager = {
           transition: background-color 160ms ease;
         }
         ${getNativeRippleSurfaceCss(".icon-pill", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
+        .desktop-top .icon-pill {
+          width: 20px;
+          height: 20px;
+          border-radius: 0;
+          overflow: visible;
+          background: transparent;
+        }
+        .desktop-top .nav-btn.selected .icon-pill {
+          background: transparent;
+        }
+        .desktop-top .icon-pill ha-icon {
+          --mdc-icon-size: 19px;
+        }
+        .desktop-top .badge-dot {
+          top: -2px;
+          right: -3px;
+        }
+        .desktop-top .nav-label {
+          font-size: 13px;
+          line-height: 1;
+          max-width: 112px;
+        }
         .desktop-rail .icon-pill {
           width: 44px;
           height: 30px;
@@ -3921,13 +4017,15 @@ const NavbarPortalManager = {
                 data-selected="${route.selected ? "1" : "0"}"
                 aria-current="${route.selected ? "page" : "false"}"
                 aria-label="${escapeHtml(route.label)}"
+                ${isDesktopTopCompact || !showLabels ? `title="${escapeHtml(route.label)}"` : ""}
               >
+                ${isDesktopTop ? "<ha-ripple></ha-ripple>" : ""}
                 <span class="icon-pill">
-                  <ha-ripple></ha-ripple>
+                  ${isDesktopTop ? "" : "<ha-ripple></ha-ripple>"}
                   <ha-icon icon="${escapeHtml(route.icon)}"></ha-icon>
                   ${route.hasBadge ? `<span class="badge-dot" style="background:${escapeHtml(route.badgeColor)};"></span>` : ""}
                 </span>
-                ${showLabels && route.label ? `<span class="nav-label">${escapeHtml(route.label)}</span>` : ""}
+                ${showLabels && !isDesktopTopCompact && route.label ? `<span class="nav-label">${escapeHtml(route.label)}</span>` : ""}
               </button>
             `
           )
@@ -4962,9 +5060,10 @@ class MjNavbarCard extends HTMLElement {
             select: {
               mode: "dropdown",
               options: [
+                { value: "top", label: "Top bar" },
+                { value: "bottom", label: "Bottom bar" },
                 { value: "left", label: "Left rail" },
                 { value: "right", label: "Right rail" },
-                { value: "bottom", label: "Bottom bar" },
               ],
             },
           },
@@ -5001,7 +5100,7 @@ class MjNavbarCard extends HTMLElement {
   static getStubConfig() {
     return {
       base_path: "/lovelace",
-      desktop_position: "left",
+      desktop_position: "top",
       desktop_min_width: 1024,
       mobile_mode: "docked",
       mobile_show_labels: true,
@@ -5012,7 +5111,7 @@ class MjNavbarCard extends HTMLElement {
   setConfig(config) {
     this._config = {
       base_path: "",
-      desktop_position: "left",
+      desktop_position: "top",
       desktop_min_width: 1024,
       desktop_show_labels: true,
       mobile_mode: "docked",
@@ -5083,6 +5182,14 @@ class MjNavbarCard extends HTMLElement {
       if (spacer) {
         const baseHeight = mobileMode === "floating" ? 96 : 90;
         spacer.style.height = `${baseHeight + (hasMediaOverlay ? 94 : 0)}px`;
+      }
+      return;
+    }
+
+    if (desktopPosition === "top") {
+      this._clearDesktopPadding();
+      if (spacer) {
+        spacer.style.height = "0px";
       }
       return;
     }

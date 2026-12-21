@@ -1,7 +1,7 @@
 /**
  * Shared responsive first-party custom:mj-navbar-card builder included across ALL views and subviews.
  * Zero HACS dependencies: docked bottom bar on mobile/foldables with safe-area cushion,
- * floating left/right rail on tablets/desktops, and pure JS live attention badges.
+ * centered top-bar pill (or optional bottom dock / side rail) on desktops, and pure JS live attention badges.
  */
 
 import { t } from "../config/translations.js";
@@ -176,7 +176,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
   return {
     type: "custom:mj-navbar-card",
     base_path: basePath,
-    desktop_position: navigationOptions.desktop_position || "left",
+    desktop_position: navigationOptions.desktop_position || "top",
     desktop_min_width: Number(navigationOptions.desktop_min_width ?? 1024),
     desktop_show_labels: true,
     mobile_mode: navigationOptions.mobile_mode || "docked",

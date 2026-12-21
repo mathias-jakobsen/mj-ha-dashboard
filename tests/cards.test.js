@@ -958,3 +958,86 @@ test("mj-music-card: never loops queue loading on external sources or failed get
   assert.equal(card._queueError, "");
   assert.ok(card._queueData);
 });
+
+test("mj-music-card: desktop hero confines ripple hover to the rounded artwork cover instead of the whole column", () => {
+  const MusicCard = registeredElements.get("mj-music-card");
+  const card = new MusicCard();
+  const slots = new Map();
+  const makeSlot = () => ({
+    innerHTML: "",
+    querySelector() {
+      return null;
+    },
+    querySelectorAll() {
+      return [];
+    },
+  });
+  card.shadowRoot.getElementById = (id) => {
+    if (!slots.has(id)) {
+      slots.set(id, makeSlot());
+    }
+    return slots.get(id);
+  };
+  card.isConnected = true;
+  card._selectedEntityId = "media_player.living_room_soundbar";
+  card._hass = {
+    language: "en",
+    entities: {
+      "media_player.living_room_soundbar": {
+        platform: "music_assistant",
+        area_id: "living_room",
+      },
+    },
+    devices: {},
+    areas: { living_room: { area_id: "living_room", name: "Living room" } },
+    floors: {},
+    services: {},
+    states: {
+      "media_player.living_room_soundbar": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Soundbar",
+          media_title: "TV Audio",
+          source: "TV",
+          source_list: ["TV", "Music Assistant"],
+          supported_features: 2048,
+        },
+      },
+    },
+  };
+  card.setConfig({ type: "custom:mj-music-card", default_tab: "library" });
+
+  assert.ok(
+    card.shadowRoot.innerHTML.includes(".hero-main-click > ha-ripple {\n            display: none;"),
+    "Desktop container query must hide the full-column ripple on .hero-main-click"
+  );
+  assert.ok(
+    card.shadowRoot.innerHTML.includes(".hero-art-slot > ha-ripple {\n            display: block;"),
+    "Desktop container query must enable ripple directly on .hero-art-slot"
+  );
+  assert.ok(
+    slots.get("hero-slot").innerHTML.includes('<span class="hero-art-slot ">') &&
+      slots.get("hero-slot").innerHTML.includes("<ha-ripple></ha-ripple>\n            </span>"),
+    "Hero artwork slot must include its own ha-ripple element"
+  );
+});
+
+test("mj-navbar-card: defaults desktop_position to top bar with zero side or bottom clearance", () => {
+  const NavbarCard = registeredElements.get("mj-navbar-card");
+  const stub = NavbarCard.getStubConfig();
+  assert.equal(stub.desktop_position, "top");
+
+  const form = NavbarCard.getConfigForm();
+  const posField = form.schema.find((field) => field.name === "desktop_position");
+  const optionValues = posField.selector.select.options.map((opt) => opt.value);
+  assert.deepEqual(optionValues, ["top", "bottom", "left", "right"]);
+
+  const card = new NavbarCard();
+  const spacer = { style: { height: "84px" } };
+  card.shadowRoot.querySelector = (sel) => (sel === ".spacer" ? spacer : null);
+  card.setConfig({ type: "custom:mj-navbar-card" });
+  assert.equal(card._config.desktop_position, "top");
+
+  card._applyLayoutClearance(true, "top", "docked", false);
+  assert.equal(spacer.style.height, "0px");
+});

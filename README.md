@@ -52,7 +52,7 @@ strategy:
       use_popups: true
       show_media_player: true
       media_require_area: false
-      desktop_position: left # left | right | bottom
+      desktop_position: top # top | bottom | left | right
       desktop_min_width: 1024
       mobile_mode: docked # docked | floating
       mobile_show_labels: true

@@ -1996,8 +1996,19 @@ class MjMusicCard extends HTMLElement {
         }
         ${getNativeRippleSurfaceCss(".hero-main-click", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
         .hero-art-slot {
+          position: relative;
+          display: inline-flex;
           flex-shrink: 0;
+          border-radius: 14px;
+          overflow: hidden;
         }
+        .hero-art-slot.has-art {
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+        }
+        .hero-art-slot > ha-ripple {
+          display: none;
+        }
+        ${getNativeRippleSurfaceCss(".hero-art-slot", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
         .hero-art {
           width: 68px;
           height: 68px;
@@ -2005,7 +2016,6 @@ class MjMusicCard extends HTMLElement {
           object-fit: cover;
           display: block;
           background: rgba(76, 175, 80, 0.16);
-          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
         }
         .hero-art-fallback {
           width: 68px;
@@ -2956,16 +2966,30 @@ class MjMusicCard extends HTMLElement {
             align-items: center;
             gap: 10px;
             width: 100%;
-            padding-top: 0;
+            padding: 0;
+            margin: 0;
+            overflow: visible;
+            cursor: default;
+          }
+          .hero-main-click > ha-ripple {
+            display: none;
+          }
+          .hero-art-slot {
+            border-radius: 18px;
+            cursor: pointer;
+            --mj-ripple-color: var(--primary-text-color);
+          }
+          .hero-art-slot.has-art {
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+          }
+          .hero-art-slot > ha-ripple {
+            display: block;
           }
           .hero-art,
           .hero-art-fallback {
             width: 168px;
             height: 168px;
             border-radius: 18px;
-          }
-          .hero-art {
-            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
           }
           .hero-art-fallback {
             --mdc-icon-size: 56px;
@@ -2977,9 +3001,11 @@ class MjMusicCard extends HTMLElement {
           .hero-title {
             font-size: 17px;
             max-width: 100%;
+            cursor: pointer;
           }
           .hero-subtitle {
             max-width: 100%;
+            cursor: pointer;
           }
           .hero-status-row {
             justify-content: center;
@@ -3131,6 +3157,7 @@ class MjMusicCard extends HTMLElement {
           const span = document.createElement("span");
           span.className = fallbackClass;
           span.innerHTML = `<ha-icon icon="${escapeHtml(iconName)}"></ha-icon>`;
+          imgEl.closest(".hero-art-slot")?.classList.remove("has-art");
           imgEl.replaceWith(span);
         },
         { once: true }
@@ -3455,12 +3482,13 @@ class MjMusicCard extends HTMLElement {
         <div class="hero-top">
           <div class="hero-main-click" id="hero-more-info" role="button" tabindex="0" aria-label="${escapeHtml(translate("player.more_info", language))}">
             <ha-ripple></ha-ripple>
-            <span class="hero-art-slot">
+            <span class="hero-art-slot ${displayArt ? "has-art" : ""}">
               ${
                 displayArt
                   ? `<img class="hero-art" src="${escapeHtml(displayArt)}" alt="" data-fallback-icon="${escapeHtml(speaker.icon)}" data-fallback-class="hero-art-fallback" />`
                   : `<span class="hero-art-fallback"><ha-icon icon="${escapeHtml(speaker.icon)}"></ha-icon></span>`
               }
+              <ha-ripple></ha-ripple>
             </span>
             <div class="hero-info">
               <div class="hero-title">${escapeHtml(displayTitle)}</div>
@@ -3716,14 +3744,33 @@ class MjMusicCard extends HTMLElement {
       this._hass?.callService("media_player", "turn_off", { entity_id: speaker.entityId });
     });
 
-    slot.querySelector("#hero-more-info")?.addEventListener("click", (event) => {
-      if (event.target.closest("button")) {
-        return;
-      }
+    const heroMoreInfoEl = slot.querySelector("#hero-more-info");
+    const openHeroDetails = () => {
       triggerHaptic("selection");
       openMediaPlayerPopup(this, this._hass, speaker.entityId, {
         language: this._config.language,
       });
+    };
+    heroMoreInfoEl?.addEventListener("click", (event) => {
+      if (event.target.closest("button")) {
+        return;
+      }
+      if (
+        this.clientWidth >= 720 &&
+        !event.target.closest(".hero-art-slot, .hero-title, .hero-subtitle")
+      ) {
+        return;
+      }
+      openHeroDetails();
+    });
+    heroMoreInfoEl?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        if (event.target !== heroMoreInfoEl) {
+          return;
+        }
+        event.preventDefault();
+        openHeroDetails();
+      }
     });
 
     slot.querySelector("#hero-play-btn")?.addEventListener("click", async () => {

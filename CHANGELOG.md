@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.5.0-beta01] - 2026-12-21
+
+### Added
+- **Desktop top-bar navigation pill (`desktop_position: "top"`):** Added a centered pill navigation bar integrated directly into Home Assistant's top header as the new desktop default (removing the double-sidebar conflict with Home Assistant's left menu and freeing full dashboard width). Automatically switches to a compact icon-only pill on narrower desktop windows to avoid overlapping page titles or header actions, shifts cleanly to the bottom dock during Lovelace edit mode (`?edit=1`), and keeps `bottom`, `left`, and `right` fully configurable.
+
+### Improved
+- **Music card desktop hero hover:** Confined the desktop hero hover ripple directly to the rounded album artwork cover (with full-cover shadow preservation) instead of a rectangular hover box spanning the entire text and status-pill column, while keeping the cover and title clickable to open player details.
+
 ## [v1.4.2-beta03] - 2026-12-21
 
 ### Fixed
