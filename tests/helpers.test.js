@@ -70,11 +70,13 @@ const {
   discoverGroupablePeers,
   findFavoriteCurrentSongButton,
   findSameAreaPassthroughVolumeTarget,
+  formatExternalQueueNotice,
   isExternalPlaybackSource,
   isQueueUnavailableForExternalPlayback,
   isTrackLocallyFavorited,
   pressFavoriteCurrentSong,
   recordLastPlayedMusic,
+  resolveExternalPlaybackSource,
   resolveMediaEntityAreaId,
   resolveMediaPlayerIcon,
   smartPlayOrPauseSpeaker,
@@ -1572,6 +1574,10 @@ test("card_styles shared primitives: normalizes raw CSS var names in slider CSS,
   assert.ok(getMotionTokensCss().includes("--mj-ease-standard"));
   assert.ok(getSharedKeyframesCss().includes("@keyframes mjSpin"));
   assert.ok(getDropdownTriggerCss(".picker").includes(".mj-dropdown-chevron"));
+  assert.ok(
+    getNativeSliderCss().includes("var(--feature-border-radius, var(--ha-border-radius-lg, 12px))"),
+    "Native slider border-radius must default to Home Assistant's 12px feature token"
+  );
 
   const chipHtml = renderFilterChipHtml({ label: "All", count: 7, isActive: true, attrs: 'data-filter="all"' });
   assert.ok(chipHtml.includes("<ha-ripple></ha-ripple>"));
@@ -1626,6 +1632,47 @@ test("music_playback: detects external playback sources and missing-queue errors
       new Error("Queue not found for player")
     ),
     true
+  );
+  assert.equal(
+    isExternalPlaybackSource({
+      isTv: false,
+      currentSource: "Bluetooth",
+      title: "",
+      artist: "",
+      mediaDuration: 0,
+    }),
+    true
+  );
+  assert.equal(
+    resolveExternalPlaybackSource(
+      { isTv: false, currentSource: "", title: "Bluetooth", artist: "", mediaDuration: 0 },
+      "da"
+    )?.label,
+    "Bluetooth"
+  );
+  assert.equal(
+    formatExternalQueueNotice(
+      { isTv: false, currentSource: "Bluetooth", title: "", artist: "", mediaDuration: 0 },
+      "da"
+    ),
+    "Afspiller via Bluetooth. Kommende numre i køen vises kun ved afspilning via Music Assistant."
+  );
+  assert.equal(
+    formatExternalQueueNotice(
+      { isTv: false, currentSource: "TV", title: "TV Audio", artist: "", mediaDuration: 0 },
+      "en"
+    ),
+    "Playing via TV audio. Upcoming queue items are only available for Music Assistant playback."
+  );
+  assert.equal(
+    isExternalPlaybackSource({
+      isTv: false,
+      currentSource: "Music Assistant",
+      title: "Bluetooth",
+      artist: "Some Artist",
+      mediaDuration: 210,
+    }),
+    false
   );
   assert.equal(
     isQueueUnavailableForExternalPlayback(

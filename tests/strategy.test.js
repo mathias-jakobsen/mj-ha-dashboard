@@ -200,7 +200,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const mobileTvSection = mediaTvSections.find(
     (section) => section.visibility?.[0]?.media_query === "(max-width: 1023px)"
   );
-  assert.equal(desktopTvSection?.column_span, 2);
+  assert.equal(desktopTvSection?.column_span, 1);
   assert.equal(mobileTvSection?.column_span, 3);
   assert.equal(
     desktopTvSection?.cards?.find((card) => card.type === "custom:mj-tv-card")?.grid_options?.columns,
@@ -288,13 +288,13 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const weatherPopup = buildWeatherPopup(hass, options, "en");
   assert.equal(weatherPopup?.cards?.[0]?.show_radar, true);
 
-  // Verify room view uses balanced 2 + 1 desktop layout (Controls left, Environment/Devices right)
-  // and keeps the Devices section heading above the Devices shortcut tile.
+  // Verify room view uses balanced 2 + 1 desktop layout (Controls left, tabbed Overview sidebar right).
   assert.equal(livingRoomView.max_columns, 3);
   assert.equal(livingRoomView.sections[0].column_span, 2);
   assert.equal(livingRoomView.sections[1].column_span, 1);
   const kitchenCards = kitchenView.sections.flatMap((section) => section.cards || []);
-  assert.ok(kitchenCards.some((card) => card.type === "heading" && card.icon === "mdi:devices"));
+  assert.ok(kitchenCards.some((card) => card.type === "heading" && card.icon === "mdi:view-dashboard-outline"));
+  assert.ok(kitchenCards.some((card) => card.type === "custom:mj-room-context-card" && card.area_id === "kitchen"));
 
   // Verify Weather and System use 3-column desktop canvas while merged More hub uses balanced 1 + 1 (max_columns: 2).
   assert.equal(weatherView.max_columns, 3);
@@ -389,7 +389,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(enCover?.name, "Roller blind");
   assert.equal(enTv?.type, "custom:mj-tv-card");
   assert.equal(enTv?.name, "TV");
-  assert.equal(enTv?.grid_options?.columns, "full");
+  assert.equal(enTv?.grid_options?.columns, 12);
 
   // Verify room Media section orders TVs before speakers and balances odd/even spans.
   const mediaHass = {
@@ -425,11 +425,16 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     );
   assert.equal(balancedMediaCards.length, 3);
   assert.equal(balancedMediaCards[0].type, "custom:mj-tv-card");
-  assert.equal(balancedMediaCards[0].grid_options?.columns, "full");
+  assert.equal(balancedMediaCards[0].grid_options?.columns, 12);
   assert.equal(balancedMediaCards[1].type, "custom:mj-media-player-card");
   assert.equal(balancedMediaCards[1].grid_options?.columns, 12);
   assert.equal(balancedMediaCards[2].type, "custom:mj-media-player-card");
   assert.equal(balancedMediaCards[2].grid_options?.columns, 12);
+  const roomRightContextSection = balancedRoom.sections.find((section) => section.column_span === 1);
+  assert.ok(
+    roomRightContextSection?.cards?.some((card) => card.type === "custom:mj-room-context-card"),
+    "Room view must render the tabbed mj-room-context-card in the 1/3 right column"
+  );
 
   // Verify Security view omits duplicate inline Doors, locks & safety tiles when popups are enabled,
   // and keeps them as fallback only when popups are disabled.

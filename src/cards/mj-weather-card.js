@@ -54,6 +54,8 @@ const TRANSLATIONS = {
     "weather.now": "Now",
     "weather.today": "Today",
     "weather.hourly": "Hourly forecast",
+    "weather.scroll_left": "Scroll earlier",
+    "weather.scroll_right": "Scroll later",
     "weather.daily": "7-day forecast",
     "weather.loading_forecast": "Loading forecast...",
     "weather.no_forecast": "Forecast unavailable",
@@ -163,6 +165,8 @@ const TRANSLATIONS = {
     "weather.now": "Nu",
     "weather.today": "I dag",
     "weather.hourly": "Time for time",
+    "weather.scroll_left": "Rul tilbage",
+    "weather.scroll_right": "Rul frem",
     "weather.daily": "7-dages prognose",
     "weather.loading_forecast": "Henter prognose...",
     "weather.no_forecast": "Prognose ikke tilgængelig",
@@ -2080,8 +2084,19 @@ class MjWeatherCard extends HTMLElement {
           </div>
           <span class="header-meta" id="hourly-meta">${escapeHtml(activeMetaText)}</span>
         </div>
-        <div class="hourly-scroll" id="hourly-scroll">
-          <div class="hourly-inner" style="width:${svgW}px;">
+        <div class="hourly-scroll-wrap" id="hourly-scroll-wrap">
+          <button
+            type="button"
+            class="hourly-nav-btn prev"
+            id="hourly-nav-prev"
+            aria-label="${escapeHtml(translate("weather.scroll_left", language))}"
+            title="${escapeHtml(translate("weather.scroll_left", language))}"
+          >
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:chevron-left"></ha-icon>
+          </button>
+          <div class="hourly-scroll" id="hourly-scroll">
+            <div class="hourly-inner" style="width:${svgW}px;">
             <svg viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" class="hourly-curve-svg" aria-hidden="true">
               <defs>
                 <linearGradient id="mjTempGrad" x1="0" y1="0" x2="0" y2="1">
@@ -2141,6 +2156,17 @@ class MjWeatherCard extends HTMLElement {
                 .join("")}
             </div>
           </div>
+          </div>
+          <button
+            type="button"
+            class="hourly-nav-btn next"
+            id="hourly-nav-next"
+            aria-label="${escapeHtml(translate("weather.scroll_right", language))}"
+            title="${escapeHtml(translate("weather.scroll_right", language))}"
+          >
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:chevron-right"></ha-icon>
+          </button>
         </div>
       </ha-card>
     `;
@@ -3714,6 +3740,62 @@ class MjWeatherCard extends HTMLElement {
           overflow: hidden;
           text-overflow: ellipsis;
         }
+        .hourly-scroll-wrap {
+          position: relative;
+        }
+        .hourly-nav-btn {
+          display: none;
+        }
+        @media (hover: hover) and (pointer: fine) {
+          .hourly-nav-btn {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            z-index: 2;
+            appearance: none;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
+            background: var(--ha-card-background, var(--card-background-color));
+            color: var(--primary-text-color);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            cursor: pointer;
+            opacity: 0;
+            pointer-events: none;
+            --mdc-icon-size: 18px;
+            --ha-ripple-color: var(--primary-text-color);
+            --ha-ripple-hover-opacity: 0.08;
+            --ha-ripple-pressed-opacity: 0.16;
+            -webkit-tap-highlight-color: transparent;
+            transition: opacity 150ms ease, transform 120ms ease, background-color 120ms ease;
+          }
+          .hourly-nav-btn.prev {
+            left: 2px;
+          }
+          .hourly-nav-btn.next {
+            right: 2px;
+          }
+          .hourly-scroll-wrap.can-scroll-left .hourly-nav-btn.prev,
+          .hourly-scroll-wrap.can-scroll-right .hourly-nav-btn.next {
+            opacity: 0.92;
+            pointer-events: auto;
+          }
+          .hourly-nav-btn:hover {
+            opacity: 1 !important;
+          }
+          .hourly-nav-btn:active {
+            transform: translateY(-50%) scale(0.92);
+          }
+          .hourly-nav-btn:focus-visible {
+            outline: 2px solid var(--primary-color, #03a9f4);
+            outline-offset: 2px;
+          }
+        }
         .hourly-scroll {
           overflow-x: auto;
           overflow-y: hidden;
@@ -4453,13 +4535,46 @@ class MjWeatherCard extends HTMLElement {
     });
 
     const hourlyScroll = this.shadowRoot.getElementById("hourly-scroll");
+    const hourlyScrollWrap = this.shadowRoot.getElementById("hourly-scroll-wrap");
     if (hourlyScroll) {
+      const syncHourlyNavButtons = () => {
+        if (!hourlyScrollWrap) {
+          return;
+        }
+        const maxLeft = Math.max(0, hourlyScroll.scrollWidth - hourlyScroll.clientWidth);
+        hourlyScrollWrap.classList.toggle("can-scroll-left", hourlyScroll.scrollLeft > 4);
+        hourlyScrollWrap.classList.toggle(
+          "can-scroll-right",
+          maxLeft > 4 && hourlyScroll.scrollLeft < maxLeft - 4
+        );
+      };
       if (prevHourlyScroll > 0) {
         window.requestAnimationFrame(() => {
           hourlyScroll.scrollLeft = prevHourlyScroll;
+          syncHourlyNavButtons();
         });
       }
       this._bindHorizontalOverflowFade(hourlyScroll);
+      hourlyScroll.addEventListener("scroll", syncHourlyNavButtons, { passive: true });
+      if (typeof ResizeObserver === "function") {
+        const navObserver = new ResizeObserver(syncHourlyNavButtons);
+        navObserver.observe(hourlyScroll);
+        this._overflowObservers.push(navObserver);
+      }
+      this._overflowObservers.push(() => {
+        hourlyScroll.removeEventListener("scroll", syncHourlyNavButtons);
+      });
+      window.requestAnimationFrame(syncHourlyNavButtons);
+
+      const stepPx = 58 * 4;
+      this.shadowRoot.getElementById("hourly-nav-prev")?.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        hourlyScroll.scrollBy({ left: -stepPx, behavior: "smooth" });
+      });
+      this.shadowRoot.getElementById("hourly-nav-next")?.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        hourlyScroll.scrollBy({ left: stepPx, behavior: "smooth" });
+      });
     }
 
     // In-place hour selection so horizontal scroll NEVER jumps or resets.

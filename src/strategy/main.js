@@ -17,6 +17,7 @@ import "../cards/mj-nav-tile-card.js";
 import "../cards/mj-navbar-card.js";
 import "../cards/mj-popup-card.js";
 import "../cards/mj-quick-launcher-card.js";
+import "../cards/mj-room-context-card.js";
 import "../cards/mj-scene-card.js";
 import "../cards/mj-sensors-card.js";
 import "../cards/mj-system-health-card.js";

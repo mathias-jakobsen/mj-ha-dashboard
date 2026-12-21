@@ -1442,6 +1442,14 @@ const NavbarPortalManager = {
       this.listenersInstalled = true;
       const onLocationOrResize = (event) => {
         const isResize = event?.type === "resize";
+        if (!isResize && this.lastBasePath) {
+          this.syncDynamicSubviewBackPath(
+            window.location.pathname || "/",
+            this.lastBasePath,
+            this.lastEffective,
+            this.getLiveHass()
+          );
+        }
         this.observePanel(false);
         this.measurePanelBounds();
         if (window.location.hash === CUSTOMIZE_NAVBAR_HASH && !this.customizerOpen) {
@@ -1751,6 +1759,12 @@ const NavbarPortalManager = {
   syncDynamicSubviewBackPath(pathname, basePath, effective = null, hass = null) {
     const cleanBase = String(basePath || "").replace(/\/+$/, "");
     const cleanPath = String(pathname || "").replace(/\/+$/, "") || "/";
+    if (cleanBase) {
+      this.lastBasePath = cleanBase;
+    }
+    if (effective) {
+      this.lastEffective = effective;
+    }
     if (!cleanBase || (cleanPath !== cleanBase && !cleanPath.startsWith(`${cleanBase}/`))) {
       this.clearTopLevelHeaderOverride();
       return;
@@ -1847,15 +1861,21 @@ const NavbarPortalManager = {
 
         const shouldShowTopLevelMenu = isTopLevelNavbarView && viewSlug && viewSlug !== "home";
         let injectedMenuBtn = huiRoot.shadowRoot.getElementById("mj-top-level-menu-btn");
-        if (shouldShowTopLevelMenu) {
+        if (isTopLevelNavbarView) {
+          // Keep data-mj-top-level="1" set on Home as well so navigating from Home to any
+          // top-level subview (Media, Energy, Vehicles, More) suppresses HA's back arrow from frame 0.
           huiRoot.setAttribute("data-mj-top-level", "1");
-          injectedMenuBtn = ensureInjectedMenuBtn();
-          if (!injectedMenuBtn) {
-            window.requestAnimationFrame(() => {
-              if (huiRoot.getAttribute("data-mj-top-level") === "1") {
-                ensureInjectedMenuBtn();
-              }
-            });
+          if (shouldShowTopLevelMenu) {
+            injectedMenuBtn = ensureInjectedMenuBtn();
+            if (!injectedMenuBtn) {
+              window.requestAnimationFrame(() => {
+                if (huiRoot.getAttribute("data-mj-top-level") === "1") {
+                  ensureInjectedMenuBtn();
+                }
+              });
+            }
+          } else if (injectedMenuBtn) {
+            injectedMenuBtn.hidden = true;
           }
         } else {
           huiRoot.removeAttribute("data-mj-top-level");
@@ -1884,6 +1904,14 @@ const NavbarPortalManager = {
                 this.routeHistory.pop();
                 const targetBackPath = this.routeHistory[this.routeHistory.length - 1];
                 if (targetBackPath) {
+                  if (this.lastBasePath) {
+                    this.syncDynamicSubviewBackPath(
+                      targetBackPath,
+                      this.lastBasePath,
+                      this.lastEffective,
+                      this.getLiveHass()
+                    );
+                  }
                   navigateToDashboardPath(targetBackPath, { haptic: "selection" });
                 }
               }
@@ -5332,6 +5360,8 @@ const NavbarPortalManager = {
           scrollDashboardToTop();
           return;
         }
+        // Pre-emptively sync header state before HA switches views so subview back arrows never flash.
+        this.syncDynamicSubviewBackPath(targetUrl, basePath, effective, hass);
         navigateToDashboardPath(targetUrl);
       });
     });

@@ -36,6 +36,7 @@ import {
   extractPlayableQueueItem,
   findFavoriteCurrentSongButton,
   findSameAreaPassthroughVolumeTarget,
+  formatExternalQueueNotice,
   isExternalPlaybackSource,
   isQueueUnavailableForExternalPlayback,
   isTrackLocallyFavorited,
@@ -2727,9 +2728,33 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         `;
       };
 
-      if (!isQueueAligned && snap.isActive && snap.mediaTitle) {
+      const isExternalSource = isExternalPlaybackSource(snap);
+      if (isExternalSource || (!isQueueAligned && snap.isActive && snap.mediaTitle)) {
         this._renderedQueueItems = [];
-        queueBodyHtml = `<div class="mp-queue-status">${escapeHtml(translate("queue.external_source", language))}</div>`;
+        const externalNotice = formatExternalQueueNotice(snap, language);
+        const liveSubtitle = [snap.mediaArtist, snap.mediaAlbum].filter(Boolean).join(" · ");
+        const nowPlayingExternalHtml = snap.mediaTitle
+          ? `
+            <div class="mp-queue-label">${escapeHtml(translate("queue.now_playing", language))}</div>
+            <div class="mp-queue-list">
+              <div class="mp-queue-row is-now">
+                ${
+                  snap.pictureUrl
+                    ? `<img class="mp-queue-thumb" src="${escapeHtml(snap.pictureUrl)}" alt="" data-fallback="1" />`
+                    : `<span class="mp-queue-thumb-icon"><ha-icon icon="mdi:music-note"></ha-icon></span>`
+                }
+                <div class="mp-queue-text">
+                  <div class="mp-queue-title">${escapeHtml(snap.mediaTitle)}</div>
+                  ${liveSubtitle ? `<div class="mp-queue-sub">${escapeHtml(liveSubtitle)}</div>` : ""}
+                </div>
+              </div>
+            </div>
+          `
+          : "";
+        queueBodyHtml = `
+          ${nowPlayingExternalHtml}
+          <div class="mp-queue-status">${escapeHtml(externalNotice)}</div>
+        `;
       } else if (!currentItem && upcomingItems.length === 0) {
         this._renderedQueueItems = [];
         queueBodyHtml = `<div class="mp-queue-status">${escapeHtml(translate("queue.empty", language))}</div>`;

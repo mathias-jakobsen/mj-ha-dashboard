@@ -479,35 +479,57 @@ export function generateMediaView(options, hass) {
 
     if (tvMediaEntities.length > 0 && otherMediaEntities.length > 0) {
       const otherHeading = t("media.other_non_tv_players", language);
-      // Desktop (3-col): TV takes spacious 2/3 left column (matching Room view), Other players takes 1/3 right column.
-      sections.push({
-        type: "grid",
-        column_span: 2,
-        visibility: [screenCondition("(min-width: 1024px)")],
-        cards: [
-          buildSectionHeading(t("media.tv", language), "mdi:television"),
-          buildTvCard(hass, tvMediaEntities, {
-            gridOptions: { columns: "full" },
-            options,
-            language,
-          }),
-        ],
-      });
-      sections.push({
-        type: "grid",
-        column_span: 1,
-        visibility: [screenCondition("(min-width: 1024px)")],
-        cards: [
-          buildSectionHeading(otherHeading, "mdi:cast-audio"),
-          ...otherMediaEntities.map((entityId) =>
-            buildMediaPlayerCard(hass, entityId, {
-              gridOptions: { columns: 12 },
+      if (otherMediaEntities.length === 1) {
+        // Desktop (3-col = 36 sub-cols): pair TV + single other player evenly at 50/50 (18+18).
+        sections.push({
+          type: "grid",
+          column_span: 3,
+          visibility: [screenCondition("(min-width: 1024px)")],
+          cards: [
+            buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
+            buildTvCard(hass, tvMediaEntities, {
+              gridOptions: { columns: 18 },
               options,
               language,
-            })
-          ),
-        ],
-      });
+            }),
+            buildMediaPlayerCard(hass, otherMediaEntities[0], {
+              gridOptions: { columns: 18 },
+              options,
+              language,
+            }),
+          ],
+        });
+      } else {
+        // Desktop (3-col): TV takes 1/3 left column, Other players take 2/3 right column (each 1/3 wide).
+        sections.push({
+          type: "grid",
+          column_span: 1,
+          visibility: [screenCondition("(min-width: 1024px)")],
+          cards: [
+            buildSectionHeading(t("media.tv", language), "mdi:television"),
+            buildTvCard(hass, tvMediaEntities, {
+              gridOptions: { columns: "full" },
+              options,
+              language,
+            }),
+          ],
+        });
+        sections.push({
+          type: "grid",
+          column_span: 2,
+          visibility: [screenCondition("(min-width: 1024px)")],
+          cards: [
+            buildSectionHeading(otherHeading, "mdi:cast-audio"),
+            ...otherMediaEntities.map((entityId) =>
+              buildMediaPlayerCard(hass, entityId, {
+                gridOptions: { columns: 12 },
+                options,
+                language,
+              })
+            ),
+          ],
+        });
+      }
       // Mobile & tablet/foldable: TV spans full width above, Other players balanced underneath.
       sections.push({
         type: "grid",
@@ -542,7 +564,7 @@ export function generateMediaView(options, hass) {
     } else if (tvMediaEntities.length > 0) {
       sections.push({
         type: "grid",
-        column_span: 2,
+        column_span: 1,
         visibility: [screenCondition("(min-width: 1024px)")],
         cards: [
           buildSectionHeading(t("media.tv", language), "mdi:television"),

@@ -237,6 +237,7 @@ class MjDevicesCard extends HTMLElement {
       show_filters: true,
       show_manufacturer: true,
       show_unassigned: false,
+      embedded: false,
     };
   }
 
@@ -248,6 +249,7 @@ class MjDevicesCard extends HTMLElement {
       show_filters: true,
       show_manufacturer: true,
       show_unassigned: false,
+      embedded: false,
       unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
       ignore_expected_unavailable: true,
@@ -921,7 +923,7 @@ class MjDevicesCard extends HTMLElement {
         .wrapper {
           display: flex;
           flex-direction: column;
-          gap: 14px;
+          gap: ${this._config.embedded ? "10px" : "14px"};
         }
         .card-title {
           font-size: 16px;
@@ -1068,8 +1070,12 @@ class MjDevicesCard extends HTMLElement {
         .device-list {
           display: grid;
           grid-template-columns: 1fr;
-          gap: 10px;
+          gap: ${this._config.embedded ? "8px" : "10px"};
         }
+        ${
+          this._config.embedded
+            ? ""
+            : `
         @container (min-width: 540px) {
           .device-list {
             grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1079,6 +1085,7 @@ class MjDevicesCard extends HTMLElement {
           .device-list {
             grid-template-columns: repeat(3, minmax(0, 1fr));
           }
+        }`
         }
         .device-row {
           appearance: none;
@@ -1092,9 +1099,9 @@ class MjDevicesCard extends HTMLElement {
           gap: 12px;
           padding: ${this._config.compact ? "8px 10px" : "10px 12px"};
           border-radius: var(--ha-card-border-radius, 12px);
-          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          box-shadow: var(--ha-card-box-shadow, none);
-          background: var(--ha-card-background, var(--card-background-color));
+          border: ${this._config.embedded ? "1px solid var(--divider-color, rgba(127, 127, 127, 0.14))" : "var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)))"};
+          box-shadow: ${this._config.embedded ? "none" : "var(--ha-card-box-shadow, none)"};
+          background: ${this._config.embedded ? "rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.05)" : "var(--ha-card-background, var(--card-background-color))"};
           cursor: pointer;
           color: var(--primary-text-color);
           -webkit-tap-highlight-color: transparent;
@@ -1104,7 +1111,7 @@ class MjDevicesCard extends HTMLElement {
           border-color: rgba(255, 152, 0, 0.36);
           background:
             linear-gradient(135deg, rgba(255, 152, 0, 0.08), transparent 58%),
-            var(--ha-card-background, var(--card-background-color));
+            ${this._config.embedded ? "rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.05)" : "var(--ha-card-background, var(--card-background-color))"};
         }
         ${getInteractiveTileCss(".device-row", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
         .device-icon {

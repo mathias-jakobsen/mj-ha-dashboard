@@ -22,18 +22,71 @@ const TV_PASSTHROUGH_PATTERN =
   /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
 const EXTERNAL_AUDIO_SOURCE_PATTERN =
   /\b(tv|hdmi|e?arc|optical|spdif|line[- ]?in|aux|airplay|bluetooth|spotify\s*connect|external)\b/i;
+const EXTERNAL_TITLE_EXACT_PATTERN =
+  /^(bluetooth|airplay|spotify\s*connect|line[- ]?in|aux|external(\s*source)?)$/i;
+const EXTERNAL_TITLE_KEYWORD_PATTERN =
+  /\b(bluetooth|airplay|spotify\s*connect|line[- ]?in|aux)\b/i;
 const MISSING_QUEUE_ERROR_PATTERN =
   /(queue\s*not\s*found|no\s*active\s*queue|no\s*queue|not\s*a\s*music\s*assistant|does\s*not\s*have\s*a\s*queue|invalid\s*queue|player\s*queue.*not\s*found)/i;
 
-export function isExternalPlaybackSource(player) {
+function classifyExternalAudioLabel(rawText, language = "en") {
+  const normalized = String(rawText || "").trim().toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+  if (/\bbluetooth\b/i.test(normalized)) {
+    return { kind: "bluetooth", label: "Bluetooth", icon: "mdi:bluetooth-audio" };
+  }
+  if (/\bairplay\b/i.test(normalized)) {
+    return { kind: "airplay", label: "AirPlay", icon: "mdi:cast-audio" };
+  }
+  if (/\bspotify\s*connect\b/i.test(normalized)) {
+    return { kind: "spotify_connect", label: "Spotify Connect", icon: "mdi:spotify" };
+  }
+  if (/\b(line[- ]?in|aux)\b/i.test(normalized)) {
+    return { kind: "line_in", label: "Line-in", icon: "mdi:audio-input-stereo-minijack" };
+  }
+  if (/\b(tv|hdmi|e?arc|optical|spdif)\b/i.test(normalized)) {
+    return {
+      kind: "tv",
+      label: language === "da" ? "TV-lyd" : "TV audio",
+      icon: "mdi:television",
+    };
+  }
+  if (/\bexternal\b/i.test(normalized)) {
+    return {
+      kind: "external",
+      label: "",
+      icon: "mdi:import",
+    };
+  }
+  return null;
+}
+
+export function resolveExternalPlaybackSource(player, language = "en") {
   if (!player || typeof player !== "object") {
-    return false;
+    return null;
   }
   const sourceText = String(player.currentSource ?? player.source ?? "").trim();
   const titleText = String(player.title ?? player.mediaTitle ?? "").trim();
   const artistText = String(player.artist ?? player.mediaArtist ?? "").trim();
   const appText = String(player.appName ?? "").trim();
   const mediaDuration = Number(player.mediaDuration || 0);
+  const normalizedSource = sourceText.toLowerCase();
+
+  if (normalizedSource && (normalizedSource.includes("music assistant") || normalizedSource.includes("queue"))) {
+    return null;
+  }
+
+  if (sourceText && EXTERNAL_AUDIO_SOURCE_PATTERN.test(sourceText)) {
+    return (
+      classifyExternalAudioLabel(sourceText, language) || {
+        kind: "external",
+        label: sourceText,
+        icon: "mdi:import",
+      }
+    );
+  }
 
   if (
     isTvAudioPassthrough({
@@ -45,19 +98,53 @@ export function isExternalPlaybackSource(player) {
       mediaDuration,
     })
   ) {
-    return true;
+    return (
+      classifyExternalAudioLabel(`${sourceText} ${titleText} ${appText}`, language) || {
+        kind: "tv",
+        label: language === "da" ? "TV-lyd" : "TV audio",
+        icon: "mdi:television",
+      }
+    );
   }
 
-  if (sourceText) {
-    const normalizedSource = sourceText.toLowerCase();
-    if (normalizedSource.includes("music assistant") || normalizedSource.includes("queue")) {
-      return false;
-    }
-    if (EXTERNAL_AUDIO_SOURCE_PATTERN.test(sourceText)) {
-      return true;
+  if (
+    (titleText && EXTERNAL_TITLE_EXACT_PATTERN.test(titleText)) ||
+    (appText && EXTERNAL_TITLE_EXACT_PATTERN.test(appText))
+  ) {
+    return (
+      classifyExternalAudioLabel(titleText || appText, language) || {
+        kind: "external",
+        label: titleText || appText,
+        icon: "mdi:import",
+      }
+    );
+  }
+
+  if (!artistText && !(mediaDuration > 0)) {
+    const combined = `${titleText} ${appText}`.trim();
+    if (combined && EXTERNAL_TITLE_KEYWORD_PATTERN.test(combined)) {
+      return classifyExternalAudioLabel(combined, language);
     }
   }
-  return false;
+
+  return null;
+}
+
+export function formatExternalQueueNotice(player, language = "en") {
+  const externalInfo = resolveExternalPlaybackSource(player, language);
+  const sourceLabel = externalInfo?.label || "";
+  if (language === "da") {
+    return sourceLabel
+      ? `Afspiller via ${sourceLabel}. Kommende numre i køen vises kun ved afspilning via Music Assistant.`
+      : "Afspiller fra en ekstern kilde. Kommende numre i køen vises kun ved afspilning via Music Assistant.";
+  }
+  return sourceLabel
+    ? `Playing via ${sourceLabel}. Upcoming queue items are only available for Music Assistant playback.`
+    : "Playing from an external source. Upcoming queue items are only available for Music Assistant playback.";
+}
+
+export function isExternalPlaybackSource(player) {
+  return Boolean(resolveExternalPlaybackSource(player));
 }
 
 export function isQueueUnavailableForExternalPlayback(player, error) {

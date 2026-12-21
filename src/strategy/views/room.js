@@ -17,18 +17,13 @@ import {
   buildEntityTileCard,
   buildIntegratedCameraCard,
   buildMediaPlayerCard,
-  buildSensorTrendTileCard,
   buildTvCard,
   collectCameraDeviceExtras,
   resolveCoverMyPositionButton,
 } from "../builders/cards.js";
 import { buildSectionHeading } from "../builders/headings.js";
 import { buildNavbarCard } from "../builders/navbar.js";
-import {
-  buildOverlayFooterSection,
-  buildRoomDevicesPopup,
-  isPopupsEnabled,
-} from "../builders/popups.js";
+import { buildOverlayFooterSection } from "../builders/popups.js";
 import {
   getAreaEntities,
   getDevicesByArea,
@@ -341,27 +336,23 @@ export function generateRoomView(options, hass, areaId) {
       }
     }
 
-    const tvMediaCards = tvMediaEntities.map((entityId, index) => {
-      const isTrailingOdd =
-        tvMediaEntities.length % 2 === 1 && index === tvMediaEntities.length - 1;
-      return buildTvCard(hass, entityId, {
+    const tvMediaCards = tvMediaEntities.map((entityId) =>
+      buildTvCard(hass, entityId, {
         useEntityNameOnly: true,
-        gridOptions: { columns: isTrailingOdd ? "full" : 12 },
+        gridOptions: { columns: 12 },
         options,
         language,
-      });
-    });
+      })
+    );
 
-    const speakerMediaCards = speakerMediaEntities.map((entityId, index) => {
-      const isTrailingOdd =
-        speakerMediaEntities.length % 2 === 1 && index === speakerMediaEntities.length - 1;
-      return buildMediaPlayerCard(hass, entityId, {
+    const speakerMediaCards = speakerMediaEntities.map((entityId) =>
+      buildMediaPlayerCard(hass, entityId, {
         useEntityNameOnly: true,
-        gridOptions: { columns: isTrailingOdd ? "full" : 12 },
+        gridOptions: { columns: 12 },
         options,
         language,
-      });
-    });
+      })
+    );
 
     leftControlCards.push(
       buildSectionHeading(t("rooms.media", language), "mdi:speaker"),
@@ -397,95 +388,58 @@ export function generateRoomView(options, hass, areaId) {
     (entityId) => !cameraExtras.assignedSensorIds.has(entityId)
   );
 
-  if (
-    cameraEntities.length > 0 ||
-    cameraButtons.length > 0 ||
-    graphSensorEntities.length > 0 ||
-    visibleStatusBinaryEntities.length > 0
-  ) {
-    const hasEnvironmentMetrics =
-      cameraButtons.length > 0 ||
-      graphSensorEntities.length > 0 ||
-      visibleStatusBinaryEntities.length > 0;
-
-    if (cameraEntities.length > 0) {
-      rightContextCards.push(
-        ...cameraEntities.map((entityId) =>
-          buildIntegratedCameraCard(hass, entityId, options, language, {
-            extras: cameraExtras,
-            includeNavigation: false,
-            preferEntityName: cameraEntities.length > 1,
-            gridOptions: { columns: 12 },
-          })
-        )
-      );
-    }
-
-    if (hasEnvironmentMetrics) {
-      rightContextCards.push(
-        buildSectionHeading(t("rooms.environment", language), "mdi:chart-line"),
-        ...cameraButtons.map((entityId) =>
-          buildEntityTileCard(hass, entityId, {
-            useEntityNameOnly: true,
-            compact: true,
-            color: "orange",
-            gridOptions: { columns: 6 },
-          })
-        ),
-        ...graphSensorEntities.map((entityId) =>
-          buildSensorTrendTileCard(hass, entityId, {
-            useEntityNameOnly: true,
-            options,
-            language,
-          })
-        ),
-        ...visibleStatusBinaryEntities.map((entityId) =>
-          buildEntityTileCard(hass, entityId, {
-            useEntityNameOnly: true,
-            compact: true,
-            gridOptions: { columns: 6 },
-            options,
-            language,
-          })
-        )
-      );
-    }
+  if (cameraEntities.length > 0) {
+    rightContextCards.push(
+      ...cameraEntities.map((entityId) =>
+        buildIntegratedCameraCard(hass, entityId, options, language, {
+          extras: cameraExtras,
+          includeNavigation: false,
+          preferEntityName: cameraEntities.length > 1,
+          gridOptions: { columns: 12 },
+        })
+      )
+    );
   }
 
   const displayAreaName = localizeAreaName(areaEntry, options, language);
-  // Uniform tile-style Devices entry anchored cleanly at the bottom of the right context column.
-  const areaDevices = getDevicesByArea(hass, areaId, options);
-  const usePopups = isPopupsEnabled(options);
-  if (options?.rooms?.show_device_shortcut !== false && areaDevices.length > 0) {
-    if (usePopups) {
-      rightContextCards.push(
-        buildSectionHeading(t("rooms.devices", language), "mdi:devices"),
-        {
-          type: "custom:mj-nav-tile-card",
-          title: t("rooms.devices_in_area", language, { area: displayAreaName }),
-          subtitle: t("system.devices_count", language, { count: areaDevices.length }),
-          icon: "mdi:devices",
-          color: "primary",
-          navigation_path: "#room-devices",
-          grid_options: { columns: 12 },
-        }
-      );
-    } else {
-      rightContextCards.push(
-        buildSectionHeading(t("rooms.devices", language), "mdi:devices"),
-        {
-          type: "custom:mj-devices-card",
-          area_id: areaEntry.area_id,
-          low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
-          show_filters: true,
-          show_manufacturer: true,
-          ...buildDeviceCardUnavailableConfig(options),
-          excluded_devices: options?.exclusions?.devices || [],
-          excluded_labels: options?.exclusions?.labels || [],
-          grid_options: { columns: 12 },
-        }
-      );
+  const areaDevices =
+    options?.rooms?.show_device_shortcut !== false ? getDevicesByArea(hass, areaId, options) : [];
+  const excludedEntitySet = new Set(options?.exclusions?.entities || []);
+  const hasAreaAutomations = Object.keys(hass?.states || {}).some((entityId) => {
+    if (!entityId.startsWith("automation.") || excludedEntitySet.has(entityId)) {
+      return false;
     }
+    const entry = hass?.entities?.[entityId];
+    if (entry && (entry.hidden === true || entry.hidden_by != null || entry.disabled_by != null)) {
+      return false;
+    }
+    return entry?.area_id === areaId;
+  });
+
+  const hasContextSensors =
+    cameraButtons.length > 0 ||
+    graphSensorEntities.length > 0 ||
+    visibleStatusBinaryEntities.length > 0;
+  const hasContextPanel = hasContextSensors || areaDevices.length > 0 || hasAreaAutomations;
+
+  if (hasContextPanel) {
+    rightContextCards.push(
+      buildSectionHeading(t("rooms.overview", language), "mdi:view-dashboard-outline"),
+      {
+        type: "custom:mj-room-context-card",
+        area_id: areaEntry.area_id,
+        default_tab: "sensors",
+        sensor_entities: graphSensorEntities,
+        binary_sensor_entities: visibleStatusBinaryEntities,
+        camera_button_entities: cameraButtons,
+        low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
+        ...buildDeviceCardUnavailableConfig(options),
+        excluded_entities: options?.exclusions?.entities || [],
+        excluded_devices: options?.exclusions?.devices || [],
+        excluded_labels: options?.exclusions?.labels || [],
+        grid_options: { columns: 12 },
+      }
+    );
   }
 
   const sections = [];
@@ -518,18 +472,7 @@ export function generateRoomView(options, hass, areaId) {
   }
 
   const overlayFooterSection = buildOverlayFooterSection(
-    [
-      buildNavbarCard(options, language, { hasEnergy, hasVehicles }),
-      usePopups && options?.rooms?.show_device_shortcut !== false && areaDevices.length > 0
-        ? buildRoomDevicesPopup(
-            hass,
-            { ...areaEntry, name: displayAreaName },
-            areaDevices,
-            options,
-            language
-          )
-        : null,
-    ],
+    [buildNavbarCard(options, language, { hasEnergy, hasVehicles })],
     3
   );
   if (overlayFooterSection) {

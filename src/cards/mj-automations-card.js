@@ -52,6 +52,7 @@ const TRANSLATIONS = {
     "search.placeholder": "Search automations...",
     "search.toggle": "Search automations",
     "search.clear": "Clear search",
+    "editor.area_id": "Area (optional)",
     "editor.show_filters": "Show filters",
   },
   da: {
@@ -78,6 +79,7 @@ const TRANSLATIONS = {
     "search.placeholder": "Søg i automatiseringer...",
     "search.toggle": "Søg i automatiseringer",
     "search.clear": "Ryd søgning",
+    "editor.area_id": "Område (valgfrit)",
     "editor.show_filters": "Vis filtre",
   },
 };
@@ -175,7 +177,10 @@ class MjAutomationsCard extends HTMLElement {
 
   static getConfigForm() {
     return {
-      schema: [{ name: "show_filters", selector: { boolean: {} } }],
+      schema: [
+        { name: "area_id", selector: { area: {} } },
+        { name: "show_filters", selector: { boolean: {} } },
+      ],
       computeLabel: (schema, localize) => {
         const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
         return (
@@ -192,10 +197,15 @@ class MjAutomationsCard extends HTMLElement {
 
   setConfig(config) {
     this._config = {
+      area_id: null,
       show_filters: true,
+      embedded: false,
       excluded_entities: [],
       ...(config || {}),
     };
+    if (this._config.area_id) {
+      this._activeFilter = "recent";
+    }
     this._lastRenderSignature = "";
     this._render();
   }
@@ -275,6 +285,9 @@ class MjAutomationsCard extends HTMLElement {
       }
 
       const areaId = entityEntry?.area_id || null;
+      if (this._config.area_id && areaId !== this._config.area_id) {
+        continue;
+      }
       const areaEntry = areaId ? hass.areas?.[areaId] : null;
       const areaName = areaEntry?.name || "";
       const floorRank =
@@ -386,7 +399,7 @@ class MjAutomationsCard extends HTMLElement {
       `;
     };
 
-    if (this._activeFilter === "by_area") {
+    if (this._activeFilter === "by_area" && !this._config.area_id) {
       if (matchingRecords.length === 0) {
         return `<div class="empty-state">${escapeHtml(translate("empty.none", language))}</div>`;
       }
@@ -488,7 +501,7 @@ class MjAutomationsCard extends HTMLElement {
       const emptyKey = this._activeFilter === "running" ? "empty.none_running" : "empty.none";
       return `<div class="empty-state">${escapeHtml(translate(emptyKey, language))}</div>`;
     }
-    return `<div class="auto-grid">${visibleRecords.map((record) => renderRow(record, false)).join("")}</div>`;
+    return `<div class="auto-grid">${visibleRecords.map((record) => renderRow(record, Boolean(this._config.area_id))).join("")}</div>`;
   }
 
   _bindResultEvents(language) {
@@ -572,7 +585,9 @@ class MjAutomationsCard extends HTMLElement {
     const contentHtml = this._buildResultsHtml(allRecords, language);
 
     const filterChips = [
-      { key: "by_area", label: translate("filter.by_area", language), count: allRecords.length, tone: "" },
+      ...(!this._config.area_id
+        ? [{ key: "by_area", label: translate("filter.by_area", language), count: allRecords.length, tone: "" }]
+        : []),
       { key: "recent", label: translate("filter.recent", language), count: allRecords.length, tone: "" },
       {
         key: "running",
@@ -744,6 +759,10 @@ class MjAutomationsCard extends HTMLElement {
           grid-template-columns: minmax(0, 1fr);
           gap: 8px;
         }
+        ${
+          this._config.embedded
+            ? ""
+            : `
         @container (min-width: 640px) {
           .auto-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -753,18 +772,19 @@ class MjAutomationsCard extends HTMLElement {
           .auto-grid {
             grid-template-columns: repeat(3, minmax(0, 1fr));
           }
+        }`
         }
         .auto-row {
           display: flex;
           align-items: center;
           gap: 12px;
-          min-height: 56px;
-          padding: 10px 12px;
+          min-height: ${this._config.embedded ? "48px" : "56px"};
+          padding: ${this._config.embedded ? "8px 10px" : "10px 12px"};
           box-sizing: border-box;
           border-radius: var(--ha-card-border-radius, 12px);
-          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          box-shadow: var(--ha-card-box-shadow, none);
-          background: var(--ha-card-background, var(--card-background-color));
+          border: ${this._config.embedded ? "1px solid var(--divider-color, rgba(127, 127, 127, 0.14))" : "var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)))"};
+          box-shadow: ${this._config.embedded ? "none" : "var(--ha-card-box-shadow, none)"};
+          background: ${this._config.embedded ? "rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.05)" : "var(--ha-card-background, var(--card-background-color))"};
           cursor: pointer;
           min-width: 0;
           transition: background-color 140ms ease, border-color 160ms ease, transform 90ms ease;

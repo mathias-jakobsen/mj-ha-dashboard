@@ -429,6 +429,8 @@ class MjVehicleCard extends HTMLElement {
         return;
       }
       triggerHaptic("selection");
+      triggerElement.classList?.add("is-open");
+      triggerElement.setAttribute?.("aria-expanded", "true");
       this._openLimitEntityId = entityId;
       this._closeLimitMenu = openTopLayerDropdownMenu({
         hostElement: this,
@@ -457,6 +459,14 @@ class MjVehicleCard extends HTMLElement {
             });
         },
         onClose: () => {
+          triggerElement.classList?.remove("is-open");
+          triggerElement.setAttribute?.("aria-expanded", "false");
+          this.shadowRoot?.querySelectorAll(".limit-pill.is-open").forEach((pillNode) => {
+            if (pillNode.getAttribute("data-limit-entity") === entityId) {
+              pillNode.classList.remove("is-open");
+              pillNode.setAttribute?.("aria-expanded", "false");
+            }
+          });
           this._closeLimitMenu = null;
           this._openLimitEntityId = null;
         },
@@ -749,7 +759,8 @@ class MjVehicleCard extends HTMLElement {
     popoverEl.style.left = `${Math.round(left)}px`;
     popoverEl.style.top = `${Math.round(top)}px`;
 
-    triggerElement.classList.add("is-open");
+    triggerElement.classList?.add("is-open");
+    triggerElement.setAttribute?.("aria-expanded", "true");
     triggerHaptic("selection");
 
     let isClosed = false;
@@ -781,10 +792,12 @@ class MjVehicleCard extends HTMLElement {
     const cleanupPopover = () => {
       if (isClosed) return;
       isClosed = true;
-      triggerElement.classList.remove("is-open");
+      triggerElement.classList?.remove("is-open");
+      triggerElement.setAttribute?.("aria-expanded", "false");
       this.shadowRoot?.querySelectorAll(".limit-pill.is-open").forEach((pillNode) => {
         if (pillNode.getAttribute("data-limit-entity") === entityId) {
           pillNode.classList.remove("is-open");
+          pillNode.setAttribute?.("aria-expanded", "false");
         }
       });
       window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
@@ -1690,9 +1703,20 @@ class MjVehicleCard extends HTMLElement {
         .limit-pill:active {
           transform: scale(0.96);
         }
+        .limit-pill.is-open {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-color, #03a9f4);
+        }
         .limit-pill ha-icon {
           --mdc-icon-size: 13px;
           opacity: 0.78;
+        }
+        .limit-pill .limit-chevron {
+          transition: transform 150ms ease;
+        }
+        .limit-pill.is-open .limit-chevron {
+          transform: rotate(180deg);
+          opacity: 1;
         }
         .battery-track {
           position: relative;
@@ -1921,11 +1945,12 @@ class MjVehicleCard extends HTMLElement {
               title="${escapeHtml(pill.title || pill.label)}"
               aria-label="${escapeHtml(pill.title || pill.label)}"
               aria-haspopup="dialog"
+              aria-expanded="${this._openLimitEntityId === pill.entityId ? "true" : "false"}"
             >
               <ha-ripple></ha-ripple>
               ${pill.icon ? `<ha-icon class="limit-pill-icon" icon="${escapeHtml(pill.icon)}"></ha-icon>` : ""}
               <span>${escapeHtml(pill.label)}</span>
-              <ha-icon icon="mdi:chevron-down"></ha-icon>
+              <ha-icon class="limit-chevron" icon="mdi:chevron-down"></ha-icon>
             </button>
           `
         )

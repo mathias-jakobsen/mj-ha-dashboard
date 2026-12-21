@@ -932,8 +932,8 @@ test("mj-music-card: never loops queue loading on external sources or failed get
   assert.equal(card._queueLoading, false);
   assert.equal(card._queueError, "");
   assert.ok(
-    slots.get("panel-slot").innerHTML.includes("Playing from an external source."),
-    "External source must render calm external-source message instead of error"
+    slots.get("panel-slot").innerHTML.includes("Playing via TV audio."),
+    "External source must render calm source-specific external playback message instead of error"
   );
 
   // Switch to Music Assistant source while get_queue fails -> must attempt once and settle without looping.
@@ -1089,4 +1089,74 @@ test("mj-navbar-card computeTopBarLayout: centers inside panel, clamps around lo
   });
   assert.equal(narrowDesktop.isCompact, true);
   assert.ok(narrowDesktop.centerX >= 410 + 105 && narrowDesktop.centerX <= 830 - 105);
+});
+
+test("mj-room-context-card: renders dynamic tabs for room sensors, devices, and automations without empty tabs", () => {
+  const RoomContextCard = registeredElements.get("mj-room-context-card");
+  assert.ok(RoomContextCard, "mj-room-context-card must be registered");
+  const card = new RoomContextCard();
+  card.isConnected = true;
+
+  const slotEls = new Map();
+  const makeSlot = (id) => ({
+    id,
+    innerHTML: "",
+    textContent: "",
+    hidden: false,
+    offsetWidth: 0,
+    classList: {
+      add() {},
+      remove() {},
+    },
+    appendChild() {},
+    querySelectorAll() {
+      return [];
+    },
+  });
+  for (const id of ["tabs-slot", "pane-sensors", "pane-devices", "pane-automations", "pane-empty"]) {
+    slotEls.set(id, makeSlot(id));
+  }
+  card.shadowRoot.getElementById = (id) => slotEls.get(id) || null;
+
+  card.setConfig({
+    area_id: "living_room",
+    sensor_entities: ["sensor.living_temp"],
+    binary_sensor_entities: ["binary_sensor.living_door"],
+  });
+  card.hass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: { living_room: { area_id: "living_room", name: "Living room" } },
+    devices: {
+      dev_1: { id: "dev_1", area_id: "living_room", name: "Living lamp", disabled_by: null },
+    },
+    entities: {
+      "sensor.living_temp": { entity_id: "sensor.living_temp", area_id: "living_room" },
+      "binary_sensor.living_door": { entity_id: "binary_sensor.living_door", area_id: "living_room" },
+      "automation.living_evening": { entity_id: "automation.living_evening", area_id: "living_room" },
+    },
+    states: {
+      "sensor.living_temp": {
+        state: "21.4",
+        attributes: { friendly_name: "Living room temperature", device_class: "temperature", unit_of_measurement: "°C" },
+      },
+      "binary_sensor.living_door": {
+        state: "on",
+        attributes: { friendly_name: "Living room door", device_class: "door" },
+      },
+      "automation.living_evening": {
+        state: "on",
+        attributes: { friendly_name: "Living room evening lights", current: 1 },
+      },
+    },
+  };
+
+  const tabsHtml = slotEls.get("tabs-slot").innerHTML;
+  assert.ok(tabsHtml.includes('data-context-tab="sensors"'), "Must include Sensors tab");
+  assert.ok(tabsHtml.includes('data-context-tab="devices"'), "Must include Devices tab");
+  assert.ok(tabsHtml.includes('data-context-tab="automations"'), "Must include Automations tab");
+  assert.ok(tabsHtml.includes("tab-dot green"), "Must show green dot when room automation is running");
+  const sensorsHtml = slotEls.get("pane-sensors").innerHTML;
+  assert.ok(sensorsHtml.includes("21.4 °C"), "Sensors tab must render numeric sensor value");
+  assert.ok(sensorsHtml.includes("Open"), "Sensors tab must render localized binary sensor state");
 });

@@ -22,6 +22,7 @@ import {
   cleanSpeakerName,
   extractPlayableQueueItem,
   findFavoriteCurrentSongButton,
+  formatExternalQueueNotice,
   isExternalPlaybackSource,
   isQueueUnavailableForExternalPlayback,
   isTrackLocallyFavorited,
@@ -1837,6 +1838,12 @@ class MjMusicCard extends HTMLElement {
           gap: 10px;
           min-width: 0;
         }
+        .music-browser-inner {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          min-width: 0;
+        }
         .rooms-strip {
           display: flex;
           align-items: center;
@@ -2935,14 +2942,25 @@ class MjMusicCard extends HTMLElement {
             align-items: stretch;
           }
           .music-deck {
-            height: 544px;
+            min-height: 544px;
+            height: auto;
           }
           .music-browser {
-            height: 544px;
+            position: relative;
+            min-height: 544px;
+            height: auto;
+          }
+          .music-browser-inner {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
             overflow: hidden;
           }
           .hero-box {
-            height: 100%;
+            min-height: 100%;
+            height: auto;
             box-sizing: border-box;
             justify-content: flex-start;
             padding: 14px 16px 16px;
@@ -3044,25 +3062,26 @@ class MjMusicCard extends HTMLElement {
           }
           .music-deck,
           .music-browser {
-            height: clamp(560px, calc(100dvh - 250px), 690px);
+            min-height: clamp(560px, calc(100dvh - 250px), 690px);
+            height: auto;
           }
           .hero-box {
-            padding: 18px 22px 20px;
-            gap: 16px;
+            padding: 16px 20px 18px;
+            gap: 14px;
           }
           .hero-top {
-            gap: 12px;
+            gap: 10px;
           }
           .hero-top-actions {
-            margin-bottom: 6px;
+            margin-bottom: 4px;
           }
           .hero-main-click {
-            gap: 14px;
+            gap: 12px;
           }
           .hero-art,
           .hero-art-fallback {
-            width: 240px;
-            height: 240px;
+            width: clamp(160px, 23dvh, 224px);
+            height: clamp(160px, 23dvh, 224px);
           }
           .hero-title {
             font-size: 18px;
@@ -3074,8 +3093,10 @@ class MjMusicCard extends HTMLElement {
         <div class="music-body">
           <div class="music-deck" id="hero-slot"></div>
           <div class="music-browser">
-            <div id="tabs-slot"></div>
-            <div id="panel-slot"></div>
+            <div class="music-browser-inner">
+              <div id="tabs-slot"></div>
+              <div id="panel-slot"></div>
+            </div>
           </div>
         </div>
       </ha-card>
@@ -5076,18 +5097,12 @@ class MjMusicCard extends HTMLElement {
       });
     };
 
-    if (!isQueueAligned && activeSpeaker?.isActive && activeSpeaker.title) {
+    const isExternalSource = isExternalPlaybackSource(activeSpeaker);
+    if (isExternalSource || (!isQueueAligned && activeSpeaker?.isActive && activeSpeaker.title)) {
       const liveSubtitle = [activeSpeaker.artist, activeSpeaker.album].filter(Boolean).join(" · ");
-      slot.innerHTML = `
-        <div class="panel-flex">
-          <div class="panel-header-row">
-            <span class="speaker-hint"></span>
-            <button type="button" class="filter-chip" id="queue-refresh-btn">
-              <ha-icon icon="mdi:refresh"></ha-icon>
-              <span>${escapeHtml(translate("library.refresh", language))}</span>
-            </button>
-          </div>
-          <div class="panel-scroll">
+      const externalNotice = formatExternalQueueNotice(activeSpeaker, language);
+      const nowPlayingExternalHtml = activeSpeaker?.title
+        ? `
             <div class="queue-section-label">${escapeHtml(translate("queue.now_playing", language))}</div>
             <div class="results-list queue-list">
               ${renderTrackRow({
@@ -5098,7 +5113,20 @@ class MjMusicCard extends HTMLElement {
                 rowClass: "queue-now-row",
               })}
             </div>
-            <div class="status-msg">${escapeHtml(translate("queue.external_source", language))}</div>
+          `
+        : "";
+      slot.innerHTML = `
+        <div class="panel-flex">
+          <div class="panel-header-row">
+            <span class="speaker-hint"></span>
+            <button type="button" class="filter-chip" id="queue-refresh-btn">
+              <ha-icon icon="mdi:refresh"></ha-icon>
+              <span>${escapeHtml(translate("library.refresh", language))}</span>
+            </button>
+          </div>
+          <div class="panel-scroll">
+            ${nowPlayingExternalHtml}
+            <div class="status-msg">${escapeHtml(externalNotice)}</div>
           </div>
         </div>
       `;

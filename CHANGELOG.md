@@ -4,6 +4,23 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.5.0-beta03] - 2026-12-21
+
+### Added
+- **Room view tabbed context sidebar (`custom:mj-room-context-card`):** Replaced the stacked right-hand Environment and Devices blocks on Room views with a single native `<ha-card>` featuring segmented tabs (**Sensors**, **Devices**, and **Automations**) with live item counts, attention and running indicator dots, automatic hiding of empty tabs, and zero-jump in-place tab switching.
+- **Area-scoped automations support:** Added `area_id` and `embedded` options to **MJ Automations card** (and `embedded` styling to **MJ Devices card**) so room-scoped devices and automations integrate seamlessly inside tabbed sidebars and standalone cards.
+- **Weather hourly forecast desktop scroll arrows:** Added subtle pointer-only (`hover: hover` and `pointer: fine`) left/right chevron buttons on the hourly forecast strip in both the Weather view and `#weather` popup, automatically shown or hidden based on scroll position.
+
+### Improved
+- **Native slider corner radius & handle fidelity:** Updated shared custom sliders to follow Home Assistant's 12 px `--feature-border-radius` / `--ha-border-radius-lg` token with a crisp flat handle and clean rounded ends across all cards and popups.
+- **Unified external audio source queue messaging:** Extended external playback source detection to recognize Bluetooth, AirPlay, Line-in, Spotify Connect, and TV audio consistently across `source`, `media_title`, and `app_name`, displaying coherent source-specific queue notices in both **MJ Music card** and the **Media player popup** even when no track title is reported.
+- **Compact desktop TV card proportions:** Balanced the **Media** view so a TV pairs 50/50 alongside a single other player (or takes 1/3 width alongside multiple players / alone), and sized room TV and speaker cards to sit side by side cleanly instead of stretching across 2/3 width on desktop.
+
+### Fixed
+- **Music card desktop volume slider clipping:** Made the desktop album cover height-responsive and switched the deck/browser split to natural height sizing with an inner scrolling browser container so the bottom volume slider is never clipped on shorter desktop viewports.
+- **Vehicle card charge-limit chevron animation:** Animated the charge-limit dropdown chevron smoothly (`150ms` 180-degree rotation matching all other dropdown triggers) and preserved its open state for both `select` menus and `number` slider popovers.
+- **Navbar subview back-arrow flash:** Kept top-level header suppression active on **Home** and synced header state pre-emptively before navigation so Home Assistant's subview back arrow no longer flashes briefly when switching between top-level views.
+
 ## [v1.5.0-beta02] - 2026-12-21
 
 ### Fixed

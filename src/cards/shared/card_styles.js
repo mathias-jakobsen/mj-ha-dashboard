@@ -417,15 +417,15 @@ export function renderFilterChipHtml({
 /**
  * Native Home Assistant `ha-control-slider` matched stylesheet for `.mj-slider-track`.
  * - Standard tile feature height: `var(--feature-height, 42px)` (overridable via `--mj-slider-height`)
- * - Border radius: `var(--control-slider-border-radius, var(--ha-border-radius-md, 10px))`
- * - Handle: `4px` wide, `50%` height white pill inside `.mj-slider-fill` with `thickness / 8` right margin
+ * - Border radius: `var(--control-slider-border-radius, var(--feature-border-radius, var(--ha-border-radius-lg, 12px)))`
+ * - Handle: `4px` wide, `50%` height flat white pill inside `.mj-slider-fill` with `thickness / 8` right margin
  */
 export function getNativeSliderCss({
   defaultHeight = "var(--feature-height, 42px)",
   compactHeight = "36px",
   accentVar = "var(--green-color, var(--success-color, #4caf50))",
   accentRgbVar = "var(--rgb-green-color, 76, 175, 80)",
-  borderRadius = "var(--control-slider-border-radius, var(--ha-border-radius-md, 10px))",
+  borderRadius = "var(--control-slider-border-radius, var(--feature-border-radius, var(--ha-border-radius-lg, 12px)))",
 } = {}) {
   const resolvedAccent = normalizeCssVarExpr(
     accentVar,
@@ -458,7 +458,7 @@ export function getNativeSliderCss({
     }
     .mj-slider-track.is-compact {
       --mj-slider-height: ${compactHeight};
-      --mj-slider-radius: 10px;
+      --mj-slider-radius: var(--control-slider-border-radius, var(--feature-border-radius, 10px));
     }
     .mj-slider-track.disabled {
       opacity: 0.4;
@@ -479,11 +479,11 @@ export function getNativeSliderCss({
     .mj-slider-fill {
       position: absolute;
       inset: 0 auto 0 0;
-      width: calc(18px + (100% - 18px) * var(--slider-ratio, 0));
-      min-width: 18px;
+      width: calc(20px + (100% - 20px) * var(--slider-ratio, 0));
+      min-width: 20px;
       max-width: 100%;
       height: 100%;
-      border-radius: 0 var(--mj-slider-radius) var(--mj-slider-radius) 0;
+      border-radius: var(--mj-slider-radius);
       background: var(--mj-slider-accent);
       pointer-events: none;
     }
@@ -499,7 +499,6 @@ export function getNativeSliderCss({
       background: var(--control-slider-handle-color, #ffffff);
       transform: translateY(-50%);
       pointer-events: none;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
     }
     .mj-slider-track.dragging .mj-slider-thumb {
       height: 60%;
