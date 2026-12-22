@@ -2449,7 +2449,7 @@ class MjQuickLauncherCard extends HTMLElement {
               color: "blue",
               isActive: true,
               tapAction: { type: "navigate", navigationPath: "#system-updates" },
-              holdAction: { type: "navigate", navigationPath: "system" },
+              holdAction: { type: "navigate", navigationPath: "more" },
             };
           }
           return {
@@ -2459,7 +2459,7 @@ class MjQuickLauncherCard extends HTMLElement {
             color: "blue",
             isActive: true,
             tapAction: { type: "navigate", navigationPath: "#system-updates" },
-            holdAction: { type: "navigate", navigationPath: "system" },
+            holdAction: { type: "navigate", navigationPath: "more" },
           };
         }
         if (unavailableCount > 0) {
@@ -2477,7 +2477,7 @@ class MjQuickLauncherCard extends HTMLElement {
               attentionKey: "system_attention",
               attentionFingerprint: systemAttentionFingerprint,
               tapAction: { type: "navigate", navigationPath: "#system-unavailable" },
-              holdAction: { type: "navigate", navigationPath: "system" },
+              holdAction: { type: "navigate", navigationPath: "more" },
             };
           }
           return {
@@ -2489,7 +2489,7 @@ class MjQuickLauncherCard extends HTMLElement {
             attentionKey: "system_attention",
             attentionFingerprint: systemAttentionFingerprint,
             tapAction: { type: "navigate", navigationPath: "#system-unavailable" },
-            holdAction: { type: "navigate", navigationPath: "system" },
+            holdAction: { type: "navigate", navigationPath: "more" },
           };
         }
         return {
@@ -2531,7 +2531,7 @@ class MjQuickLauncherCard extends HTMLElement {
         isActive: true,
         attentionKey: hasUrgentSystemIssue ? "system_attention" : "",
         attentionFingerprint: systemAttentionFingerprint,
-        tapAction: { type: "navigate", navigationPath: "system" },
+        tapAction: { type: "navigate", navigationPath: "more" },
       };
     }
 

@@ -1502,3 +1502,35 @@ test("mj-room-context-card: renders uniform sensor category filter chips and sea
     document.createElement = origCreateElement;
   }
 });
+
+test("mj-automations-card: room-scoped mode keeps Recent and Running filter chips visible even when none are running", () => {
+  const AutomationsCard = registeredElements.get("mj-automations-card");
+  assert.ok(AutomationsCard, "mj-automations-card must be registered");
+
+  const card = new AutomationsCard();
+  card.isConnected = true;
+  card.setConfig({
+    area_id: "living_room",
+    show_filters: true,
+    hide_empty_filters: true,
+  });
+  card.hass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: { living_room: { area_id: "living_room", name: "Living room" } },
+    floors: {},
+    entities: {
+      "automation.living_lights": { entity_id: "automation.living_lights", area_id: "living_room" },
+    },
+    states: {
+      "automation.living_lights": {
+        state: "on",
+        attributes: { friendly_name: "Living room lights", current: 0, last_triggered: null },
+      },
+    },
+  };
+  const html = card.shadowRoot.innerHTML;
+  assert.ok(html.includes('data-filter="recent"'), "Room automations must keep Recent filter chip");
+  assert.ok(html.includes('data-filter="running"'), "Room automations must keep Running filter chip");
+  assert.equal(html.includes('data-filter="disabled"'), false, "Empty Off chip stays hidden when hide_empty_filters is true");
+});

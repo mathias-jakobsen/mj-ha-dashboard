@@ -25,7 +25,7 @@ import {
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
-const VALID_AUTOMATION_FILTERS = new Set(["by_area", "recent", "enabled", "disabled"]);
+const VALID_AUTOMATION_FILTERS = new Set(["by_area", "recent", "running", "disabled"]);
 
 const TRANSLATIONS = {
   en: {
@@ -591,16 +591,12 @@ class MjAutomationsCard extends HTMLElement {
         ? [{ key: "by_area", label: translate("filter.by_area", language), count: allRecords.length, tone: "" }]
         : []),
       { key: "recent", label: translate("filter.recent", language), count: allRecords.length, tone: "" },
-      ...(!hideEmpty || totalRunningInstances > 0 || this._activeFilter === "running"
-        ? [
-            {
-              key: "running",
-              label: translate("filter.running", language),
-              count: totalRunningInstances,
-              tone: totalRunningInstances > 0 ? "running-active" : "",
-            },
-          ]
-        : []),
+      {
+        key: "running",
+        label: translate("filter.running", language),
+        count: totalRunningInstances,
+        tone: totalRunningInstances > 0 ? "running-active" : "",
+      },
       ...(!hideEmpty || disabledCount > 0 || this._activeFilter === "disabled"
         ? [{ key: "disabled", label: translate("filter.disabled", language), count: disabledCount, tone: "" }]
         : []),

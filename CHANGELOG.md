@@ -4,6 +4,26 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.5.0] - 2026-12-22
+
+### Added
+- **Desktop top-bar navigation pill (`desktop_position: "top"`):** Added a centered pill navigation bar integrated directly into Home Assistant's top header as the new desktop default—freeing full dashboard width, automatically collapsing to an icon-only pill on narrower windows, shifting smoothly to the bottom dock during Lovelace edit mode (`?edit=1`), and eliminating subview back-arrow flashes on top-level route transitions.
+- **Responsive Room context companion (`custom:mj-room-context-card`):** Replaced stacked Environment, Cameras, and Devices blocks on Room views with a frameless 1/3 right-hand tabbed sidebar on desktop (**Sensors**, **Devices**, **Automations**, and on-demand **Cameras**) and a compact top-pill strip opening native `<ha-adaptive-dialog>` bottom sheets on mobile and tablet—complete with genuine Home Assistant `<hui-tile-card>` 24-hour trend-graph tiles, uniform category filter chips and search bars across Sensors, Devices, and Automations (including **Recent** and **Running** filters in room Automations), and lazy camera mounting that protects battery-powered cameras.
+- **Streamlined `More` maintenance hub with quiet status pills & native health popups:** Replaced the four heavy **Updates**, **Unavailable**, **Backup**, and **Repairs** cards on **More** with a single calm 36 px native status pill strip (`mode: "system_status_pills"`) that stays neutral when healthy and lights up with semantic dots only when action is needed. **Updates** (`#system-updates`) and **Unavailable** (`#system-unavailable`) now open directly in right-sized native popups from **More** and **Home**, while **Devices** and **Batteries** remain clean full-width views.
+- **Weather hourly forecast desktop scroll arrows:** Added pointer-only (`hover: hover` and `pointer: fine`) horizontal scroll arrows on the hourly forecast strip across both the Weather view and `#weather` popup.
+
+### Improved
+- **Device-grouped unavailable reporting & wider health grids:** Collapsed multi-entity offline devices (such as an offline camera) into a single device tile linking directly to `/config/devices/device/<id>` in **Needs attention** and **Unavailable** while keeping single-entity and standalone sensors separate, and expanded desktop grids up to 4 columns.
+- **Native 12 px sliders & unified design rhythm:** Aligned shared custom sliders with Home Assistant's 12 px corner radius and flat handle, standardized `8 px` tile gaps, `56 px` tile heights, `4 px` heading insets, and `18 px` primary-colored section icons across all cards and views, and moved **MJ Area card** dimmable brightness percentage cleanly above the bottom-right brightness bar.
+- **Coherent external audio handling & compact desktop TV layout:** Extended external playback source detection across Bluetooth, AirPlay, Line-in, Spotify Connect, and TV audio, hid the favorite heart button during external playback, and balanced desktop TV proportions on both **Media** and Room views.
+- **Weather warning banner polish & per-user language support:** Smooth whole-card ripple and height transitions on expandable weather warnings plus automatic per-user UI language selection for translated warning entities.
+
+### Fixed
+- **Room mobile popup header hierarchy:** Set `header-subtitle-position="above"` on room category popups so the smaller room subtitle sits above the bold category title matching native Home Assistant More Info dialogs.
+- **Area card brightness bar accuracy:** Matched the bottom brightness bar width to `dimmableAverageBrightnessPercent` so rooms mixing on/off and dimmable lights display consistent percentage and fill width.
+- **Music card desktop volume slider & external queue loop:** Prevented bottom volume slider clipping on shorter desktop viewports and stopped repeated `music_assistant.get_queue` requests during external playback or errors.
+- **Pill vertical alignment & vehicle charge-limit chevron:** Removed `text-box-trim` vertical shifts on filter chips and badges, animated the charge-limit dropdown chevron smoothly across both `select` and `number` popovers, fixed weather alert attention-pulse re-triggering, and eliminated false "Forecast unavailable" caching after restart.
+
 ## [v1.5.0-beta09] - 2026-12-22
 
 ### Improved
