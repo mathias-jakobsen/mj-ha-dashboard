@@ -17,6 +17,7 @@
  */
 
 import {
+  getImageFadeCss,
   getMediaDialogLayoutCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
@@ -50,6 +51,7 @@ import {
 import {
   THEME_CSS_VARS,
   bindAxisLockedSlider,
+  bindFadeImages,
   escapeHtml,
   formatMediaDuration as formatDuration,
   installBottomSheetHorizontalGuard,
@@ -409,6 +411,10 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           ${getMotionTokensCss()}
         }
         ${getSharedKeyframesCss()}
+        ${getImageFadeCss("img.mp-art, img.mp-queue-thumb")}
+        .mp-side-scroll.tab-enter {
+          animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
+        }
         ${getMediaDialogLayoutCss({
           prefix: "mp",
           hasSidePanel,
@@ -1701,11 +1707,16 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const existingScroll = sideSlot.querySelector(".mp-side-scroll");
     const savedScrollTop = existingScroll ? existingScroll.scrollTop : 0;
     sideSlot.innerHTML = this._buildSidePanelInnerHtml(snap);
+    bindFadeImages(sideSlot, "img.mp-queue-thumb");
     this._bindSidePanelEvents(sideSlot, snap);
-    if (savedScrollTop > 0) {
-      const nextScroll = sideSlot.querySelector(".mp-side-scroll");
-      if (nextScroll) {
+    const nextScroll = sideSlot.querySelector(".mp-side-scroll");
+    if (nextScroll) {
+      if (savedScrollTop > 0 && !this._animateNextSideTab) {
         nextScroll.scrollTop = savedScrollTop;
+      }
+      if (this._animateNextSideTab) {
+        this._animateNextSideTab = false;
+        nextScroll.classList.add("tab-enter");
       }
     }
   }
@@ -2870,7 +2881,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         <span id="mp-art-slot">
           ${
             !snap.isOff && displayHeroArt
-              ? `<img class="mp-art" id="mp-art-img" src="${escapeHtml(displayHeroArt)}" alt="" />`
+              ? `<img class="mp-art mj-fade-img" id="mp-art-img" src="${escapeHtml(displayHeroArt)}" alt="" />`
               : `<span class="mp-art-fallback"><ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon></span>`
           }
         </span>
@@ -3233,6 +3244,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           const latestSnap = this._collectSnapshot();
           if (this._activeSideTab !== nextTab) {
             this._activeSideTab = nextTab;
+            this._animateNextSideTab = true;
             this._refreshSidePanelOnly(latestSnap);
           }
           if (nextTab === "queue" && latestSnap.isMusicAssistant) {
@@ -3242,6 +3254,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       });
     });
 
+    bindFadeImages(this._contentContainer, "img.mp-art, img.mp-queue-thumb");
     this._bindPlayerEvents(snap);
     const sideSlot = this._contentContainer.querySelector("#mp-side-col");
     if (sideSlot) {
@@ -3575,6 +3588,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         }
         triggerHaptic("selection");
         this._activeSideTab = nextTab;
+        this._animateNextSideTab = true;
         const latestSnap = this._collectSnapshot();
         this._refreshSidePanelOnly(latestSnap);
         if (nextTab === "queue" && latestSnap.isMusicAssistant) {

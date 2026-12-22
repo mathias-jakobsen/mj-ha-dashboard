@@ -24,6 +24,7 @@ import {
   dispatchNativeHassAction,
   escapeHtml,
   installBottomSheetHorizontalGuard,
+  loadSharedCardHelpers,
   navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
@@ -54,17 +55,8 @@ const TRANSLATIONS = {
   },
 };
 
-let sharedHelpersPromise = null;
-
 function loadCardHelpersSafe() {
-  if (!sharedHelpersPromise) {
-    if (typeof window.loadCardHelpers === "function") {
-      sharedHelpersPromise = window.loadCardHelpers().catch(() => null);
-    } else {
-      return Promise.resolve(null);
-    }
-  }
-  return sharedHelpersPromise;
+  return loadSharedCardHelpers();
 }
 
 function translate(translationKey, language = "en", parameters = {}) {

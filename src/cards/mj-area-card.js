@@ -11,11 +11,18 @@
  *   native Companion App haptic feedback, scroll-memory hook, full getConfigForm(), and en / da i18n.
  */
 
-import { getNativeRippleSurfaceCss, getReducedMotionCss } from "./shared/card_styles.js";
+import {
+  getCardEnterCss,
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
+} from "./shared/card_styles.js";
 import {
   escapeHtml,
   navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 import { localizeAreaName } from "../strategy/helpers/localization.js";
@@ -271,6 +278,7 @@ class MjAreaCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (this._config?.area_id && this._hass) {
       this._evaluateAndRender(false);
     }
@@ -843,22 +851,28 @@ class MjAreaCard extends HTMLElement {
       `
       : "";
 
+    const prevStatusKeys = this._prevStatusKeys || null;
+    const nextStatusKeys = new Set(statusBadges.map((badge) => `${badge.icon}|${badge.tone}`));
+    this._prevStatusKeys = nextStatusKeys;
+
     const statusClusterHtml =
       statusBadges.length > 0
         ? `
           <div class="status-cluster">
             ${statusBadges
-              .map(
-                (badge) => `
+              .map((badge) => {
+                const badgeKey = `${badge.icon}|${badge.tone}`;
+                const isEnteringDot = Boolean(prevStatusKeys && !prevStatusKeys.has(badgeKey));
+                return `
                   <span
-                    class="status-dot tone-${badge.tone} ${badge.pulse ? "is-pulse" : ""}"
+                    class="status-dot tone-${badge.tone} ${badge.pulse ? "is-pulse" : ""} ${isEnteringDot ? "is-entering" : ""}"
                     title="${escapeHtml(badge.label)}"
                     aria-label="${escapeHtml(badge.label)}"
                   >
                     <ha-icon icon="${escapeHtml(badge.icon)}"></ha-icon>
                   </span>
-                `
-              )
+                `;
+              })
               .join("")}
           </div>
         `
@@ -891,10 +905,17 @@ class MjAreaCard extends HTMLElement {
       `
       : "";
 
+    const prevBrightnessPct = this._lastDisplayedBrightnessPct;
+    const shouldGlideBrightness =
+      showBrightnessBar &&
+      typeof prevBrightnessPct === "number" &&
+      prevBrightnessPct !== displayedBrightnessPercent;
+    this._lastDisplayedBrightnessPct = showBrightnessBar ? displayedBrightnessPercent : null;
+
     const brightnessBarHtml = showBrightnessBar
       ? `
         <div class="brightness-track" aria-hidden="true">
-          <div class="brightness-fill" id="brightness-bar-fill" style="width: ${displayedBrightnessPercent}%; background: ${lightingStyles.barGradient || "var(--state-light-active-color, #ffc107)"};"></div>
+          <div class="brightness-fill" id="brightness-bar-fill" style="width: ${shouldGlideBrightness ? prevBrightnessPct : displayedBrightnessPercent}%; background: ${lightingStyles.barGradient || "var(--state-light-active-color, #ffc107)"};"></div>
         </div>
       `
       : "";
@@ -905,7 +926,10 @@ class MjAreaCard extends HTMLElement {
           display: block;
           height: 100%;
           container-type: inline-size;
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
         ha-card {
           position: relative;
           overflow: hidden;
@@ -1010,6 +1034,9 @@ class MjAreaCard extends HTMLElement {
           justify-content: center;
           flex-shrink: 0;
           --mdc-icon-size: 14px;
+        }
+        .status-dot.is-entering {
+          animation: mjDotEnter 180ms var(--mj-ease-decelerate, ease-out);
         }
         .status-dot.is-pulse {
           animation: mj-badge-pulse 1.8s ease-in-out infinite;
@@ -1198,6 +1225,17 @@ class MjAreaCard extends HTMLElement {
         ${brightnessBarHtml}
       </ha-card>
     `;
+
+    if (shouldGlideBrightness) {
+      const barFillEl = this.shadowRoot.getElementById("brightness-bar-fill");
+      if (barFillEl) {
+        window.requestAnimationFrame(() => {
+          if (barFillEl.isConnected && !this._isDraggingBrightness) {
+            barFillEl.style.width = `${displayedBrightnessPercent}%`;
+          }
+        });
+      }
+    }
 
     const cardElement = this.shadowRoot.querySelector("ha-card");
     if (cardElement) {

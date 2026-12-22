@@ -32,6 +32,8 @@ import {
   smartPlayOrPauseSpeaker,
 } from "./shared/music_playback.js";
 import {
+  getCardEnterCss,
+  getImageFadeCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
@@ -41,11 +43,13 @@ import {
 import {
   attachStripOverflowFade,
   bindAxisLockedSlider,
+  bindFadeImages,
   escapeHtml,
   formatMediaDuration as formatDuration,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -676,6 +680,7 @@ class MjMusicCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     window.addEventListener("mj-music-select-speaker", this._boundExternalSelect);
     try {
       const storedId = window.localStorage.getItem(SELECTED_PLAYER_STORAGE_KEY);
@@ -1810,6 +1815,11 @@ class MjMusicCard extends HTMLElement {
           ${getMotionTokensCss()}
         }
         ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
+        ${getImageFadeCss("img.hero-art")}
+        #panel-slot.tab-enter {
+          animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
+        }
         ha-card.music-shell {
           container-type: inline-size;
           container-name: musiccard;
@@ -3502,7 +3512,7 @@ class MjMusicCard extends HTMLElement {
             <span class="hero-art-slot ${displayArt ? "has-art" : ""}">
               ${
                 displayArt
-                  ? `<img class="hero-art" src="${escapeHtml(displayArt)}" alt="" data-fallback-icon="${escapeHtml(speaker.icon)}" data-fallback-class="hero-art-fallback" />`
+                  ? `<img class="hero-art mj-fade-img" src="${escapeHtml(displayArt)}" alt="" data-fallback-icon="${escapeHtml(speaker.icon)}" data-fallback-class="hero-art-fallback" />`
                   : `<span class="hero-art-fallback"><ha-icon icon="${escapeHtml(speaker.icon)}"></ha-icon></span>`
               }
               <ha-ripple></ha-ripple>
@@ -3761,6 +3771,7 @@ class MjMusicCard extends HTMLElement {
       this._hass?.callService("media_player", "turn_off", { entity_id: speaker.entityId });
     });
 
+    bindFadeImages(slot, "img.hero-art");
     const heroMoreInfoEl = slot.querySelector("#hero-more-info");
     const openHeroDetails = () => {
       triggerHaptic("selection");
@@ -4016,6 +4027,7 @@ class MjMusicCard extends HTMLElement {
           this._searchDebounceTimer = null;
         }
         this._activeTab = nextTab;
+        this._animateNextTabSwitch = true;
         if (nextTab !== "speakers") {
           this._reorderMode = false;
         } else {
@@ -4057,6 +4069,12 @@ class MjMusicCard extends HTMLElement {
       this._renderSpeakersTab(slot, language);
     } else if (this._activeTab === "queue") {
       this._renderQueueTab(slot, language);
+    }
+    if (this._animateNextTabSwitch) {
+      this._animateNextTabSwitch = false;
+      slot.classList.remove("tab-enter");
+      void slot.offsetWidth;
+      slot.classList.add("tab-enter");
     }
   }
 

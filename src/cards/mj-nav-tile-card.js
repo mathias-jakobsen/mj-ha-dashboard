@@ -6,7 +6,11 @@
  */
 
 import {
+  getCardEnterCss,
+  getMotionTokensCss,
   getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
   getStripOverflowFadeCss,
 } from "./shared/card_styles.js";
 import {
@@ -37,6 +41,7 @@ import {
   getDeviceHierarchy as getDeviceChain,
   navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -454,6 +459,7 @@ class MjNavTileCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.addEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
     if (
@@ -1279,7 +1285,10 @@ class MjNavTileCard extends HTMLElement {
         :host {
           display: block;
           height: 100%;
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
         ha-card {
           height: 100%;
           min-height: 56px;
@@ -1320,27 +1329,9 @@ class MjNavTileCard extends HTMLElement {
           border-radius: 50%;
           border: 2px solid ${badgeToken.fg};
           pointer-events: none;
-          animation: mjNavAttentionPulse 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          animation: mjAttentionRing 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
         }
-        @keyframes mjNavAttentionPulse {
-          0%, 100% {
-            opacity: 0.15;
-            transform: scale(1);
-          }
-          45% {
-            opacity: 0.72;
-            transform: scale(1.16);
-          }
-          75% {
-            opacity: 0;
-            transform: scale(1.24);
-          }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .icon-circle.has-attention::after {
-            animation: none;
-          }
-        }
+        ${getReducedMotionCss()}
         .icon-badge {
           position: absolute;
           top: -3px;

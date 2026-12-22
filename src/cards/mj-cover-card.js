@@ -9,13 +9,16 @@
  */
 
 import {
+  getCardEnterCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
 } from "./shared/card_styles.js";
 import {
   escapeHtml,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -72,6 +75,7 @@ class MjCoverCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (this._hass && this._config?.entity) {
       const snap = this._collectSnapshot();
       const nextSignature = this._computeSignature(snap);
@@ -266,6 +270,8 @@ class MjCoverCard extends HTMLElement {
           container-type: inline-size;
           ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
         ha-card {
           padding: 12px;
           box-sizing: border-box;

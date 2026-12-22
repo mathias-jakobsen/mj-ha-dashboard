@@ -20,11 +20,14 @@ import {
   writeStorageString,
 } from "../strategy/helpers/storage.js";
 import {
+  getCardEnterCss,
+  getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
   getStripOverflowFadeCss,
 } from "./shared/card_styles.js";
 import {
@@ -32,6 +35,7 @@ import {
   escapeHtml,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
+  triggerCardMountFade,
 } from "./shared/ui_helpers.js";
 
 const VALID_BATTERY_FILTERS = new Set(["all", "low", "medium", "healthy"]);
@@ -155,6 +159,7 @@ class MjBatteriesCard extends HTMLElement {
 
   connectedCallback() {
     this._applyPendingFilterHandoff();
+    triggerCardMountFade(this);
     if (this._shellMounted && !this._stripOverflowCleanup) {
       const stripEl = this.shadowRoot?.getElementById("batt-filter-strip");
       if (stripEl) {
@@ -446,10 +451,19 @@ class MjBatteriesCard extends HTMLElement {
           container-type: inline-size;
           ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
         .wrapper {
           display: flex;
           flex-direction: column;
           gap: 14px;
+        }
+        .toolbar-group {
+          display: flex;
+          flex-direction: column;
+        }
+        .toolbar-group[hidden] {
+          display: none;
         }
         .toolbar {
           display: flex;
@@ -458,9 +472,9 @@ class MjBatteriesCard extends HTMLElement {
           gap: 8px;
           flex-wrap: wrap;
         }
-        .toolbar[hidden],
-        .search-bar[hidden] {
-          display: none;
+        ${getExpandablePanelCss(".search-expandable", ".search-expandable-inner", { openMarginTop: "10px" })}
+        .results-container.filter-fade {
+          animation: mjFadeIn 140ms var(--mj-ease-decelerate, ease-out);
         }
         .filter-strip {
           display: flex;
@@ -774,8 +788,9 @@ class MjBatteriesCard extends HTMLElement {
         ${getReducedMotionCss()}
       </style>
       <div class="wrapper">
-        <div class="toolbar" id="batt-toolbar">
-          <div class="filter-strip" id="batt-filter-strip">
+        <div class="toolbar-group" id="batt-toolbar">
+          <div class="toolbar">
+            <div class="filter-strip" id="batt-filter-strip">
             ${filterKeys
               .map(
                 (key) => `
@@ -799,13 +814,18 @@ class MjBatteriesCard extends HTMLElement {
               <ha-icon icon="mdi:magnify"></ha-icon>
             </button>
           </div>
-        </div>
-        <div class="search-bar" id="batt-search-bar" hidden>
-          <ha-icon icon="mdi:magnify"></ha-icon>
-          <input type="search" class="search-input" id="batt-search-input" />
-          <button type="button" class="search-clear" id="batt-search-clear">
-            <ha-icon icon="mdi:close"></ha-icon>
-          </button>
+          </div>
+          <div class="search-expandable" id="batt-search-expandable">
+            <div class="search-expandable-inner">
+              <div class="search-bar" id="batt-search-bar">
+                <ha-icon icon="mdi:magnify"></ha-icon>
+                <input type="search" class="search-input" id="batt-search-input" />
+                <button type="button" class="search-clear" id="batt-search-clear">
+                  <ha-icon icon="mdi:close"></ha-icon>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="results-container" id="batt-results"></div>
       </div>
@@ -825,6 +845,7 @@ class MjBatteriesCard extends HTMLElement {
         }
         this._activeFilter = nextFilter;
         this._writeStorage(FILTER_STORAGE_KEY, nextFilter);
+        this._animateNextResults = true;
         this._lastSignature = "";
         this._render();
       });
@@ -833,6 +854,7 @@ class MjBatteriesCard extends HTMLElement {
     this.shadowRoot.getElementById("batt-sort-btn")?.addEventListener("click", () => {
       this._sortMode = this._sortMode === "area" ? "lowest" : "area";
       this._writeStorage(SORT_STORAGE_KEY, this._sortMode);
+      this._animateNextResults = true;
       this._lastSignature = "";
       this._render();
     });
@@ -971,12 +993,14 @@ class MjBatteriesCard extends HTMLElement {
       }
     }
 
-    const searchBar = this.shadowRoot.getElementById("batt-search-bar");
-    if (searchBar) {
-      searchBar.hidden = !(showFilters && this._searchOpen);
+    const searchExpandable = this.shadowRoot.getElementById("batt-search-expandable");
+    if (searchExpandable) {
+      const isSearchVisible = Boolean(showFilters && this._searchOpen);
+      searchExpandable.classList.toggle("is-open", isSearchVisible);
       const inputEl = this.shadowRoot.getElementById("batt-search-input");
       if (inputEl) {
         inputEl.setAttribute("placeholder", translate("search.placeholder", language));
+        inputEl.tabIndex = isSearchVisible ? 0 : -1;
         if (inputEl.value !== this._searchQuery) {
           inputEl.value = this._searchQuery;
         }
@@ -984,6 +1008,7 @@ class MjBatteriesCard extends HTMLElement {
       const clearBtn = this.shadowRoot.getElementById("batt-search-clear");
       if (clearBtn) {
         clearBtn.setAttribute("aria-label", translate("search.clear", language));
+        clearBtn.tabIndex = isSearchVisible ? 0 : -1;
       }
     }
 
@@ -1082,6 +1107,12 @@ class MjBatteriesCard extends HTMLElement {
     const resultsEl = this.shadowRoot.getElementById("batt-results");
     if (resultsEl) {
       resultsEl.innerHTML = bodyHtml;
+      if (this._animateNextResults) {
+        this._animateNextResults = false;
+        resultsEl.classList.remove("filter-fade");
+        void resultsEl.offsetWidth;
+        resultsEl.classList.add("filter-fade");
+      }
     }
 
     window.requestAnimationFrame(() => this._syncStripOverflowFade());

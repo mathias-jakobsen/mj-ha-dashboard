@@ -25,6 +25,7 @@ import "../cards/mj-todo-card.js";
 import "../cards/mj-tv-card.js";
 import "../cards/mj-vehicle-card.js";
 import "../cards/mj-weather-card.js";
+import { loadSharedCardHelpers } from "../cards/shared/ui_helpers.js";
 import { resolveStrategyOptions } from "./config/defaults.js";
 import { installAttentionAutoSeen } from "./helpers/attention_seen.js";
 import { installScrollMemory } from "./helpers/scroll_memory.js";
@@ -86,6 +87,7 @@ for (const [tagName, generateCallback] of STRATEGY_REGISTRATIONS) {
 runStorageMaintenance();
 installAttentionAutoSeen();
 installScrollMemory();
+loadSharedCardHelpers();
 
 window.customStrategies = window.customStrategies || [];
 if (!window.customStrategies.some((item) => item.type === "mj-home" && item.strategyType === "dashboard")) {

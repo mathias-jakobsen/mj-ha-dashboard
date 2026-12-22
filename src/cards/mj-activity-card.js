@@ -10,9 +10,12 @@
  */
 
 import {
+  getCardEnterCss,
   getFilterChipCss,
   getInteractiveTileCss,
+  getMotionTokensCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
   renderFilterChipHtml,
 } from "./shared/card_styles.js";
 import {
@@ -22,6 +25,7 @@ import {
   resolveCardLanguage as resolveLanguage,
   resolveEntityDisplayName,
   resolveFloorIcon,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 import {
@@ -285,6 +289,7 @@ class MjActivityCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (this._hass) {
       this._render(true);
     }
@@ -491,8 +496,14 @@ class MjActivityCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
+          ${getMotionTokensCss()}
           --act-accent: ${accentColor};
           --act-accent-rgb: ${accentRgb};
+        }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
+        .activity-results.filter-fade {
+          animation: mjFadeIn 140ms var(--mj-ease-decelerate, ease-out);
         }
         .activity-shell {
           display: flex;
@@ -690,15 +701,19 @@ class MjActivityCard extends HTMLElement {
             attrs: `data-filter="all"`,
           })}
         </div>
-        ${bodyHtml}
+        <div class="activity-results ${this._animateNextFilter ? "filter-fade" : ""}">${bodyHtml}</div>
       </div>
     `;
+    this._animateNextFilter = false;
 
     this.shadowRoot.querySelectorAll("[data-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextMode = btn.getAttribute("data-filter");
         if (!nextMode) return;
         triggerHaptic("selection");
+        if (nextMode !== this._filterMode) {
+          this._animateNextFilter = true;
+        }
         this._filterMode = nextMode;
         this._render(true);
       });

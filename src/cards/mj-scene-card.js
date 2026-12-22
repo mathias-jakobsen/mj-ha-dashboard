@@ -12,11 +12,18 @@
  * - Native getConfigForm(), getStubConfig(), getGridOptions(), and en / da i18n.
  */
 
-import { getNativeRippleSurfaceCss } from "./shared/card_styles.js";
+import {
+  getCardEnterCss,
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
+} from "./shared/card_styles.js";
 import { readStorageJson, writeStorageJson } from "../strategy/helpers/storage.js";
 import {
   escapeHtml,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -450,6 +457,7 @@ class MjSceneCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (this._hass && this._config?.entity) {
       this._syncPaletteWithHass();
       const nextSignature = this._computeSignature();
@@ -675,8 +683,7 @@ class MjSceneCard extends HTMLElement {
     );
 
     this._activatedFlash = true;
-    this._lastRenderSignature = "";
-    this._render();
+    this._syncActivatedStateInPlace();
 
     if (this._flashTimer !== null) {
       window.clearTimeout(this._flashTimer);
@@ -684,9 +691,57 @@ class MjSceneCard extends HTMLElement {
     this._flashTimer = window.setTimeout(() => {
       this._flashTimer = null;
       this._activatedFlash = false;
+      this._syncActivatedStateInPlace();
+    }, 1400);
+  }
+
+  _syncActivatedStateInPlace() {
+    const surfaceEl = this.shadowRoot?.getElementById("scene-surface");
+    if (!surfaceEl) {
       this._lastRenderSignature = "";
       this._render();
-    }, 1400);
+      return;
+    }
+    const language = resolveLanguage(this._config, this._hass);
+    const stateObj = this._hass?.states?.[this._config.entity] || null;
+    const baseIcon =
+      this._config.icon ||
+      stateObj?.attributes?.icon ||
+      (this._config.entity.startsWith("script.") ? "mdi:play-circle-outline" : "mdi:palette-outline");
+    const displayIcon = this._activatedFlash ? "mdi:check" : baseIcon;
+    const palette = this._resolvePalette();
+    const isNeutralLoading = palette === null;
+    const primaryColor = isNeutralLoading ? null : palette[0] || DEFAULT_FALLBACK_PALETTE[0];
+    const borderColor = isNeutralLoading
+      ? "var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)))"
+      : rgba(primaryColor, this._activatedFlash ? 0.68 : 0.34);
+    const iconBadgeBg = isNeutralLoading
+      ? "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1)"
+      : rgba(primaryColor, this._activatedFlash ? 0.34 : 0.24);
+
+    surfaceEl.classList.toggle("is-activated", Boolean(this._activatedFlash));
+    surfaceEl.style.setProperty("--scene-border", borderColor);
+    surfaceEl.style.setProperty("--scene-icon-bg", iconBadgeBg);
+
+    const iconEl = this.shadowRoot.getElementById("scene-icon");
+    if (iconEl) {
+      iconEl.setAttribute("icon", displayIcon);
+    }
+
+    let subtitle = this._config.subtitle || "";
+    if (this._activatedFlash) {
+      subtitle = translate("meta.activated", language);
+    } else if (!subtitle && this._onLightsCount !== null && this._onLightsCount > 0) {
+      subtitle = translate("meta.lights_count", language, { count: this._onLightsCount });
+    }
+    const subtitleEl = this.shadowRoot.getElementById("scene-subtitle");
+    if (subtitleEl) {
+      subtitleEl.textContent = subtitle;
+      subtitleEl.hidden = !subtitle;
+    }
+    if (this._hass) {
+      this._lastRenderSignature = this._computeSignature();
+    }
   }
 
   _openMoreInfo() {
@@ -712,10 +767,11 @@ class MjSceneCard extends HTMLElement {
     const language = resolveLanguage(this._config, this._hass);
     const stateObj = this._hass?.states?.[this._config.entity] || null;
     const name = this._config.name || stateObj?.attributes?.friendly_name || this._config.entity;
-    const icon =
+    const baseIcon =
       this._config.icon ||
       stateObj?.attributes?.icon ||
       (this._config.entity.startsWith("script.") ? "mdi:play-circle-outline" : "mdi:palette-outline");
+    const displayIcon = this._activatedFlash ? "mdi:check" : baseIcon;
 
     const palette = this._resolvePalette();
     const isNeutralLoading = palette === null;
@@ -723,16 +779,22 @@ class MjSceneCard extends HTMLElement {
     const ambientBg = isNeutralLoading ? "none" : buildAmbientBackground(palette);
     const borderColor = isNeutralLoading
       ? "var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)))"
-      : rgba(primaryColor, this._activatedFlash ? 0.65 : 0.34);
+      : rgba(primaryColor, this._activatedFlash ? 0.68 : 0.34);
     const rippleColor = isNeutralLoading
       ? "var(--primary-text-color)"
       : `rgb(${primaryColor[0]}, ${primaryColor[1]}, ${primaryColor[2]})`;
     const iconBadgeBg = isNeutralLoading
       ? "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1)"
-      : rgba(primaryColor, 0.24);
+      : rgba(primaryColor, this._activatedFlash ? 0.34 : 0.24);
     const iconBadgeColor = isNeutralLoading
       ? "var(--secondary-text-color)"
       : `rgb(${primaryColor[0]}, ${primaryColor[1]}, ${primaryColor[2]})`;
+    const glowRing = isNeutralLoading
+      ? "rgba(var(--rgb-primary-color, 3, 169, 244), 0.42)"
+      : rgba(primaryColor, 0.45);
+    const glowSoft = isNeutralLoading
+      ? "rgba(var(--rgb-primary-color, 3, 169, 244), 0.16)"
+      : rgba(primaryColor, 0.2);
 
     if (this._hass) {
       this._lastRenderSignature = this._computeSignature();
@@ -760,7 +822,10 @@ class MjSceneCard extends HTMLElement {
         :host {
           display: block;
           height: 100%;
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
         ha-card {
           position: relative;
           overflow: hidden;
@@ -776,10 +841,13 @@ class MjSceneCard extends HTMLElement {
           user-select: none;
           -webkit-user-select: none;
           -webkit-tap-highlight-color: transparent;
-          border-color: ${borderColor};
+          border-color: var(--scene-border, ${borderColor});
           background-image: ${ambientBg};
           --mj-ripple-color: ${rippleColor};
-          transition: transform 110ms ease, border-color 180ms ease;
+          transition: transform 110ms ease, border-color 240ms ease, box-shadow 260ms ease;
+        }
+        ha-card.is-activated {
+          box-shadow: 0 0 0 1px ${glowRing}, 0 6px 18px ${glowSoft};
         }
         ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.06", pressedOpacity: "0.14", includePosition: false })}
         ha-card:focus-visible {
@@ -802,9 +870,13 @@ class MjSceneCard extends HTMLElement {
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          background: ${iconBadgeBg};
+          background: var(--scene-icon-bg, ${iconBadgeBg});
           color: ${iconBadgeColor};
           flex-shrink: 0;
+          transition: background-color 220ms ease, color 220ms ease, transform 220ms var(--mj-ease-decelerate, ease-out);
+        }
+        ha-card.is-activated .icon-badge {
+          transform: scale(1.08);
         }
         .icon-badge ha-icon {
           --mdc-icon-size: 19px;
@@ -847,19 +919,28 @@ class MjSceneCard extends HTMLElement {
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
+          transition: color 180ms ease;
         }
+        .scene-subtitle[hidden] {
+          display: none;
+        }
+        ha-card.is-activated .scene-subtitle {
+          color: ${iconBadgeColor};
+          font-weight: 500;
+        }
+        ${getReducedMotionCss()}
       </style>
-      <ha-card id="scene-surface" role="button" tabindex="0">
+      <ha-card id="scene-surface" class="${this._activatedFlash ? "is-activated" : ""}" role="button" tabindex="0">
         <ha-ripple></ha-ripple>
         <div class="top-row">
           <span class="icon-badge">
-            <ha-icon icon="${escapeHtml(icon)}"></ha-icon>
+            <ha-icon id="scene-icon" icon="${escapeHtml(displayIcon)}"></ha-icon>
           </span>
           ${swatchDotsHtml ? `<span class="swatch-row" aria-hidden="true">${swatchDotsHtml}</span>` : ""}
         </div>
         <div class="text-block">
           <span class="scene-name">${escapeHtml(name)}</span>
-          ${subtitle ? `<span class="scene-subtitle">${escapeHtml(subtitle)}</span>` : ""}
+          <span class="scene-subtitle" id="scene-subtitle" ${subtitle ? "" : "hidden"}>${escapeHtml(subtitle)}</span>
         </div>
       </ha-card>
     `;

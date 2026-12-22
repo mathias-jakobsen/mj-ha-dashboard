@@ -46,7 +46,12 @@ export function getMotionTokensCss() {
  * - `mjHeartPop`: subtle favorite toggle pop
  * - `mjAttentionRing`: calm breathing pulse ring for active attention badges
  * - `mjIndeterminateBar`: smooth horizontal loading shimmer bar
+ * - `mjFadeIn`: crisp opacity-only fade for first-mount / filter refresh
  * - `mjFadeSlideIn`: crisp 4px fade-in for entering tiles/tabs/panels
+ * - `mjSkeletonPulse`: smooth shimmer gradient for loading placeholders
+ * - `mjChargingShimmer`: calm horizontal sweep on active EV charging bars
+ * - `mjSoundBar`: gentle 3-bar active playback indicator
+ * - `mjDotEnter`: subtle scale+fade entry for newly active status badges
  */
 export function getSharedKeyframesCss() {
   return `
@@ -88,6 +93,14 @@ export function getSharedKeyframesCss() {
         transform: translateX(360%);
       }
     }
+    @keyframes mjFadeIn {
+      from {
+        opacity: 0;
+      }
+      to {
+        opacity: 1;
+      }
+    }
     @keyframes mjFadeSlideIn {
       from {
         opacity: 0;
@@ -98,7 +111,186 @@ export function getSharedKeyframesCss() {
         transform: translateY(0);
       }
     }
+    @keyframes mjSkeletonPulse {
+      0% {
+        background-position: 180% 0;
+      }
+      100% {
+        background-position: -80% 0;
+      }
+    }
+    @keyframes mjChargingShimmer {
+      0% {
+        transform: translateX(-120%);
+      }
+      100% {
+        transform: translateX(260%);
+      }
+    }
+    @keyframes mjSoundBar {
+      0%, 100% {
+        transform: scaleY(0.32);
+      }
+      50% {
+        transform: scaleY(1);
+      }
+    }
+    @keyframes mjDotEnter {
+      from {
+        opacity: 0;
+        transform: scale(0.72);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
   `;
+}
+
+/**
+ * Shared subtle first-mount card fade CSS (gesture-safe: opacity only, no fill-mode).
+ */
+export function getCardEnterCss(selector = ":host(.mj-card-enter)") {
+  return `
+    ${selector} {
+      animation: mjFadeIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
+    }
+  `;
+}
+
+/**
+ * Shared smooth grid-template-rows expand/collapse CSS (used for collapsible search bars & details).
+ */
+export function getExpandablePanelCss(
+  selector = ".mj-expandable",
+  innerSelector = ".mj-expandable-inner",
+  { duration = "180ms", openMarginTop = "0px" } = {}
+) {
+  return `
+    ${selector} {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      margin-top: 0;
+      pointer-events: none;
+      transition:
+        grid-template-rows ${duration} var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+        opacity 150ms ease,
+        margin-top ${duration} var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+    }
+    ${selector}.is-open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+      margin-top: ${openMarginTop};
+      pointer-events: auto;
+    }
+    ${selector} > ${innerSelector} {
+      min-height: 0;
+      overflow: hidden;
+    }
+  `;
+}
+
+/**
+ * Shared image fade-in CSS so decoded artwork and radar images never pop harshly into view.
+ */
+export function getImageFadeCss(selector = "img.mj-fade-img") {
+  return `
+    ${selector} {
+      opacity: 0;
+      transition: opacity var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
+    }
+    ${selector}.is-loaded {
+      opacity: 1;
+    }
+  `;
+}
+
+/**
+ * Shared shimmer skeleton utility styles for async loading placeholders.
+ */
+export function getSkeletonCss() {
+  return `
+    .mj-skeleton {
+      background: linear-gradient(
+        90deg,
+        rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.07) 25%,
+        rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.14) 50%,
+        rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.07) 75%
+      );
+      background-size: 260% 100%;
+      animation: mjSkeletonPulse 1.35s ease-in-out infinite;
+    }
+  `;
+}
+
+/**
+ * Shared tiny 3-bar live audio playback indicator (subtle, native-toned, pauses cleanly when paused).
+ */
+export function getSoundIndicatorCss(selector = ".mj-sound-bars") {
+  return `
+    ${selector} {
+      display: inline-flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 2px;
+      width: 12px;
+      height: 11px;
+      flex-shrink: 0;
+      color: var(--green-color, var(--success-color, #4caf50));
+    }
+    ${selector} > span {
+      display: block;
+      width: 2px;
+      height: 100%;
+      border-radius: 999px;
+      background: currentColor;
+      transform-origin: bottom center;
+      transform: scaleY(0.35);
+      animation: mjSoundBar 1.15s ease-in-out infinite;
+    }
+    ${selector} > span:nth-child(1) {
+      animation-delay: 0ms;
+      animation-duration: 1.05s;
+    }
+    ${selector} > span:nth-child(2) {
+      animation-delay: 240ms;
+      animation-duration: 0.92s;
+    }
+    ${selector} > span:nth-child(3) {
+      animation-delay: 120ms;
+      animation-duration: 1.2s;
+    }
+    ${selector}.is-paused > span {
+      animation: none;
+      transform: scaleY(0.34);
+      opacity: 0.55;
+      transition: transform 160ms ease, opacity 160ms ease;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      ${selector} > span {
+        animation: none !important;
+        transform: scaleY(0.68);
+      }
+      ${selector} > span:nth-child(2) {
+        transform: scaleY(0.95);
+      }
+      ${selector} > span:nth-child(3) {
+        transform: scaleY(0.5);
+      }
+    }
+  `;
+}
+
+/**
+ * Renders the markup for the subtle 3-bar live audio playback indicator.
+ */
+export function renderSoundIndicatorHtml({ isPaused = false, extraClass = "" } = {}) {
+  const classes = ["mj-sound-bars", isPaused ? "is-paused" : "", extraClass]
+    .filter(Boolean)
+    .join(" ");
+  return `<span class="${classes}" aria-hidden="true"><span></span><span></span><span></span></span>`;
 }
 
 /**
@@ -351,6 +543,7 @@ export function getSegmentedTabsCss(
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
+      transition: color 140ms ease, transform 140ms var(--mj-ease-decelerate, ease-out);
     }
     ${tabSelector} > span:not(.tab-count):not(.tab-dot) {
       display: inline-block;
@@ -362,6 +555,9 @@ export function getSegmentedTabsCss(
     }
     ${tabSelector} > ha-ripple {
       pointer-events: none;
+    }
+    ${tabSelector}:active:not(.active) {
+      transform: scale(0.97);
     }
     ${tabSelector}.active {
       background: var(--ha-card-background, var(--card-background-color));

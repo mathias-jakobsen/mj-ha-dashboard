@@ -6,13 +6,19 @@
 
 import {
   HA_FONT_FAMILY,
+  getCardEnterCss,
   getDropdownTriggerCss,
+  getMotionTokensCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
+  getSkeletonCss,
 } from "./shared/card_styles.js";
 import {
   escapeHtml,
+  loadSharedCardHelpers,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -70,12 +76,8 @@ function writeStoredSelectedList(entityId) {
   }
 }
 
-let cachedCardHelpersPromise = null;
 function getCardHelpers() {
-  if (!cachedCardHelpersPromise && typeof window.loadCardHelpers === "function") {
-    cachedCardHelpersPromise = window.loadCardHelpers();
-  }
-  return cachedCardHelpersPromise;
+  return loadSharedCardHelpers();
 }
 
 class MjTodoCard extends HTMLElement {
@@ -144,6 +146,7 @@ class MjTodoCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (this._hass) {
       this._syncCard();
     }
@@ -214,12 +217,40 @@ class MjTodoCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
-          font-family: ${HA_FONT_FAMILY};
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
+        ${getSkeletonCss()}
         .todo-wrapper {
           display: flex;
           flex-direction: column;
           gap: 8px;
+        }
+        .todo-skeleton-card {
+          padding: 16px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        .todo-skeleton-row {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+        .todo-skeleton-check {
+          width: 20px;
+          height: 20px;
+          border-radius: 6px;
+          flex-shrink: 0;
+        }
+        .todo-skeleton-text {
+          height: 13px;
+          border-radius: 999px;
+          flex: 1;
+        }
+        .todo-content-enter {
+          animation: mjFadeIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
         }
         .switcher-bar {
           display: flex;
@@ -378,6 +409,16 @@ class MjTodoCard extends HTMLElement {
       return;
     }
 
+    if (!this._nativeCardEl && !nativeSlot.firstElementChild) {
+      nativeSlot.innerHTML = `
+        <ha-card class="todo-skeleton-card" aria-hidden="true">
+          <div class="todo-skeleton-row"><span class="mj-skeleton todo-skeleton-check"></span><span class="mj-skeleton todo-skeleton-text" style="max-width:74%;"></span></div>
+          <div class="todo-skeleton-row"><span class="mj-skeleton todo-skeleton-check"></span><span class="mj-skeleton todo-skeleton-text" style="max-width:58%;"></span></div>
+          <div class="todo-skeleton-row"><span class="mj-skeleton todo-skeleton-check"></span><span class="mj-skeleton todo-skeleton-text" style="max-width:66%;"></span></div>
+        </ha-card>
+      `;
+    }
+
     let cardEl = null;
     try {
       const helpers = await getCardHelpers();
@@ -414,7 +455,10 @@ class MjTodoCard extends HTMLElement {
     this._nativeCardEl = cardEl;
     this._mountedEntityId = entityId;
     this._mountedHideCompleted = hideCompleted;
+    nativeSlot.classList.remove("todo-content-enter");
     nativeSlot.replaceChildren(cardEl);
+    void nativeSlot.offsetWidth;
+    nativeSlot.classList.add("todo-content-enter");
   }
 }
 

@@ -210,6 +210,7 @@ function scheduleScrollRestore(targetPathname) {
 
   const cancelRestore = () => {
     cancelled = true;
+    window.__mjHomeIsRestoringScroll = false;
     if (frameHandle !== null) {
       window.cancelAnimationFrame(frameHandle);
       frameHandle = null;
@@ -222,6 +223,7 @@ function scheduleScrollRestore(targetPathname) {
     window.removeEventListener("wheel", cancelRestore, { capture: true });
   };
 
+  window.__mjHomeIsRestoringScroll = true;
   window.addEventListener("touchstart", cancelRestore, { passive: true, capture: true });
   window.addEventListener("wheel", cancelRestore, { passive: true, capture: true });
   activeRestoreCancel = cancelRestore;

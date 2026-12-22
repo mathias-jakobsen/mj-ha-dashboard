@@ -24,11 +24,13 @@ import {
 } from "../../strategy/helpers/tv_remote.js";
 import {
   getFilterChipCss,
+  getImageFadeCss,
   getMediaDialogLayoutCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
   renderNativeSliderHtml,
 } from "./card_styles.js";
 import {
@@ -38,6 +40,7 @@ import {
 import {
   THEME_CSS_VARS,
   bindAxisLockedSlider,
+  bindFadeImages,
   escapeHtml,
   installBottomSheetHorizontalGuard,
   navigateToDashboardPath,
@@ -1189,6 +1192,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     if (playerSlot && (force || playerSig !== this._lastPlayerSig)) {
       this._lastPlayerSig = playerSig;
       playerSlot.innerHTML = this._renderPlayerStageHtml(snap);
+      bindFadeImages(playerSlot, "img.tvp-art");
       this._bindPlayerStageEvents(playerSlot, snap);
     }
 
@@ -1220,6 +1224,8 @@ class MjTvRemoteDialogElement extends HTMLElement {
     ].join("#");
 
     if (panelEl && snap.hasSidePanel && (force || panelSig !== this._lastPanelSig)) {
+      const prevTab = this._lastRenderedTab;
+      this._lastRenderedTab = this._activeTab;
       const prevScrollTop = panelEl.querySelector("#tvp-sources-list")?.scrollTop || 0;
       this._lastPanelSig = panelSig;
       if (this._activeTab === "remote") {
@@ -1233,6 +1239,11 @@ class MjTvRemoteDialogElement extends HTMLElement {
         }
         this._bindSourcesTabEvents(panelEl, snap);
       }
+      if (prevTab && prevTab !== this._activeTab) {
+        panelEl.classList.remove("tab-enter");
+        void panelEl.offsetWidth;
+        panelEl.classList.add("tab-enter");
+      }
     }
   }
 
@@ -1242,7 +1253,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
         ? `style="${snap.heroIconBg ? `background:${snap.heroIconBg};` : ""}${snap.heroIconColor ? `color:${snap.heroIconColor};` : ""}"`
         : "";
     const artHtml = snap.artwork
-      ? `<img class="tvp-art" id="tvp-art-img" src="${escapeHtml(snap.artwork)}" alt="" />`
+      ? `<img class="tvp-art mj-fade-img" id="tvp-art-img" src="${escapeHtml(snap.artwork)}" alt="" />`
       : `<div class="tvp-art-fallback" ${artStyle}>${
           snap.heroCustomSvg
             ? snap.heroCustomSvg
@@ -1711,6 +1722,11 @@ class MjTvRemoteDialogElement extends HTMLElement {
         }
         #dialog-mount {
           pointer-events: auto;
+        }
+        ${getSharedKeyframesCss()}
+        ${getImageFadeCss("img.tvp-art")}
+        .tvp-panel.tab-enter {
+          animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
         }
         ${getMediaDialogLayoutCss({
           prefix: "tvp",

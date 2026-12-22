@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0-beta01] - 2026-12-22
+
+### Improved
+- **First-load stability & subtle card mount fade:** Eliminated the 150 ms initial render delay on **MJ Vehicle card**, pre-warmed Home Assistant's `loadCardHelpers()` once at startup across **MJ Room context**, **MJ Sensors**, **MJ To-do**, and **MJ Popup** cards, added realistic-height shimmer skeletons while loading Weather forecasts and To-do lists, stabilized initial **MJ Energy price** chart sizing, added smooth 180 ms artwork and radar image fade-in (instant when cached), and introduced a subtle first-mount opacity fade that automatically skips during back-navigation scroll restoration.
+- **Smooth search, filter, tab, and dropdown transitions:** Added smooth `grid-template-rows` expand/collapse transitions for collapsible search bars without DOM rebuilds across **MJ Batteries**, **MJ Devices**, **MJ Automations**, **MJ Sensors**, and **MJ Room context**, crisp filter-switch fades, uniform tab-panel entrance animations across **MJ Energy price**, **MJ Music**, **Media player popup**, and **TV popup**, gentle active icon transitions in **MJ Navbar**, and a fast non-blocking close animation on all Top-Layer dropdown menus.
+- **Subtle living status micro-animations:** Added a calm horizontal shimmer along the **MJ Vehicle card** battery bar while actively charging, smooth in-place confirmation glow and check feedback on **MJ Scene card**, gliding external brightness-bar updates and entering status-dot animations on **MJ Area card**, a discreet 3-bar active playback indicator on **MJ Media player card** and the floating mini media player, and smooth active-dot transitions on the **MJ Weather** hourly curve.
+- **Unified motion system & accessibility:** Consolidated shared keyframes, skeleton, image-fade, and expandable-panel primitives into `card_styles.js` and `ui_helpers.js`, and ensured every visual card strictly honors `prefers-reduced-motion`.
+
 ## [v1.5.0] - 2026-12-22
 
 ### Added

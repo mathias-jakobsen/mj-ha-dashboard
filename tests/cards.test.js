@@ -1534,3 +1534,87 @@ test("mj-automations-card: room-scoped mode keeps Recent and Running filter chip
   assert.ok(html.includes('data-filter="running"'), "Room automations must keep Running filter chip");
   assert.equal(html.includes('data-filter="disabled"'), false, "Empty Off chip stays hidden when hide_empty_filters is true");
 });
+
+test("motion & reduced-motion contract: every visual mj-*-card respects prefers-reduced-motion", () => {
+  for (const fileName of cardFiles) {
+    if (fileName === "mj-popup-card.js") {
+      continue;
+    }
+    const source = fs.readFileSync(path.join(CARDS_DIR, fileName), "utf8");
+    const hasReducedMotion =
+      source.includes("getReducedMotionCss") || source.includes("prefers-reduced-motion");
+    assert.ok(hasReducedMotion, `${fileName} must include getReducedMotionCss() or prefers-reduced-motion`);
+  }
+});
+
+test("mj-vehicle-card: renders immediately on first set hass without 150ms delay and toggles charging shimmer", () => {
+  const VehicleCard = registeredElements.get("mj-vehicle-card");
+  assert.ok(VehicleCard, "mj-vehicle-card must be registered");
+
+  const card = new VehicleCard();
+  card.isConnected = true;
+  let fillClasses = new Set();
+  const batteryFill = {
+    style: {},
+    classList: {
+      toggle(cls, force) {
+        if (force) fillClasses.add(cls);
+        else fillClasses.delete(cls);
+      },
+    },
+  };
+  const batteryTrack = {
+    style: {},
+    classList: { toggle() {} },
+    setAttribute() {},
+    removeAttribute() {},
+  };
+  const batterySlot = { style: {} };
+  const batteryBlock = { classList: { toggle() {} } };
+  const batteryMetrics = { innerHTML: "" };
+  const headerSlot = { innerHTML: "" };
+  card.shadowRoot.getElementById = (id) => {
+    if (id === "vehicle-battery-slot") return batterySlot;
+    if (id === "vehicle-battery-block") return batteryBlock;
+    if (id === "vehicle-battery-fill") return batteryFill;
+    if (id === "vehicle-battery-track") return batteryTrack;
+    if (id === "vehicle-battery-metrics") return batteryMetrics;
+    if (id === "vehicle-header-slot") return headerSlot;
+    return null;
+  };
+  card.setConfig({
+    type: "custom:mj-vehicle-card",
+    name: "Test EV",
+    battery_entity: "sensor.test_ev_battery",
+    charging_entity: "binary_sensor.test_ev_charging",
+    plug_entity: "binary_sensor.test_ev_plugged",
+  });
+
+  card.hass = {
+    language: "en",
+    locale: { language: "en" },
+    states: {
+      "sensor.test_ev_battery": { state: "64", attributes: { unit_of_measurement: "%" } },
+      "binary_sensor.test_ev_charging": { state: "on", attributes: {} },
+      "binary_sensor.test_ev_plugged": { state: "on", attributes: {} },
+    },
+  };
+
+  assert.equal(card._hassThrottleTimerId, null, "First set hass must render synchronously without scheduling 150ms throttle");
+  assert.ok(headerSlot.innerHTML.includes("Test EV"), "Header must render immediately on first hass");
+  assert.equal(batteryFill.style.width, "64%");
+  assert.equal(fillClasses.has("is-charging"), true, "Charging bar must enable subtle charging shimmer while charging");
+});
+
+test("mj-weather-card: renders matching hourly and 7-day skeleton placeholders while loading forecasts", () => {
+  const WeatherCard = registeredElements.get("mj-weather-card");
+  assert.ok(WeatherCard, "mj-weather-card must be registered");
+
+  const card = new WeatherCard();
+  card._forecastLoading = true;
+  const hourlyHtml = card._buildHourlySection([], "°C", "mm", "m/s", "en", false);
+  const dailyHtml = card._buildDailySection([], 12, "°C", "mm", "m/s", "en");
+
+  assert.ok(hourlyHtml.includes("hourly-skeleton-wrap"), "Loading hourly section must render skeleton placeholder");
+  assert.ok(dailyHtml.includes("daily-skeleton-list"), "Loading 7-day section must render skeleton placeholder");
+});

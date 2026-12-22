@@ -16,11 +16,20 @@ import {
   discoverEnergyPriceSiblings,
 } from "../strategy/helpers/energy.js";
 import {
+  getCardEnterCss,
   getInteractiveTileCss,
+  getMotionTokensCss,
   getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
 } from "./shared/card_styles.js";
 import { openEnergyThresholdsPopover } from "./shared/energy_thresholds_popup.js";
-import { escapeHtml, guardHorizontalTouchGesture, triggerHaptic } from "./shared/ui_helpers.js";
+import {
+  escapeHtml,
+  guardHorizontalTouchGesture,
+  triggerCardMountFade,
+  triggerHaptic,
+} from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
   da: {
@@ -244,6 +253,8 @@ class MjEnergyPriceCard extends HTMLElement {
   }
 
   connectedCallback() {
+    this._animateNextVisualSwap = false;
+    triggerCardMountFade(this);
     this._startMinuteRefreshTimer();
     this._startResizeObserver();
     if (this._hass && this._config) {
@@ -1307,15 +1318,19 @@ class MjEnergyPriceCard extends HTMLElement {
     language,
     currencySuffix
   ) {
-    const hostWidth = this.getBoundingClientRect?.().width || 0;
+    const hostWidth = this.getBoundingClientRect?.().width || this.parentElement?.clientWidth || 0;
+    const viewportFallback =
+      typeof window !== "undefined" && window.innerWidth
+        ? Math.max(280, Math.min(820, window.innerWidth - 56))
+        : 640;
     const measuredChartWidth =
       this._chartWidthPx > 0
         ? this._chartWidthPx
         : hostWidth > 220
           ? Math.round(hostWidth - 34)
-          : 640;
+          : viewportFallback;
     const svgWidth = Math.max(280, Math.min(1200, Math.round(measuredChartWidth)));
-    const svgHeight = Math.max(216, Math.min(276, Math.round(188 + svgWidth * 0.095)));
+    const svgHeight = Math.max(228, Math.min(264, Math.round(212 + svgWidth * 0.05)));
     const paddingTop = 42;
     const paddingRight = svgWidth < 380 ? 34 : 40;
     const paddingBottom = 28;
@@ -2677,7 +2692,7 @@ class MjEnergyPriceCard extends HTMLElement {
               : ""
           }
 
-          ${visualizationHtml}
+          <div class="energy-visual-stage ${this._animateNextVisualSwap ? "visual-enter" : ""}">${visualizationHtml}</div>
           ${kpisHtml}
           ${plannerHtml}
           ${breakdownHtml}
@@ -2689,10 +2704,19 @@ class MjEnergyPriceCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
+          ${getMotionTokensCss()}
           --energy-tier-low: var(--success-color, #43a047);
           --energy-tier-medium: var(--warning-color, #ffa600);
           --energy-tier-high: var(--error-color, #db4437);
           --energy-tier-extreme: #c026d3;
+        }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
+        .energy-visual-stage {
+          min-width: 0;
+        }
+        .energy-visual-stage.visual-enter {
+          animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
         }
         ha-card {
           overflow: hidden;
@@ -3449,9 +3473,11 @@ class MjEnergyPriceCard extends HTMLElement {
           height: 8px;
           border-radius: 50%;
         }
+        ${getReducedMotionCss()}
       </style>
     `;
 
+    this._animateNextVisualSwap = false;
     this._bindEvents();
   }
 
@@ -3617,7 +3643,11 @@ class MjEnergyPriceCard extends HTMLElement {
 
     root.querySelectorAll("[data-view]").forEach((button) => {
       button.addEventListener("click", () => {
-        this._viewMode = button.getAttribute("data-view");
+        const nextView = button.getAttribute("data-view");
+        if (nextView && nextView !== this._viewMode) {
+          this._animateNextVisualSwap = true;
+        }
+        this._viewMode = nextView;
         this._savePreferences();
         this._render();
       });
@@ -3655,7 +3685,11 @@ class MjEnergyPriceCard extends HTMLElement {
         if (button.disabled) {
           return;
         }
-        this._rangeMode = button.getAttribute("data-range");
+        const nextRange = button.getAttribute("data-range");
+        if (nextRange && nextRange !== this._rangeMode) {
+          this._animateNextVisualSwap = true;
+        }
+        this._rangeMode = nextRange;
         this._selectedSlotKey = null;
         this._lockedSlotKey = null;
         this._selectedPeriodId = null;

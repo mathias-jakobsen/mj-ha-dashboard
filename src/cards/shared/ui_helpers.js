@@ -586,8 +586,23 @@ export function openTopLayerDropdownMenu({
           transform: scale(1) translateY(0);
         }
       }
+      @keyframes mjDropdownMenuOut {
+        from {
+          opacity: 1;
+          transform: scale(1) translateY(0);
+        }
+        to {
+          opacity: 0;
+          transform: scale(0.96) translateY(${shouldOpenUpward ? "4px" : "-4px"});
+        }
+      }
+      .dropdown-menu.is-closing {
+        pointer-events: none;
+        animation: mjDropdownMenuOut 100ms cubic-bezier(0.4, 0, 1, 1) forwards;
+      }
       @media (prefers-reduced-motion: reduce) {
-        .dropdown-menu {
+        .dropdown-menu,
+        .dropdown-menu.is-closing {
           animation: none;
         }
       }
@@ -799,36 +814,59 @@ export function openTopLayerDropdownMenu({
     disarmTimer = window.setTimeout(disarm, 450);
   };
 
-  const closeMenu = ({ suppressTriggerClick = false, originPointerEvent = null } = {}) => {
+  const closeMenu = ({ suppressTriggerClick = false, originPointerEvent = null, immediate = false } = {}) => {
     if (isClosed) {
       return;
     }
     isClosed = true;
     window.removeEventListener("keydown", handleKeyDown, true);
-    window.removeEventListener("resize", closeMenu);
-    window.removeEventListener("location-changed", closeMenu);
-    window.removeEventListener("hashchange", closeMenu);
+    window.removeEventListener("resize", handleImmediateClose);
+    window.removeEventListener("location-changed", handleImmediateClose);
+    window.removeEventListener("hashchange", handleImmediateClose);
     window.removeEventListener("scroll", handleWindowScroll, true);
     window.removeEventListener("touchmove", handleOutsideGesture, true);
     window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
     if (suppressTriggerClick) {
       armTriggerClickSuppressor(originPointerEvent);
     }
-    if (supportsPopoverApi) {
-      try {
-        portalElement.hidePopover();
-      } catch {
-        // Ignore if already hidden.
-      }
-    }
-    if (portalElement.parentNode) {
-      portalElement.parentNode.removeChild(portalElement);
-    }
     resolvedTrigger.classList.remove("is-open");
     resolvedTrigger.setAttribute("aria-expanded", "false");
     if (typeof onClose === "function") {
       onClose();
     }
+
+    const finalizeRemoval = () => {
+      if (supportsPopoverApi) {
+        try {
+          portalElement.hidePopover();
+        } catch {
+          // Ignore if already hidden.
+        }
+      }
+      if (portalElement.parentNode) {
+        portalElement.parentNode.removeChild(portalElement);
+      }
+    };
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const menuEl = shadow.getElementById("dropdown-menu");
+
+    if (immediate || prefersReducedMotion || !menuEl || !portalElement.parentNode) {
+      finalizeRemoval();
+      return;
+    }
+
+    portalElement.style.pointerEvents = "none";
+    menuEl.style.pointerEvents = "none";
+    menuEl.classList.add("is-closing");
+    window.setTimeout(finalizeRemoval, 105);
+  };
+
+  const handleImmediateClose = () => {
+    closeMenu({ immediate: true });
   };
 
   const handleKeyDown = (keyEvent) => {
@@ -891,9 +929,9 @@ export function openTopLayerDropdownMenu({
   }
 
   window.addEventListener("keydown", handleKeyDown, true);
-  window.addEventListener("resize", closeMenu);
-  window.addEventListener("location-changed", closeMenu);
-  window.addEventListener("hashchange", closeMenu);
+  window.addEventListener("resize", handleImmediateClose);
+  window.addEventListener("location-changed", handleImmediateClose);
+  window.addEventListener("hashchange", handleImmediateClose);
   window.addEventListener("scroll", handleWindowScroll, { passive: true, capture: true });
   window.addEventListener("touchmove", handleOutsideGesture, { passive: true, capture: true });
   window.addEventListener("pointerdown", handleOutsidePointerDown, { passive: true, capture: true });
@@ -1471,4 +1509,82 @@ export function attachMouseDragScroll(scrollElement, { threshold = 5 } = {}) {
     scrollElement.removeEventListener("click", onClickCapture, true);
     delete scrollElement.__mjMouseDragScrollAttached;
   };
+}
+
+let sharedCardHelpersPromise = null;
+
+/**
+ * Loads and caches Home Assistant's `window.loadCardHelpers()` once across all first-party cards.
+ * Calling this at strategy startup pre-warms native card creation so views mount without a second paint.
+ */
+export function loadSharedCardHelpers() {
+  if (sharedCardHelpersPromise) {
+    return sharedCardHelpersPromise;
+  }
+  if (typeof window === "undefined" || typeof window.loadCardHelpers !== "function") {
+    return Promise.resolve(null);
+  }
+  sharedCardHelpersPromise = Promise.resolve(window.loadCardHelpers()).catch(() => {
+    sharedCardHelpersPromise = null;
+    return null;
+  });
+  return sharedCardHelpersPromise;
+}
+
+/**
+ * Applies a one-shot subtle opacity fade class on a card's first mount, automatically skipping
+ * during back-navigation scroll restoration or when OS reduced-motion is enabled.
+ */
+export function triggerCardMountFade(
+  hostElement,
+  { className = "mj-card-enter", durationMs = 200 } = {}
+) {
+  if (!hostElement?.classList || hostElement.__mjHasMountedFade) {
+    return false;
+  }
+  hostElement.__mjHasMountedFade = true;
+  if (typeof window !== "undefined") {
+    if (window.__mjHomeIsRestoringScroll) {
+      return false;
+    }
+    if (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return false;
+    }
+  }
+  hostElement.classList.add(className);
+  window.setTimeout(() => {
+    hostElement.classList?.remove?.(className);
+  }, durationMs);
+  return true;
+}
+
+/**
+ * Binds clean opacity fade-in behavior to `<img class="mj-fade-img">` elements inside a root.
+ * Cached images (`img.complete && img.naturalWidth > 0`) reveal immediately with zero flicker.
+ */
+export function bindFadeImages(rootElement, selector = "img.mj-fade-img") {
+  if (!rootElement || typeof rootElement.querySelectorAll !== "function") {
+    return;
+  }
+  rootElement.querySelectorAll(selector).forEach((imgEl) => {
+    if (imgEl.classList.contains("is-loaded")) {
+      return;
+    }
+    if (imgEl.complete && imgEl.naturalWidth > 0) {
+      imgEl.classList.add("is-loaded");
+      return;
+    }
+    if (imgEl.__mjFadeBound) {
+      return;
+    }
+    imgEl.__mjFadeBound = true;
+    const markLoaded = () => {
+      imgEl.classList.add("is-loaded");
+    };
+    imgEl.addEventListener("load", markLoaded, { once: true });
+    imgEl.addEventListener("error", markLoaded, { once: true });
+  });
 }

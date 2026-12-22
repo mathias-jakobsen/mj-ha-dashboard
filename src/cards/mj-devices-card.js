@@ -19,11 +19,14 @@ import {
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
 import {
+  getCardEnterCss,
+  getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
   getStripOverflowFadeCss,
   renderFilterChipHtml,
 } from "./shared/card_styles.js";
@@ -33,6 +36,7 @@ import {
   navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -144,6 +148,7 @@ class MjDevicesCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (this._hass && this._config) {
       this._lastRenderSignature = "";
       this._render();
@@ -855,6 +860,7 @@ class MjDevicesCard extends HTMLElement {
 
     const filterBarHtml = showFilters
       ? `
+        <div class="toolbar-group">
         <div class="toolbar-row">
           <div class="filter-bar" role="tablist">
             ${
@@ -899,25 +905,31 @@ class MjDevicesCard extends HTMLElement {
             <ha-icon icon="mdi:magnify"></ha-icon>
           </button>
         </div>
-        ${
-          this._searchOpen
-            ? `
-              <div class="search-bar">
-                <ha-icon icon="mdi:magnify"></ha-icon>
-                <input
-                  type="search"
-                  class="search-input"
-                  id="search-input"
-                  value="${escapeHtml(this._searchQuery)}"
-                  placeholder="${escapeHtml(translate("search.placeholder", language))}"
-                />
-                <button type="button" class="search-clear" id="clear-search" aria-label="${escapeHtml(translate("search.clear", language))}">
-                  <ha-icon icon="mdi:close"></ha-icon>
-                </button>
-              </div>
-            `
-            : ""
-        }
+        <div class="search-expandable ${this._searchOpen ? "is-open" : ""}" id="search-expandable">
+          <div class="search-expandable-inner">
+            <div class="search-bar">
+              <ha-icon icon="mdi:magnify"></ha-icon>
+              <input
+                type="search"
+                class="search-input"
+                id="search-input"
+                tabindex="${this._searchOpen ? "0" : "-1"}"
+                value="${escapeHtml(this._searchQuery)}"
+                placeholder="${escapeHtml(translate("search.placeholder", language))}"
+              />
+              <button
+                type="button"
+                class="search-clear"
+                id="clear-search"
+                tabindex="${this._searchOpen ? "0" : "-1"}"
+                aria-label="${escapeHtml(translate("search.clear", language))}"
+              >
+                <ha-icon icon="mdi:close"></ha-icon>
+              </button>
+            </div>
+          </div>
+        </div>
+        </div>
       `
       : "";
 
@@ -927,6 +939,16 @@ class MjDevicesCard extends HTMLElement {
           display: block;
           container-type: inline-size;
           ${getMotionTokensCss()}
+        }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
+        .toolbar-group {
+          display: flex;
+          flex-direction: column;
+        }
+        ${getExpandablePanelCss(".search-expandable", ".search-expandable-inner", { openMarginTop: "10px" })}
+        .results-container.filter-fade {
+          animation: mjFadeIn 140ms var(--mj-ease-decelerate, ease-out);
         }
         .wrapper {
           display: flex;
@@ -1208,9 +1230,10 @@ class MjDevicesCard extends HTMLElement {
       <div class="wrapper">
         ${titleText ? `<div class="card-title">${escapeHtml(titleText)}</div>` : ""}
         ${filterBarHtml}
-        <div class="results-container">${bodyHtml}</div>
+        <div class="results-container ${this._animateNextResults ? "filter-fade" : ""}">${bodyHtml}</div>
       </div>
     `;
+    this._animateNextResults = false;
 
     if (this._stripOverflowCleanup) {
       this._stripOverflowCleanup();
@@ -1232,6 +1255,9 @@ class MjDevicesCard extends HTMLElement {
     this.shadowRoot.querySelectorAll(".filter-chip").forEach((chipElement) => {
       chipElement.addEventListener("click", () => {
         const nextFilter = chipElement.getAttribute("data-filter") || "all";
+        if (nextFilter !== this._activeFilter) {
+          this._animateNextResults = true;
+        }
         this._activeFilter = nextFilter;
         this._saveFilter(nextFilter);
         this._lastRenderSignature = this._computeRenderSignature();
@@ -1239,24 +1265,46 @@ class MjDevicesCard extends HTMLElement {
       });
     });
 
+    const syncSearchOpenState = (shouldFocus = false) => {
+      const expandableEl = this.shadowRoot?.getElementById("search-expandable");
+      const toggleBtn = this.shadowRoot?.getElementById("toggle-search");
+      const inputEl = this.shadowRoot?.getElementById("search-input");
+      const clearBtn = this.shadowRoot?.getElementById("clear-search");
+      expandableEl?.classList.toggle("is-open", this._searchOpen);
+      toggleBtn?.classList.toggle("active", Boolean(this._searchOpen || this._searchQuery));
+      if (inputEl) {
+        inputEl.tabIndex = this._searchOpen ? 0 : -1;
+        if (!this._searchOpen && inputEl.value !== "") {
+          inputEl.value = "";
+        }
+        if (shouldFocus && this._searchOpen) {
+          inputEl.focus();
+        }
+      }
+      if (clearBtn) {
+        clearBtn.tabIndex = this._searchOpen ? 0 : -1;
+      }
+      this._lastRenderSignature = this._computeRenderSignature();
+    };
+
     const searchToggleBtn = this.shadowRoot.getElementById("toggle-search");
     if (searchToggleBtn) {
       searchToggleBtn.addEventListener("click", () => {
+        const hadQuery = Boolean(this._searchQuery);
         this._searchOpen = !this._searchOpen;
         if (!this._searchOpen) {
           this._searchQuery = "";
         }
-        this._lastRenderSignature = "";
-        this._render();
-        if (this._searchOpen) {
-          this.shadowRoot.getElementById("search-input")?.focus();
+        syncSearchOpenState(this._searchOpen);
+        if (hadQuery && !this._searchOpen) {
+          this._renderResultsOnly();
         }
       });
     }
 
     const searchInput = this.shadowRoot.getElementById("search-input");
     if (searchInput) {
-      if (wasSearchFocused) {
+      if (wasSearchFocused && this._searchOpen) {
         searchInput.focus();
         if (selectionStart !== null && selectionEnd !== null) {
           try {
@@ -1273,10 +1321,13 @@ class MjDevicesCard extends HTMLElement {
       });
       searchInput.addEventListener("keydown", (keyEvent) => {
         if (keyEvent.key === "Escape") {
+          const hadQuery = Boolean(this._searchQuery);
           this._searchQuery = "";
           this._searchOpen = false;
-          this._lastRenderSignature = "";
-          this._render();
+          syncSearchOpenState(false);
+          if (hadQuery) {
+            this._renderResultsOnly();
+          }
         }
       });
     }
@@ -1295,8 +1346,7 @@ class MjDevicesCard extends HTMLElement {
           this._renderResultsOnly();
         } else {
           this._searchOpen = false;
-          this._lastRenderSignature = "";
-          this._render();
+          syncSearchOpenState(false);
         }
       });
     }

@@ -40,14 +40,19 @@ import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import { discoverGroupablePeers as discoverSharedGroupablePeers } from "./shared/music_playback.js";
 import {
   getDialogHeaderActionCss,
+  getImageFadeCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
+  getSoundIndicatorCss,
+  renderSoundIndicatorHtml,
 } from "./shared/card_styles.js";
 import {
   THEME_CSS_VARS,
   bindAxisLockedSlider,
+  bindFadeImages,
   escapeHtml,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
@@ -3073,12 +3078,17 @@ const NavbarPortalManager = {
               <span class="media-art-slot" id="media-art-slot">
                 ${
                   primaryPlayer.pictureUrl
-                    ? `<img class="media-art" id="media-art-img" src="${escapeHtml(primaryPlayer.pictureUrl)}" alt="" />`
+                    ? `<img class="media-art mj-fade-img" id="media-art-img" src="${escapeHtml(primaryPlayer.pictureUrl)}" alt="" />`
                     : `<span class="media-icon"><ha-icon icon="${escapeHtml(primaryPlayer.icon)}"></ha-icon></span>`
                 }
               </span>
               <div class="media-meta">
                 <div class="media-title-row">
+                  ${
+                    !primaryPlayer.usePowerPrimary && !primaryPlayer.isBuffering
+                      ? renderSoundIndicatorHtml({ isPaused: primaryPlayer.isPaused })
+                      : ""
+                  }
                   <span class="media-title">${escapeHtml(primaryPlayer.title)}</span>
                   ${
                     playingPlayers.length > 1
@@ -3201,6 +3211,9 @@ const NavbarPortalManager = {
           all: initial;
           ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getImageFadeCss("img.media-art")}
+        ${getSoundIndicatorCss()}
         .media-pill {
           position: fixed;
           pointer-events: auto;
@@ -4078,7 +4091,13 @@ const NavbarPortalManager = {
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          transition: background-color 160ms ease;
+          transition: background-color 180ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)), transform 160ms var(--mj-ease-decelerate, ease-out);
+        }
+        .icon-pill ha-icon {
+          transition: transform 180ms var(--mj-ease-decelerate, ease-out);
+        }
+        .nav-btn.selected .icon-pill ha-icon {
+          transform: scale(1.06);
         }
         ${getNativeRippleSurfaceCss(".icon-pill", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
         .desktop-top .icon-pill {
@@ -4780,6 +4799,7 @@ const NavbarPortalManager = {
             });
           }
         } else {
+          bindFadeImages(this.shadowRoot, "img.media-art");
           const artImgEl = this.shadowRoot.getElementById("media-art-img");
           if (artImgEl && primaryPlayer.pictureUrl) {
             artImgEl.addEventListener("error", () => {

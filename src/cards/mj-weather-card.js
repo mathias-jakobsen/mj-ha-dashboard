@@ -28,17 +28,22 @@ import {
   setWeatherLocationHandoff,
 } from "../strategy/helpers/weather.js";
 import {
+  getCardEnterCss,
+  getImageFadeCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
   getSharedKeyframesCss,
+  getSkeletonCss,
 } from "./shared/card_styles.js";
 import {
   attachMouseDragScroll,
   attachStripOverflowFade,
+  bindFadeImages,
   escapeHtml,
   openMoreInfo,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -1626,6 +1631,10 @@ class MjWeatherCard extends HTMLElement {
     this._expandedDayIndex = null;
     this._expandedAlertIds.clear();
     this._lastSignature = "";
+    this._wasHourlySkeleton = false;
+    this._wasDailySkeleton = false;
+    this._pendingLocationFade = false;
+    triggerCardMountFade(this);
     document.addEventListener("visibilitychange", this._onVisibilityChange);
     if (this._liveTickTimer === null) {
       this._liveTickTimer = window.setInterval(() => {
@@ -1978,6 +1987,33 @@ class MjWeatherCard extends HTMLElement {
 
   _buildHourlySection(hours, tempUnit, precipUnit, windUnit, language, isCompact, displayTimeZone = null) {
     if (hours.length === 0) {
+      if (this._forecastLoading) {
+        this._wasHourlySkeleton = true;
+        const skeletonPillsHtml = Array.from({ length: 8 })
+          .map(
+            () => `
+              <div class="hour-skeleton-pill">
+                <span class="mj-skeleton hour-skeleton-line" style="width:28px;height:10px;"></span>
+                <span class="mj-skeleton hour-skeleton-circle"></span>
+                <span class="mj-skeleton hour-skeleton-line" style="width:24px;height:12px;"></span>
+              </div>
+            `
+          )
+          .join("");
+        return `
+          <ha-card class="section-card" aria-busy="true">
+            <div class="card-header">
+              <ha-icon icon="mdi:clock-outline"></ha-icon>
+              <span>${escapeHtml(translate("weather.hourly", language))}</span>
+            </div>
+            <div class="hourly-skeleton-wrap" aria-hidden="true">
+              <div class="mj-skeleton hourly-skeleton-curve"></div>
+              <div class="hourly-skeleton-row">${skeletonPillsHtml}</div>
+            </div>
+          </ha-card>
+        `;
+      }
+      this._wasHourlySkeleton = false;
       return `
         <ha-card class="section-card">
           <div class="card-header">
@@ -1985,15 +2021,13 @@ class MjWeatherCard extends HTMLElement {
             <span>${escapeHtml(translate("weather.hourly", language))}</span>
           </div>
           <div class="empty-msg">
-            ${escapeHtml(
-              this._forecastLoading
-                ? translate("weather.loading_forecast", language)
-                : translate("weather.no_forecast", language)
-            )}
+            ${escapeHtml(translate("weather.no_forecast", language))}
           </div>
         </ha-card>
       `;
     }
+    const animateHourlyReveal = this._wasHourlySkeleton || this._pendingLocationFade;
+    this._wasHourlySkeleton = false;
 
     // Filter out elapsed hourly slots so staying on the page across an hour boundary stays accurate.
     const cutoffMs = Date.now() - 45 * 60 * 1000;
@@ -2076,7 +2110,7 @@ class MjWeatherCard extends HTMLElement {
     const activeMetaText = formatHourMeta(sliced[activeIdx]);
 
     return `
-      <ha-card class="section-card">
+      <ha-card class="section-card ${animateHourlyReveal ? "weather-reveal" : ""}">
         <div class="card-header-row">
           <div class="card-header">
             <ha-icon icon="mdi:clock-outline"></ha-icon>
@@ -2174,8 +2208,36 @@ class MjWeatherCard extends HTMLElement {
 
   _buildDailySection(days, currentTemp, tempUnit, precipUnit, windUnit, language) {
     if (days.length === 0) {
+      if (this._forecastLoading) {
+        this._wasDailySkeleton = true;
+        const skeletonRowsHtml = Array.from({ length: 7 })
+          .map(
+            (_, idx) => `
+              <div class="daily-skeleton-row">
+                <span class="mj-skeleton" style="width:38px;height:12px;border-radius:999px;"></span>
+                <span class="mj-skeleton" style="width:20px;height:20px;border-radius:50%;"></span>
+                <span class="mj-skeleton" style="width:26px;height:12px;border-radius:999px;"></span>
+                <span class="mj-skeleton" style="flex:1;height:6px;border-radius:999px;margin:0 ${idx % 2 === 0 ? "8px" : "14px"};"></span>
+                <span class="mj-skeleton" style="width:26px;height:12px;border-radius:999px;"></span>
+              </div>
+            `
+          )
+          .join("");
+        return `
+          <ha-card class="section-card" aria-busy="true">
+            <div class="card-header">
+              <ha-icon icon="mdi:calendar-week"></ha-icon>
+              <span>${escapeHtml(translate("weather.daily", language))}</span>
+            </div>
+            <div class="daily-skeleton-list" aria-hidden="true">${skeletonRowsHtml}</div>
+          </ha-card>
+        `;
+      }
+      this._wasDailySkeleton = false;
       return "";
     }
+    const animateDailyReveal = this._wasDailySkeleton || this._pendingLocationFade;
+    this._wasDailySkeleton = false;
     const sliced = days.slice(0, 7);
     const allLows = sliced
       .map((d) => Number(d.templow ?? d.temperature))
@@ -2280,7 +2342,7 @@ class MjWeatherCard extends HTMLElement {
       .join("");
 
     return `
-      <ha-card class="section-card">
+      <ha-card class="section-card ${animateDailyReveal ? "weather-reveal" : ""}">
         <div class="card-header">
           <ha-icon icon="mdi:calendar-week"></ha-icon>
           <span>${escapeHtml(translate("weather.daily", language))}</span>
@@ -3288,6 +3350,62 @@ class MjWeatherCard extends HTMLElement {
           ${getMotionTokensCss()}
         }
         ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
+        ${getSkeletonCss()}
+        ${getImageFadeCss("img.radar-img")}
+        .weather-reveal {
+          animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
+        }
+        .hourly-skeleton-wrap {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          padding: 4px 0 2px;
+        }
+        .hourly-skeleton-curve {
+          height: 52px;
+          border-radius: 12px;
+          width: 100%;
+        }
+        .hourly-skeleton-row {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+          gap: 8px;
+          padding: 4px 2px;
+        }
+        .hour-skeleton-pill {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 8px;
+          padding: 6px 2px;
+        }
+        .hour-skeleton-line {
+          border-radius: 999px;
+        }
+        .hour-skeleton-circle {
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+        }
+        .daily-skeleton-list {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+        .daily-skeleton-row {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          height: 38px;
+          border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+        }
+        .daily-skeleton-row:last-child {
+          border-bottom: none;
+        }
+        .hourly-curve-svg circle[data-hour-dot-idx] {
+          transition: r 150ms var(--mj-ease-decelerate, ease-out), fill 150ms ease;
+        }
         .hero-refresh-btn {
           appearance: none;
           border: none;
@@ -4462,6 +4580,8 @@ class MjWeatherCard extends HTMLElement {
       this._syncRadarSlot(activeLocation, language);
     }
 
+    this._pendingLocationFade = false;
+
     const refreshBtn = this.shadowRoot.getElementById("weather-refresh-btn");
     if (refreshBtn) {
       refreshBtn.addEventListener("click", (clickEvent) => {
@@ -4495,6 +4615,7 @@ class MjWeatherCard extends HTMLElement {
         this._hourlyForecast = [];
         this._dailyForecast = [];
         this._lastSignature = "";
+        this._pendingLocationFade = true;
         if (this._config.mode === "compact") {
           setWeatherLocationHandoff(nextEntityId, { targetMode: "full", ttlMs: 60000 });
         }
@@ -4699,12 +4820,13 @@ class MjWeatherCard extends HTMLElement {
           <div class="radar-frame-wrap">
             ${
               resolvedUrl
-                ? `<img class="radar-img" src="${escapeHtml(resolvedUrl)}" alt="${escapeHtml(translate("weather.radar", language))}" loading="lazy" decoding="async" />`
+                ? `<img class="radar-img mj-fade-img" src="${escapeHtml(resolvedUrl)}" alt="${escapeHtml(translate("weather.radar", language))}" loading="lazy" decoding="async" />`
                 : ""
             }
           </div>
         </ha-card>
       `;
+      bindFadeImages(radarSlot, "img.radar-img");
       const radarCard = radarSlot.querySelector(".radar-card");
       if (radarCard) {
         radarCard.addEventListener("click", () => this._openMoreInfo(radarEntityId));

@@ -1583,6 +1583,68 @@ test("card_styles shared primitives: normalizes raw CSS var names in slider CSS,
   assert.ok(chipHtml.includes("<ha-ripple></ha-ripple>"));
   assert.ok(chipHtml.includes("filter-chip-label"));
   assert.ok(chipHtml.includes(`<span class="chip-count ">7</span>`));
+
+  const {
+    getCardEnterCss,
+    getExpandablePanelCss,
+    getImageFadeCss,
+    getSkeletonCss,
+    getSoundIndicatorCss,
+    renderSoundIndicatorHtml,
+  } = await import("../src/cards/shared/card_styles.js");
+
+  assert.ok(getSharedKeyframesCss().includes("@keyframes mjFadeIn"));
+  assert.ok(getSharedKeyframesCss().includes("@keyframes mjChargingShimmer"));
+  assert.ok(getSharedKeyframesCss().includes("@keyframes mjSoundBar"));
+  assert.ok(getCardEnterCss().includes("mjFadeIn"));
+  assert.ok(getExpandablePanelCss().includes("grid-template-rows: 0fr"));
+  assert.ok(getImageFadeCss().includes(".is-loaded"));
+  assert.ok(getSkeletonCss().includes("mjSkeletonPulse"));
+  assert.ok(getSoundIndicatorCss().includes("mjSoundBar"));
+  assert.ok(renderSoundIndicatorHtml({ isPaused: true }).includes("is-paused"));
+
+  const { triggerCardMountFade, bindFadeImages } = await import("../src/cards/shared/ui_helpers.js");
+  const addedClasses = new Set();
+  const mockHost = {
+    classList: {
+      add(c) { addedClasses.add(c); },
+      remove(c) { addedClasses.delete(c); },
+    },
+  };
+  const origWindow = globalThis.window;
+  globalThis.window = {
+    __mjHomeIsRestoringScroll: true,
+    matchMedia: () => ({ matches: false }),
+    setTimeout: () => 1,
+  };
+  try {
+    assert.equal(triggerCardMountFade(mockHost), false, "Must skip mount fade while restoring scroll");
+    assert.equal(addedClasses.size, 0);
+
+    const freshHost = {
+      classList: {
+        add(c) { addedClasses.add(c); },
+        remove(c) { addedClasses.delete(c); },
+      },
+    };
+    globalThis.window.__mjHomeIsRestoringScroll = false;
+    assert.equal(triggerCardMountFade(freshHost), true, "Must apply mount fade on normal first mount");
+    assert.equal(addedClasses.has("mj-card-enter"), true);
+
+    let loadedAdded = false;
+    const cachedImg = {
+      complete: true,
+      naturalWidth: 200,
+      classList: {
+        contains: () => loadedAdded,
+        add: (cls) => { if (cls === "is-loaded") loadedAdded = true; },
+      },
+    };
+    bindFadeImages({ querySelectorAll: () => [cachedImg] });
+    assert.equal(loadedAdded, true, "Cached complete image must reveal immediately");
+  } finally {
+    globalThis.window = origWindow;
+  }
 });
 
 test("music_playback: detects external playback sources and missing-queue errors cleanly", () => {

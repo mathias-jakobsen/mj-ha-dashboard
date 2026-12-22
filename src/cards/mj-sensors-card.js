@@ -13,10 +13,14 @@
  */
 
 import {
+  getCardEnterCss,
+  getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
   getStripOverflowFadeCss,
   renderFilterChipHtml,
 } from "./shared/card_styles.js";
@@ -149,29 +153,15 @@ import {
   attachStripOverflowFade,
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
+  loadSharedCardHelpers,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
+  triggerCardMountFade,
 } from "./shared/ui_helpers.js";
 
 const FILTER_STORAGE_KEY = "mj_sensors_filter_v1";
 const SORT_STORAGE_KEY = "mj_sensors_sort_v1";
 const VALID_SORT_MODES = new Set(["area", "value"]);
-
-let sharedCardHelpersPromise = null;
-
-function loadSharedCardHelpers() {
-  if (!sharedCardHelpersPromise) {
-    if (typeof window.loadCardHelpers === "function") {
-      sharedCardHelpersPromise = window.loadCardHelpers().catch(() => {
-        sharedCardHelpersPromise = null;
-        return null;
-      });
-    } else {
-      return Promise.resolve(null);
-    }
-  }
-  return sharedCardHelpersPromise;
-}
 
 function translate(translationKey, language = "en") {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
@@ -327,6 +317,7 @@ class MjSensorsCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (!this._cardHelpers) {
       loadSharedCardHelpers().then((helpers) => {
         if (helpers && !this._cardHelpers) {
@@ -1111,6 +1102,7 @@ class MjSensorsCard extends HTMLElement {
     const filterChipsHtml =
       this._config.show_filters !== false
         ? `
+          <div class="toolbar-group">
           <div class="toolbar">
             <div class="filter-strip">
               ${availableFilters
@@ -1142,25 +1134,31 @@ class MjSensorsCard extends HTMLElement {
               </button>
             </div>
           </div>
-          ${
-            this._searchOpen
-              ? `
-                <div class="search-bar">
-                  <ha-icon icon="mdi:magnify"></ha-icon>
-                  <input
-                    type="search"
-                    class="search-input"
-                    id="search-input"
-                    value="${escapeHtml(this._searchQuery)}"
-                    placeholder="${escapeHtml(translate("search.placeholder", language))}"
-                  />
-                  <button type="button" class="search-clear" id="clear-search" aria-label="${escapeHtml(translate("search.clear", language))}">
-                    <ha-icon icon="mdi:close"></ha-icon>
-                  </button>
-                </div>
-              `
-              : ""
-          }
+          <div class="search-expandable ${this._searchOpen ? "is-open" : ""}" id="search-expandable">
+            <div class="search-expandable-inner">
+              <div class="search-bar">
+                <ha-icon icon="mdi:magnify"></ha-icon>
+                <input
+                  type="search"
+                  class="search-input"
+                  id="search-input"
+                  tabindex="${this._searchOpen ? "0" : "-1"}"
+                  value="${escapeHtml(this._searchQuery)}"
+                  placeholder="${escapeHtml(translate("search.placeholder", language))}"
+                />
+                <button
+                  type="button"
+                  class="search-clear"
+                  id="clear-search"
+                  tabindex="${this._searchOpen ? "0" : "-1"}"
+                  aria-label="${escapeHtml(translate("search.clear", language))}"
+                >
+                  <ha-icon icon="mdi:close"></ha-icon>
+                </button>
+              </div>
+            </div>
+          </div>
+          </div>
         `
         : "";
 
@@ -1170,6 +1168,16 @@ class MjSensorsCard extends HTMLElement {
           display: block;
           container-type: inline-size;
           ${getMotionTokensCss()}
+        }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
+        .toolbar-group {
+          display: flex;
+          flex-direction: column;
+        }
+        ${getExpandablePanelCss(".search-expandable", ".search-expandable-inner", { openMarginTop: "10px" })}
+        .results-container.filter-fade {
+          animation: mjFadeIn 140ms var(--mj-ease-decelerate, ease-out);
         }
         .wrapper {
           display: flex;
@@ -1516,18 +1524,14 @@ class MjSensorsCard extends HTMLElement {
           padding: 20px 8px;
           text-align: center;
         }
-        @media (prefers-reduced-motion: reduce) {
-          *, *::before, *::after {
-            animation-duration: 0.01ms !important;
-            transition-duration: 0.01ms !important;
-          }
-        }
+        ${getReducedMotionCss()}
       </style>
       <div class="wrapper">
         ${filterChipsHtml}
-        <div class="results-container"></div>
+        <div class="results-container ${this._animateNextResults ? "filter-fade" : ""}"></div>
       </div>
     `;
+    this._animateNextResults = false;
 
     const resultsContainer = this.shadowRoot.querySelector(".results-container");
     if (resultsContainer) {
@@ -1554,6 +1558,9 @@ class MjSensorsCard extends HTMLElement {
     this.shadowRoot.querySelectorAll(".filter-chip").forEach((chipEl) => {
       chipEl.addEventListener("click", () => {
         const nextFilter = chipEl.getAttribute("data-filter") || "all";
+        if (nextFilter !== this._activeFilter) {
+          this._animateNextResults = true;
+        }
         this._activeFilter = nextFilter;
         this._writeStorage(FILTER_STORAGE_KEY, nextFilter);
         this._lastLayoutSignature = "";
@@ -1564,6 +1571,7 @@ class MjSensorsCard extends HTMLElement {
     const sortBtn = this.shadowRoot.getElementById("toggle-sort");
     if (sortBtn) {
       sortBtn.addEventListener("click", () => {
+        this._animateNextResults = true;
         this._sortMode = this._sortMode === "area" ? "value" : "area";
         this._writeStorage(SORT_STORAGE_KEY, this._sortMode);
         this._lastLayoutSignature = "";
@@ -1571,24 +1579,46 @@ class MjSensorsCard extends HTMLElement {
       });
     }
 
+    const syncSearchOpenState = (shouldFocus = false) => {
+      const expandableEl = this.shadowRoot?.getElementById("search-expandable");
+      const toggleBtn = this.shadowRoot?.getElementById("toggle-search");
+      const inputEl = this.shadowRoot?.getElementById("search-input");
+      const clearBtn = this.shadowRoot?.getElementById("clear-search");
+      expandableEl?.classList.toggle("is-open", this._searchOpen);
+      toggleBtn?.classList.toggle("active", Boolean(this._searchOpen || this._searchQuery));
+      if (inputEl) {
+        inputEl.tabIndex = this._searchOpen ? 0 : -1;
+        if (!this._searchOpen && inputEl.value !== "") {
+          inputEl.value = "";
+        }
+        if (shouldFocus && this._searchOpen) {
+          inputEl.focus();
+        }
+      }
+      if (clearBtn) {
+        clearBtn.tabIndex = this._searchOpen ? 0 : -1;
+      }
+      this._lastLayoutSignature = this._computeLayoutSignature();
+    };
+
     const searchToggleBtn = this.shadowRoot.getElementById("toggle-search");
     if (searchToggleBtn) {
       searchToggleBtn.addEventListener("click", () => {
+        const hadQuery = Boolean(this._searchQuery);
         this._searchOpen = !this._searchOpen;
         if (!this._searchOpen) {
           this._searchQuery = "";
         }
-        this._lastLayoutSignature = "";
-        this._render();
-        if (this._searchOpen) {
-          this.shadowRoot.getElementById("search-input")?.focus();
+        syncSearchOpenState(this._searchOpen);
+        if (hadQuery && !this._searchOpen) {
+          this._renderResultsOnly();
         }
       });
     }
 
     const searchInput = this.shadowRoot.getElementById("search-input");
     if (searchInput) {
-      if (wasSearchFocused) {
+      if (wasSearchFocused && this._searchOpen) {
         searchInput.focus();
         if (selectionStart !== null && selectionEnd !== null) {
           try {
@@ -1605,10 +1635,13 @@ class MjSensorsCard extends HTMLElement {
       });
       searchInput.addEventListener("keydown", (keyEvent) => {
         if (keyEvent.key === "Escape") {
+          const hadQuery = Boolean(this._searchQuery);
           this._searchQuery = "";
           this._searchOpen = false;
-          this._lastLayoutSignature = "";
-          this._render();
+          syncSearchOpenState(false);
+          if (hadQuery) {
+            this._renderResultsOnly();
+          }
         }
       });
     }
@@ -1627,8 +1660,7 @@ class MjSensorsCard extends HTMLElement {
           this._renderResultsOnly();
         } else {
           this._searchOpen = false;
-          this._lastLayoutSignature = "";
-          this._render();
+          syncSearchOpenState(false);
         }
       });
     }

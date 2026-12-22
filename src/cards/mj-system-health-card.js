@@ -7,7 +7,13 @@
  * - Zero hardcoded entity IDs, zero external dependencies, EN/DA i18n.
  */
 
-import { getNativeRippleSurfaceCss } from "./shared/card_styles.js";
+import {
+  getCardEnterCss,
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
+} from "./shared/card_styles.js";
 import {
   createUnavailableFilterContext,
   createVehicleUnavailableMatcher,
@@ -22,6 +28,7 @@ import {
   getDeviceHierarchy as getDeviceChain,
   navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -392,6 +399,7 @@ class MjSystemHealthCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (this._hass) {
       this._render(true);
     }
@@ -1041,7 +1049,10 @@ class MjSystemHealthCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
         .wrap {
           display: flex;
           flex-direction: column;
@@ -1214,6 +1225,7 @@ class MjSystemHealthCard extends HTMLElement {
           flex-shrink: 0;
           --mdc-icon-size: 18px;
         }
+        ${getReducedMotionCss()}
       </style>
       <div class="wrap">
         ${headingHtml}

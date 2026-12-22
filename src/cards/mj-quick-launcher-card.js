@@ -15,7 +15,13 @@
  * - Native getConfigForm(), getStubConfig(), getGridOptions(), and en / da i18n.
  */
 
-import { getNativeRippleSurfaceCss } from "./shared/card_styles.js";
+import {
+  getCardEnterCss,
+  getMotionTokensCss,
+  getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getSharedKeyframesCss,
+} from "./shared/card_styles.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
   ATTENTION_SEEN_EVENT_NAME,
@@ -66,6 +72,7 @@ import {
   openMoreInfo as dispatchMoreInfo,
   resolveCardLanguage as resolveLanguage,
   resolveEntityDisplayName,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -506,6 +513,7 @@ class MjQuickLauncherCard extends HTMLElement {
   connectedCallback() {
     this._connectedAtMs = Date.now();
     this._prevItemKeys = new Set();
+    triggerCardMountFade(this);
     window.addEventListener("focus", this._onAppForeground);
     document.addEventListener("visibilitychange", this._onAppForeground);
     window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
@@ -3125,7 +3133,10 @@ class MjQuickLauncherCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
         ha-card {
           padding: 12px;
           box-sizing: border-box;
@@ -3311,28 +3322,9 @@ class MjQuickLauncherCard extends HTMLElement {
           border-radius: 50%;
           border: 2px solid var(--mj-attention-ring, rgba(255, 152, 0, 0.55));
           pointer-events: none;
-          animation: mjAttentionPulse 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          animation: mjAttentionRing 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
         }
-        @keyframes mjAttentionPulse {
-          0%, 100% {
-            opacity: 0.15;
-            transform: scale(1);
-          }
-          45% {
-            opacity: 0.78;
-            transform: scale(1.16);
-          }
-          75% {
-            opacity: 0;
-            transform: scale(1.24);
-          }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .tile-attention .tile-icon-badge::after,
-          .tile-enter {
-            animation: none;
-          }
-        }
+        ${getReducedMotionCss()}
         .tile-icon-badge {
           width: 36px;
           height: 36px;

@@ -26,19 +26,25 @@ import {
   resolveMediaPlayerIcon as resolvePlayerIcon,
 } from "./shared/music_playback.js";
 import {
+  getCardEnterCss,
   getDropdownTriggerCss,
+  getImageFadeCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
   getSharedKeyframesCss,
+  getSoundIndicatorCss,
   renderNativeSliderHtml,
+  renderSoundIndicatorHtml,
 } from "./shared/card_styles.js";
 import {
   bindAxisLockedSlider,
+  bindFadeImages,
   escapeHtml,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -218,6 +224,7 @@ class MjMediaPlayerCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (this._config?.entity && this._hass) {
       this._evaluateAndRender(true);
     }
@@ -728,7 +735,7 @@ class MjMediaPlayerCard extends HTMLElement {
           <span class="art-slot" id="art-slot">
             ${
               snap.pictureUrl
-                ? `<img class="art-img" id="art-img" src="${escapeHtml(snap.pictureUrl)}" alt="" />`
+                ? `<img class="art-img mj-fade-img" id="art-img" src="${escapeHtml(snap.pictureUrl)}" alt="" />`
                 : `<span class="active-icon"><ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon></span>`
             }
           </span>
@@ -737,7 +744,11 @@ class MjMediaPlayerCard extends HTMLElement {
               <span class="player-name">${escapeHtml(snap.displayName)}</span>
               ${
                 snap.activeBadge
-                  ? `<span class="state-chip ${snap.isPlaying ? "is-playing" : ""}">${escapeHtml(snap.activeBadge)}</span>`
+                  ? `<span class="state-chip ${snap.isPlaying ? "is-playing" : ""}">${
+                      snap.isPlaying || snap.isPaused
+                        ? renderSoundIndicatorHtml({ isPaused: !snap.isPlaying })
+                        : ""
+                    }<span>${escapeHtml(snap.activeBadge)}</span></span>`
                   : ""
               }
             </div>
@@ -938,6 +949,12 @@ class MjMediaPlayerCard extends HTMLElement {
           ${getMotionTokensCss()}
         }
         ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
+        ${getImageFadeCss("img.art-img")}
+        ${getSoundIndicatorCss()}
+        .state-chip {
+          gap: 5px;
+        }
         ha-card {
           padding: 12px 14px;
           box-sizing: border-box;
@@ -1236,6 +1253,7 @@ class MjMediaPlayerCard extends HTMLElement {
       </ha-card>
     `;
 
+    bindFadeImages(this.shadowRoot, "img.art-img");
     this._bindEvents(snap);
   }
 

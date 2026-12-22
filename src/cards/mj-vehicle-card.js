@@ -15,9 +15,12 @@
 
 import { resolveVehiclePlugAndChargeState } from "../strategy/helpers/vehicles.js";
 import {
+  getCardEnterCss,
+  getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
 } from "./shared/card_styles.js";
 import {
   bindAxisLockedSlider,
@@ -28,6 +31,7 @@ import {
   openMoreInfo,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -291,6 +295,7 @@ class MjVehicleCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (this._hass && this._config) {
       this._evaluateAndRender(false);
     }
@@ -357,6 +362,10 @@ class MjVehicleCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (!this._config || !this.isConnected) {
+      return;
+    }
+    if (!this._lastRenderSignature) {
+      this._evaluateAndRender(true);
       return;
     }
     if (this._hassThrottleTimerId !== null) {
@@ -1726,9 +1735,25 @@ class MjVehicleCard extends HTMLElement {
           overflow: visible;
         }
         .battery-fill {
+          position: relative;
+          overflow: hidden;
           height: 100%;
           border-radius: 999px;
-          transition: width 260ms ease, background-color 260ms ease;
+          transition: width 260ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)), background-color 260ms ease;
+        }
+        .battery-fill.is-charging::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+          width: 42%;
+          background: linear-gradient(
+            90deg,
+            transparent 0%,
+            rgba(255, 255, 255, 0.36) 50%,
+            transparent 100%
+          );
+          animation: mjChargingShimmer 2.6s ease-in-out infinite;
+          pointer-events: none;
         }
         .limit-tick {
           position: absolute;
@@ -1841,6 +1866,8 @@ class MjVehicleCard extends HTMLElement {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
           color: var(--primary-color, #03a9f4);
         }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
         ${getReducedMotionCss()}
       </style>
       <ha-card>
@@ -1991,6 +2018,7 @@ class MjVehicleCard extends HTMLElement {
         }
         batteryFill.style.width = `${snap.clampedBattery}%`;
         batteryFill.style.background = snap.batteryColor;
+        batteryFill.classList.toggle("is-charging", Boolean(snap.isCharging));
         if (minTick) {
           if (snap.chargeLimitMin !== null) {
             minTick.style.display = "";

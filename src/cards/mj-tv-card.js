@@ -22,20 +22,25 @@ import {
   resolveTvSourceBrandPresentation,
 } from "../strategy/helpers/tv_remote.js";
 import {
-  HA_FONT_FAMILY,
+  getCardEnterCss,
   getDropdownTriggerCss,
+  getImageFadeCss,
+  getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
   renderNativeSliderHtml,
 } from "./shared/card_styles.js";
 import { findSameAreaPassthroughVolumeTarget } from "./shared/music_playback.js";
 import { isTvStateActive, openTvRemotePopup } from "./shared/tv_remote_popup.js";
 import {
   bindAxisLockedSlider,
+  bindFadeImages,
   escapeHtml,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -250,6 +255,7 @@ class MjTvCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     if (this._config?.entities?.length && this._hass) {
       this._evaluateAndRender(true);
     }
@@ -892,7 +898,7 @@ class MjTvCard extends HTMLElement {
         ? `style="${snap.heroIconBg ? `background:${snap.heroIconBg};` : ""}${snap.heroIconColor ? `color:${snap.heroIconColor};` : ""}"`
         : "";
     const artContentHtml = snap.artwork
-      ? `<img class="art-img" id="hero-art-img" src="${escapeHtml(snap.artwork)}" alt="" />`
+      ? `<img class="art-img mj-fade-img" id="hero-art-img" src="${escapeHtml(snap.artwork)}" alt="" />`
       : snap.heroCustomSvg
         ? snap.heroCustomSvg
         : `<ha-icon icon="${escapeHtml(snap.heroIcon)}"></ha-icon>`;
@@ -999,8 +1005,11 @@ class MjTvCard extends HTMLElement {
           container-type: inline-size;
           --tv-accent: var(--green-color, var(--success-color, #4caf50));
           --tv-accent-rgb: var(--rgb-green-color, 76, 175, 80);
-          font-family: ${HA_FONT_FAMILY};
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getCardEnterCss()}
+        ${getImageFadeCss("img.art-img")}
         ha-card {
           border-radius: var(--ha-card-border-radius, 12px);
           border: var(--ha-card-border-width, 1px) solid
@@ -1469,6 +1478,7 @@ class MjTvCard extends HTMLElement {
       </ha-card>
     `;
 
+    bindFadeImages(this.shadowRoot, "img.art-img");
     this._bindEvents(snap);
   }
 

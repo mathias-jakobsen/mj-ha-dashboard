@@ -21,6 +21,8 @@ import {
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
 import {
+  getCardEnterCss,
+  getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
   getMotionTokensCss,
@@ -35,8 +37,10 @@ import {
   attachStripOverflowFade,
   escapeHtml,
   getDeviceHierarchy,
+  loadSharedCardHelpers,
   openMoreInfo,
   resolveCardLanguage as resolveLanguage,
+  triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -220,7 +224,6 @@ const CATEGORY_VISUALS = {
   },
 };
 
-let sharedRoomCardHelpersPromise = null;
 
 const SENSOR_FILTER_ORDER = [
   "all",
@@ -369,6 +372,7 @@ class MjRoomContextCard extends HTMLElement {
   }
 
   connectedCallback() {
+    triggerCardMountFade(this);
     this._ensureCardHelpers();
   }
 
@@ -390,13 +394,10 @@ class MjRoomContextCard extends HTMLElement {
   }
 
   _ensureCardHelpers() {
-    if (this._cardHelpers || typeof window?.loadCardHelpers !== "function") {
+    if (this._cardHelpers) {
       return;
     }
-    if (!sharedRoomCardHelpersPromise) {
-      sharedRoomCardHelpersPromise = Promise.resolve(window.loadCardHelpers()).catch(() => null);
-    }
-    sharedRoomCardHelpersPromise.then((helpers) => {
+    loadSharedCardHelpers().then((helpers) => {
       if (helpers && !this._cardHelpers) {
         this._cardHelpers = helpers;
         if (this.isConnected && this._hass) {
@@ -896,6 +897,11 @@ class MjRoomContextCard extends HTMLElement {
         }
         .panel-pane.animate-in {
           animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
+        }
+        ${getCardEnterCss()}
+        ${getExpandablePanelCss(".sensor-search-expandable", ".sensor-search-expandable-inner", { openMarginTop: "8px" })}
+        .sensor-grid-fade {
+          animation: mjFadeIn 140ms var(--mj-ease-decelerate, ease-out);
         }
         .native-sensors-stack {
           display: flex;
@@ -1610,27 +1616,29 @@ class MjRoomContextCard extends HTMLElement {
             <ha-icon icon="mdi:magnify"></ha-icon>
           </button>
         </div>
-        ${
-          state.searchOpen
-            ? `
-              <div class="sensor-search-bar" style="margin-top: 8px;">
-                <ha-icon icon="mdi:magnify"></ha-icon>
-                <input
-                  type="search"
-                  class="sensor-search-input"
-                  data-sensor-search-input="1"
-                  placeholder="${escapeHtml(translate("search.sensors_placeholder", language))}"
-                  value="${escapeHtml(state.searchQuery)}"
-                />
-                ${
-                  state.searchQuery
-                    ? `<button type="button" class="sensor-search-clear" data-sensor-search-clear="1" aria-label="${escapeHtml(translate("search.sensors_clear", language))}"><ha-icon icon="mdi:close"></ha-icon></button>`
-                    : ""
-                }
-              </div>
-            `
-            : ""
-        }
+        <div class="sensor-search-expandable ${state.searchOpen ? "is-open" : ""}" data-sensor-search-expandable="1">
+          <div class="sensor-search-expandable-inner">
+            <div class="sensor-search-bar">
+              <ha-icon icon="mdi:magnify"></ha-icon>
+              <input
+                type="search"
+                class="sensor-search-input"
+                data-sensor-search-input="1"
+                tabindex="${state.searchOpen ? "0" : "-1"}"
+                placeholder="${escapeHtml(translate("search.sensors_placeholder", language))}"
+                value="${escapeHtml(state.searchQuery)}"
+              />
+              <button
+                type="button"
+                class="sensor-search-clear"
+                data-sensor-search-clear="1"
+                tabindex="${state.searchOpen ? "0" : "-1"}"
+                aria-label="${escapeHtml(translate("search.sensors_clear", language))}"
+                ${state.searchQuery ? "" : "hidden"}
+              ><ha-icon icon="mdi:close"></ha-icon></button>
+            </div>
+          </div>
+        </div>
       `;
 
       const filterBarEl = toolbarHost.querySelector(".sensor-filter-bar");
@@ -1640,6 +1648,28 @@ class MjRoomContextCard extends HTMLElement {
           this._sensorFilterStripCleanup = cleanup;
         }
       }
+      const syncSensorSearchDom = (shouldFocus = false) => {
+        const expEl = toolbarHost.querySelector("[data-sensor-search-expandable]");
+        const toggleBtn = toolbarHost.querySelector("[data-sensor-search-toggle]");
+        const searchIn = toolbarHost.querySelector("[data-sensor-search-input]");
+        const clearBtn = toolbarHost.querySelector("[data-sensor-search-clear]");
+        expEl?.classList.toggle("is-open", state.searchOpen);
+        toggleBtn?.classList.toggle("active", Boolean(state.searchOpen || state.searchQuery));
+        if (searchIn) {
+          searchIn.tabIndex = state.searchOpen ? 0 : -1;
+          if (!state.searchOpen && searchIn.value !== "") {
+            searchIn.value = "";
+          }
+          if (shouldFocus && state.searchOpen) {
+            window.requestAnimationFrame?.(() => searchIn.focus?.());
+          }
+        }
+        if (clearBtn) {
+          clearBtn.hidden = !state.searchQuery;
+          clearBtn.tabIndex = state.searchOpen ? 0 : -1;
+        }
+      };
+
       toolbarHost.querySelectorAll("[data-sensor-filter]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const nextFilter = btn.getAttribute("data-sensor-filter") || "all";
@@ -1648,30 +1678,57 @@ class MjRoomContextCard extends HTMLElement {
           state.filter = nextFilter;
           renderToolbar(false);
           renderGrid();
+          gridHost.classList.remove("sensor-grid-fade");
+          void gridHost.offsetWidth;
+          gridHost.classList.add("sensor-grid-fade");
         });
       });
       toolbarHost.querySelector("[data-sensor-search-toggle]")?.addEventListener("click", () => {
         triggerHaptic("selection");
+        const hadQuery = Boolean(state.searchQuery);
         state.searchOpen = !state.searchOpen;
-        if (!state.searchOpen && state.searchQuery) {
+        if (!state.searchOpen && hadQuery) {
           state.searchQuery = "";
           renderGrid();
         }
-        renderToolbar(state.searchOpen);
+        syncSensorSearchDom(state.searchOpen);
       });
       const inputEl = toolbarHost.querySelector("[data-sensor-search-input]");
       if (inputEl) {
         inputEl.addEventListener("input", (evt) => {
           state.searchQuery = evt.target?.value || "";
+          const clearBtn = toolbarHost.querySelector("[data-sensor-search-clear]");
+          if (clearBtn) {
+            clearBtn.hidden = !state.searchQuery;
+          }
           renderGrid();
         });
-        if (focusSearch) {
+        inputEl.addEventListener("keydown", (keyEvt) => {
+          if (keyEvt.key === "Escape") {
+            const hadQuery = Boolean(state.searchQuery);
+            state.searchQuery = "";
+            state.searchOpen = false;
+            syncSensorSearchDom(false);
+            if (hadQuery) {
+              renderGrid();
+            }
+          }
+        });
+        if (focusSearch && state.searchOpen) {
           window.requestAnimationFrame?.(() => inputEl.focus?.());
         }
       }
       toolbarHost.querySelector("[data-sensor-search-clear]")?.addEventListener("click", () => {
         state.searchQuery = "";
-        renderToolbar(true);
+        const searchIn = toolbarHost.querySelector("[data-sensor-search-input]");
+        if (searchIn) {
+          searchIn.value = "";
+          searchIn.focus?.();
+        }
+        const clearBtn = toolbarHost.querySelector("[data-sensor-search-clear]");
+        if (clearBtn) {
+          clearBtn.hidden = true;
+        }
         renderGrid();
       });
     };
