@@ -27,6 +27,7 @@ import { openEnergyThresholdsPopover } from "./shared/energy_thresholds_popup.js
 import {
   escapeHtml,
   guardHorizontalTouchGesture,
+  syncSegmentedTabIndicator,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -2817,13 +2818,38 @@ class MjEnergyPriceCard extends HTMLElement {
           color: var(--primary-color);
         }
         .segmented-control {
+          position: relative;
           display: inline-flex;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.065);
           padding: 3px;
           border-radius: 10px;
           gap: 2px;
         }
+        .segmented-control .mj-tab-indicator {
+          position: absolute;
+          top: 3px;
+          bottom: 3px;
+          left: 0;
+          border-radius: 8px;
+          background: var(--ha-card-background, var(--card-background-color, #fff));
+          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+          pointer-events: none;
+          z-index: 0;
+          opacity: 0;
+          transition:
+            transform 220ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            width 220ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            opacity 120ms ease;
+        }
+        .segmented-control .mj-tab-indicator.is-ready {
+          opacity: 1;
+        }
+        .segmented-control .mj-tab-indicator.no-anim {
+          transition: none !important;
+        }
         .seg-btn {
+          position: relative;
+          z-index: 1;
           appearance: none;
           border: none;
           background: transparent;
@@ -2837,15 +2863,22 @@ class MjEnergyPriceCard extends HTMLElement {
           align-items: center;
           gap: 5px;
           cursor: pointer;
-          transition: background 0.15s ease, color 0.15s ease;
+          transition: color 140ms ease;
         }
         .seg-btn ha-icon {
           --mdc-icon-size: 16px;
         }
         .seg-btn.active {
-          background: var(--card-background-color, #fff);
+          background: var(--ha-card-background, var(--card-background-color, #fff));
           color: var(--primary-text-color);
           box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+        }
+        .segmented-control.has-indicator .seg-btn.active {
+          background: transparent;
+          box-shadow: none;
+        }
+        .seg-btn.active > ha-ripple {
+          display: none;
         }
         .controls-row {
           display: flex;
@@ -3483,6 +3516,16 @@ class MjEnergyPriceCard extends HTMLElement {
     `;
 
     this._animateNextVisualSwap = false;
+    const segTrack = this.shadowRoot?.querySelector(".segmented-control");
+    const activeSegBtn = segTrack?.querySelector(".seg-btn.active");
+    const pendingSegFromRect = this._pendingSegFromRect || null;
+    this._pendingSegFromRect = null;
+    if (segTrack && activeSegBtn) {
+      syncSegmentedTabIndicator(segTrack, activeSegBtn, {
+        animate: Boolean(pendingSegFromRect),
+        fromRect: pendingSegFromRect,
+      });
+    }
     this._bindEvents();
   }
 
@@ -3651,6 +3694,13 @@ class MjEnergyPriceCard extends HTMLElement {
         const nextView = button.getAttribute("data-view");
         if (nextView && nextView !== this._viewMode) {
           this._animateNextVisualSwap = true;
+          const prevActive = root.querySelector(".segmented-control .seg-btn.active");
+          if (prevActive && prevActive.offsetWidth > 0) {
+            this._pendingSegFromRect = {
+              left: prevActive.offsetLeft,
+              width: prevActive.offsetWidth,
+            };
+          }
         }
         this._viewMode = nextView;
         this._savePreferences();

@@ -1837,19 +1837,31 @@ const NavbarPortalManager = {
       const panel = findLovelacePanelElement();
       const huiRoot = panel?.shadowRoot?.querySelector("hui-root");
       if (huiRoot?.shadowRoot) {
-        // Ensure top-level header style + native hamburger button exist for non-home pinned navbar views.
-        if (!huiRoot.shadowRoot.getElementById("mj-top-level-header-style")) {
-          const styleEl = document.createElement("style");
+        // Ensure top-level header style + native hamburger button exist for pinned navbar views.
+        // Using CSS :has() makes the native vs injected menu button swap 100% atomic across
+        // Home (subview: false), pinned top-level views (subview: true), and detail subviews,
+        // preventing 0-button or 2-button title jumps and back-arrow flashes on any transition.
+        let styleEl = huiRoot.shadowRoot.getElementById("mj-top-level-header-style");
+        if (!styleEl) {
+          styleEl = document.createElement("style");
           styleEl.id = "mj-top-level-header-style";
-          styleEl.textContent = `
-            :host([data-mj-top-level="1"]) ha-icon-button-arrow-prev {
-              display: none !important;
-            }
-            #mj-top-level-menu-btn[hidden] {
-              display: none !important;
-            }
-          `;
           huiRoot.shadowRoot.appendChild(styleEl);
+        }
+        const expectedHeaderCss = `
+          :host([data-mj-top-level="1"]) ha-icon-button-arrow-prev {
+            display: none !important;
+          }
+          #mj-top-level-menu-btn {
+            display: none !important;
+          }
+          :host([data-mj-top-level="1"]) .toolbar:not(:has(> ha-menu-button:not(#mj-top-level-menu-btn))) > #mj-top-level-menu-btn,
+          :host([data-mj-top-level="1"]) app-toolbar:not(:has(> ha-menu-button:not(#mj-top-level-menu-btn))) > #mj-top-level-menu-btn,
+          :host([data-mj-top-level="1"]) .header:not(:has(ha-menu-button:not(#mj-top-level-menu-btn))) #mj-top-level-menu-btn {
+            display: inline-flex !important;
+          }
+        `;
+        if (styleEl.textContent !== expectedHeaderCss) {
+          styleEl.textContent = expectedHeaderCss;
         }
 
         const ensureInjectedMenuBtn = () => {
@@ -1857,18 +1869,14 @@ const NavbarPortalManager = {
           if (!btn) {
             const backBtn = huiRoot.shadowRoot.querySelector("ha-icon-button-arrow-prev");
             const fallbackParent =
-              backBtn?.parentNode ||
               huiRoot.shadowRoot.querySelector(".toolbar, app-toolbar, .header") ||
+              backBtn?.parentNode ||
               null;
             if (fallbackParent) {
               btn = document.createElement("ha-menu-button");
               btn.id = "mj-top-level-menu-btn";
               btn.setAttribute("slot", "navigationIcon");
-              if (backBtn && backBtn.parentNode === fallbackParent) {
-                fallbackParent.insertBefore(btn, backBtn);
-              } else {
-                fallbackParent.insertBefore(btn, fallbackParent.firstChild);
-              }
+              fallbackParent.insertBefore(btn, fallbackParent.firstChild);
             }
           }
           if (btn) {
@@ -1883,29 +1891,12 @@ const NavbarPortalManager = {
           return btn;
         };
 
-        const shouldShowTopLevelMenu = isTopLevelNavbarView && viewSlug && viewSlug !== "home";
-        let injectedMenuBtn = huiRoot.shadowRoot.getElementById("mj-top-level-menu-btn");
+        // Always keep the injected menu button mounted and hydrated; CSS :has() decides visibility atomically.
+        ensureInjectedMenuBtn();
         if (isTopLevelNavbarView) {
-          // Keep data-mj-top-level="1" set on Home as well so navigating from Home to any
-          // top-level subview (Media, Energy, Vehicles, More) suppresses HA's back arrow from frame 0.
           huiRoot.setAttribute("data-mj-top-level", "1");
-          if (shouldShowTopLevelMenu) {
-            injectedMenuBtn = ensureInjectedMenuBtn();
-            if (!injectedMenuBtn) {
-              window.requestAnimationFrame(() => {
-                if (huiRoot.getAttribute("data-mj-top-level") === "1") {
-                  ensureInjectedMenuBtn();
-                }
-              });
-            }
-          } else if (injectedMenuBtn) {
-            injectedMenuBtn.hidden = true;
-          }
         } else {
           huiRoot.removeAttribute("data-mj-top-level");
-          if (injectedMenuBtn) {
-            injectedMenuBtn.hidden = true;
-          }
         }
 
         if (!huiRoot.shadowRoot.__mjDynamicBackBound) {
@@ -1938,6 +1929,21 @@ const NavbarPortalManager = {
                   }
                   navigateToDashboardPath(targetBackPath, { haptic: "selection" });
                 }
+              } else if (this.lastBasePath) {
+                const currentSlug = (window.location.pathname || "")
+                  .replace(/\/+$/, "")
+                  .slice(this.lastBasePath.length + 1);
+                const views = huiRoot?.lovelace?.config?.views;
+                const matchedView = Array.isArray(views)
+                  ? views.find((v) => String(v?.path || "") === currentSlug)
+                  : null;
+                const fallbackBack = matchedView?.back_path || `${this.lastBasePath}/home`;
+                this.syncDynamicSubviewBackPath(
+                  fallbackBack,
+                  this.lastBasePath,
+                  this.lastEffective,
+                  this.getLiveHass()
+                );
               }
             },
             true

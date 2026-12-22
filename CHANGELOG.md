@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0-beta03] - 2026-12-22
+
+### Improved
+- **Sliding segmented tab pill everywhere:** Extended the smooth sliding active pill indicator to **MJ Music card** (`Library`, `Search`, `Speakers`, `Queue`), desktop **Media player popup** tabs (`Speakers`, `Queue`), and **MJ Energy price card** (`Chart`, `Timeline`).
+- **Full-card native hover ripple & click-to-open:** Switched **MJ TV card**, **MJ Media player card**, **MJ Vehicle card** (on overview), and **MJ Cover card** to Home Assistant's native full-card `<ha-ripple>` hover tint in each card's semantic color (automatically suppressing card tint while hovering inner buttons or sliders) and made the entire card area outside controls clickable to open its popup or detail view.
+- **Music Search & Queue row highlight:** Added native `<ha-ripple>` hover and press feedback to clickable Search, Library list, and Queue rows in **MJ Music card** (suppressing row tint while hovering row action buttons).
+
+### Fixed
+- **Atomic subview-to-top-level header transition:** Replaced manual JS `hidden` toggling of the injected top-level menu button in **MJ Navbar card** with pure CSS `:has()` visibility rules so transitioning between subviews (such as **Climate**) and top-level views (such as **More** or **Home**) swaps atomically without 0-button/2-button title jumps or back-arrow flashes.
+
 ## [v1.6.0-beta02] - 2026-12-22
 
 ### Improved

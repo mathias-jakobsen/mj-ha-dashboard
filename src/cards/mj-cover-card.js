@@ -273,11 +273,19 @@ class MjCoverCard extends HTMLElement {
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
         ha-card {
+          position: relative;
+          overflow: hidden;
           padding: 12px;
           box-sizing: border-box;
           display: flex;
           flex-direction: column;
           gap: 12px;
+          cursor: pointer;
+          --mj-ripple-color: ${iconColor};
+        }
+        ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+        ha-card:has(button:hover) > ha-ripple {
+          opacity: 0;
         }
         .top-row {
           display: flex;
@@ -301,18 +309,6 @@ class MjCoverCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          transition: transform 160ms var(--mj-ease-decelerate, ease-out);
-        }
-        @media (hover: hover) and (pointer: fine) {
-          .top-row:hover .icon-badge {
-            transform: scale(1.05);
-          }
-          .top-row:hover .cover-name {
-            color: var(--primary-color, #03a9f4);
-          }
-        }
-        .cover-name {
-          transition: color 140ms ease;
         }
         .icon-badge ha-icon {
           --mdc-icon-size: 20px;
@@ -379,7 +375,8 @@ class MjCoverCard extends HTMLElement {
         }
         ${getReducedMotionCss()}
       </style>
-      <ha-card>
+      <ha-card id="cover-card-surface">
+        <ha-ripple></ha-ripple>
         <div class="top-row" id="cover-header" role="button" tabindex="0">
           <span class="icon-badge" style="background: ${iconBg}; color: ${iconColor};">
             <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>
@@ -405,18 +402,24 @@ class MjCoverCard extends HTMLElement {
       </ha-card>
     `;
 
+    const openDetails = () => {
+      this.dispatchEvent(
+        new CustomEvent("hass-more-info", {
+          detail: { entityId: this._config.entity },
+          bubbles: true,
+          composed: true,
+        })
+      );
+    };
+    const cardSurface = this.shadowRoot.getElementById("cover-card-surface");
+    cardSurface?.addEventListener("click", (clickEvent) => {
+      if (clickEvent.target?.closest?.("button")) {
+        return;
+      }
+      openDetails();
+    });
     const headerEl = this.shadowRoot.getElementById("cover-header");
     if (headerEl) {
-      const openDetails = () => {
-        this.dispatchEvent(
-          new CustomEvent("hass-more-info", {
-            detail: { entityId: this._config.entity },
-            bubbles: true,
-            composed: true,
-          })
-        );
-      };
-      headerEl.addEventListener("click", openDetails);
       headerEl.addEventListener("keydown", (keyEvent) => {
         if (keyEvent.key === "Enter" || keyEvent.key === " ") {
           keyEvent.preventDefault();

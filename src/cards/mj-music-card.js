@@ -49,6 +49,7 @@ import {
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
+  syncSegmentedTabIndicator,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -2274,6 +2275,7 @@ class MjMusicCard extends HTMLElement {
           transform: translate(-50%, -50%) scale(1.22);
         }
         .tabs-bar {
+          position: relative;
           display: grid;
           grid-template-columns: repeat(4, minmax(0, 1fr));
           gap: 4px;
@@ -2281,7 +2283,31 @@ class MjMusicCard extends HTMLElement {
           border-radius: 14px;
           background: rgba(127, 127, 127, 0.1);
         }
+        .tabs-bar .mj-tab-indicator {
+          position: absolute;
+          top: 4px;
+          bottom: 4px;
+          left: 0;
+          border-radius: 10px;
+          background: var(--ha-card-background, var(--card-background-color));
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+          pointer-events: none;
+          z-index: 0;
+          opacity: 0;
+          transition:
+            transform 220ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            width 220ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            opacity 120ms ease;
+        }
+        .tabs-bar .mj-tab-indicator.is-ready {
+          opacity: 1;
+        }
+        .tabs-bar .mj-tab-indicator.no-anim {
+          transition: none !important;
+        }
         .tab-btn {
+          position: relative;
+          z-index: 1;
           appearance: none;
           border: none;
           background: transparent;
@@ -2301,13 +2327,20 @@ class MjMusicCard extends HTMLElement {
           transition: background-color 140ms ease, color 140ms ease;
         }
         ${getNativeRippleSurfaceCss(".room-chip", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
-        ${getNativeRippleSurfaceCss(".tab-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        ${getNativeRippleSurfaceCss(".tab-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
         ${getNativeRippleSurfaceCss(".filter-chip", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .tab-btn.active {
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
           font-weight: 600;
           box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+        }
+        .tabs-bar.has-indicator .tab-btn.active {
+          background: transparent;
+          box-shadow: none;
+        }
+        .tab-btn.active > ha-ripple {
+          display: none;
         }
         .tab-btn.active ha-icon {
           color: #4caf50;
@@ -2428,7 +2461,10 @@ class MjMusicCard extends HTMLElement {
           border: 1px solid transparent;
           transition: background-color 120ms ease, border-color 120ms ease;
         }
-        ${getNativeRippleSurfaceCss(".result-row:not(.is-skeleton)", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
+        ${getNativeRippleSurfaceCss(".result-row:not(.is-skeleton)", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        .result-row:has(.row-actions button:hover) > ha-ripple {
+          opacity: 0;
+        }
         .result-row.is-loading {
           border-color: rgba(76, 175, 80, 0.45);
           background: rgba(76, 175, 80, 0.1);
@@ -3991,6 +4027,11 @@ class MjMusicCard extends HTMLElement {
       existingButtons.forEach((btn) => {
         btn.classList.toggle("active", btn.getAttribute("data-tab") === this._activeTab);
       });
+      const trackEl = slot.querySelector(".tabs-bar");
+      const activeBtn = trackEl?.querySelector(".tab-btn.active");
+      if (trackEl && activeBtn) {
+        syncSegmentedTabIndicator(trackEl, activeBtn, { animate: true });
+      }
       return;
     }
 
@@ -4019,6 +4060,13 @@ class MjMusicCard extends HTMLElement {
           .join("")}
       </div>
     `;
+    const tabsTrack = slot.querySelector(".tabs-bar");
+    const activeTabBtn = tabsTrack?.querySelector(".tab-btn.active");
+    if (tabsTrack && activeTabBtn) {
+      window.requestAnimationFrame(() => {
+        syncSegmentedTabIndicator(tabsTrack, activeTabBtn, { animate: false });
+      });
+    }
     slot.querySelectorAll(".tab-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextTab = btn.getAttribute("data-tab");
@@ -4295,6 +4343,7 @@ class MjMusicCard extends HTMLElement {
             const staggerIdx = Math.min(idx, 10);
             return `
               <div class="result-row animate-in ${isItemLoading ? "is-loading" : ""}" data-item-uri="${escapeHtml(item.uri || "")}" style="--stagger-idx:${staggerIdx};">
+                <ha-ripple></ha-ripple>
                 <div class="result-main" data-play-idx="${idx}">
                   ${
                     item.image
@@ -4391,6 +4440,7 @@ class MjMusicCard extends HTMLElement {
               const staggerIdx = Math.min(idx, 10);
               return `
                 <div class="result-row animate-in ${isItemLoading ? "is-loading" : ""}" data-item-uri="${escapeHtml(item.uri || "")}" style="--stagger-idx:${staggerIdx};">
+                  <ha-ripple></ha-ripple>
                   <div class="result-main" data-lib-idx="${idx}">
                     ${
                       item.image
@@ -5061,6 +5111,7 @@ class MjMusicCard extends HTMLElement {
       const isClickable = queueIdx >= 0;
       return `
       <div class="result-row ${rowClass} ${isLoadingRow ? "is-loading" : ""}">
+        ${isClickable ? "<ha-ripple></ha-ripple>" : ""}
         <div
           class="result-main"
           ${

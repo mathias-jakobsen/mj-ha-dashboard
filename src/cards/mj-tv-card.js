@@ -1009,14 +1009,17 @@ class MjTvCard extends HTMLElement {
         ${getCardEnterCss()}
         ${getImageFadeCss("img.art-img")}
         ha-card {
+          position: relative;
+          overflow: hidden;
           border-radius: var(--ha-card-border-radius, 12px);
           border: var(--ha-card-border-width, 1px) solid
             var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
           background: var(--ha-card-background, var(--card-background-color));
-          overflow: hidden;
+          cursor: pointer;
           transition: border-color 180ms ease;
         }
         ha-card.is-active {
+          --mj-ripple-color: var(--tv-accent);
           border-color: rgba(var(--tv-accent-rgb), 0.28);
           background:
             linear-gradient(
@@ -1026,6 +1029,14 @@ class MjTvCard extends HTMLElement {
               transparent 100%
             ),
             var(--ha-card-background, var(--card-background-color));
+        }
+        ${getNativeRippleSurfaceCss("ha-card", {
+          hoverOpacity: "0.05",
+          pressedOpacity: "0.12",
+          includePosition: false,
+        })}
+        ha-card:has(button:not(#open-more-info):hover, .mj-slider-track:hover, [role="slider"]:hover) > ha-ripple {
+          opacity: 0;
         }
 
         /* Multi-TV switcher pills */
@@ -1118,10 +1129,6 @@ class MjTvCard extends HTMLElement {
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
-        ${getNativeRippleSurfaceCss("ha-card:not(.is-active)", {
-          hoverOpacity: "0.05",
-          pressedOpacity: "0.12",
-        })}
         .calm-icon {
           width: 36px;
           height: 36px;
@@ -1133,7 +1140,6 @@ class MjTvCard extends HTMLElement {
           justify-content: center;
           flex-shrink: 0;
           --mdc-icon-size: 20px;
-          transition: transform 160ms var(--mj-ease-decelerate, ease-out);
         }
         .calm-text {
           display: flex;
@@ -1237,20 +1243,6 @@ class MjTvCard extends HTMLElement {
         .calm-info:focus-visible {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
-        }
-        .hero-media-btn .art-box {
-          transition: transform 160ms var(--mj-ease-decelerate, ease-out), box-shadow 160ms ease;
-        }
-        @media (hover: hover) and (pointer: fine) {
-          .hero-media-btn:hover .art-box {
-            transform: scale(1.04);
-          }
-          .hero-media-btn:hover .tv-name {
-            color: var(--tv-accent);
-          }
-        }
-        .tv-name {
-          transition: color 140ms ease;
         }
         .art-box {
           width: 56px;
@@ -1482,8 +1474,8 @@ class MjTvCard extends HTMLElement {
         })}
         ${getReducedMotionCss()}
       </style>
-      <ha-card class="${snap.isActive ? "is-active" : ""}">
-        ${snap.isActive ? "" : "<ha-ripple></ha-ripple>"}
+      <ha-card id="tv-card-surface" class="${snap.isActive ? "is-active" : ""}">
+        <ha-ripple></ha-ripple>
         ${cardBodyHtml}
       </ha-card>
     `;
@@ -1516,15 +1508,29 @@ class MjTvCard extends HTMLElement {
       });
     });
 
-    this.shadowRoot.getElementById("open-more-info")?.addEventListener("click", () => {
+    this.shadowRoot.getElementById("tv-card-surface")?.addEventListener("click", (clickEvent) => {
+      if (
+        clickEvent.target?.closest?.(
+          'button:not(#open-more-info), .mj-slider-track, [role="slider"], .tv-switcher'
+        )
+      ) {
+        return;
+      }
       this._openRemoteDialog(snap);
     });
 
-    this.shadowRoot.getElementById("btn-power")?.addEventListener("click", () => {
+    this.shadowRoot.getElementById("open-more-info")?.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
+      this._openRemoteDialog(snap);
+    });
+
+    this.shadowRoot.getElementById("btn-power")?.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
       this._togglePower(snap);
     });
 
-    this.shadowRoot.getElementById("btn-open-remote")?.addEventListener("click", () => {
+    this.shadowRoot.getElementById("btn-open-remote")?.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
       this._openRemoteDialog(snap, "remote");
     });
 

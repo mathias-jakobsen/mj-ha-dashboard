@@ -1613,7 +1613,7 @@ export function bindFadeImages(rootElement, selector = "img.mj-fade-img") {
 export function syncSegmentedTabIndicator(
   trackElement,
   activeTabElement,
-  { animate = true } = {}
+  { animate = true, fromRect = null } = {}
 ) {
   if (!trackElement || !activeTabElement) {
     return false;
@@ -1632,9 +1632,26 @@ export function syncSegmentedTabIndicator(
     indicatorEl.classList.remove("is-ready");
     return false;
   }
+  trackElement.classList.add("has-indicator");
+  if (
+    animate &&
+    fromRect &&
+    Number.isFinite(fromRect.left) &&
+    Number.isFinite(fromRect.width) &&
+    fromRect.width > 0 &&
+    (Math.abs(fromRect.left - leftPx) > 0.5 || Math.abs(fromRect.width - widthPx) > 0.5)
+  ) {
+    indicatorEl.classList.add("no-anim", "is-ready");
+    indicatorEl.style.width = `${fromRect.width}px`;
+    indicatorEl.style.transform = `translateX(${fromRect.left}px)`;
+    void indicatorEl.offsetWidth;
+    indicatorEl.classList.remove("no-anim");
+    indicatorEl.style.width = `${widthPx}px`;
+    indicatorEl.style.transform = `translateX(${leftPx}px)`;
+    return true;
+  }
   const wasReady = indicatorEl.classList.contains("is-ready");
   const shouldSnap = !animate || !wasReady;
-  trackElement.classList.add("has-indicator");
   if (shouldSnap) {
     indicatorEl.classList.add("no-anim");
   } else {

@@ -955,18 +955,22 @@ class MjMediaPlayerCard extends HTMLElement {
           gap: 5px;
         }
         ha-card {
+          position: relative;
+          overflow: hidden;
           padding: 12px 14px;
           box-sizing: border-box;
           display: flex;
           flex-direction: column;
           gap: 12px;
+          cursor: pointer;
           transition: border-color 180ms ease, background 180ms ease;
         }
-        ${getNativeRippleSurfaceCss("ha-card:not(.is-active)", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
-        ha-card:not(.is-active) {
-          cursor: pointer;
+        ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+        ha-card:has(button:hover, .mj-slider-track:hover, [role="slider"]:hover) > ha-ripple {
+          opacity: 0;
         }
         ha-card.is-active {
+          --mj-ripple-color: var(--green-color, var(--success-color, #4caf50));
           background:
             linear-gradient(135deg, rgba(76, 175, 80, 0.11) 0%, rgba(76, 175, 80, 0.02) 55%, transparent 100%),
             var(--ha-card-background, var(--card-background-color));
@@ -988,20 +992,6 @@ class MjMediaPlayerCard extends HTMLElement {
         .active-header:focus-visible {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
-        }
-        .active-header .art-slot {
-          transition: transform 160ms var(--mj-ease-decelerate, ease-out);
-        }
-        .active-header .player-name {
-          transition: color 140ms ease;
-        }
-        @media (hover: hover) and (pointer: fine) {
-          .active-header:hover .art-slot {
-            transform: scale(1.04);
-          }
-          .active-header:hover .player-name {
-            color: var(--green-color, var(--success-color, #4caf50));
-          }
         }
         .idle-icon,
         .active-icon {
@@ -1260,8 +1250,8 @@ class MjMediaPlayerCard extends HTMLElement {
         }
         ${getReducedMotionCss()}
       </style>
-      <ha-card class="${snap.isExpandedActive ? "is-active" : ""}">
-        ${!snap.isExpandedActive ? `<ha-ripple></ha-ripple>` : ""}
+      <ha-card id="player-card-surface" class="${snap.isExpandedActive ? "is-active" : ""}">
+        <ha-ripple></ha-ripple>
         ${cardBodyHtml}
       </ha-card>
     `;
@@ -1271,14 +1261,16 @@ class MjMediaPlayerCard extends HTMLElement {
   }
 
   _bindEvents(snap) {
-    const headerElement = this.shadowRoot.getElementById("player-header");
-    headerElement?.addEventListener("click", (clickEvent) => {
-      if (clickEvent.target.closest("button")) {
+    const cardSurface = this.shadowRoot.getElementById("player-card-surface");
+    cardSurface?.addEventListener("click", (clickEvent) => {
+      if (clickEvent.target?.closest?.('button, .mj-slider-track, [role="slider"]')) {
         return;
       }
       triggerHaptic("selection");
       this._openMoreInfo();
     });
+
+    const headerElement = this.shadowRoot.getElementById("player-header");
     headerElement?.addEventListener("keydown", (keyEvent) => {
       if (keyEvent.key === "Enter" || keyEvent.key === " ") {
         keyEvent.preventDefault();

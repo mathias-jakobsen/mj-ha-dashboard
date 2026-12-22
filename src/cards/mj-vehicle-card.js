@@ -1507,11 +1507,23 @@ class MjVehicleCard extends HTMLElement {
           font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, inherit));
         }
         ha-card {
+          position: relative;
+          overflow: hidden;
           padding: 14px;
           box-sizing: border-box;
           display: flex;
           flex-direction: column;
           gap: 14px;
+        }
+        ha-card.is-clickable {
+          cursor: pointer;
+        }
+        ha-card:not(.is-clickable) > ha-ripple {
+          display: none;
+        }
+        ${getNativeRippleSurfaceCss("ha-card.is-clickable", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+        ha-card.is-clickable:has(button:hover, [data-more-info]:hover) > ha-ripple {
+          opacity: 0;
         }
         .header-row {
           display: flex;
@@ -1526,21 +1538,7 @@ class MjVehicleCard extends HTMLElement {
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
-        .header-row.clickable .vehicle-badge {
-          transition: background-color 220ms ease, color 220ms ease, transform 160ms var(--mj-ease-decelerate, ease-out);
-        }
-        .header-row.clickable .vehicle-name {
-          transition: color 140ms ease;
-        }
-        @media (hover: hover) and (pointer: fine) {
-          .header-row.clickable:hover .vehicle-badge {
-            transform: scale(1.05);
-          }
-          .header-row.clickable:hover .vehicle-name {
-            color: var(--primary-color, #03a9f4);
-          }
-        }
-        ${getChevronHoverCss(".header-row.clickable", ".chevron")}
+        ${getChevronHoverCss("ha-card.is-clickable", ".chevron")}
         .header-row:focus-visible,
         .status-pill:focus-visible,
         .detail-chip:focus-visible,
@@ -1882,7 +1880,8 @@ class MjVehicleCard extends HTMLElement {
         ${getCardEnterCss()}
         ${getReducedMotionCss()}
       </style>
-      <ha-card>
+      <ha-card id="vehicle-card-surface">
+        <ha-ripple></ha-ripple>
         <div id="vehicle-header-slot"></div>
         <div id="vehicle-battery-slot">
           <div class="battery-block" id="vehicle-battery-block">
@@ -1912,6 +1911,15 @@ class MjVehicleCard extends HTMLElement {
 
     const snap = precomputedSnap || this._collectSnapshot();
     const isDetailView = !snap.navigationPath;
+    const cardSurface = this.shadowRoot.getElementById("vehicle-card-surface");
+    if (cardSurface) {
+      cardSurface.classList.toggle("is-clickable", Boolean(snap.navigationPath));
+      if (snap.navigationPath) {
+        cardSurface.style.setProperty("--mj-ripple-color", snap.batteryColor || "var(--primary-text-color)");
+      } else {
+        cardSurface.style.removeProperty("--mj-ripple-color");
+      }
+    }
 
     // Prioritize safety alert (Unlocked) above Charging so an unlocked charging car is never hidden.
     let statusPillHtml = "";
@@ -2140,14 +2148,23 @@ class MjVehicleCard extends HTMLElement {
       };
     });
 
+    const cardSurface = this.shadowRoot.getElementById("vehicle-card-surface");
     const headerEl = this.shadowRoot.getElementById("vehicle-header");
     const batteryEl = this.shadowRoot.getElementById("vehicle-battery-block");
     if (snap.navigationPath) {
       const openVehicle = () => {
         navigateToDashboardPath(snap.navigationPath, { haptic: "light" });
       };
+      if (cardSurface) {
+        cardSurface.onclick = (clickEvent) => {
+          if (clickEvent.target?.closest?.("button, [data-more-info]")) {
+            return;
+          }
+          openVehicle();
+        };
+      }
       if (headerEl) {
-        headerEl.onclick = openVehicle;
+        headerEl.onclick = null;
         headerEl.onkeydown = (keyEvent) => {
           if (keyEvent.target?.closest?.("button")) {
             return;
@@ -2159,10 +2176,15 @@ class MjVehicleCard extends HTMLElement {
         };
       }
       if (batteryEl) {
-        batteryEl.onclick = openVehicle;
+        batteryEl.onclick = null;
       }
-    } else if (batteryEl) {
-      batteryEl.onclick = null;
+    } else {
+      if (cardSurface) {
+        cardSurface.onclick = null;
+      }
+      if (batteryEl) {
+        batteryEl.onclick = null;
+      }
     }
 
     // Bind quick-action buttons with tap -> execute and hold (520ms) -> more-info.

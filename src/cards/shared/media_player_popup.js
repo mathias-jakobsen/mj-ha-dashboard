@@ -1705,10 +1705,25 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       this._renderBody(snap, true);
       return;
     }
+    const prevSideTrack = sideSlot.querySelector(".mp-side-tabs");
+    const prevSideActive = prevSideTrack?.querySelector(".mp-side-tab.active");
+    const prevSideRect =
+      prevSideActive && prevSideActive.offsetWidth > 0
+        ? { left: prevSideActive.offsetLeft, width: prevSideActive.offsetWidth }
+        : null;
+    const shouldAnimateTabSlide = Boolean(this._animateNextSideTab && prevSideRect);
     const existingScroll = sideSlot.querySelector(".mp-side-scroll");
     const savedScrollTop = existingScroll ? existingScroll.scrollTop : 0;
     sideSlot.innerHTML = this._buildSidePanelInnerHtml(snap);
     bindFadeImages(sideSlot, "img.mp-queue-thumb");
+    const nextSideTrack = sideSlot.querySelector(".mp-side-tabs");
+    const nextSideActive = nextSideTrack?.querySelector(".mp-side-tab.active");
+    if (nextSideTrack && nextSideActive) {
+      syncSegmentedTabIndicator(nextSideTrack, nextSideActive, {
+        animate: shouldAnimateTabSlide,
+        fromRect: shouldAnimateTabSlide ? prevSideRect : null,
+      });
+    }
     this._bindSidePanelEvents(sideSlot, snap);
     const nextScroll = sideSlot.querySelector(".mp-side-scroll");
     if (nextScroll) {
@@ -3266,6 +3281,13 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     if (initMobileTrack && initMobileActive) {
       window.requestAnimationFrame(() => {
         syncSegmentedTabIndicator(initMobileTrack, initMobileActive, { animate: false });
+      });
+    }
+    const initSideTrack = this._contentContainer.querySelector(".mp-side-tabs");
+    const initSideActive = initSideTrack?.querySelector(".mp-side-tab.active");
+    if (initSideTrack && initSideActive) {
+      window.requestAnimationFrame(() => {
+        syncSegmentedTabIndicator(initSideTrack, initSideActive, { animate: false });
       });
     }
     this._bindPlayerEvents(snap);

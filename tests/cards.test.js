@@ -1641,12 +1641,20 @@ test("mj-weather-card: blurs clicked card on more-info open to prevent scroll ju
   assert.equal(dispatchedEntity, "sensor.moon_phase");
 });
 
-test("mouse hover polish: active TV, Media player, and Vehicle headers do not render cropped inner ha-ripple boxes", () => {
+test("mouse hover polish: TV, Media player, Vehicle, and Cover cards use full-card ha-ripple with inner-control suppression, and Music rows include ha-ripple", () => {
   const tvSource = fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8");
   const mediaSource = fs.readFileSync(path.join(CARDS_DIR, "mj-media-player-card.js"), "utf8");
   const vehicleSource = fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8");
+  const coverSource = fs.readFileSync(path.join(CARDS_DIR, "mj-cover-card.js"), "utf8");
+  const musicSource = fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8");
 
   assert.equal(tvSource.includes('getNativeRippleSurfaceCss(".hero-media-btn"'), false);
   assert.equal(mediaSource.includes('getNativeRippleSurfaceCss(".active-header"'), false);
   assert.equal(vehicleSource.includes('getNativeRippleSurfaceCss(".header-row.clickable"'), false);
+  assert.ok(tvSource.includes('getNativeRippleSurfaceCss("ha-card"'), "TV card must apply native ripple to full ha-card");
+  assert.ok(mediaSource.includes('getNativeRippleSurfaceCss("ha-card"'), "Media player card must apply native ripple to full ha-card");
+  assert.ok(vehicleSource.includes('getNativeRippleSurfaceCss("ha-card.is-clickable"'), "Vehicle card must apply native ripple to clickable ha-card");
+  assert.ok(coverSource.includes('getNativeRippleSurfaceCss("ha-card"'), "Cover card must apply native ripple to full ha-card");
+  assert.ok(musicSource.includes("syncSegmentedTabIndicator"), "Music card must wire sliding segmented tab indicator");
+  assert.ok(musicSource.includes('isClickable ? "<ha-ripple></ha-ripple>"'), "Music queue rows must render ha-ripple for hover/press feedback");
 });
