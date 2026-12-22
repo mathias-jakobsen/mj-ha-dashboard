@@ -2652,7 +2652,12 @@ class MjMusicCard extends HTMLElement {
           object-fit: cover;
           display: block;
           opacity: 0;
-          transition: opacity 200ms ease;
+          transition: opacity 200ms ease, transform 220ms var(--mj-ease-decelerate, ease-out);
+        }
+        @media (hover: hover) and (pointer: fine) {
+          .lib-tile:not(.is-skeleton):hover .lib-art-box img {
+            transform: scale(1.035);
+          }
         }
         .item-thumb[data-fade-img] {
           opacity: 0;

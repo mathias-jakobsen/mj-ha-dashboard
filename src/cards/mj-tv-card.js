@@ -910,7 +910,6 @@ class MjTvCard extends HTMLElement {
         ${tvSwitcherHtml}
         <div class="calm-row">
           <button type="button" class="calm-info" id="open-more-info">
-            <ha-ripple></ha-ripple>
             <span class="calm-icon">
               <ha-icon icon="mdi:television-off"></ha-icon>
             </span>
@@ -945,7 +944,6 @@ class MjTvCard extends HTMLElement {
           ${tvSwitcherHtml}
           <div class="hero-top">
             <button type="button" class="hero-media-btn" id="open-more-info">
-              <ha-ripple></ha-ripple>
               <span class="art-box" ${artStyle}>${artContentHtml}</span>
               <span class="header-text">
                 <span class="title-line">
@@ -1104,7 +1102,6 @@ class MjTvCard extends HTMLElement {
         }
         .calm-info {
           position: relative;
-          overflow: hidden;
           appearance: none;
           border: none;
           border-radius: 10px;
@@ -1121,10 +1118,9 @@ class MjTvCard extends HTMLElement {
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
-        ${getNativeRippleSurfaceCss(".calm-info", {
+        ${getNativeRippleSurfaceCss("ha-card:not(.is-active)", {
           hoverOpacity: "0.05",
           pressedOpacity: "0.12",
-          includePosition: false,
         })}
         .calm-icon {
           width: 36px;
@@ -1137,6 +1133,7 @@ class MjTvCard extends HTMLElement {
           justify-content: center;
           flex-shrink: 0;
           --mdc-icon-size: 20px;
+          transition: transform 160ms var(--mj-ease-decelerate, ease-out);
         }
         .calm-text {
           display: flex;
@@ -1220,7 +1217,6 @@ class MjTvCard extends HTMLElement {
         }
         .hero-media-btn {
           position: relative;
-          overflow: hidden;
           appearance: none;
           border: none;
           border-radius: 12px;
@@ -1233,16 +1229,29 @@ class MjTvCard extends HTMLElement {
           gap: 12px;
           flex: 1;
           min-width: 0;
-          padding: 4px 6px;
-          margin: -4px -6px;
+          padding: 0;
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
-        ${getNativeRippleSurfaceCss(".hero-media-btn", {
-          hoverOpacity: "0.05",
-          pressedOpacity: "0.12",
-          includePosition: false,
-        })}
+        .hero-media-btn:focus-visible,
+        .calm-info:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
+        }
+        .hero-media-btn .art-box {
+          transition: transform 160ms var(--mj-ease-decelerate, ease-out), box-shadow 160ms ease;
+        }
+        @media (hover: hover) and (pointer: fine) {
+          .hero-media-btn:hover .art-box {
+            transform: scale(1.04);
+          }
+          .hero-media-btn:hover .tv-name {
+            color: var(--tv-accent);
+          }
+        }
+        .tv-name {
+          transition: color 140ms ease;
+        }
         .art-box {
           width: 56px;
           height: 56px;
@@ -1474,6 +1483,7 @@ class MjTvCard extends HTMLElement {
         ${getReducedMotionCss()}
       </style>
       <ha-card class="${snap.isActive ? "is-active" : ""}">
+        ${snap.isActive ? "" : "<ha-ripple></ha-ripple>"}
         ${cardBodyHtml}
       </ha-card>
     `;

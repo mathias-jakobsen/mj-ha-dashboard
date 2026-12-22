@@ -16,6 +16,7 @@ import {
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSearchToggleCss,
   getSharedKeyframesCss,
   getStripOverflowFadeCss,
   renderFilterChipHtml,
@@ -647,35 +648,13 @@ class MjAutomationsCard extends HTMLElement {
           scrollbar-width: none;
           flex: 1;
           min-width: 0;
-          padding-bottom: 2px;
+          padding: 2px 0;
         }
         .filter-strip::-webkit-scrollbar {
           display: none;
         }
         ${getStripOverflowFadeCss(".filter-strip")}
-        .search-toggle {
-          appearance: none;
-          width: 34px;
-          height: 34px;
-          border-radius: 50%;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--secondary-text-color);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          cursor: pointer;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .search-toggle.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
-          color: var(--primary-color, #03a9f4);
-        }
-        .search-toggle ha-icon {
-          --mdc-icon-size: 18px;
-        }
+        ${getSearchToggleCss(".search-toggle")}
         .search-bar {
           display: flex;
           align-items: center;

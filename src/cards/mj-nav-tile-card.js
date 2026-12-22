@@ -7,6 +7,7 @@
 
 import {
   getCardEnterCss,
+  getChevronHoverCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
@@ -1109,6 +1110,7 @@ class MjNavTileCard extends HTMLElement {
           grid-column: 1 / -1;
         }
         ${getNativeRippleSurfaceCss("ha-card.hidden-nav-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
+        ${getChevronHoverCss("ha-card.hidden-nav-tile", ".chevron")}
         ha-card.hidden-nav-tile:active {
           transform: scale(0.985);
         }
@@ -1302,6 +1304,7 @@ class MjNavTileCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
         }
         ${getNativeRippleSurfaceCss("ha-card.clickable", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
+        ${getChevronHoverCss("ha-card.clickable", ".chevron")}
         ha-card.clickable:active {
           transform: scale(0.985);
         }

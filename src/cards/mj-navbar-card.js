@@ -1515,10 +1515,21 @@ const NavbarPortalManager = {
           this.render(false);
         }
       };
-      window.addEventListener("location-changed", onLocationOrResize);
-      window.addEventListener("popstate", onLocationOrResize);
-      window.addEventListener("hashchange", onLocationOrResize);
+      window.addEventListener("location-changed", onLocationOrResize, true);
+      window.addEventListener("popstate", onLocationOrResize, true);
+      window.addEventListener("hashchange", onLocationOrResize, true);
       window.addEventListener("resize", onLocationOrResize);
+      window.__mjSyncTopLevelHeader = (targetPath) => {
+        if (!this.lastBasePath) {
+          return;
+        }
+        this.syncDynamicSubviewBackPath(
+          targetPath || window.location.pathname || "/",
+          this.lastBasePath,
+          this.lastEffective,
+          this.getLiveHass()
+        );
+      };
       window.addEventListener("hass-toggle-menu", onSidebarAction, true);
       window.addEventListener("hass-dock-sidebar", onSidebarAction, true);
       window.addEventListener("keydown", onKeyDown);
@@ -1845,11 +1856,19 @@ const NavbarPortalManager = {
           let btn = huiRoot.shadowRoot.getElementById("mj-top-level-menu-btn");
           if (!btn) {
             const backBtn = huiRoot.shadowRoot.querySelector("ha-icon-button-arrow-prev");
-            if (backBtn?.parentNode) {
+            const fallbackParent =
+              backBtn?.parentNode ||
+              huiRoot.shadowRoot.querySelector(".toolbar, app-toolbar, .header") ||
+              null;
+            if (fallbackParent) {
               btn = document.createElement("ha-menu-button");
               btn.id = "mj-top-level-menu-btn";
               btn.setAttribute("slot", "navigationIcon");
-              backBtn.parentNode.insertBefore(btn, backBtn);
+              if (backBtn && backBtn.parentNode === fallbackParent) {
+                fallbackParent.insertBefore(btn, backBtn);
+              } else {
+                fallbackParent.insertBefore(btn, fallbackParent.firstChild);
+              }
             }
           }
           if (btn) {
@@ -4023,7 +4042,31 @@ const NavbarPortalManager = {
           gap: 6px;
           border-radius: 22px;
         }
+        .nav-active-indicator {
+          position: absolute;
+          top: 0;
+          left: 0;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          pointer-events: none;
+          z-index: 0;
+          opacity: 0;
+          will-change: transform, width, height;
+          transition:
+            transform 260ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            width 260ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            height 260ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            opacity 140ms ease;
+        }
+        .nav-active-indicator.is-visible {
+          opacity: 1;
+        }
+        .nav-active-indicator.no-anim {
+          transition: none !important;
+        }
         .nav-btn {
+          position: relative;
+          z-index: 1;
           appearance: none;
           border: none;
           background: transparent;
@@ -4058,6 +4101,9 @@ const NavbarPortalManager = {
         .desktop-top .nav-btn.selected {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
           --mj-ripple-color: var(--primary-color, #03a9f4);
+        }
+        .desktop-top.has-sliding-indicator .nav-btn.selected {
+          background: transparent;
         }
         .desktop-top.desktop-top-compact .nav-btn {
           width: 38px;
@@ -4130,6 +4176,9 @@ const NavbarPortalManager = {
         .nav-btn.selected .icon-pill {
           background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
           --mj-ripple-color: var(--primary-color, #03a9f4);
+        }
+        .has-sliding-indicator .nav-btn.selected .icon-pill {
+          background: transparent;
         }
         .icon-pill ha-icon {
           --mdc-icon-size: 22px;
@@ -4348,10 +4397,36 @@ const NavbarPortalManager = {
 
     this.syncCustomizerDialog(config, effective, routes, language, hass);
 
+    // Snapshot previous active pill geometry before DOM rebuild so the indicator glides smoothly to the new route.
+    let previousIndicatorSnapshot = this.lastActiveIndicatorTarget || null;
+    const prevShellEl = this.shadowRoot?.getElementById("mj-nav-shell");
+    if (prevShellEl) {
+      const prevSelectedBtn = prevShellEl.querySelector(".nav-btn.selected");
+      if (prevSelectedBtn) {
+        const prevIsTop = prevShellEl.classList.contains("desktop-top");
+        const prevTargetEl = prevIsTop
+          ? prevSelectedBtn
+          : prevSelectedBtn.querySelector(".icon-pill") || prevSelectedBtn;
+        const prevShellRect = prevShellEl.getBoundingClientRect();
+        const prevTargetRect = prevTargetEl.getBoundingClientRect();
+        if (prevTargetRect.width > 0 && prevTargetRect.height > 0) {
+          previousIndicatorSnapshot = {
+            modeClass: this.lastIndicatorModeClass || modeClass,
+            routeId: prevSelectedBtn.getAttribute("data-route-id") || "",
+            left: prevTargetRect.left - prevShellRect.left - (prevShellEl.clientLeft || 0),
+            top: prevTargetRect.top - prevShellRect.top - (prevShellEl.clientTop || 0),
+            width: prevTargetRect.width,
+            height: prevTargetRect.height,
+          };
+        }
+      }
+    }
+
     if (this.mainLayerEl) {
       this.mainLayerEl.innerHTML = `
       ${mediaOverlayHtml}
       <nav class="nav-shell ${modeClass}" id="mj-nav-shell" style="${positionInlineStyle}" aria-label="Dashboard navigation">
+        <span class="nav-active-indicator" id="mj-nav-indicator" aria-hidden="true"></span>
         ${evaluatedRoutes
           .map(
             (route) => `
@@ -4378,6 +4453,63 @@ const NavbarPortalManager = {
           .join("")}
       </nav>
     `;
+    }
+
+    this.lastIndicatorModeClass = modeClass;
+    const navShellEl = this.shadowRoot?.getElementById("mj-nav-shell");
+    const navIndicatorEl = this.shadowRoot?.getElementById("mj-nav-indicator");
+    if (navShellEl && navIndicatorEl) {
+      const nextSelectedBtn = navShellEl.querySelector(".nav-btn.selected");
+      const nextTargetEl = nextSelectedBtn
+        ? isDesktopTop
+          ? nextSelectedBtn
+          : nextSelectedBtn.querySelector(".icon-pill") || nextSelectedBtn
+        : null;
+      if (nextSelectedBtn && nextTargetEl) {
+        const nextShellRect = navShellEl.getBoundingClientRect();
+        const nextTargetRect = nextTargetEl.getBoundingClientRect();
+        if (nextTargetRect.width > 0 && nextTargetRect.height > 0) {
+          const nextRouteId = nextSelectedBtn.getAttribute("data-route-id") || "";
+          const nextRect = {
+            modeClass,
+            routeId: nextRouteId,
+            left: nextTargetRect.left - nextShellRect.left - (navShellEl.clientLeft || 0),
+            top: nextTargetRect.top - nextShellRect.top - (navShellEl.clientTop || 0),
+            width: nextTargetRect.width,
+            height: nextTargetRect.height,
+          };
+          navShellEl.classList.add("has-sliding-indicator");
+          const canSlide =
+            Boolean(previousIndicatorSnapshot) &&
+            previousIndicatorSnapshot.modeClass === modeClass &&
+            Boolean(previousIndicatorSnapshot.routeId) &&
+            Boolean(nextRouteId) &&
+            previousIndicatorSnapshot.routeId !== nextRouteId;
+          if (canSlide) {
+            navIndicatorEl.classList.add("no-anim", "is-visible");
+            navIndicatorEl.style.width = `${previousIndicatorSnapshot.width.toFixed(1)}px`;
+            navIndicatorEl.style.height = `${previousIndicatorSnapshot.height.toFixed(1)}px`;
+            navIndicatorEl.style.transform = `translate3d(${previousIndicatorSnapshot.left.toFixed(1)}px, ${previousIndicatorSnapshot.top.toFixed(1)}px, 0)`;
+            void navIndicatorEl.offsetWidth;
+            navIndicatorEl.classList.remove("no-anim");
+            navIndicatorEl.style.width = `${nextRect.width.toFixed(1)}px`;
+            navIndicatorEl.style.height = `${nextRect.height.toFixed(1)}px`;
+            navIndicatorEl.style.transform = `translate3d(${nextRect.left.toFixed(1)}px, ${nextRect.top.toFixed(1)}px, 0)`;
+          } else {
+            navIndicatorEl.classList.add("no-anim", "is-visible");
+            navIndicatorEl.style.width = `${nextRect.width.toFixed(1)}px`;
+            navIndicatorEl.style.height = `${nextRect.height.toFixed(1)}px`;
+            navIndicatorEl.style.transform = `translate3d(${nextRect.left.toFixed(1)}px, ${nextRect.top.toFixed(1)}px, 0)`;
+            void navIndicatorEl.offsetWidth;
+            navIndicatorEl.classList.remove("no-anim");
+          }
+          this.lastActiveIndicatorTarget = nextRect;
+        }
+      } else {
+        navShellEl.classList.remove("has-sliding-indicator");
+        navIndicatorEl.classList.remove("is-visible");
+        this.lastActiveIndicatorTarget = null;
+      }
     }
 
     if (hasStatesLoaded) {

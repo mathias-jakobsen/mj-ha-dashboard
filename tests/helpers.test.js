@@ -1586,8 +1586,10 @@ test("card_styles shared primitives: normalizes raw CSS var names in slider CSS,
 
   const {
     getCardEnterCss,
+    getChevronHoverCss,
     getExpandablePanelCss,
     getImageFadeCss,
+    getSearchToggleCss,
     getSkeletonCss,
     getSoundIndicatorCss,
     renderSoundIndicatorHtml,
@@ -1602,6 +1604,10 @@ test("card_styles shared primitives: normalizes raw CSS var names in slider CSS,
   assert.ok(getSkeletonCss().includes("mjSkeletonPulse"));
   assert.ok(getSoundIndicatorCss().includes("mjSoundBar"));
   assert.ok(renderSoundIndicatorHtml({ isPaused: true }).includes("is-paused"));
+  const searchCss = getSearchToggleCss(".search-toggle");
+  assert.ok(searchCss.includes("width: 34px;") && searchCss.includes("height: 34px;"));
+  assert.ok(searchCss.includes("padding: 0;") && searchCss.includes("box-sizing: border-box;"));
+  assert.ok(getChevronHoverCss(".tile", ".chevron").includes("translateX(2px)"));
 
   const { triggerCardMountFade, bindFadeImages } = await import("../src/cards/shared/ui_helpers.js");
   const addedClasses = new Set();

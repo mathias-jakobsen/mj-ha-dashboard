@@ -731,7 +731,6 @@ class MjMediaPlayerCard extends HTMLElement {
       `
       : `
         <div class="active-header" id="player-header" role="button" tabindex="0" aria-label="${escapeHtml(snap.displayName)}">
-          <ha-ripple></ha-ripple>
           <span class="art-slot" id="art-slot">
             ${
               snap.pictureUrl
@@ -984,12 +983,26 @@ class MjMediaPlayerCard extends HTMLElement {
         }
         .active-header {
           position: relative;
-          overflow: hidden;
           border-radius: 12px;
-          padding: 4px 6px;
-          margin: -4px -6px;
         }
-        ${getNativeRippleSurfaceCss(".active-header", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+        .active-header:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
+        }
+        .active-header .art-slot {
+          transition: transform 160ms var(--mj-ease-decelerate, ease-out);
+        }
+        .active-header .player-name {
+          transition: color 140ms ease;
+        }
+        @media (hover: hover) and (pointer: fine) {
+          .active-header:hover .art-slot {
+            transform: scale(1.04);
+          }
+          .active-header:hover .player-name {
+            color: var(--green-color, var(--success-color, #4caf50));
+          }
+        }
         .idle-icon,
         .active-icon {
           width: 42px;

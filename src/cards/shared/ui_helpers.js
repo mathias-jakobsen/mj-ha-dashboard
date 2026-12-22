@@ -129,10 +129,23 @@ export function triggerHaptic(hapticType = "selection") {
 
 /**
  * Opens Home Assistant's native more-info dialog for the given entity ID.
+ * Passing `blurElement` on pointer clicks prevents Home Assistant's closing dialog from
+ * scrolling the page to restore focus onto tall or below-the-fold trigger cards.
  */
-export function openMoreInfo(hostElement, entityId, { haptic = "selection" } = {}) {
+export function openMoreInfo(
+  hostElement,
+  entityId,
+  { haptic = "selection", blurElement = null } = {}
+) {
   if (!hostElement || !entityId) {
     return false;
+  }
+  if (blurElement && typeof blurElement.blur === "function") {
+    try {
+      blurElement.blur();
+    } catch {
+      // Ignore blur failures on detached nodes.
+    }
   }
   if (haptic) {
     triggerHaptic(haptic);
@@ -390,6 +403,10 @@ export function navigateToDashboardPath(
           window.location.hash &&
             window.history.state?.__mjPopupHash === window.location.hash
         );
+
+  if (typeof window.__mjSyncTopLevelHeader === "function") {
+    window.__mjSyncTopLevelHeader(targetUrl);
+  }
 
   if (shouldReplace) {
     window.history.replaceState({ root: false, replaced: true }, "", targetUrl);
@@ -1587,4 +1604,48 @@ export function bindFadeImages(rootElement, selector = "img.mj-fade-img") {
     imgEl.addEventListener("load", markLoaded, { once: true });
     imgEl.addEventListener("error", markLoaded, { once: true });
   });
+}
+
+/**
+ * Positions and smoothly slides a `.mj-tab-indicator` pill inside a segmented tab track.
+ * Safe across initial mounts, hidden containers, and window resizes.
+ */
+export function syncSegmentedTabIndicator(
+  trackElement,
+  activeTabElement,
+  { animate = true } = {}
+) {
+  if (!trackElement || !activeTabElement) {
+    return false;
+  }
+  let indicatorEl = trackElement.querySelector(":scope > .mj-tab-indicator");
+  if (!indicatorEl) {
+    indicatorEl = document.createElement("span");
+    indicatorEl.className = "mj-tab-indicator";
+    indicatorEl.setAttribute("aria-hidden", "true");
+    trackElement.insertBefore(indicatorEl, trackElement.firstChild);
+  }
+  const leftPx = activeTabElement.offsetLeft;
+  const widthPx = activeTabElement.offsetWidth;
+  if (!(widthPx > 0)) {
+    trackElement.classList.remove("has-indicator");
+    indicatorEl.classList.remove("is-ready");
+    return false;
+  }
+  const wasReady = indicatorEl.classList.contains("is-ready");
+  const shouldSnap = !animate || !wasReady;
+  trackElement.classList.add("has-indicator");
+  if (shouldSnap) {
+    indicatorEl.classList.add("no-anim");
+  } else {
+    indicatorEl.classList.remove("no-anim");
+  }
+  indicatorEl.style.width = `${widthPx}px`;
+  indicatorEl.style.transform = `translateX(${leftPx}px)`;
+  indicatorEl.classList.add("is-ready");
+  if (shouldSnap) {
+    void indicatorEl.offsetWidth;
+    indicatorEl.classList.remove("no-anim");
+  }
+  return true;
 }

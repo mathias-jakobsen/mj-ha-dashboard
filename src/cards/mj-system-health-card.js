@@ -9,6 +9,7 @@
 
 import {
   getCardEnterCss,
+  getChevronHoverCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
@@ -1225,6 +1226,7 @@ class MjSystemHealthCard extends HTMLElement {
           flex-shrink: 0;
           --mdc-icon-size: 18px;
         }
+        ${getChevronHoverCss("ha-card.health-tile", ".tile-chevron")}
         ${getReducedMotionCss()}
       </style>
       <div class="wrap">

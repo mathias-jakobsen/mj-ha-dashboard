@@ -1618,3 +1618,35 @@ test("mj-weather-card: renders matching hourly and 7-day skeleton placeholders w
   assert.ok(hourlyHtml.includes("hourly-skeleton-wrap"), "Loading hourly section must render skeleton placeholder");
   assert.ok(dailyHtml.includes("daily-skeleton-list"), "Loading 7-day section must render skeleton placeholder");
 });
+
+test("mj-weather-card: blurs clicked card on more-info open to prevent scroll jump on dialog close", () => {
+  const WeatherCard = registeredElements.get("mj-weather-card");
+  assert.ok(WeatherCard, "mj-weather-card must be registered");
+
+  const card = new WeatherCard();
+  let blurred = false;
+  let dispatchedEntity = null;
+  card.dispatchEvent = (evt) => {
+    if (evt.type === "hass-more-info") {
+      dispatchedEntity = evt.detail?.entityId;
+    }
+    return true;
+  };
+  card._openMoreInfo("sensor.moon_phase", {
+    blur() {
+      blurred = true;
+    },
+  });
+  assert.equal(blurred, true, "Pointer click more-info must blur trigger element before opening dialog");
+  assert.equal(dispatchedEntity, "sensor.moon_phase");
+});
+
+test("mouse hover polish: active TV, Media player, and Vehicle headers do not render cropped inner ha-ripple boxes", () => {
+  const tvSource = fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8");
+  const mediaSource = fs.readFileSync(path.join(CARDS_DIR, "mj-media-player-card.js"), "utf8");
+  const vehicleSource = fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8");
+
+  assert.equal(tvSource.includes('getNativeRippleSurfaceCss(".hero-media-btn"'), false);
+  assert.equal(mediaSource.includes('getNativeRippleSurfaceCss(".active-header"'), false);
+  assert.equal(vehicleSource.includes('getNativeRippleSurfaceCss(".header-row.clickable"'), false);
+});

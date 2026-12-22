@@ -500,6 +500,7 @@ export function getSegmentedTabsCss(
   const resolvedAccent = normalizeCssVarExpr(accentVar, "var(--primary-color, #03a9f4)");
   return `
     ${trackSelector} {
+      position: relative;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 4px;
@@ -507,8 +508,31 @@ export function getSegmentedTabsCss(
       border-radius: 14px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
     }
+    ${trackSelector} .mj-tab-indicator {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      left: 0;
+      border-radius: 10px;
+      background: var(--ha-card-background, var(--card-background-color));
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0;
+      transition:
+        transform 220ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+        width 220ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+        opacity 120ms ease;
+    }
+    ${trackSelector} .mj-tab-indicator.is-ready {
+      opacity: 1;
+    }
+    ${trackSelector} .mj-tab-indicator.no-anim {
+      transition: none !important;
+    }
     ${tabSelector} {
       position: relative;
+      z-index: 1;
       overflow: hidden;
       appearance: none;
       border: none;
@@ -565,6 +589,10 @@ export function getSegmentedTabsCss(
       font-weight: 600;
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
       transition: none;
+    }
+    ${trackSelector}.has-indicator ${tabSelector}.active {
+      background: transparent;
+      box-shadow: none;
     }
     ${tabSelector}.active > ha-ripple {
       display: none;
@@ -1286,6 +1314,80 @@ export function getMediaDialogLayoutCss({
         height: min(470px, calc(84dvh - 140px));
         max-height: min(470px, calc(84dvh - 140px));
         overflow: hidden;
+      }
+    }
+  `;
+}
+
+/**
+ * Canonical 34x34 circular search-toggle button CSS matching `.filter-chip` height & border 1:1
+ * across Sensors, Devices, Automations, Batteries, and Room Context toolbars.
+ */
+export function getSearchToggleCss(selector = ".search-toggle") {
+  return `
+    ${selector} {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      margin: 0;
+      box-sizing: border-box;
+      border-radius: 50%;
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
+      color: var(--secondary-text-color);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      cursor: pointer;
+      --mdc-icon-size: 18px;
+      --ha-ripple-color: var(--primary-text-color);
+      --ha-ripple-hover-color: var(--primary-text-color);
+      --ha-ripple-pressed-color: var(--primary-text-color);
+      --ha-ripple-hover-opacity: 0.08;
+      --ha-ripple-pressed-opacity: 0.16;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 90ms ease;
+    }
+    ${selector} > ha-ripple {
+      pointer-events: none;
+    }
+    ${selector}:active {
+      transform: scale(0.94);
+    }
+    ${selector}:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
+    ${selector}.active {
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+      border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+      color: var(--primary-color, #03a9f4);
+      --ha-ripple-color: var(--primary-color, #03a9f4);
+      --ha-ripple-hover-color: var(--primary-color, #03a9f4);
+      --ha-ripple-pressed-color: var(--primary-color, #03a9f4);
+    }
+    ${selector} ha-icon {
+      --mdc-icon-size: 18px;
+    }
+  `;
+}
+
+/**
+ * Shared desktop-only subtle chevron nudge on pointer hover (`translateX(2px)`).
+ */
+export function getChevronHoverCss(hostSelector, chevronSelector = ".chevron") {
+  return `
+    ${hostSelector} ${chevronSelector} {
+      transition: transform 150ms var(--mj-ease-decelerate, ease-out), opacity 150ms ease;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      ${hostSelector}:hover ${chevronSelector} {
+        transform: translateX(2px);
+        opacity: 0.9;
       }
     }
   `;

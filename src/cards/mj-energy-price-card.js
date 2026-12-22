@@ -3063,6 +3063,11 @@ class MjEnergyPriceCard extends HTMLElement {
         .price-bar {
           transition: opacity 0.15s ease, filter 0.15s ease;
         }
+        @media (hover: hover) and (pointer: fine) {
+          .bar-group:hover .price-bar:not(.is-selected) {
+            filter: brightness(1.12);
+          }
+        }
         .price-bar.is-past {
           opacity: 0.36;
         }

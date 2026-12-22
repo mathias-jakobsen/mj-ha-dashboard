@@ -20,12 +20,14 @@ import {
 } from "../strategy/helpers/system_health.js";
 import {
   getCardEnterCss,
+  getChevronHoverCss,
   getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSearchToggleCss,
   getSharedKeyframesCss,
   getStripOverflowFadeCss,
   renderFilterChipHtml,
@@ -975,37 +977,14 @@ class MjDevicesCard extends HTMLElement {
           scrollbar-width: none;
           flex: 1;
           min-width: 0;
-          padding-bottom: 2px;
+          padding: 2px 0;
         }
         .filter-bar::-webkit-scrollbar {
           display: none;
         }
         ${getStripOverflowFadeCss(".filter-bar")}
-        .search-toggle {
-          appearance: none;
-          width: 34px;
-          height: 34px;
-          border-radius: 50%;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--secondary-text-color);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          cursor: pointer;
-          -webkit-tap-highlight-color: transparent;
-        }
-        ${getNativeRippleSurfaceCss(".search-toggle", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
-        .search-toggle.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
-          color: var(--primary-color, #03a9f4);
-          --mj-ripple-color: var(--primary-color, #03a9f4);
-        }
-        .search-toggle ha-icon {
-          --mdc-icon-size: 18px;
-        }
+        ${getSearchToggleCss(".search-toggle")}
+        ${getChevronHoverCss(".device-row", ".row-chevron")}
         .search-bar {
           display: flex;
           align-items: center;

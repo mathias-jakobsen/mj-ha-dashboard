@@ -58,6 +58,7 @@ import {
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
   resolveCardLanguage,
+  syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./ui_helpers.js";
 import { openTvRemotePopup } from "./tv_remote_popup.js";
@@ -3240,6 +3241,11 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           btn.classList.toggle("active", isSelected);
           btn.setAttribute("aria-selected", isSelected ? "true" : "false");
         });
+        const mobileTrack = this._contentContainer?.querySelector("#mp-mobile-tabs");
+        const activeMobileBtn = mobileTrack?.querySelector(".mp-mobile-tab.active");
+        if (mobileTrack && activeMobileBtn) {
+          syncSegmentedTabIndicator(mobileTrack, activeMobileBtn, { animate: true });
+        }
         if (nextTab === "group" || nextTab === "queue") {
           const latestSnap = this._collectSnapshot();
           if (this._activeSideTab !== nextTab) {
@@ -3255,6 +3261,13 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     });
 
     bindFadeImages(this._contentContainer, "img.mp-art, img.mp-queue-thumb");
+    const initMobileTrack = this._contentContainer.querySelector("#mp-mobile-tabs");
+    const initMobileActive = initMobileTrack?.querySelector(".mp-mobile-tab.active");
+    if (initMobileTrack && initMobileActive) {
+      window.requestAnimationFrame(() => {
+        syncSegmentedTabIndicator(initMobileTrack, initMobileActive, { animate: false });
+      });
+    }
     this._bindPlayerEvents(snap);
     const sideSlot = this._contentContainer.querySelector("#mp-side-col");
     if (sideSlot) {

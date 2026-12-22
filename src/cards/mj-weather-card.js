@@ -340,6 +340,7 @@ const WEATHER_ONLY_DEVICE_CLASSES = new Set([
 
 const SYNODIC_MONTH_DAYS = 29.530588861;
 const FORECAST_CACHE = new Map();
+const FORECAST_PREFETCH_IN_FLIGHT = new Set();
 const FORECAST_TTL_MS = 10 * 60 * 1000;
 const FORECAST_EMPTY_RETRY_TTL_MS = 10 * 1000;
 const FORECAST_CACHE_MAX_ENTRIES = 20;
@@ -1786,8 +1787,110 @@ class MjWeatherCard extends HTMLElement {
     return location.entityId;
   }
 
+  async _fetchLocationForecastIntoCache(location) {
+    const entityId = location?.entityId || null;
+    const cacheKey = this._getForecastCacheKey(location);
+    if (!entityId || !cacheKey || !this._hass) {
+      return null;
+    }
+    const stateObj = this._hass.states?.[entityId];
+    const entityState = String(stateObj?.state || "").toLowerCase();
+    const entityLastUpdated = String(stateObj?.last_updated || "");
+    if (!stateObj || entityState === "unavailable" || entityState === "unknown") {
+      return null;
+    }
+
+    const supportedFeatures = Number(stateObj?.attributes?.supported_features || 0);
+    const supportsDaily = supportedFeatures === 0 || (supportedFeatures & 1) !== 0;
+    const supportsHourly = supportedFeatures === 0 || (supportedFeatures & 2) !== 0;
+    const supportsTwiceDaily = (supportedFeatures & 4) !== 0;
+
+    const fetchType = async (forecastType) => {
+      try {
+        const wsResult = await this._hass.callWS({
+          type: "call_service",
+          domain: "weather",
+          service: "get_forecasts",
+          service_data: { type: forecastType },
+          target: { entity_id: entityId },
+          return_response: true,
+        });
+        const responseObj = wsResult?.response ?? wsResult;
+        const list = responseObj?.[entityId]?.forecast;
+        return Array.isArray(list) ? list : [];
+      } catch {
+        return [];
+      }
+    };
+
+    const [hourly, daily] = await Promise.all([
+      supportsHourly ? fetchType("hourly") : Promise.resolve([]),
+      supportsDaily
+        ? fetchType("daily")
+        : supportsTwiceDaily
+          ? fetchType("twice_daily")
+          : Promise.resolve([]),
+    ]);
+
+    // Legacy fallback if integration still stores forecast in attributes.
+    const legacyForecast = Array.isArray(this._hass?.states?.[entityId]?.attributes?.forecast)
+      ? this._hass.states[entityId].attributes.forecast
+      : [];
+
+    const entry = {
+      hourly: hourly.length > 0 ? hourly : [],
+      daily: daily.length > 0 ? daily : legacyForecast,
+      fetchedAt: Date.now(),
+      entityLastUpdated,
+    };
+
+    if (FORECAST_CACHE.size >= FORECAST_CACHE_MAX_ENTRIES && !FORECAST_CACHE.has(cacheKey)) {
+      const oldestKey = FORECAST_CACHE.keys().next().value;
+      if (oldestKey !== undefined) {
+        FORECAST_CACHE.delete(oldestKey);
+      }
+    }
+    FORECAST_CACHE.set(cacheKey, entry);
+    return entry;
+  }
+
+  _prefetchOtherLocations(locations, activeEntityId) {
+    if (!Array.isArray(locations) || locations.length <= 1 || !this._hass || !this.isConnected) {
+      return;
+    }
+    const nowMs = Date.now();
+    for (const loc of locations) {
+      if (!loc?.entityId || loc.entityId === activeEntityId) {
+        continue;
+      }
+      const cacheKey = this._getForecastCacheKey(loc);
+      if (!cacheKey || FORECAST_PREFETCH_IN_FLIGHT.has(cacheKey)) {
+        continue;
+      }
+      const existing = FORECAST_CACHE.get(cacheKey);
+      if (
+        existing &&
+        (existing.hourly.length > 0 || existing.daily.length > 0) &&
+        nowMs - existing.fetchedAt < FORECAST_TTL_MS
+      ) {
+        continue;
+      }
+      const st = this._hass.states?.[loc.entityId];
+      const stVal = String(st?.state || "").toLowerCase();
+      if (!st || stVal === "unavailable" || stVal === "unknown") {
+        continue;
+      }
+      FORECAST_PREFETCH_IN_FLIGHT.add(cacheKey);
+      this._fetchLocationForecastIntoCache(loc)
+        .catch(() => null)
+        .finally(() => {
+          FORECAST_PREFETCH_IN_FLIGHT.delete(cacheKey);
+        });
+    }
+  }
+
   async _ensureForecasts({ force = false } = {}) {
-    const { activeLocation } = this._resolveLocationsModel();
+    const { locations, activeLocation } = this._resolveLocationsModel();
     const entityId = activeLocation?.entityId || null;
     const cacheKey = this._getForecastCacheKey(activeLocation);
     if (!entityId || !cacheKey || !this._hass) {
@@ -1843,6 +1946,7 @@ class MjWeatherCard extends HTMLElement {
         this._loadingCacheKey = null;
         this._render(true);
       }
+      this._prefetchOtherLocations(locations, entityId);
       return;
     }
     if (!force && this._loadingCacheKey === cacheKey) {
@@ -1856,60 +1960,10 @@ class MjWeatherCard extends HTMLElement {
 
     this._loadingCacheKey = cacheKey;
     this._forecastLoading = true;
-    const supportedFeatures = Number(
-      stateObj?.attributes?.supported_features || 0
-    );
-    const supportsDaily = supportedFeatures === 0 || (supportedFeatures & 1) !== 0;
-    const supportsHourly = supportedFeatures === 0 || (supportedFeatures & 2) !== 0;
-    const supportsTwiceDaily = (supportedFeatures & 4) !== 0;
 
-    const fetchType = async (forecastType) => {
-      try {
-        const wsResult = await this._hass.callWS({
-          type: "call_service",
-          domain: "weather",
-          service: "get_forecasts",
-          service_data: { type: forecastType },
-          target: { entity_id: entityId },
-          return_response: true,
-        });
-        const responseObj = wsResult?.response ?? wsResult;
-        const list = responseObj?.[entityId]?.forecast;
-        return Array.isArray(list) ? list : [];
-      } catch {
-        return [];
-      }
-    };
-
-    const [hourly, daily] = await Promise.all([
-      supportsHourly ? fetchType("hourly") : Promise.resolve([]),
-      supportsDaily
-        ? fetchType("daily")
-        : supportsTwiceDaily
-          ? fetchType("twice_daily")
-          : Promise.resolve([]),
-    ]);
-
-    // Legacy fallback if integration still stores forecast in attributes.
-    const legacyForecast = Array.isArray(this._hass?.states?.[entityId]?.attributes?.forecast)
-      ? this._hass.states[entityId].attributes.forecast
-      : [];
-
-    const resolvedHourly = hourly.length > 0 ? hourly : [];
-    const resolvedDaily = daily.length > 0 ? daily : legacyForecast;
-
-    if (FORECAST_CACHE.size >= FORECAST_CACHE_MAX_ENTRIES && !FORECAST_CACHE.has(cacheKey)) {
-      const oldestKey = FORECAST_CACHE.keys().next().value;
-      if (oldestKey !== undefined) {
-        FORECAST_CACHE.delete(oldestKey);
-      }
-    }
-    FORECAST_CACHE.set(cacheKey, {
-      hourly: resolvedHourly,
-      daily: resolvedDaily,
-      fetchedAt: Date.now(),
-      entityLastUpdated,
-    });
+    const entry = await this._fetchLocationForecastIntoCache(activeLocation);
+    const resolvedHourly = entry?.hourly || [];
+    const resolvedDaily = entry?.daily || [];
 
     // Discard out-of-order response if the user already switched to another location.
     const currentKey = this._getForecastCacheKey(this._resolveLocationsModel().activeLocation);
@@ -1934,11 +1988,22 @@ class MjWeatherCard extends HTMLElement {
     }
     if (this.isConnected) {
       this._render(true);
+      this._prefetchOtherLocations(locations, entityId);
     }
   }
 
-  _openMoreInfo(entityId) {
-    openMoreInfo(this, entityId, { haptic: "selection" });
+  _openMoreInfo(entityId, blurElement = null) {
+    if (blurElement) {
+      try {
+        blurElement.blur?.();
+        if (document.activeElement && document.activeElement !== document.body) {
+          document.activeElement.blur?.();
+        }
+      } catch {
+        // Ignore focus blur errors.
+      }
+    }
+    openMoreInfo(this, entityId, { haptic: "selection", blurElement });
   }
 
   _triggerManualRefresh(activeLocation, stateObj) {
@@ -4612,8 +4677,17 @@ class MjWeatherCard extends HTMLElement {
         this._selectedHourIndex = 0;
         this._expandedDayIndex = null;
         this._expandedAlertIds.clear();
-        this._hourlyForecast = [];
-        this._dailyForecast = [];
+        const nextModel = this._resolveLocationsModel();
+        const nextCacheKey = this._getForecastCacheKey(nextModel.activeLocation);
+        const warmCached = nextCacheKey ? FORECAST_CACHE.get(nextCacheKey) : null;
+        if (warmCached && (warmCached.hourly.length > 0 || warmCached.daily.length > 0)) {
+          this._hourlyForecast = warmCached.hourly;
+          this._dailyForecast = warmCached.daily;
+          this._forecastLoading = false;
+        } else {
+          this._hourlyForecast = [];
+          this._dailyForecast = [];
+        }
         this._lastSignature = "";
         this._pendingLocationFade = true;
         if (this._config.mode === "compact") {
@@ -4758,7 +4832,7 @@ class MjWeatherCard extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-more-info]").forEach((el) => {
       const entityId = el.getAttribute("data-more-info");
       if (!entityId || el.closest("#weather-radar-slot")) return;
-      el.addEventListener("click", () => this._openMoreInfo(entityId));
+      el.addEventListener("click", () => this._openMoreInfo(entityId, el));
       el.addEventListener("keydown", (keyEvent) => {
         if (keyEvent.key === "Enter" || keyEvent.key === " ") {
           keyEvent.preventDefault();
@@ -4829,7 +4903,7 @@ class MjWeatherCard extends HTMLElement {
       bindFadeImages(radarSlot, "img.radar-img");
       const radarCard = radarSlot.querySelector(".radar-card");
       if (radarCard) {
-        radarCard.addEventListener("click", () => this._openMoreInfo(radarEntityId));
+        radarCard.addEventListener("click", () => this._openMoreInfo(radarEntityId, radarCard));
         radarCard.addEventListener("keydown", (keyEvent) => {
           if (keyEvent.key === "Enter" || keyEvent.key === " ") {
             keyEvent.preventDefault();

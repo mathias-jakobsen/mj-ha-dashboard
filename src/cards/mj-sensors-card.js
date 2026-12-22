@@ -20,6 +20,7 @@ import {
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSearchToggleCss,
   getSharedKeyframesCss,
   getStripOverflowFadeCss,
   renderFilterChipHtml,
@@ -162,6 +163,8 @@ import {
 const FILTER_STORAGE_KEY = "mj_sensors_filter_v1";
 const SORT_STORAGE_KEY = "mj_sensors_sort_v1";
 const VALID_SORT_MODES = new Set(["area", "value"]);
+const SHARED_SENSOR_TILE_CACHE = new Map();
+const SHARED_SENSOR_TILE_CACHE_MAX = 140;
 
 function translate(translationKey, language = "en") {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
@@ -311,6 +314,8 @@ class MjSensorsCard extends HTMLElement {
     this._lastLayoutSignature = "";
     this._hassThrottleTimer = null;
     this._stripOverflowCleanup = null;
+    this._tileObserver = null;
+    this._pendingSlotHydrators = new WeakMap();
     this._cachedSiblingsEntitiesRef = null;
     this._cachedSiblingsDevicesRef = null;
     this._cachedSiblingsByDeviceId = new Map();
@@ -335,6 +340,10 @@ class MjSensorsCard extends HTMLElement {
     if (this._stripOverflowCleanup) {
       this._stripOverflowCleanup();
       this._stripOverflowCleanup = null;
+    }
+    if (this._tileObserver) {
+      this._tileObserver.disconnect();
+      this._tileObserver = null;
     }
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
@@ -835,13 +844,36 @@ class MjSensorsCard extends HTMLElement {
     return `${language}#${this._cardHelpers ? 1 : 0}#${this._activeFilter}#${this._sortMode}#${this._searchOpen ? 1 : 0}#${this._searchQuery}#${digest}`;
   }
 
+  _getTileCacheKey(record, showArea) {
+    const tileTitle = this._resolveTileTitle(record, showArea);
+    return {
+      tileTitle,
+      cacheKey: `${record.entityId}|${tileTitle}|${record.haColor}|${record.hasGraph ? 1 : 0}`,
+    };
+  }
+
+  _peekCachedNativeTile(cacheKey) {
+    const localCached = this._tileCache.get(cacheKey);
+    if (localCached) {
+      return localCached;
+    }
+    const sharedCached = SHARED_SENSOR_TILE_CACHE.get(cacheKey);
+    if (
+      sharedCached &&
+      (!sharedCached.isConnected || sharedCached.getRootNode?.() === this.shadowRoot)
+    ) {
+      this._tileCache.set(cacheKey, sharedCached);
+      return sharedCached;
+    }
+    return null;
+  }
+
   _getOrCreateNativeTile(record, showArea) {
     if (!this._cardHelpers || typeof this._cardHelpers.createCardElement !== "function") {
       return null;
     }
-    const tileTitle = this._resolveTileTitle(record, showArea);
-    const cacheKey = `${record.entityId}|${tileTitle}|${record.haColor}|${record.hasGraph ? 1 : 0}`;
-    let tileElement = this._tileCache.get(cacheKey);
+    const { tileTitle, cacheKey } = this._getTileCacheKey(record, showArea);
+    let tileElement = this._peekCachedNativeTile(cacheKey);
     if (!tileElement) {
       const tileConfig = {
         type: "tile",
@@ -856,6 +888,16 @@ class MjSensorsCard extends HTMLElement {
       try {
         tileElement = this._cardHelpers.createCardElement(tileConfig);
         this._tileCache.set(cacheKey, tileElement);
+        if (
+          SHARED_SENSOR_TILE_CACHE.size >= SHARED_SENSOR_TILE_CACHE_MAX &&
+          !SHARED_SENSOR_TILE_CACHE.has(cacheKey)
+        ) {
+          const oldestKey = SHARED_SENSOR_TILE_CACHE.keys().next().value;
+          if (oldestKey !== undefined) {
+            SHARED_SENSOR_TILE_CACHE.delete(oldestKey);
+          }
+        }
+        SHARED_SENSOR_TILE_CACHE.set(cacheKey, tileElement);
       } catch {
         return null;
       }
@@ -893,15 +935,71 @@ class MjSensorsCard extends HTMLElement {
     return buttonEl;
   }
 
+  _ensureTileObserver() {
+    if (this._tileObserver) {
+      this._tileObserver.disconnect();
+      this._tileObserver = null;
+    }
+    if (typeof IntersectionObserver !== "function") {
+      return null;
+    }
+    this._tileObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) {
+            continue;
+          }
+          const slotEl = entry.target;
+          this._tileObserver?.unobserve(slotEl);
+          const hydrate = this._pendingSlotHydrators.get(slotEl);
+          if (typeof hydrate === "function") {
+            this._pendingSlotHydrators.delete(slotEl);
+            hydrate();
+          }
+        }
+      },
+      { rootMargin: "320px 0px" }
+    );
+    return this._tileObserver;
+  }
+
   _buildTileSlot(record, showArea) {
     const slotEl = document.createElement("div");
-    slotEl.className = "tile-slot";
+    slotEl.className = `tile-slot${record.hasGraph ? " is-graph-slot" : ""}`;
+    const { cacheKey } = this._getTileCacheKey(record, showArea);
+    const cachedTile = this._peekCachedNativeTile(cacheKey);
+    if (cachedTile) {
+      if (this._hass) {
+        cachedTile.hass = this._hass;
+      }
+      slotEl.appendChild(cachedTile);
+      return slotEl;
+    }
+
+    // Defer uncached graph tiles until near viewport so visible tiles get full WS/recorder priority.
+    if (record.hasGraph && this._cardHelpers && this._tileObserver) {
+      const fallbackTile = this._createFallbackTile(record, showArea);
+      slotEl.appendChild(fallbackTile);
+      this._pendingSlotHydrators.set(slotEl, () => {
+        if (!slotEl.isConnected || !this.isConnected) {
+          return;
+        }
+        const nativeTile = this._getOrCreateNativeTile(record, showArea);
+        if (nativeTile) {
+          slotEl.replaceChildren(nativeTile);
+        }
+      });
+      this._tileObserver.observe(slotEl);
+      return slotEl;
+    }
+
     const tileEl = this._getOrCreateNativeTile(record, showArea) || this._createFallbackTile(record, showArea);
     slotEl.appendChild(tileEl);
     return slotEl;
   }
 
   _renderResultsInto(container, allRecords, language) {
+    this._ensureTileObserver();
     container.innerHTML = "";
     const normalizedQuery = this._searchQuery.trim().toLowerCase();
     const filtered = allRecords.filter((record) => {
@@ -1211,30 +1309,9 @@ class MjSensorsCard extends HTMLElement {
           display: none;
         }
         ${getStripOverflowFadeCss(".filter-strip")}
-        .search-toggle {
-          appearance: none;
-          width: 34px;
-          height: 34px;
-          border-radius: 50%;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--secondary-text-color);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          cursor: pointer;
-          -webkit-tap-highlight-color: transparent;
-        }
-        ${getNativeRippleSurfaceCss(".search-toggle", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
-        .search-toggle.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
-          color: var(--primary-color, #03a9f4);
-          --mj-ripple-color: var(--primary-color, #03a9f4);
-        }
-        .search-toggle ha-icon {
-          --mdc-icon-size: 18px;
+        ${getSearchToggleCss(".search-toggle")}
+        .tile-slot.is-graph-slot {
+          min-height: 112px;
         }
         .search-bar {
           display: flex;

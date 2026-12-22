@@ -4,6 +4,18 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0-beta02] - 2026-12-22
+
+### Improved
+- **Sliding active pill in Navbar & segmented tabs:** Added a smooth sliding active indicator pill to **MJ Navbar card** (across desktop top bar, bottom bar, side rails, and mobile bottom bar) as well as segmented tab tracks in **MJ Room context**, **Media player popup**, and **TV popup**.
+- **Faster Sensors view trend graphs:** Added viewport-prioritized `IntersectionObserver` lazy mounting and a bounded module-level tile cache in **MJ Sensors card** so visible trend graphs load first without recorder queue contention and revisit loads stay instant.
+- **Instant Weather location switching:** Prefetched all discovered weather locations silently into the forecast cache after the primary location loads, eliminating loading skeletons and layout shifts when switching locations.
+- **Refined desktop mouse hover effects & uniform Room toolbars:** Removed cropped partial hover rectangles on active **MJ TV**, **MJ Media player**, **MJ Vehicle**, and **MJ Cover** headers (moving calm-TV ripple to the full card and using crisp icon/title hover cues), added subtle desktop chevron nudges (`translateX(2px)`) across navigation and health tiles, subtle cover artwork zoom on **MJ Music** library tiles, bar hover highlights on **MJ Energy price**, and unified `34x34px` search toggles and `8px` filter-strip spacing across Room **Sensors**, **Devices**, **Automations**, and **Batteries**.
+
+### Fixed
+- **Weather popup close scroll jump:** Blurred pointer-clicked cards (Moon, Sun, Radar, and metric cards) before opening Home Assistant's native more-info dialog so closing the dialog no longer scrolls the page down when at `scrollTop: 0`.
+- **Top-level view back-arrow flash:** Moved `location-changed` and `popstate` header synchronization in **MJ Navbar card** to capture phase and pre-synced header state inside `navigateToDashboardPath()` to prevent a split-second back arrow next to top-level view titles.
+
 ## [v1.6.0-beta01] - 2026-12-22
 
 ### Improved

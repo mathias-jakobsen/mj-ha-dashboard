@@ -16,6 +16,7 @@
 import { resolveVehiclePlugAndChargeState } from "../strategy/helpers/vehicles.js";
 import {
   getCardEnterCss,
+  getChevronHoverCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
@@ -1522,13 +1523,24 @@ class MjVehicleCard extends HTMLElement {
         }
         .header-row.clickable {
           position: relative;
-          overflow: hidden;
-          padding: 6px;
-          margin: -6px;
           cursor: pointer;
           -webkit-tap-highlight-color: transparent;
         }
-        ${getNativeRippleSurfaceCss(".header-row.clickable", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+        .header-row.clickable .vehicle-badge {
+          transition: background-color 220ms ease, color 220ms ease, transform 160ms var(--mj-ease-decelerate, ease-out);
+        }
+        .header-row.clickable .vehicle-name {
+          transition: color 140ms ease;
+        }
+        @media (hover: hover) and (pointer: fine) {
+          .header-row.clickable:hover .vehicle-badge {
+            transform: scale(1.05);
+          }
+          .header-row.clickable:hover .vehicle-name {
+            color: var(--primary-color, #03a9f4);
+          }
+        }
+        ${getChevronHoverCss(".header-row.clickable", ".chevron")}
         .header-row:focus-visible,
         .status-pill:focus-visible,
         .detail-chip:focus-visible,
@@ -1925,7 +1937,6 @@ class MjVehicleCard extends HTMLElement {
           id="vehicle-header"
           ${snap.navigationPath ? 'role="button" tabindex="0"' : ""}
         >
-          ${snap.navigationPath ? "<ha-ripple></ha-ripple>" : ""}
           <div class="identity">
             <span class="vehicle-badge" style="background: ${snap.batteryAccentBg}; color: ${snap.batteryColor};">
               <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>

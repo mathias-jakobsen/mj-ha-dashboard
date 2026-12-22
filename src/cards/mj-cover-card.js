@@ -285,13 +285,14 @@ class MjCoverCard extends HTMLElement {
           gap: 10px;
           cursor: pointer;
           border-radius: 10px;
-          padding: 4px;
-          margin: -4px;
           min-width: 0;
           flex: 1;
           -webkit-tap-highlight-color: transparent;
         }
-        ${getNativeRippleSurfaceCss(".top-row", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
+        .top-row:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
+        }
         .icon-badge {
           width: 36px;
           height: 36px;
@@ -300,6 +301,18 @@ class MjCoverCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          transition: transform 160ms var(--mj-ease-decelerate, ease-out);
+        }
+        @media (hover: hover) and (pointer: fine) {
+          .top-row:hover .icon-badge {
+            transform: scale(1.05);
+          }
+          .top-row:hover .cover-name {
+            color: var(--primary-color, #03a9f4);
+          }
+        }
+        .cover-name {
+          transition: color 140ms ease;
         }
         .icon-badge ha-icon {
           --mdc-icon-size: 20px;
@@ -368,7 +381,6 @@ class MjCoverCard extends HTMLElement {
       </style>
       <ha-card>
         <div class="top-row" id="cover-header" role="button" tabindex="0">
-          <ha-ripple></ha-ripple>
           <span class="icon-badge" style="background: ${iconBg}; color: ${iconColor};">
             <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>
           </span>

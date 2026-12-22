@@ -46,6 +46,7 @@ import {
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
   resolveCardLanguage,
+  syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./ui_helpers.js";
 
@@ -1165,6 +1166,21 @@ class MjTvRemoteDialogElement extends HTMLElement {
       tabBtn.classList.toggle("active", isSelected);
       tabBtn.setAttribute("aria-selected", isSelected ? "true" : "false");
     });
+
+    const sideTrack = this._contentContainer.querySelector("#tvp-tabs");
+    const activeSideBtn = sideTrack?.querySelector(".tvp-side-tab.active");
+    if (sideTrack && activeSideBtn) {
+      window.requestAnimationFrame(() => {
+        syncSegmentedTabIndicator(sideTrack, activeSideBtn, { animate: !force });
+      });
+    }
+    const mobileTrack = this._contentContainer.querySelector("#tvp-mobile-tabs");
+    const activeMobileBtn = mobileTrack?.querySelector(".tvp-mobile-tab.active");
+    if (mobileTrack && activeMobileBtn) {
+      window.requestAnimationFrame(() => {
+        syncSegmentedTabIndicator(mobileTrack, activeMobileBtn, { animate: !force });
+      });
+    }
 
     const playerSlot = this._contentContainer.querySelector("#tvp-player-slot");
     const volumeSlot = this._contentContainer.querySelector("#tvp-volume-slot");

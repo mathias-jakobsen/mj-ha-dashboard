@@ -28,6 +28,7 @@ import {
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSearchToggleCss,
   getSegmentedTabsCss,
   getSharedKeyframesCss,
   getStripOverflowFadeCss,
@@ -40,6 +41,7 @@ import {
   loadSharedCardHelpers,
   openMoreInfo,
   resolveCardLanguage as resolveLanguage,
+  syncSegmentedTabIndicator,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -920,7 +922,7 @@ class MjRoomContextCard extends HTMLElement {
           min-width: 0;
           display: flex;
           align-items: center;
-          gap: 6px;
+          gap: 8px;
           overflow-x: auto;
           scrollbar-width: none;
           padding: 2px 0;
@@ -930,31 +932,7 @@ class MjRoomContextCard extends HTMLElement {
         }
         ${getStripOverflowFadeCss(".sensor-filter-bar")}
         ${getFilterChipCss()}
-        .sensor-search-toggle {
-          position: relative;
-          overflow: hidden;
-          flex: 0 0 auto;
-          appearance: none;
-          width: 34px;
-          height: 34px;
-          border-radius: 50%;
-          border: var(--ha-card-border-width, 1px) solid
-            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--secondary-text-color);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          --mdc-icon-size: 18px;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .sensor-search-toggle.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
-          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.35);
-          color: var(--primary-color, #03a9f4);
-        }
-        ${getNativeRippleSurfaceCss(".sensor-search-toggle", { hoverOpacity: "0.06", pressedOpacity: "0.14" })}
+        ${getSearchToggleCss(".sensor-search-toggle")}
         .sensor-search-bar {
           display: flex;
           align-items: center;
@@ -2134,55 +2112,77 @@ class MjRoomContextCard extends HTMLElement {
         : availableTabs[0].id;
     }
 
-    const tabSig = [
+    const tabStructureSig = [
       "tabs",
       language,
-      this._activeTab,
       ...availableTabs.map((tab) => `${tab.id}:${tab.dotTone}`),
     ].join("|");
+    const tabSig = `${tabStructureSig}#${this._activeTab}`;
 
     if (force || tabSig !== this._lastTabSignature) {
+      const structureChanged = tabStructureSig !== this._lastTabStructureSignature;
       this._lastTabSignature = tabSig;
+      this._lastTabStructureSignature = tabStructureSig;
       const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
       if (tabsSlot) {
         if (availableTabs.length <= 1) {
           tabsSlot.innerHTML = "";
         } else {
-          tabsSlot.innerHTML = `
-            <div class="context-tabs" role="tablist" style="--tab-count:${availableTabs.length};">
-              ${availableTabs
-                .map((tab) => {
-                  const isActive = tab.id === this._activeTab;
-                  return `
-                    <button
-                      type="button"
-                      class="context-tab ${isActive ? "active" : ""}"
-                      role="tab"
-                      aria-selected="${isActive ? "true" : "false"}"
-                      data-context-tab="${tab.id}"
-                    >
-                      <ha-ripple></ha-ripple>
-                      <ha-icon icon="${escapeHtml(tab.icon)}"></ha-icon>
-                      <span>${escapeHtml(tab.label)}</span>
-                      ${tab.dotTone ? `<span class="tab-dot ${tab.dotTone}"></span>` : ""}
-                    </button>
-                  `;
-                })
-                .join("")}
-            </div>
-          `;
-          tabsSlot.querySelectorAll("[data-context-tab]").forEach((btn) => {
-            btn.addEventListener("click", () => {
-              const nextTab = btn.getAttribute("data-context-tab");
-              if (!nextTab || nextTab === this._activeTab) {
-                return;
-              }
-              triggerHaptic("selection");
-              this._activeTab = nextTab;
-              this._update(true);
-              this._syncVisiblePane(this._activeTab, deviceSummary.count, language, isSingleCameraOnly, true);
+          const existingTrack = tabsSlot.querySelector?.(".context-tabs");
+          if (!existingTrack || structureChanged) {
+            tabsSlot.innerHTML = `
+              <div class="context-tabs" role="tablist" style="--tab-count:${availableTabs.length};">
+                ${availableTabs
+                  .map((tab) => {
+                    const isActive = tab.id === this._activeTab;
+                    return `
+                      <button
+                        type="button"
+                        class="context-tab ${isActive ? "active" : ""}"
+                        role="tab"
+                        aria-selected="${isActive ? "true" : "false"}"
+                        data-context-tab="${tab.id}"
+                      >
+                        <ha-ripple></ha-ripple>
+                        <ha-icon icon="${escapeHtml(tab.icon)}"></ha-icon>
+                        <span>${escapeHtml(tab.label)}</span>
+                        ${tab.dotTone ? `<span class="tab-dot ${tab.dotTone}"></span>` : ""}
+                      </button>
+                    `;
+                  })
+                  .join("")}
+              </div>
+            `;
+            tabsSlot.querySelectorAll("[data-context-tab]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const nextTab = btn.getAttribute("data-context-tab");
+                if (!nextTab || nextTab === this._activeTab) {
+                  return;
+                }
+                triggerHaptic("selection");
+                this._activeTab = nextTab;
+                this._update(true);
+                this._syncVisiblePane(this._activeTab, deviceSummary.count, language, isSingleCameraOnly, true);
+              });
             });
-          });
+            const newTrack = tabsSlot.querySelector?.(".context-tabs");
+            const activeBtn = newTrack?.querySelector?.(".context-tab.active");
+            if (newTrack && activeBtn) {
+              window.requestAnimationFrame(() => {
+                syncSegmentedTabIndicator(newTrack, activeBtn, { animate: false });
+              });
+            }
+          } else {
+            existingTrack.querySelectorAll("[data-context-tab]").forEach((btn) => {
+              const isActive = btn.getAttribute("data-context-tab") === this._activeTab;
+              btn.classList.toggle("active", isActive);
+              btn.setAttribute("aria-selected", isActive ? "true" : "false");
+            });
+            const activeBtn = existingTrack.querySelector(".context-tab.active");
+            if (activeBtn) {
+              syncSegmentedTabIndicator(existingTrack, activeBtn, { animate: true });
+            }
+          }
         }
       }
     }
