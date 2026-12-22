@@ -5,7 +5,10 @@
  * so System shortcuts, health cards, and room Devices entries match the dashboard design language 1:1.
  */
 
-import { getNativeRippleSurfaceCss } from "./shared/card_styles.js";
+import {
+  getNativeRippleSurfaceCss,
+  getStripOverflowFadeCss,
+} from "./shared/card_styles.js";
 import {
   ATTENTION_SEEN_EVENT_NAME,
   buildWeatherAlertFingerprint,
@@ -23,12 +26,13 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
-import { setBatteriesFilterHandoff, setSystemTabHandoff } from "../strategy/helpers/storage.js";
+import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import {
   collectHomeRelevantWeatherAlerts,
   discoverWeatherLocations,
 } from "../strategy/helpers/weather.js";
 import {
+  attachStripOverflowFade,
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
   navigateToDashboardPath,
@@ -57,6 +61,10 @@ const TRANSLATIONS = {
     "live.unavailable_count": "{count} unavailable",
     "live.backup_ok": "Healthy",
     "live.backup_attention": "Attention needed",
+    "pill.updates": "Updates",
+    "pill.unavailable": "Unavailable",
+    "pill.backup": "Backup",
+    "pill.repairs": "Repairs",
     "weather.clear-night": "Clear night",
     "weather.cloudy": "Cloudy",
     "weather.exceptional": "Exceptional",
@@ -93,6 +101,10 @@ const TRANSLATIONS = {
     "live.unavailable_count": "{count} utilgængelige",
     "live.backup_ok": "Sund",
     "live.backup_attention": "Kræver opmærksomhed",
+    "pill.updates": "Opdateringer",
+    "pill.unavailable": "Utilgængelige",
+    "pill.backup": "Backup",
+    "pill.repairs": "Reparationer",
     "weather.clear-night": "Klar nat",
     "weather.cloudy": "Overskyet",
     "weather.exceptional": "Usædvanligt",
@@ -299,11 +311,14 @@ function computeLiveSystemMetrics(hass, config) {
       !hasBackupError
   );
 
+  const hasBackupSensor = backupLastState !== null || backupManagerState !== null;
+
   return {
     lowBatteryCount,
     pendingUpdatesCount,
     unavailableCount,
     soonestUnavailableExpiryMs,
+    hasBackupSensor,
     hasBackupError,
     isHealthyBackup,
     backupLastState,
@@ -328,6 +343,7 @@ class MjNavTileCard extends HTMLElement {
     this._throttleTimer = null;
     this._unavailableExpiryTimer = null;
     this._unavailableExpiryTargetAt = 0;
+    this._stripOverflowCleanup = null;
     this._currentAttentionKey = "";
     this._currentAttentionFingerprint = "";
     this._attentionSourceId = createAttentionSourceId();
@@ -394,8 +410,7 @@ class MjNavTileCard extends HTMLElement {
       subtitle: "View all devices",
       icon: "mdi:devices",
       color: "primary",
-      navigation_path: "system",
-      system_tab: "devices",
+      navigation_path: "system_devices",
       show_chevron: true,
     };
   }
@@ -407,7 +422,6 @@ class MjNavTileCard extends HTMLElement {
       icon: "mdi:chevron-right",
       color: "neutral",
       navigation_path: "",
-      system_tab: "",
       show_chevron: true,
       show_badge: false,
       badge_color: "",
@@ -417,6 +431,7 @@ class MjNavTileCard extends HTMLElement {
       low_battery_threshold: 20,
       show_updates: true,
       show_unavailable: true,
+      show_repairs: true,
       unavailable_min_minutes: 15,
       ignore_vehicle_unavailable: true,
       ignore_expected_unavailable: true,
@@ -441,7 +456,10 @@ class MjNavTileCard extends HTMLElement {
   connectedCallback() {
     window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.addEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
-    if (this._config?.mode === "hidden_nav_grid") {
+    if (
+      this._config?.mode === "hidden_nav_grid" ||
+      this._config?.mode === "system_status_pills"
+    ) {
       this._render(true);
     } else if (this._config?.live_metric && this._hass) {
       this._render(true);
@@ -452,6 +470,10 @@ class MjNavTileCard extends HTMLElement {
     disconnectAttentionSource(this._attentionSourceId);
     window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.removeEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
     if (this._throttleTimer !== null) {
       window.clearTimeout(this._throttleTimer);
       this._throttleTimer = null;
@@ -494,11 +516,14 @@ class MjNavTileCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const isFirstHass = !this._hass && Boolean(hass);
     this._hass = hass;
-    if (!this._config?.live_metric || !this.isConnected) {
+    const needsLiveUpdate =
+      Boolean(this._config?.live_metric) || this._config?.mode === "system_status_pills";
+    if (!needsLiveUpdate || !this.isConnected) {
       return;
     }
-    if (!this._lastSignature) {
+    if (isFirstHass || !this._lastSignature) {
       this._render(true);
       return;
     }
@@ -742,7 +767,10 @@ class MjNavTileCard extends HTMLElement {
   }
 
   getGridOptions() {
-    if (this._config?.mode === "hidden_nav_grid") {
+    if (
+      this._config?.mode === "hidden_nav_grid" ||
+      this._config?.mode === "system_status_pills"
+    ) {
       return {
         columns: "full",
         rows: "auto",
@@ -755,6 +783,202 @@ class MjNavTileCard extends HTMLElement {
       min_columns: 6,
       min_rows: 1,
     };
+  }
+
+  _renderSystemStatusPills(force = false) {
+    const language = resolveLanguage(this._config, this._hass);
+    const metrics = this._hass
+      ? computeLiveSystemMetrics(this._hass, this._config)
+      : {
+          pendingUpdatesCount: 0,
+          unavailableCount: 0,
+          soonestUnavailableExpiryMs: 0,
+          hasBackupSensor: false,
+          hasBackupError: false,
+        };
+    this._syncUnavailableExpiryTimer(metrics.soonestUnavailableExpiryMs || 0);
+
+    const pills = [];
+    if (this._config.show_updates !== false) {
+      const hasUpdates = metrics.pendingUpdatesCount > 0;
+      pills.push({
+        id: "updates",
+        label: translate("pill.updates", language),
+        icon: "mdi:update",
+        navPath: "#system-updates",
+        tone: hasUpdates ? "blue" : "",
+      });
+    }
+    if (this._config.show_unavailable !== false) {
+      const hasUnavailable = metrics.unavailableCount > 0;
+      pills.push({
+        id: "unavailable",
+        label: translate("pill.unavailable", language),
+        icon: hasUnavailable ? "mdi:cloud-off-outline" : "mdi:check-circle-outline",
+        navPath: "#system-unavailable",
+        tone: hasUnavailable ? "orange" : "",
+      });
+    }
+    if (metrics.hasBackupSensor) {
+      const hasBackupError = Boolean(metrics.hasBackupError);
+      pills.push({
+        id: "backup",
+        label: translate("pill.backup", language),
+        icon: hasBackupError ? "mdi:cloud-alert-outline" : "mdi:cloud-check-outline",
+        navPath: "/config/backup",
+        tone: hasBackupError ? "red" : "",
+      });
+    }
+    if (this._config.show_repairs !== false) {
+      pills.push({
+        id: "repairs",
+        label: translate("pill.repairs", language),
+        icon: "mdi:wrench-check-outline",
+        navPath: "/config/repairs",
+        tone: "",
+      });
+    }
+
+    const sig = `system_status_pills|${language}|${pills.map((p) => `${p.id}:${p.tone}:${p.icon}`).join(",")}`;
+    if (!force && sig === this._lastSignature) {
+      return;
+    }
+    this._lastSignature = sig;
+
+    if (this._stripOverflowCleanup) {
+      this._stripOverflowCleanup();
+      this._stripOverflowCleanup = null;
+    }
+
+    if (pills.length === 0) {
+      this.hidden = true;
+      this.style.display = "none";
+      this.shadowRoot.innerHTML = "";
+      return;
+    }
+
+    this.hidden = false;
+    this.style.display = "";
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+          min-width: 0;
+        }
+        ${getStripOverflowFadeCss(".status-pill-strip")}
+        .status-pill-strip {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          padding: 2px 0;
+          min-width: 0;
+        }
+        .status-pill-strip::-webkit-scrollbar {
+          display: none;
+        }
+        .status-pill {
+          position: relative;
+          overflow: hidden;
+          flex: 0 0 auto;
+          appearance: none;
+          height: 36px;
+          padding: 0 12px;
+          border-radius: 999px;
+          border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--primary-text-color);
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 500;
+          line-height: 1;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          cursor: pointer;
+          white-space: nowrap;
+          --mdc-icon-size: 16px;
+          -webkit-tap-highlight-color: transparent;
+          transition: transform 100ms ease, border-color 140ms ease, background-color 140ms ease;
+        }
+        ${getNativeRippleSurfaceCss(".status-pill", { hoverOpacity: "0.06", pressedOpacity: "0.14" })}
+        .status-pill:active {
+          transform: scale(0.97);
+        }
+        .status-pill:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
+        }
+        .status-pill ha-icon {
+          color: var(--secondary-text-color);
+          flex-shrink: 0;
+        }
+        .status-pill.tone-blue {
+          border-color: rgba(var(--rgb-info-color, 3, 169, 244), 0.36);
+        }
+        .status-pill.tone-blue ha-icon {
+          color: var(--info-color, #03a9f4);
+        }
+        .status-pill.tone-orange {
+          border-color: rgba(var(--rgb-warning-color, 255, 152, 0), 0.38);
+        }
+        .status-pill.tone-orange ha-icon {
+          color: var(--warning-color, #ff9800);
+        }
+        .status-pill.tone-red {
+          border-color: rgba(var(--rgb-error-color, 244, 67, 54), 0.38);
+        }
+        .status-pill.tone-red ha-icon {
+          color: var(--error-color, #f44336);
+        }
+        .pill-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          flex-shrink: 0;
+        }
+        .pill-dot.blue {
+          background: var(--info-color, #03a9f4);
+        }
+        .pill-dot.orange {
+          background: var(--warning-color, #ff9800);
+        }
+        .pill-dot.red {
+          background: var(--error-color, #f44336);
+        }
+      </style>
+      <div class="status-pill-strip" id="system-status-pills">
+        ${pills
+          .map(
+            (pill) => `
+              <button
+                type="button"
+                class="status-pill ${pill.tone ? `tone-${pill.tone}` : ""}"
+                data-nav-path="${escapeHtml(pill.navPath)}"
+                aria-label="${escapeHtml(pill.label)}"
+              >
+                <ha-ripple></ha-ripple>
+                <ha-icon icon="${escapeHtml(pill.icon)}"></ha-icon>
+                <span>${escapeHtml(pill.label)}</span>
+                ${pill.tone ? `<span class="pill-dot ${pill.tone}"></span>` : ""}
+              </button>
+            `
+          )
+          .join("")}
+      </div>
+    `;
+
+    const stripEl = this.shadowRoot.getElementById("system-status-pills");
+    if (stripEl) {
+      this._stripOverflowCleanup = attachStripOverflowFade(stripEl);
+    }
+    this.shadowRoot.querySelectorAll("button.status-pill").forEach((btnEl) => {
+      const path = btnEl.getAttribute("data-nav-path");
+      if (!path) return;
+      btnEl.addEventListener("click", () => navigateToTarget(path));
+    });
   }
 
   _renderHiddenNavGrid(force = false) {
@@ -997,6 +1221,10 @@ class MjNavTileCard extends HTMLElement {
       this._renderHiddenNavGrid(force);
       return;
     }
+    if (this._config?.mode === "system_status_pills") {
+      this._renderSystemStatusPills(force);
+      return;
+    }
 
     const {
       subtitle,
@@ -1199,9 +1427,6 @@ class MjNavTileCard extends HTMLElement {
       const handleNavigate = () => {
         if (this._currentAttentionKey && this._currentAttentionFingerprint) {
           markAttentionSeen(this._currentAttentionKey, this._currentAttentionFingerprint);
-        }
-        if (this._config.system_tab) {
-          setSystemTabHandoff(this._config.system_tab, { ttlMs: 5000 });
         }
         if (this._config.live_metric === "low_batteries" && badgeCount > 0) {
           setBatteriesFilterHandoff("low", { ttlMs: 5000 });

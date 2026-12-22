@@ -21,6 +21,7 @@ import {
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
 import {
+  getFilterChipCss,
   getInteractiveTileCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
@@ -28,6 +29,7 @@ import {
   getSegmentedTabsCss,
   getSharedKeyframesCss,
   getStripOverflowFadeCss,
+  renderFilterChipHtml,
 } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
@@ -77,6 +79,18 @@ const TRANSLATIONS = {
     "binary.default.on": "On",
     "binary.default.off": "Off",
     "empty.none": "No room details available",
+    "empty.no_sensor_matches": "No sensors match this filter",
+    "filter.all": "All",
+    "filter.temperature": "Temperature",
+    "filter.humidity": "Humidity",
+    "filter.illuminance": "Illuminance",
+    "filter.air_quality": "Air quality",
+    "filter.power_energy": "Power & energy",
+    "filter.binary": "Status",
+    "filter.other": "Other",
+    "search.sensors_placeholder": "Search sensors...",
+    "search.sensors_toggle": "Search sensors",
+    "search.sensors_clear": "Clear search",
     "editor.area_id": "Area",
     "editor.layout": "Layout",
     "editor.default_tab": "Default tab",
@@ -120,6 +134,18 @@ const TRANSLATIONS = {
     "binary.default.on": "Til",
     "binary.default.off": "Fra",
     "empty.none": "Ingen rumdetaljer tilgængelige",
+    "empty.no_sensor_matches": "Ingen sensorer matcher dette filter",
+    "filter.all": "Alle",
+    "filter.temperature": "Temperatur",
+    "filter.humidity": "Fugtighed",
+    "filter.illuminance": "Lysniveau",
+    "filter.air_quality": "Luftkvalitet",
+    "filter.power_energy": "Strøm & energi",
+    "filter.binary": "Status",
+    "filter.other": "Øvrige",
+    "search.sensors_placeholder": "Søg i sensorer...",
+    "search.sensors_toggle": "Søg i sensorer",
+    "search.sensors_clear": "Ryd søgning",
     "editor.area_id": "Område",
     "editor.layout": "Layout",
     "editor.default_tab": "Standardfane",
@@ -195,6 +221,28 @@ const CATEGORY_VISUALS = {
 };
 
 let sharedRoomCardHelpersPromise = null;
+
+const SENSOR_FILTER_ORDER = [
+  "all",
+  "temperature",
+  "humidity",
+  "illuminance",
+  "air_quality",
+  "power_energy",
+  "binary",
+  "other",
+];
+
+function resolveSensorCategoryKey(stateObj) {
+  const deviceClass = String(stateObj?.attributes?.device_class || "").toLowerCase();
+  if (deviceClass === "temperature") return "temperature";
+  if (deviceClass === "humidity") return "humidity";
+  if (deviceClass === "illuminance") return "illuminance";
+  if (deviceClass === "battery") return "other";
+  if (AIR_QUALITY_CLASSES.has(deviceClass)) return "air_quality";
+  if (POWER_ENERGY_CLASSES.has(deviceClass)) return "power_energy";
+  return "other";
+}
 
 function resolveSensorCategoryVisual(stateObj) {
   const deviceClass = String(stateObj?.attributes?.device_class || "").toLowerCase();
@@ -295,6 +343,10 @@ class MjRoomContextCard extends HTMLElement {
     this._popupLiveChildren = [];
     this._hasHistoryEntry = false;
     this._historyToken = "";
+    this._sensorFilter = "all";
+    this._sensorSearchOpen = false;
+    this._sensorSearchQuery = "";
+    this._sensorFilterStripCleanup = null;
 
     this._boundPopState = (popEvent) => {
       if (!this._popupOpenTab || !this._hasHistoryEntry) {
@@ -328,6 +380,10 @@ class MjRoomContextCard extends HTMLElement {
     if (this._stripOverflowCleanup) {
       this._stripOverflowCleanup();
       this._stripOverflowCleanup = null;
+    }
+    if (this._sensorFilterStripCleanup) {
+      this._sensorFilterStripCleanup();
+      this._sensorFilterStripCleanup = null;
     }
     this._unmountCameras();
     this._closePopup({ popHistory: false, animate: false });
@@ -844,8 +900,104 @@ class MjRoomContextCard extends HTMLElement {
         .native-sensors-stack {
           display: flex;
           flex-direction: column;
+          gap: 10px;
+          min-width: 0;
+        }
+        .sensor-toolbar-row {
+          display: flex;
+          align-items: center;
           gap: 8px;
           min-width: 0;
+        }
+        .sensor-filter-bar {
+          flex: 1 1 auto;
+          min-width: 0;
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          padding: 2px 0;
+        }
+        .sensor-filter-bar::-webkit-scrollbar {
+          display: none;
+        }
+        ${getStripOverflowFadeCss(".sensor-filter-bar")}
+        ${getFilterChipCss()}
+        .sensor-search-toggle {
+          position: relative;
+          overflow: hidden;
+          flex: 0 0 auto;
+          appearance: none;
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--secondary-text-color);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          --mdc-icon-size: 18px;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .sensor-search-toggle.active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.35);
+          color: var(--primary-color, #03a9f4);
+        }
+        ${getNativeRippleSurfaceCss(".sensor-search-toggle", { hoverOpacity: "0.06", pressedOpacity: "0.14" })}
+        .sensor-search-bar {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          height: 38px;
+          padding: 0 10px 0 12px;
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 18px;
+        }
+        .sensor-search-input {
+          flex: 1 1 auto;
+          min-width: 0;
+          border: none;
+          outline: none;
+          background: transparent;
+          color: var(--primary-text-color);
+          font-family: inherit;
+          font-size: 14px;
+        }
+        .sensor-search-input::placeholder {
+          color: var(--secondary-text-color);
+        }
+        .sensor-search-clear {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          width: 28px;
+          height: 28px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          --mdc-icon-size: 16px;
+        }
+        .sensor-empty-match {
+          padding: 16px 12px;
+          text-align: center;
+          font-size: 13px;
+          color: var(--secondary-text-color);
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+          background: var(--ha-card-background, var(--card-background-color));
         }
         .tile-grid {
           display: grid;
@@ -1040,12 +1192,12 @@ class MjRoomContextCard extends HTMLElement {
     `;
   }
 
-  _buildDevicesCardConfig(deviceCount) {
+  _buildDevicesCardConfig() {
     return {
       area_id: this._config.area_id,
       embedded: false,
       compact: false,
-      show_filters: deviceCount > 4,
+      show_filters: true,
       show_manufacturer: true,
       low_battery_threshold: Number(this._config.low_battery_threshold ?? 20),
       unavailable_min_minutes: Number(this._config.unavailable_min_minutes ?? 15),
@@ -1188,6 +1340,8 @@ class MjRoomContextCard extends HTMLElement {
       if (!st) continue;
       const label = stripAreaPrefix(st.attributes?.friendly_name || buttonId, areaName);
       specs.push({
+        category: "other",
+        searchText: `${label} ${buttonId}`.toLowerCase(),
         tileConfig: { type: "tile", entity: buttonId, name: label, color: "orange" },
         fallback: {
           entityId: buttonId,
@@ -1203,9 +1357,12 @@ class MjRoomContextCard extends HTMLElement {
     for (const sensorId of sensorCollection.sensors) {
       const st = hass?.states?.[sensorId];
       if (!st) continue;
+      const category = resolveSensorCategoryKey(st);
       const visual = resolveSensorCategoryVisual(st);
       const label = stripAreaPrefix(st.attributes?.friendly_name || sensorId, areaName);
       specs.push({
+        category,
+        searchText: `${label} ${sensorId} ${st.attributes?.device_class || ""}`.toLowerCase(),
         tileConfig: {
           type: "tile",
           entity: sensorId,
@@ -1232,6 +1389,8 @@ class MjRoomContextCard extends HTMLElement {
       const label = stripAreaPrefix(st.attributes?.friendly_name || binaryId, areaName);
       const isOn = st.state === "on";
       specs.push({
+        category: "binary",
+        searchText: `${label} ${binaryId} ${deviceClass}`.toLowerCase(),
         tileConfig: { type: "tile", entity: binaryId, name: label },
         fallback: {
           entityId: binaryId,
@@ -1302,6 +1461,231 @@ class MjRoomContextCard extends HTMLElement {
     return btn;
   }
 
+  _mountInteractiveSensorsContainer(
+    hostEl,
+    sensorCollection,
+    language,
+    { isPopup = false, liveChildren = null } = {}
+  ) {
+    const specs = this._buildSensorTileSpecs(sensorCollection, language);
+    const countsByCategory = new Map();
+    for (const item of specs) {
+      countsByCategory.set(item.category, (countsByCategory.get(item.category) || 0) + 1);
+    }
+    const presentCategories = SENSOR_FILTER_ORDER.filter(
+      (cat) => cat !== "all" && (countsByCategory.get(cat) || 0) > 0
+    );
+    const showToolbar = presentCategories.length >= 2 || specs.length > 4;
+    const state = isPopup
+      ? { filter: "all", searchOpen: false, searchQuery: "", stripCleanup: null }
+      : {
+          get filter() {
+            return this._owner._sensorFilter;
+          },
+          set filter(val) {
+            this._owner._sensorFilter = val;
+          },
+          get searchOpen() {
+            return this._owner._sensorSearchOpen;
+          },
+          set searchOpen(val) {
+            this._owner._sensorSearchOpen = val;
+          },
+          get searchQuery() {
+            return this._owner._sensorSearchQuery;
+          },
+          set searchQuery(val) {
+            this._owner._sensorSearchQuery = val;
+          },
+          _owner: this,
+        };
+
+    if (state.filter !== "all" && !countsByCategory.has(state.filter)) {
+      state.filter = "all";
+    }
+
+    const stackEl = document.createElement("div");
+    stackEl.className = "native-sensors-stack";
+
+    const toolbarHost = document.createElement("div");
+    const gridHost = document.createElement("div");
+    const popupTileCache = isPopup ? new Map() : null;
+
+    const renderGrid = () => {
+      const query = String(state.searchQuery || "").trim().toLowerCase();
+      const filteredSpecs = specs.filter((item) => {
+        if (state.filter !== "all" && item.category !== state.filter) {
+          return false;
+        }
+        if (query && !item.searchText.includes(query)) {
+          return false;
+        }
+        return true;
+      });
+
+      gridHost.innerHTML = "";
+      if (filteredSpecs.length === 0) {
+        const emptyEl = document.createElement("div");
+        emptyEl.className = "sensor-empty-match";
+        emptyEl.textContent = translate("empty.no_sensor_matches", language);
+        gridHost.appendChild(emptyEl);
+        return;
+      }
+
+      const gridEl = document.createElement("div");
+      gridEl.className = isPopup ? "popup-tile-grid" : "tile-grid";
+      for (const item of filteredSpecs) {
+        const slotEl = document.createElement("div");
+        slotEl.className = "tile-slot";
+        let nativeEl = null;
+        if (isPopup) {
+          const cacheKey = JSON.stringify(item.tileConfig);
+          nativeEl = popupTileCache.get(cacheKey) || null;
+          if (!nativeEl) {
+            nativeEl = this._getOrCreateNativeTile(item.tileConfig, false);
+            if (nativeEl) {
+              popupTileCache.set(cacheKey, nativeEl);
+              if (Array.isArray(liveChildren)) {
+                liveChildren.push(nativeEl);
+              }
+            }
+          }
+        } else {
+          nativeEl = this._getOrCreateNativeTile(item.tileConfig, true);
+        }
+        slotEl.appendChild(nativeEl || this._createFallbackTile(item.fallback));
+        gridEl.appendChild(slotEl);
+      }
+      gridHost.appendChild(gridEl);
+    };
+
+    const renderToolbar = (focusSearch = false) => {
+      if (!showToolbar) {
+        toolbarHost.innerHTML = "";
+        return;
+      }
+      if (!isPopup && this._sensorFilterStripCleanup) {
+        this._sensorFilterStripCleanup();
+        this._sensorFilterStripCleanup = null;
+      }
+      const chipList = [
+        { key: "all", label: translate("filter.all", language), count: specs.length },
+        ...presentCategories.map((catKey) => ({
+          key: catKey,
+          label: translate(`filter.${catKey}`, language),
+          count: countsByCategory.get(catKey) || 0,
+        })),
+      ];
+      const chipsHtml =
+        chipList.length > 1
+          ? chipList
+              .map((chip) =>
+                renderFilterChipHtml({
+                  label: chip.label,
+                  count: chip.count,
+                  isActive: state.filter === chip.key,
+                  attrs: `data-sensor-filter="${escapeHtml(chip.key)}"`,
+                })
+              )
+              .join("")
+          : renderFilterChipHtml({
+              label: chipList[0].label,
+              count: chipList[0].count,
+              isActive: true,
+              attrs: `data-sensor-filter="all"`,
+            });
+
+      toolbarHost.innerHTML = `
+        <div class="sensor-toolbar-row">
+          <div class="sensor-filter-bar" role="tablist">
+            ${chipsHtml}
+          </div>
+          <button
+            type="button"
+            class="sensor-search-toggle ${state.searchOpen || state.searchQuery ? "active" : ""}"
+            data-sensor-search-toggle="1"
+            aria-label="${escapeHtml(translate("search.sensors_toggle", language))}"
+          >
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:magnify"></ha-icon>
+          </button>
+        </div>
+        ${
+          state.searchOpen
+            ? `
+              <div class="sensor-search-bar" style="margin-top: 8px;">
+                <ha-icon icon="mdi:magnify"></ha-icon>
+                <input
+                  type="search"
+                  class="sensor-search-input"
+                  data-sensor-search-input="1"
+                  placeholder="${escapeHtml(translate("search.sensors_placeholder", language))}"
+                  value="${escapeHtml(state.searchQuery)}"
+                />
+                ${
+                  state.searchQuery
+                    ? `<button type="button" class="sensor-search-clear" data-sensor-search-clear="1" aria-label="${escapeHtml(translate("search.sensors_clear", language))}"><ha-icon icon="mdi:close"></ha-icon></button>`
+                    : ""
+                }
+              </div>
+            `
+            : ""
+        }
+      `;
+
+      const filterBarEl = toolbarHost.querySelector(".sensor-filter-bar");
+      if (filterBarEl) {
+        const cleanup = attachStripOverflowFade(filterBarEl);
+        if (!isPopup) {
+          this._sensorFilterStripCleanup = cleanup;
+        }
+      }
+      toolbarHost.querySelectorAll("[data-sensor-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nextFilter = btn.getAttribute("data-sensor-filter") || "all";
+          if (nextFilter === state.filter) return;
+          triggerHaptic("selection");
+          state.filter = nextFilter;
+          renderToolbar(false);
+          renderGrid();
+        });
+      });
+      toolbarHost.querySelector("[data-sensor-search-toggle]")?.addEventListener("click", () => {
+        triggerHaptic("selection");
+        state.searchOpen = !state.searchOpen;
+        if (!state.searchOpen && state.searchQuery) {
+          state.searchQuery = "";
+          renderGrid();
+        }
+        renderToolbar(state.searchOpen);
+      });
+      const inputEl = toolbarHost.querySelector("[data-sensor-search-input]");
+      if (inputEl) {
+        inputEl.addEventListener("input", (evt) => {
+          state.searchQuery = evt.target?.value || "";
+          renderGrid();
+        });
+        if (focusSearch) {
+          window.requestAnimationFrame?.(() => inputEl.focus?.());
+        }
+      }
+      toolbarHost.querySelector("[data-sensor-search-clear]")?.addEventListener("click", () => {
+        state.searchQuery = "";
+        renderToolbar(true);
+        renderGrid();
+      });
+    };
+
+    renderToolbar(false);
+    renderGrid();
+    if (showToolbar) {
+      stackEl.appendChild(toolbarHost);
+    }
+    stackEl.appendChild(gridHost);
+    hostEl.innerHTML = "";
+    hostEl.appendChild(stackEl);
+  }
+
   _renderSensorsPane(sensorCollection, language) {
     const pane = this.shadowRoot?.getElementById("pane-sensors");
     if (!pane || !this._hass) {
@@ -1328,24 +1712,7 @@ class MjRoomContextCard extends HTMLElement {
     }
     this._lastSensorsLayoutSignature = layoutSig;
 
-    pane.innerHTML = "";
-    const stackEl = document.createElement("div");
-    stackEl.className = "native-sensors-stack";
-    const specs = this._buildSensorTileSpecs(sensorCollection, language);
-
-    if (specs.length > 0) {
-      const gridEl = document.createElement("div");
-      gridEl.className = "tile-grid";
-      for (const item of specs) {
-        const slotEl = document.createElement("div");
-        slotEl.className = "tile-slot";
-        const nativeEl = this._getOrCreateNativeTile(item.tileConfig, true);
-        slotEl.appendChild(nativeEl || this._createFallbackTile(item.fallback));
-        gridEl.appendChild(slotEl);
-      }
-      stackEl.appendChild(gridEl);
-    }
-    pane.appendChild(stackEl);
+    this._mountInteractiveSensorsContainer(pane, sensorCollection, language, { isPopup: false });
   }
 
   _openCategoryPopup(tabId, tabLabel, sensorCollection, deviceCount, language) {
@@ -1388,20 +1755,10 @@ class MjRoomContextCard extends HTMLElement {
     const liveChildren = [];
 
     if (tabId === "sensors") {
-      const specs = this._buildSensorTileSpecs(sensorCollection, language);
-      const gridEl = document.createElement("div");
-      gridEl.className = "popup-tile-grid";
-      for (const item of specs) {
-        const slotEl = document.createElement("div");
-        slotEl.className = "tile-slot";
-        const nativeEl = this._getOrCreateNativeTile(item.tileConfig, false);
-        if (nativeEl) {
-          liveChildren.push(nativeEl);
-        }
-        slotEl.appendChild(nativeEl || this._createFallbackTile(item.fallback));
-        gridEl.appendChild(slotEl);
-      }
-      bodyEl.appendChild(gridEl);
+      this._mountInteractiveSensorsContainer(bodyEl, sensorCollection, language, {
+        isPopup: true,
+        liveChildren,
+      });
     } else if (tabId === "devices") {
       const devicesEl = document.createElement("mj-devices-card");
       devicesEl.setConfig?.(this._buildDevicesCardConfig(deviceCount));

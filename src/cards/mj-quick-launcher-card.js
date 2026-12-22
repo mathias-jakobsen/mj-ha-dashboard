@@ -46,7 +46,7 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
-import { setBatteriesFilterHandoff, setSystemTabHandoff } from "../strategy/helpers/storage.js";
+import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import {
   evaluateVehicleClimateZoneEligibility,
@@ -2414,10 +2414,10 @@ class MjQuickLauncherCard extends HTMLElement {
               attentionFingerprint: systemAttentionFingerprint,
               tapAction: {
                 type: "navigate_batteries",
-                navigationPath: "system",
+                navigationPath: "system_batteries",
                 filter: "low",
               },
-              holdAction: { type: "navigate", navigationPath: "system" },
+              holdAction: { type: "navigate", navigationPath: "more" },
             };
           }
           return {
@@ -2433,10 +2433,10 @@ class MjQuickLauncherCard extends HTMLElement {
             attentionFingerprint: systemAttentionFingerprint,
             tapAction: {
               type: "navigate_batteries",
-              navigationPath: "system",
+              navigationPath: "system_batteries",
               filter: "low",
             },
-            holdAction: { type: "navigate", navigationPath: "system" },
+            holdAction: { type: "navigate", navigationPath: "more" },
           };
         }
         if (updatesCount > 0) {
@@ -2815,7 +2815,6 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     if (actionSpec.type === "navigate_batteries") {
-      setSystemTabHandoff("batteries", { ttlMs: 5000 });
       if (actionSpec.filter) {
         setBatteriesFilterHandoff(actionSpec.filter, { ttlMs: 5000 });
       }

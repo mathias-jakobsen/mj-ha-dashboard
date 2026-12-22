@@ -16,7 +16,7 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
-import { setBatteriesFilterHandoff, setSystemTabHandoff } from "../strategy/helpers/storage.js";
+import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import {
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
@@ -978,7 +978,7 @@ class MjSystemHealthCard extends HTMLElement {
         if (lowBatteries.length > maxPerGroup) {
           tilesHtml.push(
             renderTileHtml({
-              navPath: "system",
+              navPath: "system_batteries",
               title: translate("action.more_batteries", language, {
                 count: lowBatteries.length - maxPerGroup,
               }),
@@ -1226,8 +1226,7 @@ class MjSystemHealthCard extends HTMLElement {
       const navPath = tileEl.getAttribute("data-nav-path");
       const activate = () => {
         if (navPath) {
-          if (navPath === "system" || navPath === "system_batteries") {
-            setSystemTabHandoff("batteries", { ttlMs: 5000 });
+          if (navPath === "system_batteries") {
             setBatteriesFilterHandoff("low", { ttlMs: 5000 });
           }
           navigateToTarget(navPath);

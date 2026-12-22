@@ -1,12 +1,15 @@
 /**
- * Unified "More" hub view combining Explore navigation + System maintenance & tools
- * in a clean 2/3 + 1/3 desktop layout (stacked cleanly on mobile/tablet):
- * - Left column (column_span: 2): Explore tile grid (Lights, Climate, Security, Sensors,
+ * Unified "More" hub view combining Explore navigation + streamlined System & tools:
+ * - Left column (column_span: 1): Explore tile grid (Lights, Climate, Security, Sensors,
  *   Calendar, Automations, Weather, optional `options.more.extra_links`, plus reactive
- *   tiles for any top-level navbar routes the user hid via Customize navigation).
- * - Right column (column_span: 1): Conditional live "Needs attention" card (auto-hidden when
- *   all systems are healthy) + System & tools live tiles (Devices, Batteries, Updates,
- *   Unavailable, Backup, Repairs, Customize navigation, Home Assistant settings).
+ *   tiles for any top-level navbar routes hidden via Customize navigation).
+ * - Right column (column_span: 1):
+ *   1. Conditional live "Needs attention" card (auto-hidden when all systems are healthy).
+ *   2. Compact, quiet "System status" pill strip (Updates popup, Unavailable popup, Backup,
+ *      Repairs) — stays a single calm 36px line when healthy and lights up with semantic
+ *      status dots only when action is needed.
+ *   3. Streamlined Maintenance & tools tiles: Devices (dedicated view), Batteries (dedicated
+ *      view), Customize navigation, and Home Assistant settings.
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
@@ -44,7 +47,6 @@ function buildMoreTile(title, subtitle, icon, color, navigationPath, columns = 6
   if (badgeOptions.badgeCount > 0) tileConfig.badge_count = badgeOptions.badgeCount;
   if (badgeOptions.liveMetric) tileConfig.live_metric = badgeOptions.liveMetric;
   if (badgeOptions.liveConfig) Object.assign(tileConfig, badgeOptions.liveConfig);
-  if (badgeOptions.systemTab) tileConfig.system_tab = badgeOptions.systemTab;
   return tileConfig;
 }
 
@@ -237,7 +239,8 @@ export function generateMoreView(options, hass) {
     },
   ];
 
-  // 2. Right column (column_span: 1): Conditional Needs attention + merged System & tools.
+  // 2. Right column (column_span: 1): Conditional live Needs attention + quiet status pills +
+  //    focused Maintenance & tools tiles (Devices, Batteries, Customize navigation, HA settings).
   const rightCards = [
     {
       type: "custom:mj-system-health-card",
@@ -250,14 +253,22 @@ export function generateMoreView(options, hass) {
       grid_options: { columns: "full" },
     },
     buildSectionHeading(t("system.quick_access", language), "mdi:wrench-outline"),
+    {
+      type: "custom:mj-nav-tile-card",
+      mode: "system_status_pills",
+      show_updates: options?.system?.show_updates !== false,
+      show_unavailable: options?.system?.show_unavailable !== false,
+      show_repairs: options?.system?.show_repairs !== false,
+      ...liveHealthConfig,
+      grid_options: { columns: "full", rows: "auto" },
+    },
     buildMoreTile(
       t("views.devices", language),
       t("system.devices_count", language, { count: activeDevices.length }),
       "mdi:devices",
       "primary",
-      "system",
-      6,
-      { systemTab: "devices" }
+      "system_devices",
+      6
     ),
     buildMoreTile(
       t("views.batteries", language),
@@ -266,7 +277,7 @@ export function generateMoreView(options, hass) {
         : t("system.all_good", language),
       maintenance.lowBatteryEntities.length > 0 ? "mdi:battery-alert" : "mdi:battery-check-outline",
       maintenance.lowBatteryEntities.length > 0 ? "red" : "green",
-      "system",
+      "system_batteries",
       6,
       {
         ...(maintenance.lowBatteryEntities.length > 0
@@ -274,127 +285,9 @@ export function generateMoreView(options, hass) {
           : {}),
         liveMetric: "low_batteries",
         liveConfig: liveHealthConfig,
-        systemTab: "batteries",
       }
     ),
   ];
-
-  if (options?.system?.show_updates !== false) {
-    rightCards.push(
-      buildMoreTile(
-        t("views.updates", language),
-        maintenance.pendingUpdateEntities.length > 0
-          ? t("system.updates_count", language, { count: maintenance.pendingUpdateEntities.length })
-          : t("system.all_good", language),
-        "mdi:update",
-        maintenance.pendingUpdateEntities.length > 0 ? "blue" : "green",
-        "#system-updates",
-        6,
-        {
-          ...(maintenance.pendingUpdateEntities.length > 0
-            ? { badgeColor: "blue", badgeCount: maintenance.pendingUpdateEntities.length }
-            : {}),
-          liveMetric: "pending_updates",
-          liveConfig: liveHealthConfig,
-        }
-      )
-    );
-  }
-
-  if (options?.system?.show_unavailable !== false) {
-    rightCards.push(
-      buildMoreTile(
-        t("views.unavailable", language),
-        maintenance.unavailableEntities.length > 0
-          ? t("system.unavailable_count", language, { count: maintenance.unavailableEntities.length })
-          : t("system.all_good", language),
-        maintenance.unavailableEntities.length > 0
-          ? "mdi:cloud-off-outline"
-          : "mdi:check-circle-outline",
-        maintenance.unavailableEntities.length > 0 ? "orange" : "green",
-        "#system-unavailable",
-        6,
-        {
-          ...(maintenance.unavailableEntities.length > 0
-            ? { badgeColor: "orange", badgeCount: maintenance.unavailableEntities.length }
-            : {}),
-          liveMetric: "unavailable",
-          liveConfig: liveHealthConfig,
-        }
-      )
-    );
-  }
-
-  const backupLastEntityId = Object.keys(hass?.states || {}).find(
-    (entityId) =>
-      entityId.startsWith("sensor.") &&
-      entityId.includes("backup") &&
-      entityId.includes("last_successful")
-  );
-  const backupManagerEntityId = Object.keys(hass?.states || {}).find(
-    (entityId) =>
-      entityId.startsWith("sensor.") &&
-      entityId.includes("backup") &&
-      entityId.includes("manager_state")
-  );
-  if (backupLastEntityId || backupManagerEntityId) {
-    const lastState = backupLastEntityId ? hass.states[backupLastEntityId]?.state : null;
-    const managerState = backupManagerEntityId ? hass.states[backupManagerEntityId]?.state : null;
-    const isHealthyBackup = backupLastEntityId
-      ? Boolean(
-          lastState &&
-            lastState !== "unknown" &&
-            lastState !== "unavailable" &&
-            managerState !== "error"
-        )
-      : Boolean(
-          managerState &&
-            managerState !== "unknown" &&
-            managerState !== "unavailable" &&
-            managerState !== "error"
-        );
-
-    let backupSubtitle = isHealthyBackup
-      ? t("system.backup_ok", language)
-      : t("system.backup_attention", language);
-    if (isHealthyBackup && lastState) {
-      const parsedDate = new Date(lastState);
-      if (!Number.isNaN(parsedDate.getTime())) {
-        const hh = String(parsedDate.getHours()).padStart(2, "0");
-        const mm = String(parsedDate.getMinutes()).padStart(2, "0");
-        backupSubtitle = `${t("system.backup_ok", language)} · ${hh}:${mm}`;
-      }
-    }
-
-    rightCards.push(
-      buildMoreTile(
-        t("system.backup_title", language),
-        backupSubtitle,
-        isHealthyBackup ? "mdi:cloud-check-outline" : "mdi:cloud-alert-outline",
-        isHealthyBackup ? "green" : "orange",
-        "/config/backup",
-        6,
-        {
-          ...(!isHealthyBackup ? { showBadge: true, badgeColor: "red" } : {}),
-          liveMetric: "backup",
-          liveConfig: liveHealthConfig,
-        }
-      )
-    );
-  }
-
-  if (options?.system?.show_repairs !== false) {
-    rightCards.push(
-      buildMoreTile(
-        t("views.repairs", language),
-        t("system.ha_admin", language),
-        "mdi:wrench-check-outline",
-        "neutral",
-        "/config/repairs",
-        6
-      )
-    );
-  }
 
   if (options?.navigation?.use_navbar !== false) {
     rightCards.push(

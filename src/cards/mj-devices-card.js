@@ -841,8 +841,8 @@ class MjDevicesCard extends HTMLElement {
     const hasSubFilters = batteryCount > 0 || attentionCount > 0;
     const showFilters =
       this._config.show_filters !== false &&
-      allRecords.length > 3 &&
-      (hasSubFilters || !this._config.area_id || allRecords.length > 8);
+      allRecords.length > 0 &&
+      (hasSubFilters || !this._config.area_id || allRecords.length > 4);
     if (
       !showFilters ||
       (this._activeFilter === "battery" && batteryCount === 0) ||

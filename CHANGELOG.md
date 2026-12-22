@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.5.0-beta09] - 2026-12-22
+
+### Improved
+- **Streamlined `More` maintenance hub with quiet status pills:** Replaced the four heavy **Updates**, **Unavailable**, **Backup**, and **Repairs** cards on **More** with a single calm 36 px native status pill strip (`mode: "system_status_pills"` in **MJ Navigation tile**) that stays quiet when healthy, lights up with semantic status dots only when action is needed, and opens `#system-updates` / `#system-unavailable` directly in native popups—leaving **Maintenance & tools** focused on **Devices**, **Batteries**, **Customize navigation**, and **Home Assistant settings**.
+- **Clean dedicated `Devices` and `Batteries` views:** Removed the redundant tabbed System wrapper (`mj-system-tabs-card`) so **Devices** and **Batteries** each open as a clean full-width directory with exact matching top-bar titles and zero duplicated status chrome.
+- **Uniform filters and search inside room popups & sidebars:** Added native category filter chips (**All**, **Temperature**, **Humidity**, **Illuminance**, **Air quality**, **Power & energy**, **Status**, **Other**) and a collapsible search bar to **Sensors** inside **MJ Room context card** (both mobile popups and desktop sidebar), and lowered the area-scoped filter/search toolbar threshold in **MJ Devices card** and **MJ Automations card** (`> 4` items or any active sub-filter) for consistent filtering everywhere.
+
 ## [v1.5.0-beta08] - 2026-12-21
 
 ### Fixed

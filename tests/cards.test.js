@@ -47,6 +47,12 @@ class MockHTMLElement {
   }
   setAttribute() {}
   appendChild() {}
+  querySelector() {
+    return null;
+  }
+  querySelectorAll() {
+    return [];
+  }
 }
 
 globalThis.HTMLElement = MockHTMLElement;
@@ -1384,41 +1390,21 @@ test("mj-room-context-card popup: positions room subtitle above category title m
   }
 });
 
-test("mj-system-tabs-card: renders compact status strip with 2 catalog tabs and honors tab handoff", async () => {
-  const { setSystemTabHandoff } = await import("../src/strategy/helpers/storage.js");
-  const SystemTabsCard = registeredElements.get("mj-system-tabs-card");
-  assert.ok(SystemTabsCard, "mj-system-tabs-card must be registered");
+test("mj-nav-tile-card: system_status_pills mode renders quiet pills when healthy and semantic dots when issues exist", () => {
+  const NavTileCard = registeredElements.get("mj-nav-tile-card");
+  assert.ok(NavTileCard, "mj-nav-tile-card must be registered");
 
-  setSystemTabHandoff("batteries", { ttlMs: 5000 });
-  const card = new SystemTabsCard();
+  const card = new NavTileCard();
   card.isConnected = true;
-
-  const makeSlot = () => {
-    const el = new MockHTMLElement("div");
-    el.querySelectorAll = () => [];
-    el.classList = { remove() {}, add() {} };
-    el.style = { setProperty() {} };
-    return el;
-  };
-  const statusStrip = makeSlot();
-  const tabsSlot = makeSlot();
-  const paneDevices = makeSlot();
-  const paneBatteries = makeSlot();
-  const slots = new Map([
-    ["status-strip", statusStrip],
-    ["tabs-slot", tabsSlot],
-    ["pane-devices", paneDevices],
-    ["pane-batteries", paneBatteries],
-  ]);
-  card.shadowRoot.getElementById = (id) => slots.get(id) || null;
-
   card.setConfig({
-    default_tab: "devices",
-    status_tiles: [
-      { title: "Updates", subtitle: "All good", icon: "mdi:update", color: "green", navigation_path: "#system-updates" },
-      { title: "Unavailable", subtitle: "All good", icon: "mdi:check-circle-outline", color: "green", navigation_path: "#system-unavailable" },
-    ],
+    mode: "system_status_pills",
+    show_updates: true,
+    show_unavailable: true,
+    show_repairs: true,
   });
+  assert.equal(card.getGridOptions().rows, "auto");
+
+  // Healthy state: quiet pills with zero colored attention dots.
   card.hass = {
     language: "en",
     locale: { language: "en" },
@@ -1426,14 +1412,93 @@ test("mj-system-tabs-card: renders compact status strip with 2 catalog tabs and 
     devices: {},
     entities: {},
     states: {
-      "sensor.low_batt": { state: "12", attributes: { device_class: "battery", friendly_name: "Door battery" } },
+      "sensor.backup_last_successful_automatic_backup": { state: "2026-12-22T04:00:00Z", attributes: {} },
+    },
+  };
+  const healthyHtml = card.shadowRoot.innerHTML;
+  assert.ok(healthyHtml.includes('data-nav-path="#system-updates"'));
+  assert.ok(healthyHtml.includes('data-nav-path="#system-unavailable"'));
+  assert.ok(healthyHtml.includes('data-nav-path="/config/backup"'));
+  assert.ok(healthyHtml.includes('data-nav-path="/config/repairs"'));
+  assert.equal(healthyHtml.includes('<span class="pill-dot'), false, "Healthy status pills must stay quiet without dots");
+
+  // Active update & unavailable: semantic blue and orange dots appear.
+  card._lastSignature = "";
+  card.hass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: {},
+    devices: {},
+    entities: {},
+    states: {
+      "update.core": { state: "on", attributes: { friendly_name: "Home Assistant Core" } },
+      "sensor.garage_door": {
+        state: "unavailable",
+        last_changed: new Date(Date.now() - 3600 * 1000).toISOString(),
+        attributes: { friendly_name: "Garage sensor" },
+      },
+    },
+  };
+  card._render(true);
+  const activeHtml = card.shadowRoot.innerHTML;
+  assert.ok(activeHtml.includes('<span class="pill-dot blue">'), "Pending update must surface blue dot on Updates pill");
+  assert.ok(activeHtml.includes('<span class="pill-dot orange">'), "Unavailable entity must surface orange dot on Unavailable pill");
+});
+
+test("mj-room-context-card: renders uniform sensor category filter chips and search toggle for multi-category rooms", () => {
+  const RoomContextCard = registeredElements.get("mj-room-context-card");
+  assert.ok(RoomContextCard, "mj-room-context-card must be registered");
+
+  const card = new RoomContextCard();
+  card.isConnected = true;
+  card.setConfig({ area_id: "living_room", area_name: "Living room", layout: "pills" });
+  card._hass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: { living_room: { area_id: "living_room", name: "Living room" } },
+    devices: {},
+    entities: {
+      "sensor.living_temp": { entity_id: "sensor.living_temp", area_id: "living_room" },
+      "sensor.living_humidity": { entity_id: "sensor.living_humidity", area_id: "living_room" },
+      "binary_sensor.living_presence": { entity_id: "binary_sensor.living_presence", area_id: "living_room" },
+    },
+    states: {
+      "sensor.living_temp": { state: "21.5", attributes: { device_class: "temperature", friendly_name: "Temperature", unit_of_measurement: "°C" } },
+      "sensor.living_humidity": { state: "44", attributes: { device_class: "humidity", friendly_name: "Humidity", unit_of_measurement: "%" } },
+      "binary_sensor.living_presence": { state: "on", attributes: { device_class: "occupancy", friendly_name: "Presence" } },
     },
   };
 
-  assert.equal(card._activeTab, "batteries", "Transient System tab handoff must activate Batteries tab");
-  assert.equal(card._statusTileEls.length, 2, "Status strip must mount compact native status tiles");
-  assert.ok(tabsSlot.innerHTML.includes('data-system-tab="devices"'));
-  assert.ok(tabsSlot.innerHTML.includes('data-system-tab="batteries"'));
-  assert.equal(tabsSlot.innerHTML.includes('data-system-tab="updates"'), false, "Updates must live in compact status popup, not as a full-width tab");
-  assert.ok(tabsSlot.innerHTML.includes("tab-dot red"), "Batteries tab must display red status dot when low battery exists");
+  const createdChildren = [];
+  const hostEl = {
+    innerHTML: "",
+    appendChild(child) {
+      createdChildren.push(child);
+    },
+  };
+  const origCreateElement = document.createElement;
+  document.createElement = (tag) => {
+    const el = origCreateElement(tag);
+    el.children = [];
+    el.appendChild = (c) => {
+      el.children.push(c);
+      return c;
+    };
+    el.querySelector = () => null;
+    el.querySelectorAll = () => [];
+    return el;
+  };
+  try {
+    const collection = card._collectAreaSensorEntities();
+    card._mountInteractiveSensorsContainer(hostEl, collection, "en", { isPopup: true });
+    assert.equal(createdChildren.length, 1);
+    const toolbarHost = createdChildren[0].children[0];
+    assert.ok(toolbarHost.innerHTML.includes('data-sensor-filter="all"'), "Must include All chip");
+    assert.ok(toolbarHost.innerHTML.includes('data-sensor-filter="temperature"'), "Must include Temperature chip");
+    assert.ok(toolbarHost.innerHTML.includes('data-sensor-filter="humidity"'), "Must include Humidity chip");
+    assert.ok(toolbarHost.innerHTML.includes('data-sensor-filter="binary"'), "Must include Status chip for binary sensors");
+    assert.ok(toolbarHost.innerHTML.includes('data-sensor-search-toggle="1"'), "Must include collapsible search toggle");
+  } finally {
+    document.createElement = origCreateElement;
+  }
 });

@@ -242,41 +242,42 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   }
 
   const batteriesDetail = generateSystemDetailView(options, hass, "batteries");
-  assert.equal(batteriesDetail.title, "System");
+  assert.equal(batteriesDetail.title, "Batteries");
   assert.equal(batteriesDetail.subview, true);
   assert.equal(batteriesDetail.back_path, undefined);
-  assert.equal(batteriesDetail.sections[0].cards[0].default_tab, "batteries");
+  assert.equal(batteriesDetail.sections[0].cards[0].type, "custom:mj-batteries-card");
+
   const devicesDetail = generateSystemDetailView(options, hass, "devices");
-  assert.equal(devicesDetail.title, "System");
+  assert.equal(devicesDetail.title, "Devices");
   assert.equal(devicesDetail.back_path, undefined);
+  assert.equal(devicesDetail.sections[0].cards[0].type, "custom:mj-devices-card");
   assert.equal(systemView.title, "System");
   assert.equal(systemView.back_path, undefined);
   assert.equal(kitchenView.back_path, undefined);
 
-  // Verify the unified System view pairs a compact top status strip (Updates/Unavailable popups)
-  // with the 2-tab Devices/Batteries workspace and mounts native popups on System, More, and Home.
-  const systemTabsCard = systemView.sections[0].cards[0];
-  assert.equal(systemTabsCard.type, "custom:mj-system-tabs-card");
-  assert.equal(systemTabsCard.default_tab, "devices");
+  // Verify More view features the quiet system_status_pills strip, clean Devices/Batteries tiles,
+  // and native #system-updates / #system-unavailable popups without redundant full-page tabs.
+  const moreRightCards = moreView.sections[1].cards;
   assert.ok(
-    Array.isArray(systemTabsCard.status_tiles) &&
-      systemTabsCard.status_tiles.some((tile) => tile.navigation_path === "#system-updates") &&
-      systemTabsCard.status_tiles.some((tile) => tile.navigation_path === "#system-unavailable"),
-    "System view must include compact status tiles opening #system-updates and #system-unavailable popups"
+    moreRightCards.some(
+      (card) => card.type === "custom:mj-nav-tile-card" && card.mode === "system_status_pills"
+    ),
+    "More view must render compact system_status_pills strip"
   );
-  const systemOverlayCards = systemView.sections[systemView.sections.length - 1].cards;
-  assert.ok(systemOverlayCards.some((card) => card.type === "custom:mj-popup-card" && card.hash === "#system-updates"));
-  assert.ok(systemOverlayCards.some((card) => card.type === "custom:mj-popup-card" && card.hash === "#system-unavailable"));
+  assert.ok(moreRightCards.some((card) => card.navigation_path === "system_devices"));
+  assert.ok(moreRightCards.some((card) => card.navigation_path === "system_batteries"));
   const moreOverlayCards = moreView.sections[moreView.sections.length - 1].cards;
   assert.ok(moreOverlayCards.some((card) => card.type === "custom:mj-popup-card" && card.hash === "#system-updates"));
   assert.ok(moreOverlayCards.some((card) => card.type === "custom:mj-popup-card" && card.hash === "#system-unavailable"));
 
   const updatesDetail = generateSystemDetailView(options, hass, "updates");
-  assert.equal(updatesDetail.title, "System");
-  assert.equal(updatesDetail.sections[0].cards[0].type, "custom:mj-system-tabs-card");
+  assert.equal(updatesDetail.title, "Updates");
+  assert.equal(updatesDetail.sections[0].cards[0].type, "custom:mj-system-health-card");
+  assert.equal(updatesDetail.sections[0].cards[0].mode, "updates");
   const unavailableDetail = generateSystemDetailView(options, hass, "unavailable");
-  assert.equal(unavailableDetail.title, "System");
-  assert.equal(unavailableDetail.sections[0].cards[0].type, "custom:mj-system-tabs-card");
+  assert.equal(unavailableDetail.title, "Unavailable");
+  assert.equal(unavailableDetail.sections[0].cards[0].type, "custom:mj-system-health-card");
+  assert.equal(unavailableDetail.sections[0].cards[0].mode, "unavailable");
 
   // Verify climate cards are identical across Room and Climate views (columns: 6, features_position: bottom).
   hass.entities["climate.living_room_thermostat"] = {

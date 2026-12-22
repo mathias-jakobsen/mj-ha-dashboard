@@ -115,7 +115,7 @@ export function generateDashboardConfig(options, hass) {
 
   for (const detailMode of ["devices", "batteries", "updates", "unavailable"]) {
     views.push({
-      title: t("views.system", language),
+      title: t(`views.${detailMode}`, language),
       path: `system_${detailMode}`,
       subview: true,
       strategy: {

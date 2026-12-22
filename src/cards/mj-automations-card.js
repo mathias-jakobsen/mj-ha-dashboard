@@ -608,7 +608,7 @@ class MjAutomationsCard extends HTMLElement {
     const hasMeaningfulFilterChips = filterChips.length > 1;
     const shouldShowToolbar =
       this._config.show_filters !== false &&
-      (hasMeaningfulFilterChips || !hideEmpty || allRecords.length > 10);
+      (hasMeaningfulFilterChips || !hideEmpty || allRecords.length > 4);
 
     this.shadowRoot.innerHTML = `
       <style>
