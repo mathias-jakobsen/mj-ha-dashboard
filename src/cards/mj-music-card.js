@@ -4063,8 +4063,15 @@ class MjMusicCard extends HTMLElement {
     const tabsTrack = slot.querySelector(".tabs-bar");
     const activeTabBtn = tabsTrack?.querySelector(".tab-btn.active");
     if (tabsTrack && activeTabBtn) {
+      syncSegmentedTabIndicator(tabsTrack, activeTabBtn, { animate: false });
       window.requestAnimationFrame(() => {
-        syncSegmentedTabIndicator(tabsTrack, activeTabBtn, { animate: false });
+        if (!tabsTrack.isConnected) {
+          return;
+        }
+        const liveActiveBtn = tabsTrack.querySelector(".tab-btn.active");
+        if (liveActiveBtn) {
+          syncSegmentedTabIndicator(tabsTrack, liveActiveBtn, { animate: false });
+        }
       });
     }
     slot.querySelectorAll(".tab-btn").forEach((btn) => {

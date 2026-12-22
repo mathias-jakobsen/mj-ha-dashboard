@@ -1170,16 +1170,32 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const sideTrack = this._contentContainer.querySelector("#tvp-tabs");
     const activeSideBtn = sideTrack?.querySelector(".tvp-side-tab.active");
     if (sideTrack && activeSideBtn) {
-      window.requestAnimationFrame(() => {
-        syncSegmentedTabIndicator(sideTrack, activeSideBtn, { animate: !force });
-      });
+      if (!force && activeSideBtn.offsetWidth > 0) {
+        syncSegmentedTabIndicator(sideTrack, activeSideBtn, { animate: true });
+      } else {
+        syncSegmentedTabIndicator(sideTrack, activeSideBtn, { animate: false });
+        window.requestAnimationFrame(() => {
+          const liveSideBtn = sideTrack.querySelector(".tvp-side-tab.active");
+          if (liveSideBtn) {
+            syncSegmentedTabIndicator(sideTrack, liveSideBtn, { animate: false });
+          }
+        });
+      }
     }
     const mobileTrack = this._contentContainer.querySelector("#tvp-mobile-tabs");
     const activeMobileBtn = mobileTrack?.querySelector(".tvp-mobile-tab.active");
     if (mobileTrack && activeMobileBtn) {
-      window.requestAnimationFrame(() => {
-        syncSegmentedTabIndicator(mobileTrack, activeMobileBtn, { animate: !force });
-      });
+      if (!force && activeMobileBtn.offsetWidth > 0) {
+        syncSegmentedTabIndicator(mobileTrack, activeMobileBtn, { animate: true });
+      } else {
+        syncSegmentedTabIndicator(mobileTrack, activeMobileBtn, { animate: false });
+        window.requestAnimationFrame(() => {
+          const liveMobileBtn = mobileTrack.querySelector(".tvp-mobile-tab.active");
+          if (liveMobileBtn) {
+            syncSegmentedTabIndicator(mobileTrack, liveMobileBtn, { animate: false });
+          }
+        });
+      }
     }
 
     const playerSlot = this._contentContainer.querySelector("#tvp-player-slot");

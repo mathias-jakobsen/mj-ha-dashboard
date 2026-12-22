@@ -1658,3 +1658,36 @@ test("mouse hover polish: TV, Media player, Vehicle, and Cover cards use full-ca
   assert.ok(musicSource.includes("syncSegmentedTabIndicator"), "Music card must wire sliding segmented tab indicator");
   assert.ok(musicSource.includes('isClickable ? "<ha-ripple></ha-ripple>"'), "Music queue rows must render ha-ripple for hover/press feedback");
 });
+
+test("segmented tab indicator, Navbar header height, and Weather hero parity regressions", () => {
+  const uiHelpersSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "ui_helpers.js"), "utf8");
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const weatherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-weather-card.js"), "utf8");
+
+  assert.ok(
+    uiHelpersSource.includes("TAB_INDICATOR_OBSERVERS") && uiHelpersSource.includes("new ResizeObserver"),
+    "syncSegmentedTabIndicator must observe track resizes so initial layout expansion and dialog opens stay aligned"
+  );
+  assert.ok(
+    uiHelpersSource.includes("indicatorEl.animate("),
+    "syncSegmentedTabIndicator must use Web Animations API for fromRect transitions across rebuilt tab tracks"
+  );
+  assert.equal(
+    navbarSource.includes('querySelector(".toolbar, app-toolbar, .header")'),
+    false,
+    "Navbar must never insert #mj-top-level-menu-btn into .header above .toolbar"
+  );
+  assert.ok(
+    navbarSource.includes('huiRoot.shadowRoot.querySelector(".toolbar")'),
+    "Navbar must insert #mj-top-level-menu-btn directly inside .toolbar"
+  );
+  assert.ok(
+    weatherSource.includes('<div class="weather-top-grid" id="weather-top-slot"></div>'),
+    "Weather full view must use a top grid matching the popup hero and hourly row height"
+  );
+  assert.equal(
+    weatherSource.includes(".compact-top-grid .hero-icon-box"),
+    false,
+    "Weather popup and full view must share identical hero icon and typography proportions"
+  );
+});

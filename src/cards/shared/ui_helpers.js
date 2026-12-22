@@ -1606,9 +1606,11 @@ export function bindFadeImages(rootElement, selector = "img.mj-fade-img") {
   });
 }
 
+const TAB_INDICATOR_OBSERVERS = new WeakMap();
+
 /**
  * Positions and smoothly slides a `.mj-tab-indicator` pill inside a segmented tab track.
- * Safe across initial mounts, hidden containers, and window resizes.
+ * Safe across initial mounts, hidden containers, rebuilt DOM tracks (`fromRect`), and resizes.
  */
 export function syncSegmentedTabIndicator(
   trackElement,
@@ -1625,16 +1627,67 @@ export function syncSegmentedTabIndicator(
     indicatorEl.setAttribute("aria-hidden", "true");
     trackElement.insertBefore(indicatorEl, trackElement.firstChild);
   }
+  trackElement.__mjActiveTab = activeTabElement;
+
+  if (typeof ResizeObserver === "function" && !TAB_INDICATOR_OBSERVERS.has(trackElement)) {
+    const observer = new ResizeObserver(() => {
+      if (!trackElement.isConnected) {
+        return;
+      }
+      const currentActive =
+        (trackElement.__mjActiveTab &&
+          trackElement.contains(trackElement.__mjActiveTab) &&
+          trackElement.__mjActiveTab.classList?.contains("active") &&
+          trackElement.__mjActiveTab) ||
+        trackElement.querySelector(":scope > .active, .active");
+      if (!currentActive || !(currentActive.offsetWidth > 0)) {
+        return;
+      }
+      const liveIndicator = trackElement.querySelector(":scope > .mj-tab-indicator");
+      const lastRect = liveIndicator?.__mjLastRect;
+      const nextLeft = currentActive.offsetLeft;
+      const nextWidth = currentActive.offsetWidth;
+      const isReady = liveIndicator?.classList?.contains("is-ready");
+      if (
+        !isReady ||
+        !lastRect ||
+        Math.abs(lastRect.left - nextLeft) > 0.5 ||
+        Math.abs(lastRect.width - nextWidth) > 0.5
+      ) {
+        syncSegmentedTabIndicator(trackElement, currentActive, { animate: false });
+      }
+    });
+    observer.observe(trackElement);
+    TAB_INDICATOR_OBSERVERS.set(trackElement, observer);
+  }
+
   const leftPx = activeTabElement.offsetLeft;
   const widthPx = activeTabElement.offsetWidth;
   if (!(widthPx > 0)) {
     trackElement.classList.remove("has-indicator");
     indicatorEl.classList.remove("is-ready");
+    indicatorEl.__mjLastRect = null;
     return false;
   }
+
+  if (indicatorEl.__mjTabAnim) {
+    try {
+      indicatorEl.__mjTabAnim.cancel();
+    } catch {
+      // Ignore already-finished animation cancel errors.
+    }
+    indicatorEl.__mjTabAnim = null;
+  }
+
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   trackElement.classList.add("has-indicator");
   if (
     animate &&
+    !prefersReducedMotion &&
     fromRect &&
     Number.isFinite(fromRect.left) &&
     Number.isFinite(fromRect.width) &&
@@ -1642,16 +1695,42 @@ export function syncSegmentedTabIndicator(
     (Math.abs(fromRect.left - leftPx) > 0.5 || Math.abs(fromRect.width - widthPx) > 0.5)
   ) {
     indicatorEl.classList.add("no-anim", "is-ready");
-    indicatorEl.style.width = `${fromRect.width}px`;
-    indicatorEl.style.transform = `translateX(${fromRect.left}px)`;
-    void indicatorEl.offsetWidth;
-    indicatorEl.classList.remove("no-anim");
     indicatorEl.style.width = `${widthPx}px`;
     indicatorEl.style.transform = `translateX(${leftPx}px)`;
+    indicatorEl.__mjLastRect = { left: leftPx, width: widthPx };
+    if (typeof indicatorEl.animate === "function") {
+      const anim = indicatorEl.animate(
+        [
+          { width: `${fromRect.width}px`, transform: `translateX(${fromRect.left}px)` },
+          { width: `${widthPx}px`, transform: `translateX(${leftPx}px)` },
+        ],
+        {
+          duration: 220,
+          easing: "cubic-bezier(0.2, 0, 0, 1)",
+        }
+      );
+      indicatorEl.__mjTabAnim = anim;
+      const clearAnimRef = () => {
+        if (indicatorEl.__mjTabAnim === anim) {
+          indicatorEl.__mjTabAnim = null;
+        }
+      };
+      anim.onfinish = clearAnimRef;
+      anim.oncancel = clearAnimRef;
+      void indicatorEl.offsetWidth;
+      indicatorEl.classList.remove("no-anim");
+    } else {
+      indicatorEl.style.width = `${fromRect.width}px`;
+      indicatorEl.style.transform = `translateX(${fromRect.left}px)`;
+      void indicatorEl.offsetWidth;
+      indicatorEl.classList.remove("no-anim");
+      indicatorEl.style.width = `${widthPx}px`;
+      indicatorEl.style.transform = `translateX(${leftPx}px)`;
+    }
     return true;
   }
   const wasReady = indicatorEl.classList.contains("is-ready");
-  const shouldSnap = !animate || !wasReady;
+  const shouldSnap = !animate || !wasReady || prefersReducedMotion;
   if (shouldSnap) {
     indicatorEl.classList.add("no-anim");
   } else {
@@ -1659,6 +1738,7 @@ export function syncSegmentedTabIndicator(
   }
   indicatorEl.style.width = `${widthPx}px`;
   indicatorEl.style.transform = `translateX(${leftPx}px)`;
+  indicatorEl.__mjLastRect = { left: leftPx, width: widthPx };
   indicatorEl.classList.add("is-ready");
   if (shouldSnap) {
     void indicatorEl.offsetWidth;

@@ -3088,7 +3088,10 @@ class MjWeatherCard extends HTMLElement {
         ? `${Number(attrs.wind_speed).toFixed(1)} ${windUnit}${windDirText ? ` · ${windDirText}` : ""}`
         : "";
 
-    const heroPillsHtml = isCompact
+    const hasHeroPills = Boolean(
+      windDisplay || attrs.humidity != null || todayPrecip || attrs.pressure != null
+    );
+    const heroPillsHtml = hasHeroPills
       ? `
         <div class="hero-pills">
           ${
@@ -3398,6 +3401,7 @@ class MjWeatherCard extends HTMLElement {
           <div class="weather-full-root">
             <div id="weather-switcher-slot"></div>
             <div id="weather-alerts-slot"></div>
+            <div class="weather-top-grid" id="weather-top-slot"></div>
             <div class="weather-columns">
               <div class="weather-col" id="weather-left-slot"></div>
               <div class="weather-col">
@@ -3617,7 +3621,8 @@ class MjWeatherCard extends HTMLElement {
           flex-direction: column;
           gap: 10px;
         }
-        .compact-top-grid {
+        .compact-top-grid,
+        .weather-top-grid {
           display: grid;
           grid-template-columns: minmax(0, 1fr);
           gap: 10px;
@@ -3630,6 +3635,31 @@ class MjWeatherCard extends HTMLElement {
           align-items: start;
         }
         @container weather-root (min-width: 660px) {
+          .weather-full-root {
+            gap: 12px;
+          }
+          .weather-top-grid {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+            gap: 12px;
+            align-items: stretch;
+          }
+          .weather-top-grid > ha-card {
+            height: 100%;
+            box-sizing: border-box;
+          }
+          .weather-top-grid > ha-card.hero-card {
+            justify-content: space-between;
+          }
+          .weather-top-grid .hero-top {
+            flex: 1;
+          }
+          .weather-top-grid .hero-pills {
+            padding-top: 10px;
+            border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+          }
+          .weather-top-grid .empty-msg {
+            margin: auto 0;
+          }
           .weather-columns {
             grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
             gap: 12px;
@@ -4239,16 +4269,6 @@ class MjWeatherCard extends HTMLElement {
           }
           .compact-top-grid .hero-top {
             flex: 1;
-            gap: 12px;
-          }
-          .compact-top-grid .hero-icon-box {
-            width: 52px;
-            height: 52px;
-            border-radius: 16px;
-            --mdc-icon-size: 30px;
-          }
-          .compact-top-grid .hero-temp {
-            font-size: 30px;
           }
           .compact-top-grid .hero-pills {
             padding-top: 10px;
@@ -4259,20 +4279,6 @@ class MjWeatherCard extends HTMLElement {
           }
           .weather-stack.compact .astro-pair {
             gap: 12px;
-          }
-        }
-        @container weather-root (min-width: 740px) {
-          .compact-top-grid .hero-top {
-            gap: 14px;
-          }
-          .compact-top-grid .hero-icon-box {
-            width: 56px;
-            height: 56px;
-            border-radius: 18px;
-            --mdc-icon-size: 34px;
-          }
-          .compact-top-grid .hero-temp {
-            font-size: 32px;
           }
         }
         .sun-arc-svg {
@@ -4634,13 +4640,17 @@ class MjWeatherCard extends HTMLElement {
       }
       this._syncRadarSlot(activeLocation, language);
     } else {
+      const topSlot = this.shadowRoot.getElementById("weather-top-slot");
+      if (topSlot) {
+        topSlot.innerHTML = `${heroCardHtml}${hourlyHtml}`;
+      }
       const leftSlot = this.shadowRoot.getElementById("weather-left-slot");
       if (leftSlot) {
-        leftSlot.innerHTML = `${heroCardHtml}${metricsCardHtml}${outdoorCardHtml}${sunCardHtml}${moonCardHtml}`;
+        leftSlot.innerHTML = `${metricsCardHtml}${outdoorCardHtml}${sunCardHtml}${moonCardHtml}`;
       }
       const rightTopSlot = this.shadowRoot.getElementById("weather-right-top-slot");
       if (rightTopSlot) {
-        rightTopSlot.innerHTML = `${hourlyHtml}${dailyHtml}`;
+        rightTopSlot.innerHTML = `${dailyHtml}`;
       }
       this._syncRadarSlot(activeLocation, language);
     }

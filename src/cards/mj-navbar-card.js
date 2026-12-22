@@ -1668,6 +1668,20 @@ const NavbarPortalManager = {
       }
       try {
         const huiRoot = panel.shadowRoot?.querySelector("hui-root");
+        const injectedMenuBtn = huiRoot?.shadowRoot?.getElementById("mj-top-level-menu-btn");
+        if (injectedMenuBtn) {
+          const isNarrow = "narrow" in huiRoot ? Boolean(huiRoot.narrow) : false;
+          if ("narrow" in huiRoot) {
+            injectedMenuBtn.narrow = isNarrow;
+          }
+          const liveHass = this.getLiveHass();
+          if (liveHass) {
+            injectedMenuBtn.hass = liveHass;
+          }
+          injectedMenuBtn.hidden = !(
+            isNarrow || liveHass?.dockedSidebar === "always_hidden"
+          );
+        }
         const headerEl =
           huiRoot?.shadowRoot?.querySelector(".toolbar") ||
           huiRoot?.shadowRoot?.querySelector(".header") ||
@@ -1854,9 +1868,8 @@ const NavbarPortalManager = {
           #mj-top-level-menu-btn {
             display: none !important;
           }
-          :host([data-mj-top-level="1"]) .toolbar:not(:has(> ha-menu-button:not(#mj-top-level-menu-btn))) > #mj-top-level-menu-btn,
-          :host([data-mj-top-level="1"]) app-toolbar:not(:has(> ha-menu-button:not(#mj-top-level-menu-btn))) > #mj-top-level-menu-btn,
-          :host([data-mj-top-level="1"]) .header:not(:has(ha-menu-button:not(#mj-top-level-menu-btn))) #mj-top-level-menu-btn {
+          :host([data-mj-top-level="1"]) .toolbar:not(:has(> ha-menu-button:not(#mj-top-level-menu-btn))) > #mj-top-level-menu-btn:not([hidden]),
+          :host([data-mj-top-level="1"]) app-toolbar:not(:has(> ha-menu-button:not(#mj-top-level-menu-btn))) > #mj-top-level-menu-btn:not([hidden]) {
             display: inline-flex !important;
           }
         `;
@@ -1865,28 +1878,33 @@ const NavbarPortalManager = {
         }
 
         const ensureInjectedMenuBtn = () => {
+          const backBtn = huiRoot.shadowRoot.querySelector("ha-icon-button-arrow-prev");
+          const toolbarEl =
+            huiRoot.shadowRoot.querySelector(".toolbar") ||
+            huiRoot.shadowRoot.querySelector("app-toolbar") ||
+            backBtn?.parentNode ||
+            null;
           let btn = huiRoot.shadowRoot.getElementById("mj-top-level-menu-btn");
-          if (!btn) {
-            const backBtn = huiRoot.shadowRoot.querySelector("ha-icon-button-arrow-prev");
-            const fallbackParent =
-              huiRoot.shadowRoot.querySelector(".toolbar, app-toolbar, .header") ||
-              backBtn?.parentNode ||
-              null;
-            if (fallbackParent) {
-              btn = document.createElement("ha-menu-button");
-              btn.id = "mj-top-level-menu-btn";
-              btn.setAttribute("slot", "navigationIcon");
-              fallbackParent.insertBefore(btn, fallbackParent.firstChild);
-            }
+          if (!btn && toolbarEl) {
+            btn = document.createElement("ha-menu-button");
+            btn.id = "mj-top-level-menu-btn";
+            btn.setAttribute("slot", "navigationIcon");
+            toolbarEl.insertBefore(btn, toolbarEl.firstChild);
+          } else if (btn && toolbarEl && btn.parentNode !== toolbarEl) {
+            toolbarEl.insertBefore(btn, toolbarEl.firstChild);
           }
           if (btn) {
-            if (hass) {
-              btn.hass = hass;
+            const effectiveHass = hass || this.getLiveHass();
+            if (effectiveHass) {
+              btn.hass = effectiveHass;
             }
+            const isNarrow = "narrow" in huiRoot ? Boolean(huiRoot.narrow) : false;
             if ("narrow" in huiRoot) {
-              btn.narrow = Boolean(huiRoot.narrow);
+              btn.narrow = isNarrow;
             }
-            btn.hidden = false;
+            btn.hidden = !(
+              isNarrow || effectiveHass?.dockedSidebar === "always_hidden"
+            );
           }
           return btn;
         };

@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0-beta04] - 2026-12-22
+
+### Fixed
+- **Top header bar height on non-Home top-level views:** Fixed **MJ Navbar card** inserting `#mj-top-level-menu-btn` into `hui-root`'s outer `.header` container instead of inside `.toolbar`, and hid the injected button on desktop when the sidebar is docked so every top-level view (**Home**, **Media**, **Energy**, **Vehicles**, **More**) keeps Home Assistant's exact standard `56px` header height.
+- **Music card initial active tab pill alignment:** Added automatic `ResizeObserver` tracking inside `syncSegmentedTabIndicator()` so **MJ Music card**'s active tab pill (`Library`) automatically re-aligns as soon as the container layout settles on initial mount.
+- **TV popup first tab switch & Energy card Chart/Timeline animation:** Ensured `syncSegmentedTabIndicator()` measures newly opened dialogs as soon as they gain layout width (so the very first tab click in **TV popup** and **Media player popup** glides immediately) and switched rebuilt-track `fromRect` transitions (**MJ Energy price card** `Chart`/`Timeline` and desktop **Media player popup** tabs) to Web Animations API so they animate reliably after DOM rebuilds.
+- **Weather popup and Weather view hero tile height parity:** Unified the top `[Hero | Hourly forecast]` row and hero pill styling across both **Weather popup** and the full **Weather** view so the top-left current-conditions tile keeps identical height, icon size, and typography in both places.
+
 ## [v1.6.0-beta03] - 2026-12-22
 
 ### Improved

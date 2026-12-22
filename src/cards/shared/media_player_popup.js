@@ -3279,15 +3279,23 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const initMobileTrack = this._contentContainer.querySelector("#mp-mobile-tabs");
     const initMobileActive = initMobileTrack?.querySelector(".mp-mobile-tab.active");
     if (initMobileTrack && initMobileActive) {
+      syncSegmentedTabIndicator(initMobileTrack, initMobileActive, { animate: false });
       window.requestAnimationFrame(() => {
-        syncSegmentedTabIndicator(initMobileTrack, initMobileActive, { animate: false });
+        const liveMobileActive = initMobileTrack.querySelector(".mp-mobile-tab.active");
+        if (liveMobileActive) {
+          syncSegmentedTabIndicator(initMobileTrack, liveMobileActive, { animate: false });
+        }
       });
     }
     const initSideTrack = this._contentContainer.querySelector(".mp-side-tabs");
     const initSideActive = initSideTrack?.querySelector(".mp-side-tab.active");
     if (initSideTrack && initSideActive) {
+      syncSegmentedTabIndicator(initSideTrack, initSideActive, { animate: false });
       window.requestAnimationFrame(() => {
-        syncSegmentedTabIndicator(initSideTrack, initSideActive, { animate: false });
+        const liveSideActive = initSideTrack.querySelector(".mp-side-tab.active");
+        if (liveSideActive) {
+          syncSegmentedTabIndicator(initSideTrack, liveSideActive, { animate: false });
+        }
       });
     }
     this._bindPlayerEvents(snap);
