@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0-beta05] - 2026-12-22
+
+### Improved
+- **Cleaner media card status pill:** Removed the 3-bar playback indicator from the **MJ Media player card** `Playing` badge so media player and TV cards keep identical, clean text status pills while keeping the live playback bars on the floating mini-player in **MJ Navbar card**.
+
 ## [v1.6.0-beta04] - 2026-12-22
 
 ### Fixed

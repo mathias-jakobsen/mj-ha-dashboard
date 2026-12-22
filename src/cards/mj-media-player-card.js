@@ -34,9 +34,7 @@ import {
   getNativeSliderCss,
   getReducedMotionCss,
   getSharedKeyframesCss,
-  getSoundIndicatorCss,
   renderNativeSliderHtml,
-  renderSoundIndicatorHtml,
 } from "./shared/card_styles.js";
 import {
   bindAxisLockedSlider,
@@ -743,11 +741,7 @@ class MjMediaPlayerCard extends HTMLElement {
               <span class="player-name">${escapeHtml(snap.displayName)}</span>
               ${
                 snap.activeBadge
-                  ? `<span class="state-chip ${snap.isPlaying ? "is-playing" : ""}">${
-                      snap.isPlaying || snap.isPaused
-                        ? renderSoundIndicatorHtml({ isPaused: !snap.isPlaying })
-                        : ""
-                    }<span>${escapeHtml(snap.activeBadge)}</span></span>`
+                  ? `<span class="state-chip ${snap.isPlaying ? "is-playing" : ""}">${escapeHtml(snap.activeBadge)}</span>`
                   : ""
               }
             </div>
@@ -950,10 +944,6 @@ class MjMediaPlayerCard extends HTMLElement {
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
         ${getImageFadeCss("img.art-img")}
-        ${getSoundIndicatorCss()}
-        .state-chip {
-          gap: 5px;
-        }
         ha-card {
           position: relative;
           overflow: hidden;
