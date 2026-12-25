@@ -200,8 +200,8 @@ export function getBentoWidgetsCss(options = {}) {
       position: relative;
       overflow: hidden;
       appearance: none;
-      border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.14);
-      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+      border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.18);
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.11);
       color: var(--primary-text-color);
       font-family: inherit;
       cursor: pointer;
@@ -214,14 +214,15 @@ export function getBentoWidgetsCss(options = {}) {
     }
     .bento-inline-action.variant-pill {
       height: 28px;
-      padding: 0 10px;
+      padding: 0 11px;
       border-radius: 999px;
       font-size: 11.5px;
       font-weight: 600;
       line-height: 1;
       white-space: nowrap;
       --mdc-icon-size: 15px;
-      align-self: flex-start;
+      align-self: center;
+      flex-shrink: 0;
     }
     .bento-inline-action.variant-icon {
       width: 34px;
@@ -572,10 +573,12 @@ export function getBentoWidgetsCss(options = {}) {
     /* Compact status / breakdown chips row inside 2x2 Bento tiles */
     .bento-chip-row {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      align-items: center;
       gap: 5px;
       width: 100%;
       min-width: 0;
+      overflow: hidden;
     }
     .bento-mini-chip {
       display: inline-flex;
@@ -589,12 +592,79 @@ export function getBentoWidgetsCss(options = {}) {
       line-height: 1;
       white-space: nowrap;
       max-width: 100%;
+      min-width: 0;
+      flex-shrink: 1;
       overflow: hidden;
       text-overflow: ellipsis;
       --mdc-icon-size: 13px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
       color: var(--primary-text-color);
       font-variant-numeric: tabular-nums;
+    }
+    .bento-mini-chip.is-overflow {
+      flex-shrink: 0;
+    }
+    .bento-mini-chip > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    /* Stacked scannable status rows for System & Alerts 1x2 / 2x2 tiles */
+    .bento-status-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
+      min-width: 0;
+    }
+    .bento-status-row-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 auto;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--primary-text-color);
+      --mdc-icon-size: 14px;
+    }
+    .bento-status-row-left > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .bento-status-row-left.tone-red ha-icon {
+      color: var(--error-color, #f44336);
+    }
+    .bento-status-row-left.tone-orange ha-icon {
+      color: var(--warning-color, #ff9800);
+    }
+    .bento-status-row-left.tone-blue ha-icon {
+      color: var(--info-color, #03a9f4);
+    }
+    .bento-status-row-left.tone-amber ha-icon {
+      color: var(--state-light-active-color, #ffc107);
+    }
+    .bento-status-row-count {
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1;
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
     }
     .bento-mini-chip.tone-green {
       background: rgba(var(--rgb-success-color, 76, 175, 80), 0.16);
@@ -649,6 +719,17 @@ export function getBentoWidgetsCss(options = {}) {
       object-fit: cover;
       display: block;
     }
+    .bento-cam-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      --mdc-icon-size: 16px;
+    }
+    .bento-cam-title ha-icon {
+      color: var(--bento-accent-fg, var(--secondary-text-color));
+      flex-shrink: 0;
+    }
     .bento-cam-overlay {
       position: absolute;
       left: 0;
@@ -664,13 +745,16 @@ export function getBentoWidgetsCss(options = {}) {
       font-weight: 500;
       line-height: 1;
     }
+    .bento-cam-overlay .bento-live-dot {
+      margin-top: -1px;
+    }
     .bento-cam-overlay > span:last-child {
       display: block;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       min-width: 0;
-      line-height: 1.15;
+      line-height: 1;
     }
 
     /* Interactive to-do checklist rows in 1x2 / 2x2 tiles */
@@ -714,25 +798,41 @@ export function getBentoWidgetsCss(options = {}) {
     }
 
     /* Compact 4-hour mini-forecast strip inside 2x2 Weather & Rain tiles */
+    .bento-weather-hero-line {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      min-width: 0;
+    }
+    .bento-weather-meta-line {
+      font-size: 11.5px;
+      font-weight: 400;
+      line-height: 1.25;
+      color: var(--secondary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .bento-weather-hourly {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 4px;
+      gap: 5px;
       width: 100%;
-      padding: 4px 0 2px;
+      min-width: 0;
     }
     .bento-weather-hour {
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 2px;
-      padding: 4px 2px;
-      border-radius: 8px;
-      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.05);
+      padding: 5px 2px;
+      border-radius: 9px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.055);
       min-width: 0;
+      overflow: hidden;
     }
     .bento-weather-hour.is-wet {
-      background: rgba(var(--rgb-info-color, 3, 169, 244), 0.12);
+      background: rgba(var(--rgb-info-color, 3, 169, 244), 0.13);
     }
     .bento-weather-hour-time {
       font-size: 10px;
@@ -762,6 +862,14 @@ export function getBentoWidgetsCss(options = {}) {
       color: var(--info-color, #03a9f4);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
+    }
+    @container (max-width: 340px) {
+      .bento-weather-hourly {
+        gap: 3px;
+      }
+      .bento-weather-hour {
+        padding: 4px 1px;
+      }
     }
 
     /* Heating room rows inside 1x2 / 2x2 */

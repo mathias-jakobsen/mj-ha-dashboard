@@ -2504,3 +2504,133 @@ test("Bento 2.1 polish: interactive todo check-off, offline camera status, weath
   );
   launcher.disconnectedCallback();
 });
+
+test("Bento 2.2 visual polish: Weather top-hero hierarchy, System stacked rows, centered inline pills, Lights +N overflow chip, and Customize Navigation visual parity", async () => {
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const { getBentoWidgetsCss } = await import("../src/cards/shared/bento_widgets.js");
+  const customizerSource = fs.readFileSync(
+    path.join(CARDS_DIR, "shared", "right_now_customizer.js"),
+    "utf8"
+  );
+  const accent = { iconBg: "rgba(3, 169, 244, 0.16)", fg: "#03a9f4" };
+
+  // 1. Inline pill buttons center vertically on single-row and tall tiles.
+  const widgetsCss = getBentoWidgetsCss();
+  assert.ok(
+    widgetsCss.includes(".bento-inline-action.variant-pill") &&
+      widgetsCss.includes("align-self: center;"),
+    "Inline pill actions (Stop, All off, etc.) must align-self: center"
+  );
+
+  // 2. Weather 2x2 places hero temperature at top above the 4-hour strip.
+  const weatherHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Weather",
+      subtitle: "Cloudy · 8.7 °C",
+      icon: "mdi:weather-cloudy",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "weather_now",
+        tempText: "8.7 °C",
+        conditionLabel: "Cloudy",
+        rangeText: "H: 9° · L: 5°",
+        metaText: "Feels like 6° · 14.4 km/h",
+        hourlySlots: [
+          { timeLabel: "19:00", icon: "mdi:weather-cloudy", tempText: "9°", precipText: "", isWet: false },
+          { timeLabel: "20:00", icon: "mdi:weather-cloudy", tempText: "9°", precipText: "", isWet: false },
+        ],
+      },
+    },
+    accent,
+  });
+  assert.ok(
+    weatherHtml.indexOf("8.7 °C") < weatherHtml.indexOf("bento-weather-hourly"),
+    "Weather 2x2 must place current hero temperature above the 4-hour forecast strip"
+  );
+
+  // 3. System 1x2 / 2x2 renders stacked status rows without dead space or duplicate badge.
+  const systemHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "System",
+      subtitle: "1 low battery · 28 offline",
+      icon: "mdi:alert-circle-outline",
+      bentoSize: "1x2",
+      bentoWidget: {
+        type: "system_attention",
+        badgeText: "29",
+        badgeTone: "red",
+        issueRows: [
+          { icon: "mdi:battery-alert", label: "Low battery", count: "1", tone: "red" },
+          { icon: "mdi:cloud-off-outline", label: "Unavailable", count: "28", tone: "orange" },
+        ],
+      },
+    },
+    accent,
+    showChevron: true,
+  });
+  assert.ok(
+    systemHtml.includes("bento-status-rows") &&
+      systemHtml.includes("Low battery") &&
+      systemHtml.includes("Unavailable") &&
+      !systemHtml.includes(">29<"),
+    "System 1x2/2x2 must render clean stacked status rows without redundant total badge"
+  );
+
+  // 4. Lights 2x2 with 5 active rooms renders 3 room chips plus '+2' overflow chip.
+  const LauncherCard = registeredElements.get("mj-quick-launcher-card");
+  const launcher = new LauncherCard();
+  const itemsSlot = new HTMLElement();
+  launcher.shadowRoot.querySelector = (selector) => (selector === "[data-launcher-items]" ? itemsSlot : null);
+  launcher.setConfig({
+    layout: "sidebar",
+    bento_style: "bento",
+    tile_sizes: { active_lights: "2x2" },
+    items: [
+      {
+        kind: "active_lights",
+        entities: ["light.a", "light.b", "light.c", "light.d", "light.e"],
+      },
+    ],
+  });
+  launcher.hass = {
+    language: "en",
+    areas: {
+      a: { area_id: "a", name: "Kitchen" },
+      b: { area_id: "b", name: "Living room" },
+      c: { area_id: "c", name: "Entrance" },
+      d: { area_id: "d", name: "Bathroom" },
+      e: { area_id: "e", name: "Bedroom" },
+    },
+    entities: {
+      "light.a": { entity_id: "light.a", area_id: "a" },
+      "light.b": { entity_id: "light.b", area_id: "b" },
+      "light.c": { entity_id: "light.c", area_id: "c" },
+      "light.d": { entity_id: "light.d", area_id: "d" },
+      "light.e": { entity_id: "light.e", area_id: "e" },
+    },
+    devices: {},
+    states: {
+      "light.a": { state: "on", attributes: { brightness: 255 } },
+      "light.b": { state: "on", attributes: { brightness: 255 } },
+      "light.c": { state: "on", attributes: { brightness: 255 } },
+      "light.d": { state: "on", attributes: { brightness: 255 } },
+      "light.e": { state: "on", attributes: { brightness: 255 } },
+    },
+  };
+  launcher.connectedCallback();
+  assert.ok(
+    itemsSlot.innerHTML.includes("+2") && itemsSlot.innerHTML.includes("is-overflow"),
+    "Lights 2x2 with 5 active rooms must render a visible +2 overflow chip"
+  );
+  launcher.disconnectedCallback();
+
+  // 5. Customize Right now & Explore match Customize Navigation's 54px card rows, 36px colored badges, and 34px buttons.
+  assert.ok(
+    customizerSource.includes("min-height: 54px;") &&
+      customizerSource.includes("border-radius: 14px;") &&
+      customizerSource.includes("width: 36px;") &&
+      customizerSource.includes('size: "34px"') &&
+      customizerSource.includes("getCustomizerBadgeStyle("),
+    "Customize Right now & Explore must match Customize Navigation row/badge/button dimensions and semantic colors"
+  );
+});

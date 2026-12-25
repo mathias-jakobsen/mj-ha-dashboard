@@ -15,7 +15,7 @@ import {
 } from "./bento_widgets.js";
 import { escapeHtml } from "./ui_helpers.js";
 
-function renderChipsHtml(chips, maxChips = 3) {
+function renderChipsHtml(chips, maxChips = 4) {
   const safe = Array.isArray(chips) ? chips.filter(Boolean).slice(0, maxChips) : [];
   if (safe.length === 0) {
     return "";
@@ -25,8 +25,36 @@ function renderChipsHtml(chips, maxChips = 3) {
       ${safe
         .map((chip) => {
           const toneClass = chip.tone ? `tone-${escapeHtml(chip.tone)}` : "";
+          const overflowClass = chip.isOverflow || String(chip.label || "").startsWith("+") ? "is-overflow" : "";
           const iconHtml = chip.icon ? `<ha-icon icon="${escapeHtml(chip.icon)}"></ha-icon>` : "";
-          return `<span class="bento-mini-chip ${toneClass}">${iconHtml}<span>${escapeHtml(chip.label)}</span></span>`;
+          return `<span class="bento-mini-chip ${toneClass} ${overflowClass}">${iconHtml}<span>${escapeHtml(chip.label)}</span></span>`;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+function renderStatusRowsHtml(rows, maxRows = 3) {
+  const safe = Array.isArray(rows) ? rows.filter(Boolean).slice(0, maxRows) : [];
+  if (safe.length === 0) {
+    return "";
+  }
+  return `
+    <div class="bento-status-rows">
+      ${safe
+        .map((row) => {
+          const toneClass = row.tone ? `tone-${escapeHtml(row.tone)}` : "";
+          const iconHtml = row.icon ? `<ha-icon icon="${escapeHtml(row.icon)}"></ha-icon>` : "";
+          const countHtml =
+            row.count !== undefined && row.count !== null && String(row.count) !== ""
+              ? `<span class="bento-status-row-count">${escapeHtml(row.count)}</span>`
+              : "";
+          return `
+            <div class="bento-status-row">
+              <span class="bento-status-row-left ${toneClass}">${iconHtml}<span>${escapeHtml(row.label)}</span></span>
+              ${countHtml}
+            </div>
+          `;
         })
         .join("")}
     </div>
@@ -232,6 +260,7 @@ export function renderBentoTileInnerHtml({
               ariaLabel: labels.closeAll || "Close all",
               variant: "icon",
             })}
+            ${chevronHtml}
           </div>
         </div>
       `;
@@ -255,6 +284,7 @@ export function renderBentoTileInnerHtml({
             ariaLabel: labels.startFan || "Start fan",
             variant: "pill",
           })}
+          ${chevronHtml}
         </div>
       `;
     }
@@ -277,6 +307,7 @@ export function renderBentoTileInnerHtml({
             ariaLabel: widget.stopLabel || labels.stop || "Stop",
             variant: "pill",
           })}
+          ${chevronHtml}
         </div>
       `;
     }
@@ -299,6 +330,7 @@ export function renderBentoTileInnerHtml({
             ariaLabel: labels.preheat || "Preheat",
             variant: "pill",
           })}
+          ${chevronHtml}
         </div>
       `;
     }
@@ -321,6 +353,7 @@ export function renderBentoTileInnerHtml({
             ariaLabel: labels.lock || "Lock",
             variant: "pill",
           })}
+          ${chevronHtml}
         </div>
       `;
     }
@@ -625,8 +658,14 @@ export function renderBentoTileInnerHtml({
         : "";
     return `
       <div class="bento-top-row">
-        <span class="bento-label">${escapeHtml(item.name)}</span>
-        ${activityPillHtml}
+        <span class="bento-cam-title">
+          <ha-icon icon="mdi:cctv"></ha-icon>
+          <span class="bento-label">${escapeHtml(item.name)}</span>
+        </span>
+        <div class="bento-actions-row">
+          ${activityPillHtml}
+          ${chevronHtml}
+        </div>
       </div>
       ${thumbsHtml}
     `;
@@ -648,6 +687,7 @@ export function renderBentoTileInnerHtml({
             ariaLabel: labels.closeAll || "Close all",
             variant: "icon",
           })}
+          ${chevronHtml}
         </div>
       `
       : chevronHtml;
@@ -708,7 +748,10 @@ export function renderBentoTileInnerHtml({
         <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
           <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
         </span>
-        ${widget.humidityBadge ? `<span class="bento-pill-tag">${escapeHtml(widget.humidityBadge)}</span>` : chevronHtml}
+        <div class="bento-actions-row">
+          ${widget.humidityBadge ? `<span class="bento-pill-tag">${escapeHtml(widget.humidityBadge)}</span>` : ""}
+          ${chevronHtml}
+        </div>
       </div>
       <div class="bento-metric-block">
         <span class="bento-kpi compact">${escapeHtml(widget.kpiText || item.subtitle || item.name)}</span>
@@ -820,8 +863,11 @@ export function renderBentoTileInnerHtml({
             <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
           </span>
           <div class="bento-metric-block">
-            <span class="bento-label">${escapeHtml(item.name)}</span>
-            ${widget.conditionLabel ? `<span class="bento-sub">${escapeHtml(widget.conditionLabel)}</span>` : ""}
+            <div class="bento-weather-hero-line">
+              <span class="bento-kpi">${escapeHtml(widget.tempText || "--")}</span>
+              ${widget.conditionLabel ? `<span class="bento-sub">${escapeHtml(widget.conditionLabel)}</span>` : ""}
+            </div>
+            ${widget.metaText ? `<span class="bento-weather-meta-line">${escapeHtml(widget.metaText)}</span>` : ""}
           </div>
         </div>
         <div class="bento-actions-row">
@@ -830,17 +876,30 @@ export function renderBentoTileInnerHtml({
         </div>
       </div>
       ${hourlyStripHtml}
-      <div class="bento-top-row">
-        <span class="bento-kpi" style="font-size:22px;">${escapeHtml(widget.tempText || "--")}</span>
-        ${widget.metaText ? `<span class="bento-sub">${escapeHtml(widget.metaText)}</span>` : ""}
-      </div>
     `;
   }
 
   if (isTall && widget?.type === "rain_now") {
+    if (!isWide) {
+      return `
+        <div class="bento-top-row">
+          <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
+            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+          </span>
+          <div class="bento-actions-row">
+            ${widget.intensityBadge ? `<span class="bento-mini-chip tone-blue">${escapeHtml(widget.intensityBadge)}</span>` : ""}
+            ${chevronHtml}
+          </div>
+        </div>
+        <div class="bento-metric-block">
+          <span class="bento-kpi compact">${escapeHtml(item.name)}</span>
+          <span class="bento-sub">${escapeHtml(item.subtitle)}</span>
+        </div>
+      `;
+    }
     const wetHours = Array.isArray(widget.hourlySlots) ? widget.hourlySlots.slice(0, 4) : [];
     const hourlyStripHtml =
-      isWide && wetHours.length >= 2
+      wetHours.length >= 2
         ? `
           <div class="bento-weather-hourly">
             ${wetHours
@@ -1044,9 +1103,10 @@ export function renderBentoTileInnerHtml({
   }
 
   if (isTall && (widget?.type === "system_attention" || widget?.type === "alerts" || widget?.type === "weather_alerts")) {
-    const hasChips = Array.isArray(widget.chips) && widget.chips.length > 0;
+    const hasRows = Array.isArray(widget.issueRows) && widget.issueRows.length > 0;
+    const hasChips = !hasRows && Array.isArray(widget.chips) && widget.chips.length > 0;
     const headerSubHtml =
-      !hasChips && item.subtitle
+      !hasRows && !hasChips && item.subtitle
         ? `<span class="bento-sub">${escapeHtml(item.subtitle)}</span>`
         : widget.headerSubtitle
           ? `<span class="bento-sub">${escapeHtml(widget.headerSubtitle)}</span>`
@@ -1063,16 +1123,18 @@ export function renderBentoTileInnerHtml({
           </div>
         </div>
         <div class="bento-actions-row">
-          ${widget.badgeText ? `<span class="bento-mini-chip tone-${escapeHtml(widget.badgeTone || "orange")}">${escapeHtml(widget.badgeText)}</span>` : ""}
+          ${!hasRows && widget.badgeText ? `<span class="bento-mini-chip tone-${escapeHtml(widget.badgeTone || "orange")}">${escapeHtml(widget.badgeText)}</span>` : ""}
           ${chevronHtml}
         </div>
       </div>
       ${
-        hasChips
-          ? renderChipsHtml(widget.chips, isWide ? 4 : 2)
-          : widget.detailLine
-            ? `<span class="bento-sub">${escapeHtml(widget.detailLine)}</span>`
-            : ""
+        hasRows
+          ? renderStatusRowsHtml(widget.issueRows, isWide ? 3 : 2)
+          : hasChips
+            ? renderChipsHtml(widget.chips, isWide ? 4 : 2)
+            : widget.detailLine
+              ? `<span class="bento-sub">${escapeHtml(widget.detailLine)}</span>`
+              : ""
       }
     `;
   }
@@ -1083,7 +1145,10 @@ export function renderBentoTileInnerHtml({
         <span class="tile-icon-badge" style="background: ${iconBg}; color: ${iconFg};">
           <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
         </span>
-        ${widget.countBadge ? `<span class="bento-pill-tag">${escapeHtml(widget.countBadge)}</span>` : chevronHtml}
+        <div class="bento-actions-row">
+          ${widget.countBadge ? `<span class="bento-pill-tag">${escapeHtml(widget.countBadge)}</span>` : ""}
+          ${chevronHtml}
+        </div>
       </div>
       <div class="bento-metric-block">
         <span class="bento-kpi compact">${escapeHtml(widget.kpiText || item.subtitle)}</span>

@@ -33,26 +33,70 @@ export const BENTO_PREFS_EVENT_NAME = "mj-home-bento-prefs-changed";
 export const CUSTOMIZE_RIGHT_NOW_HASH = "#customize-right-now";
 export const CUSTOMIZE_EXPLORE_HASH = "#customize-explore";
 
+const CUSTOMIZER_COLOR_TOKENS = {
+  primary: {
+    bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.16)",
+    fg: "var(--primary-color, #03a9f4)",
+  },
+  amber: {
+    bg: "rgba(var(--rgb-state-light-color, 255, 193, 7), 0.18)",
+    fg: "var(--state-light-active-color, #ffc107)",
+  },
+  green: {
+    bg: "rgba(var(--rgb-success-color, 76, 175, 80), 0.16)",
+    fg: "var(--success-color, #4caf50)",
+  },
+  orange: {
+    bg: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.16)",
+    fg: "var(--warning-color, #ff9800)",
+  },
+  red: {
+    bg: "rgba(var(--rgb-error-color, 244, 67, 54), 0.16)",
+    fg: "var(--error-color, #f44336)",
+  },
+  blue: {
+    bg: "rgba(var(--rgb-info-color, 3, 169, 244), 0.16)",
+    fg: "var(--info-color, #03a9f4)",
+  },
+  purple: {
+    bg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.16)",
+    fg: "var(--purple-color, #ab47bc)",
+  },
+  teal: {
+    bg: "rgba(38, 166, 154, 0.18)",
+    fg: "#26a69a",
+  },
+  indigo: {
+    bg: "rgba(63, 81, 181, 0.16)",
+    fg: "var(--indigo-color, #5c6bc0)",
+  },
+};
+
+function getCustomizerBadgeStyle(colorName) {
+  const token = CUSTOMIZER_COLOR_TOKENS[colorName] || CUSTOMIZER_COLOR_TOKENS.primary;
+  return `background: ${token.bg}; color: ${token.fg};`;
+}
+
 export const RIGHT_NOW_CATALOG = [
-  { kind: "active_lights", icon: "mdi:lightbulb-on-outline", category: "status" },
-  { kind: "active_media", icon: "mdi:speaker-play", category: "live" },
-  { kind: "energy_price", icon: "mdi:flash-outline", category: "status" },
-  { kind: "calendar", icon: "mdi:calendar-clock", category: "status" },
-  { kind: "indoor_climate", icon: "mdi:home-thermometer-outline", category: "status" },
-  { kind: "security_status", icon: "mdi:shield-home-outline", category: "status" },
-  { kind: "weather_now", icon: "mdi:weather-partly-cloudy", category: "status", defaultHidden: true },
-  { kind: "todo_list", icon: "mdi:checkbox-marked-outline", category: "status", defaultHidden: true },
-  { kind: "rain_now", icon: "mdi:weather-rainy", category: "alerts" },
-  { kind: "vehicles_attention", icon: "mdi:car-electric-outline", category: "alerts" },
-  { kind: "vehicle_preheat", icon: "mdi:car-defrost-front", category: "alerts" },
-  { kind: "heating", icon: "mdi:thermostat", category: "live" },
-  { kind: "covers", icon: "mdi:blinds", category: "live" },
-  { kind: "cameras", icon: "mdi:cctv", category: "live" },
-  { kind: "weather_alerts", icon: "mdi:weather-lightning-rainy", category: "alerts" },
-  { kind: "alerts", icon: "mdi:shield-alert-outline", category: "alerts" },
-  { kind: "indoor_air", icon: "mdi:air-filter", category: "alerts" },
-  { kind: "active_appliances", icon: "mdi:robot-vacuum", category: "live" },
-  { kind: "system_attention", icon: "mdi:heart-pulse", category: "alerts" },
+  { kind: "active_lights", icon: "mdi:lightbulb-on-outline", color: "amber", category: "status" },
+  { kind: "active_media", icon: "mdi:speaker-play", color: "green", category: "live" },
+  { kind: "energy_price", icon: "mdi:flash-outline", color: "amber", category: "status" },
+  { kind: "calendar", icon: "mdi:calendar-clock", color: "purple", category: "status" },
+  { kind: "indoor_climate", icon: "mdi:home-thermometer-outline", color: "teal", category: "status" },
+  { kind: "security_status", icon: "mdi:shield-home-outline", color: "green", category: "status" },
+  { kind: "weather_now", icon: "mdi:weather-partly-cloudy", color: "blue", category: "status", defaultHidden: true },
+  { kind: "todo_list", icon: "mdi:checkbox-marked-outline", color: "primary", category: "status", defaultHidden: true },
+  { kind: "rain_now", icon: "mdi:weather-rainy", color: "blue", category: "alerts" },
+  { kind: "vehicles_attention", icon: "mdi:car-electric-outline", color: "blue", category: "alerts" },
+  { kind: "vehicle_preheat", icon: "mdi:car-defrost-front", color: "blue", category: "alerts" },
+  { kind: "heating", icon: "mdi:thermostat", color: "orange", category: "live" },
+  { kind: "covers", icon: "mdi:blinds", color: "blue", category: "live" },
+  { kind: "cameras", icon: "mdi:cctv", color: "indigo", category: "live" },
+  { kind: "weather_alerts", icon: "mdi:weather-lightning-rainy", color: "orange", category: "alerts" },
+  { kind: "alerts", icon: "mdi:shield-alert-outline", color: "red", category: "alerts" },
+  { kind: "indoor_air", icon: "mdi:air-filter", color: "teal", category: "alerts" },
+  { kind: "active_appliances", icon: "mdi:robot-vacuum", color: "green", category: "live" },
+  { kind: "system_attention", icon: "mdi:heart-pulse", color: "red", category: "alerts" },
 ];
 
 export const RIGHT_NOW_CATEGORIES = ["status", "live", "alerts"];
@@ -62,16 +106,16 @@ export const RIGHT_NOW_DEFAULT_HIDDEN_KINDS = RIGHT_NOW_CATALOG.filter(
 ).map((entry) => entry.kind);
 
 export const EXPLORE_CATALOG = [
-  { id: "weather", icon: "mdi:weather-partly-cloudy" },
-  { id: "lights", icon: "mdi:lightbulb-group-outline" },
-  { id: "climate", icon: "mdi:thermostat" },
-  { id: "calendar", icon: "mdi:calendar-month-outline" },
-  { id: "security", icon: "mdi:shield-home-outline" },
-  { id: "sensors", icon: "mdi:chart-box-outline" },
-  { id: "automations", icon: "mdi:robot-outline" },
-  { id: "media", icon: "mdi:speaker-multiple" },
-  { id: "energy", icon: "mdi:flash-outline" },
-  { id: "vehicles", icon: "mdi:car-electric-outline" },
+  { id: "weather", icon: "mdi:weather-partly-cloudy", color: "blue" },
+  { id: "lights", icon: "mdi:lightbulb-group-outline", color: "amber" },
+  { id: "climate", icon: "mdi:thermostat", color: "red" },
+  { id: "calendar", icon: "mdi:calendar-month-outline", color: "purple" },
+  { id: "security", icon: "mdi:shield-home-outline", color: "blue" },
+  { id: "sensors", icon: "mdi:chart-box-outline", color: "teal" },
+  { id: "automations", icon: "mdi:robot-outline", color: "primary" },
+  { id: "media", icon: "mdi:speaker-multiple", color: "green" },
+  { id: "energy", icon: "mdi:flash-outline", color: "amber" },
+  { id: "vehicles", icon: "mdi:car-electric-outline", color: "blue" },
 ];
 
 const RIGHT_NOW_PREF_KEYS = [
@@ -689,16 +733,19 @@ export function openRightNowCustomizerDialog(options = {}) {
 
   const resolveItemsCatalog = (effectiveOrder) => {
     if (isExploreMode) {
+      const exploreColorById = new Map(EXPLORE_CATALOG.map((entry) => [entry.id, entry.color]));
       const baseCatalog =
         Array.isArray(availableExploreRoutes) && availableExploreRoutes.length > 0
           ? availableExploreRoutes.map((route) => ({
               key: route.id,
               icon: route.icon || "mdi:compass-outline",
+              color: route.color || exploreColorById.get(route.id) || "primary",
               label: route.title || translate(`explore.${route.id}`, language),
             }))
           : EXPLORE_CATALOG.map((entry) => ({
               key: entry.id,
               icon: entry.icon,
+              color: entry.color || "primary",
               label: translate(`explore.${entry.id}`, language),
             }));
       return applyPreferredItemOrder(baseCatalog, effectiveOrder, (entry) => entry.key);
@@ -711,6 +758,7 @@ export function openRightNowCustomizerDialog(options = {}) {
     const baseList = (filtered.length > 0 ? filtered : RIGHT_NOW_CATALOG).map((entry) => ({
       key: entry.kind,
       icon: entry.icon,
+      color: entry.color || "primary",
       category: entry.category || "status",
       label: translate(`kind.${entry.kind}`, language),
     }));
@@ -762,7 +810,7 @@ export function openRightNowCustomizerDialog(options = {}) {
 
         return `
           <div class="tile-pref-row" data-key-row="${escapeHtml(entry.key)}">
-            <span class="row-icon"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
+            <span class="row-icon" style="${getCustomizerBadgeStyle(entry.color)}"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
             <span class="row-label">${escapeHtml(entry.label)}</span>
             <div class="row-controls">
               ${sizeTriggerHtml}
@@ -815,7 +863,7 @@ export function openRightNowCustomizerDialog(options = {}) {
             .map(
               (entry) => `
                 <div class="tile-pref-row is-hidden" data-key-row="${escapeHtml(entry.key)}">
-                  <span class="row-icon"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
+                  <span class="row-icon" style="${getCustomizerBadgeStyle(entry.color)}"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
                   <span class="row-label">${escapeHtml(entry.label)}</span>
                   <div class="row-controls">
                     <button
@@ -845,7 +893,7 @@ export function openRightNowCustomizerDialog(options = {}) {
           .map(
             (entry) => `
               <div class="tile-pref-row is-hidden" data-key-row="${escapeHtml(entry.key)}">
-                <span class="row-icon"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
+                <span class="row-icon" style="${getCustomizerBadgeStyle(entry.color)}"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
                 <span class="row-label">${escapeHtml(entry.label)}</span>
                 <div class="row-controls">
                   <button
@@ -932,17 +980,20 @@ export function openRightNowCustomizerDialog(options = {}) {
           align-items: center;
           justify-content: space-between;
           gap: 12px;
-          padding: 10px 12px;
-          border-radius: 12px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.05);
+          min-height: 52px;
+          padding: 8px 12px;
+          box-sizing: border-box;
+          border-radius: 14px;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
         }
         .setting-row-left {
           display: flex;
           align-items: center;
-          gap: 10px;
-          font-size: 13.5px;
+          gap: 12px;
+          font-size: 14px;
           font-weight: 500;
-          --mdc-icon-size: 19px;
+          --mdc-icon-size: 20px;
         }
         .setting-row-left ha-icon {
           color: var(--primary-color, #03a9f4);
@@ -951,6 +1002,7 @@ export function openRightNowCustomizerDialog(options = {}) {
           display: flex;
           flex-direction: column;
           gap: 2px;
+          margin-top: 2px;
         }
         .section-title {
           font-size: 13px;
@@ -976,41 +1028,38 @@ export function openRightNowCustomizerDialog(options = {}) {
         .tiles-list {
           display: flex;
           flex-direction: column;
-          border-radius: 12px;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
-          overflow: hidden;
+          gap: 6px;
         }
         .tile-pref-row {
           display: flex;
           align-items: center;
-          gap: 10px;
-          padding: 8px 10px;
-          border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
-          background: var(--ha-card-background, var(--card-background-color));
-          transition: opacity 140ms ease;
-        }
-        .tile-pref-row:last-child {
-          border-bottom: none;
+          gap: 12px;
+          min-height: 54px;
+          padding: 6px 10px;
+          box-sizing: border-box;
+          border-radius: 14px;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+          transition: opacity 140ms ease, background-color 140ms ease;
         }
         .tile-pref-row.is-hidden {
-          opacity: 0.56;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.025);
+          opacity: 0.72;
         }
         .row-icon {
-          width: 30px;
-          height: 30px;
+          width: 36px;
+          height: 36px;
           border-radius: 50%;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
-          color: var(--secondary-text-color);
-          --mdc-icon-size: 17px;
+          --mdc-icon-size: 19px;
         }
         .row-label {
           flex: 1 1 auto;
           min-width: 0;
-          font-size: 13.5px;
+          font-size: 14px;
           font-weight: 500;
           white-space: nowrap;
           overflow: hidden;
@@ -1019,24 +1068,27 @@ export function openRightNowCustomizerDialog(options = {}) {
         .row-controls {
           display: flex;
           align-items: center;
-          gap: 4px;
+          gap: 6px;
           flex-shrink: 0;
         }
-        ${getDropdownTriggerCss(".size-trigger", { height: "28px", fontSize: "11.5px" })}
-        ${getIconButtonCss(".order-btn", { size: "28px", iconSize: "17px" })}
+        ${getDropdownTriggerCss(".size-trigger", { height: "34px", fontSize: "12px" })}
+        ${getIconButtonCss(".order-btn", { size: "34px", iconSize: "18px" })}
+        .order-btn {
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+        }
         .order-btn:disabled {
-          opacity: 0.3;
+          opacity: 0.32;
           cursor: default;
           pointer-events: none;
         }
         .toggle-switch {
           appearance: none;
           border: none;
-          width: 40px;
-          height: 24px;
+          width: 44px;
+          height: 26px;
           border-radius: 999px;
-          padding: 2px;
-          margin-left: 4px;
+          padding: 3px;
+          margin-left: 2px;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.28);
           display: inline-flex;
           align-items: center;
@@ -1056,7 +1108,7 @@ export function openRightNowCustomizerDialog(options = {}) {
           transition: transform 160ms var(--mj-ease-standard, ease);
         }
         .toggle-switch.is-on .toggle-thumb {
-          transform: translateX(16px);
+          transform: translateX(18px);
         }
         ${getReducedMotionCss()}
       </style>

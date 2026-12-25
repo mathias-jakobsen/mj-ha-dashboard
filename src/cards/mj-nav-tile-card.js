@@ -1145,7 +1145,12 @@ class MjNavTileCard extends HTMLElement {
         yamlExplore: this._config,
         availableExploreRoutes: unpinnedCatalog
           .filter((entry) => Boolean(entry?.id))
-          .map((entry) => ({ id: entry.id, title: entry.title, icon: entry.icon })),
+          .map((entry) => ({
+            id: entry.id,
+            title: entry.title,
+            icon: entry.icon,
+            color: entry.color,
+          })),
       });
     }
 

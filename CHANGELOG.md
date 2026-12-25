@@ -4,6 +4,18 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta06] - 2026-12-25
+
+### Improved
+- **Customize Right now & Customize Explore visual parity with Customize navigation:** Upgraded both customization dialogs to match **Customize navigation** with separate `54px` rounded card rows (`border-radius: 14px`, `6px` spacing), `36px` semantic-colored circular icon badges, `34px` circular reorder buttons, `34px` size dropdown pills, and larger `44x26px` toggles.
+- **Redesigned `2x2` Weather hierarchy:** Moved the current hero temperature (`8.7 °C`), condition, `H/L` badge, and feels-like/wind/humidity summary to the top of `2x2` **Weather** tiles (matching **Electricity**) with the 4-hour mini-forecast strip anchored cleanly at the bottom.
+- **Stacked status rows for `1x2` / `2x2` System & Alerts tiles:** Replaced cramped bottom chips and empty middle space in `1x2` and `2x2` **System** and **Alerts** tiles with clean stacked status rows (`Low battery · 1`, `Unavailable · 28`, `Updates · 2`) matching Calendar and To-do visual density.
+- **Consistent navigation chevrons & Camera polish:** Ensured navigation chevrons remain visible alongside badges/controls on all view-navigating tiles (`Climate`, `Sensors`, `Covers`, `Rain`, `Vehicles`), added a subtle `mdi:cctv` icon beside the `Cameras` title, improved `1x2` `rain_now` layout, and optically nudged the camera overlay dot.
+
+### Fixed
+- **Inline action pill vertical centering:** Fixed `.bento-inline-action.variant-pill` alignment (`align-self: center`) so inline pill buttons like **Stop** on `2x1` **Air purifier** and **All off** on **Lights** are vertically centered with icons and text.
+- **Lights `2x2` room overflow chip:** Fixed `active_lights` `2x2` room chip generation to render up to 3 active rooms plus a non-shrinking `+N` overflow chip on a single crisp row whenever 4+ rooms are lit.
+
 ## [v1.7.0-beta05] - 2026-12-25
 
 ### Added

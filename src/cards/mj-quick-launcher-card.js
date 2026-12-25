@@ -1051,6 +1051,14 @@ class MjQuickLauncherCard extends HTMLElement {
           ? `${activeRoomNames.slice(0, 2).join(", ")} +${activeRoomNames.length - 2}`
           : activeRoomNames.join(", ");
 
+      const roomChips =
+        activeRoomNames.length > 3
+          ? [
+              ...activeRoomNames.slice(0, 3).map((label) => ({ label, tone: "amber" })),
+              { label: `+${activeRoomNames.length - 3}`, isOverflow: true },
+            ]
+          : activeRoomNames.map((label) => ({ label, tone: "amber" }));
+
       return {
         name: rawItem.name || translate("live.active_lights", language),
         subtitle: translate("live.lights_on_count", language, { count: activeIds.length }),
@@ -1064,7 +1072,7 @@ class MjQuickLauncherCard extends HTMLElement {
           activeCount: activeIds.length,
           avgBrightnessPercent,
           roomsPreview,
-          roomChips: activeRoomNames.slice(0, 4).map((label) => ({ label, tone: "amber" })),
+          roomChips,
           turnOffTarget,
         },
         tapAction: {
@@ -3215,6 +3223,40 @@ class MjQuickLauncherCard extends HTMLElement {
         });
       }
 
+      const systemIssueRows = [];
+      if (lowBatteryCount > 0) {
+        systemIssueRows.push({
+          icon: "mdi:battery-alert",
+          label: translate("live.low_battery", language),
+          count: String(lowBatteryCount),
+          tone: "red",
+        });
+      }
+      if (unavailableCount > 0) {
+        systemIssueRows.push({
+          icon: "mdi:cloud-off-outline",
+          label: translate("live.unavailable", language),
+          count: String(unavailableCount),
+          tone: "orange",
+        });
+      }
+      if (updatesCount > 0) {
+        systemIssueRows.push({
+          icon: "mdi:update",
+          label: translate("live.updates", language),
+          count: String(updatesCount),
+          tone: "blue",
+        });
+      }
+      if (hasBackupError) {
+        systemIssueRows.push({
+          icon: "mdi:cloud-alert-outline",
+          label: translate("live.backup_issue", language),
+          count: "!",
+          tone: "red",
+        });
+      }
+
       return {
         name: translate("live.system", language),
         subtitle:
@@ -3228,6 +3270,7 @@ class MjQuickLauncherCard extends HTMLElement {
           type: "system_attention",
           badgeText: String(totalIssues),
           badgeTone: lowBatteryCount > 0 || hasBackupError ? "red" : "orange",
+          issueRows: systemIssueRows,
           chips: systemChips,
         },
         attentionKey: hasUrgentSystemIssue ? "system_attention" : "",
@@ -3271,6 +3314,17 @@ class MjQuickLauncherCard extends HTMLElement {
           tone: "red",
         };
       });
+      const alertIssueRows = activeAlerts.slice(0, 3).map((aid) => {
+        const entry = hass.entities?.[aid];
+        const aidArea = resolveEntityAreaWithParents(hass, entry);
+        const aidAreaName = aidArea ? hass.areas?.[aidArea]?.name || "" : "";
+        return {
+          icon: "mdi:alert-circle-outline",
+          label: resolveEntityDisplayName(hass, aid, aidAreaName) || aid,
+          count: aidAreaName || "",
+          tone: "red",
+        };
+      });
       return {
         name: alertName,
         subtitle: alertSubtitle,
@@ -3279,6 +3333,7 @@ class MjQuickLauncherCard extends HTMLElement {
         isActive: true,
         bentoWidget: {
           type: "alerts",
+          issueRows: alertIssueRows,
           chips: alertChips,
         },
         attentionKey: "alerts",
