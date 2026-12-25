@@ -1,0 +1,573 @@
+/**
+ * Shared Bento grid layout CSS, sizing balancer, and inline live-widget renderers
+ * for Home ("Right now" in mj-quick-launcher-card) and More ("Explore" in mj-nav-tile-card).
+ *
+ * Strictly adheres to Native Plus design tokens, Light/Dark theme compatibility,
+ * inner-button <ha-ripple> suppression, and prefers-reduced-motion.
+ */
+
+import { escapeHtml } from "./ui_helpers.js";
+
+export const BENTO_VALID_SIZES = ["auto", "1x1", "2x1", "1x2", "2x2"];
+
+const SPARKLINE_LEVEL_COLORS = {
+  low: "var(--success-color, #4caf50)",
+  medium: "var(--warning-color, #ff9800)",
+  high: "var(--error-color, #f44336)",
+  extreme: "var(--purple-color, #ab47bc)",
+};
+
+/**
+ * Normalizes a requested Bento tile size token.
+ *
+ * @param {string|null|undefined} rawSize - Requested size ("auto", "1x1", "2x1", "1x2", "2x2").
+ * @returns {string} Validated size token ("auto" fallback).
+ */
+export function normalizeBentoSize(rawSize) {
+  const cleaned = String(rawSize || "").trim().toLowerCase();
+  return BENTO_VALID_SIZES.includes(cleaned) ? cleaned : "auto";
+}
+
+/**
+ * Balances automatic `1x2` Bento tiles in a 2-column dense grid so an unpaired tall tile
+ * does not leave a stray half-row gap when flexible promotion is allowed.
+ *
+ * @param {Array<{ bentoSize: string, canPromoteTo2x2?: boolean, isUserSized?: boolean }>} items - Resolved items.
+ * @returns {Array<Object>} Balanced items (mutated in-place and returned).
+ */
+export function balanceBentoGridSizes(items) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return items;
+  }
+
+  let tallCount = 0;
+  let compactCount = 0;
+  for (const item of items) {
+    if (item.bentoSize === "1x2") {
+      tallCount += 1;
+    } else if (item.bentoSize === "1x1") {
+      compactCount += 1;
+    }
+  }
+
+  // In a 2-column dense grid, each 1x2 tile pairs either with another 1x2 tile OR with two 1x1 tiles.
+  // If we have an odd number of 1x2 tiles and fewer than 2 compact 1x1 tiles to fill beside the extra one,
+  // promote a flexible auto-sized 1x2 tile (such as energy_price) to 2x2 for a clean flush grid.
+  if (tallCount % 2 === 1 && compactCount < 2) {
+    const promotable = items.find(
+      (item) => item.bentoSize === "1x2" && item.canPromoteTo2x2 && !item.isUserSized
+    );
+    if (promotable) {
+      promotable.bentoSize = "2x2";
+    }
+  }
+
+  return items;
+}
+
+/**
+ * Shared CSS rules for Bento tile sizing (`1x1`, `2x1`, `1x2`, `2x2`), inline mini-widgets,
+ * and nested button ripple isolation across both Right now and Explore grids.
+ *
+ * @param {Object} [options={}] - Selector and sizing overrides.
+ * @returns {string} CSS rules.
+ */
+export function getBentoWidgetsCss(options = {}) {
+  const tileSelector = options.tileSelector || ".launcher-tile";
+  const desktopTallMinHeight = options.desktopTallMinHeight || "120px";
+  const mobileTallMinHeight = options.mobileTallMinHeight || "104px";
+
+  return `
+    /* Bento multi-size span modifiers (2-column dense grid) */
+    ${tileSelector}.bento-2x1,
+    ${tileSelector}.bento-2x2 {
+      grid-column: 1 / -1;
+    }
+    ${tileSelector}.bento-1x2,
+    ${tileSelector}.bento-2x2 {
+      grid-row: span 2;
+      min-height: ${desktopTallMinHeight};
+      height: 100%;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px;
+    }
+    @container (max-width: 420px) {
+      ${tileSelector}.bento-1x2,
+      ${tileSelector}.bento-2x2 {
+        min-height: ${mobileTallMinHeight};
+        padding: 10px 11px;
+        gap: 6px;
+      }
+    }
+
+    /* Suppress parent card ripple when interacting with nested inline action buttons */
+    ${tileSelector}:has(.bento-inline-action:hover) > ha-ripple,
+    ${tileSelector}:has(.bento-inline-action:active) > ha-ripple {
+      opacity: 0 !important;
+      pointer-events: none;
+    }
+    ${tileSelector}:has(.bento-inline-action:active) {
+      transform: none;
+    }
+
+    .bento-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .bento-top-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .bento-metric-block {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 2px;
+    }
+    .bento-kpi {
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.1;
+      color: var(--primary-text-color);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bento-kpi.compact {
+      font-size: 17px;
+    }
+    .bento-label {
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.2;
+      color: var(--primary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bento-sub {
+      font-size: 11.5px;
+      font-weight: 400;
+      line-height: 1.25;
+      color: var(--secondary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bento-pill-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+      --mdc-icon-size: 13px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+      color: var(--secondary-text-color);
+    }
+
+    /* Inline action buttons inside Bento tiles (e.g. Play/Pause, Next, Turn off all) */
+    .bento-actions-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .bento-inline-action {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.14);
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+      color: var(--primary-text-color);
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 90ms ease, background-color 140ms ease, border-color 140ms ease;
+    }
+    .bento-inline-action.variant-pill {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      --mdc-icon-size: 15px;
+      align-self: flex-start;
+    }
+    .bento-inline-action.variant-icon {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 50%;
+      --mdc-icon-size: 18px;
+    }
+    .bento-inline-action.variant-icon.primary {
+      background: var(--bento-accent-bg, rgba(var(--rgb-primary-color, 3, 169, 244), 0.18));
+      border-color: var(--bento-accent-border, rgba(var(--rgb-primary-color, 3, 169, 244), 0.34));
+      color: var(--bento-accent-fg, var(--primary-color, #03a9f4));
+    }
+    .bento-inline-action:active {
+      transform: scale(0.94);
+    }
+    .bento-inline-action:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
+
+    /* Media 2x2 hero artwork */
+    .bento-media-stage {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .bento-media-art {
+      width: 52px;
+      height: 52px;
+      border-radius: 10px;
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bento-accent-bg, rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1));
+      color: var(--bento-accent-fg, var(--primary-text-color));
+      --mdc-icon-size: 24px;
+    }
+    .bento-media-art img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .bento-media-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1 1 auto;
+      gap: 2px;
+    }
+    .bento-media-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    /* Energy inline mini-sparkline */
+    .bento-sparkline-wrap {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .bento-sparkline-svg {
+      width: 100%;
+      height: 30px;
+      display: block;
+      overflow: visible;
+    }
+
+    /* Calendar multi-row agenda inside 2x2 tiles */
+    .bento-agenda-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-agenda-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+      font-size: 12px;
+      line-height: 1.25;
+    }
+    .bento-agenda-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .bento-agenda-bar {
+      width: 3px;
+      height: 12px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.25);
+    }
+    .bento-agenda-bar.is-now {
+      background: var(--primary-color, #03a9f4);
+    }
+    .bento-agenda-bar.is-today {
+      background: var(--purple-color, #ab47bc);
+    }
+    .bento-agenda-title {
+      color: var(--primary-text-color);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .bento-agenda-when {
+      color: var(--secondary-text-color);
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .bento-agenda-when.is-now {
+      color: var(--primary-color, #03a9f4);
+      font-weight: 600;
+    }
+
+    /* Vehicle battery progress bar */
+    .bento-battery-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      width: 100%;
+    }
+    .bento-battery-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .bento-battery-track {
+      position: relative;
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.16);
+      overflow: hidden;
+    }
+    .bento-battery-fill {
+      position: relative;
+      height: 100%;
+      border-radius: 999px;
+      overflow: hidden;
+      transition: width 260ms var(--mj-ease-standard, ease);
+    }
+    .bento-battery-fill.is-charging::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.36) 50%,
+        transparent 100%
+      );
+      animation: mjChargingShimmer 2s ease-in-out infinite;
+    }
+    .bento-battery-limit {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--ha-card-background, var(--card-background-color));
+      opacity: 0.85;
+      pointer-events: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .bento-battery-fill.is-charging::after {
+        animation: none !important;
+      }
+    }
+  `;
+}
+
+/**
+ * Renders a crisp inline SVG bar sparkline for upcoming hourly electricity prices.
+ *
+ * @param {Array<{ ratio: number, isCurrent?: boolean, isCheapest?: boolean, level?: string }>} slots - Hourly slots.
+ * @param {Object} [options={}] - Rendering options ({ ariaLabel }).
+ * @returns {string} SVG markup or empty string when insufficient slots.
+ */
+export function renderEnergySparklineSvg(slots, options = {}) {
+  if (!Array.isArray(slots) || slots.length < 2) {
+    return "";
+  }
+  const viewWidth = 140;
+  const viewHeight = 30;
+  const gap = 2;
+  const count = slots.length;
+  const barWidth = Math.max(3, (viewWidth - gap * (count - 1)) / count);
+
+  const barsHtml = slots
+    .map((slot, index) => {
+      const barHeight = Math.max(4, Math.round(slot.ratio * (viewHeight - 3)));
+      const x = (index * (barWidth + gap)).toFixed(2);
+      const y = (viewHeight - barHeight).toFixed(2);
+      const color = SPARKLINE_LEVEL_COLORS[slot.level] || "var(--primary-color, #03a9f4)";
+      const opacity = slot.isCurrent ? "1" : slot.isCheapest ? "0.9" : "0.42";
+      const strokeAttr = slot.isCurrent
+        ? `stroke="var(--primary-text-color)" stroke-width="0.9" stroke-opacity="0.55"`
+        : "";
+      return `<rect x="${x}" y="${y}" width="${barWidth.toFixed(2)}" height="${barHeight}" rx="2" fill="${color}" fill-opacity="${opacity}" ${strokeAttr} />`;
+    })
+    .join("");
+
+  const ariaAttr = options.ariaLabel
+    ? `role="img" aria-label="${escapeHtml(options.ariaLabel)}"`
+    : `aria-hidden="true"`;
+
+  return `
+    <div class="bento-sparkline-wrap">
+      <svg class="bento-sparkline-svg" viewBox="0 0 ${viewWidth} ${viewHeight}" preserveAspectRatio="none" ${ariaAttr}>
+        ${barsHtml}
+      </svg>
+    </div>
+  `;
+}
+
+/**
+ * Renders 1-3 compact upcoming calendar agenda rows inside a Bento tile.
+ *
+ * @param {Array<{ summary: string, whenLabel: string, isOngoing?: boolean, isToday?: boolean }>} events - Formatted events.
+ * @param {Object} [options={}] - Rendering options ({ maxRows, emptyLabel }).
+ * @returns {string} HTML markup for the agenda list.
+ */
+export function renderCalendarAgendaRowsHtml(events, options = {}) {
+  const maxRows = Math.max(1, Number(options.maxRows ?? 3));
+  const safeEvents = Array.isArray(events) ? events.slice(0, maxRows) : [];
+  if (safeEvents.length === 0) {
+    return options.emptyLabel
+      ? `<div class="bento-sub">${escapeHtml(options.emptyLabel)}</div>`
+      : "";
+  }
+  return `
+    <div class="bento-agenda-list">
+      ${safeEvents
+        .map((eventItem) => {
+          const barClass = eventItem.isOngoing
+            ? "is-now"
+            : eventItem.isToday
+              ? "is-today"
+              : "";
+          const whenClass = eventItem.isOngoing ? "is-now" : "";
+          return `
+            <div class="bento-agenda-row">
+              <span class="bento-agenda-left">
+                <span class="bento-agenda-bar ${barClass}"></span>
+                <span class="bento-agenda-title">${escapeHtml(eventItem.summary)}</span>
+              </span>
+              <span class="bento-agenda-when ${whenClass}">${escapeHtml(eventItem.whenLabel)}</span>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+/**
+ * Renders a compact EV battery bar with optional target charge limit tick and charging shimmer.
+ *
+ * @param {Object} params - Battery display parameters.
+ * @returns {string} HTML markup.
+ */
+export function renderVehicleBatteryBarHtml({
+  percent,
+  targetPercent = null,
+  isCharging = false,
+  fillColor = "var(--success-color, #4caf50)",
+  leftText = "",
+  rightText = "",
+}) {
+  const numericPercent = Number(percent);
+  const clampedPercent = Number.isFinite(numericPercent)
+    ? Math.max(0, Math.min(100, Math.round(numericPercent)))
+    : null;
+  if (clampedPercent === null) {
+    return "";
+  }
+  const numericTarget = Number(targetPercent);
+  const hasTarget =
+    Number.isFinite(numericTarget) && numericTarget > 0 && numericTarget < 100;
+  const targetHtml = hasTarget
+    ? `<span class="bento-battery-limit" style="left:${Math.round(numericTarget)}%;"></span>`
+    : "";
+
+  return `
+    <div class="bento-battery-wrap">
+      <div class="bento-battery-meta">
+        <span class="bento-kpi compact">${clampedPercent}%</span>
+        <span class="bento-sub">${escapeHtml(rightText || leftText)}</span>
+      </div>
+      <div class="bento-battery-track">
+        <div
+          class="bento-battery-fill ${isCharging ? "is-charging" : ""}"
+          style="width:${clampedPercent}%;background:${fillColor};"
+        ></div>
+        ${targetHtml}
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Renders an inline action pill or circular icon button inside a Bento tile.
+ *
+ * @param {Object} params - Action button config.
+ * @returns {string} HTML markup.
+ */
+export function renderBentoInlineActionHtml({
+  icon,
+  label = "",
+  actionName = "",
+  actionTarget = "",
+  ariaLabel = "",
+  variant = "pill",
+  isPrimary = false,
+}) {
+  const variantClass = variant === "icon" ? "variant-icon" : "variant-pill";
+  const primaryClass = isPrimary ? "primary" : "";
+  const labelHtml = label ? `<span>${escapeHtml(label)}</span>` : "";
+  return `
+    <span
+      class="bento-inline-action ${variantClass} ${primaryClass}"
+      role="button"
+      tabindex="0"
+      data-bento-action="${escapeHtml(actionName)}"
+      data-bento-target="${escapeHtml(actionTarget)}"
+      aria-label="${escapeHtml(ariaLabel || label || actionName)}"
+    >
+      <ha-ripple></ha-ripple>
+      ${icon ? `<ha-icon icon="${escapeHtml(icon)}"></ha-icon>` : ""}
+      ${labelHtml}
+    </span>
+  `;
+}

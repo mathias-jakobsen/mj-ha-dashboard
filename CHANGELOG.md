@@ -4,6 +4,19 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta01] - 2026-12-25
+
+### Added
+- **Home Right now Bento live widgets & quick scenes:** Upgraded **MJ Quick launcher** into an adaptive multi-size Bento grid (`1x1`, `2x1`, `1x2`, `2x2`) on both desktop and mobile featuring `2x2` active **Media** with artwork and inline Play/Pause/Next buttons, `1x2`/`2x2` **Electricity** with an inline hourly mini-sparkline, `1x2` active **Lights** with active room previews and an inline **All off** pill (collapsing to `1x1` when off), `2x2` **Calendar** showing up to 3 upcoming events, `2x2` active **Vehicle** with live battery progress bar and charging/ETA telemetry, and a compact bottom **Quick scenes** pill strip (explicit `options.home.quick_scenes` with automatic fallback to area-less house scenes).
+- **Quick #calendar popup & Home alarm badge:** Added a native `#calendar` popup on **Home** combining the upcoming schedule with **MJ To-do** lists and a **Full view** header shortcut, and auto-discovered visible `alarm_control_panel` entities as a native Home header badge.
+- **Full Right now & Explore configurability:** Added optional YAML options (`options.home.badges`, `options.home.right_now`, and `options.more.explore_*`), GUI card editor controls, and a native per-device **Customize Right now** dialog (`#customize-right-now`, stored in `localStorage`) accessible from both the desktop **Right now** heading and **More -> Maintenance & tools** to switch Bento/Compact styles, toggle quick scenes, show/hide tiles, reorder items, pick fixed tile sizes, or reset to defaults.
+
+### Improved
+- **More -> Explore Bento grid & live metrics:** Upgraded **Explore** to a curated Bento layout with a `2x2` **Weather** hero (temperature, condition, feels-like/wind/humidity metadata, and alert pill), side-by-side `1x2` **Lights** (with inline **All off** when active) and `1x2` **Climate** cards, a `2x2` **Calendar** agenda with active **To-do** count badge, and live runtime metrics across **Sensors**, **Automations**, and unpinned **Media**, **Energy**, and **Vehicles** routes.
+
+### Fixed
+- **Explore Calendar timing & date labels:** Extracted a shared calendar event cache and EN/DA formatter so the **Explore -> Calendar** tile displays exact `Now`, `Today HH:MM`, `Tomorrow HH:MM`, `All day`, and upcoming weekday/date labels instead of only the raw event title.
+
 ## [v1.6.1-beta05] - 2026-12-25
 
 ### Fixed

@@ -2089,3 +2089,226 @@ test("ui_helpers: configureAdaptiveDialog enables live mode switching and bindNa
   legacyDialog.emit("after-hide", { target: legacyDialog });
   assert.equal(legacyClosedCount, 1);
 });
+
+test("calendar helper: formats Now, Today, Tomorrow, All day, and future weekday/date in EN and DA", async () => {
+  const {
+    parseCalendarBoundary,
+    formatCalendarEventWhen,
+    resolveCalendarAgenda,
+    clearCalendarEventsCache,
+  } = await import("../src/strategy/helpers/calendar.js");
+
+  clearCalendarEventsCache();
+
+  const baseNow = new Date(2026, 11, 25, 12, 0, 0, 0).getTime(); // Fri 25 Dec 2026 12:00
+  const allDayBoundary = parseCalendarBoundary("2026-12-26");
+  assert.equal(allDayBoundary.isAllDay, true);
+  assert.equal(new Date(allDayBoundary.timestampMs).getDate(), 26);
+
+  const nowEvent = {
+    startMs: new Date(2026, 11, 25, 11, 30, 0, 0).getTime(),
+    endMs: new Date(2026, 11, 25, 12, 30, 0, 0).getTime(),
+    isAllDay: false,
+  };
+  const todayLater = {
+    startMs: new Date(2026, 11, 25, 15, 45, 0, 0).getTime(),
+    endMs: new Date(2026, 11, 25, 16, 45, 0, 0).getTime(),
+    isAllDay: false,
+  };
+  const tomorrowMorning = {
+    startMs: new Date(2026, 11, 26, 9, 0, 0, 0).getTime(),
+    endMs: new Date(2026, 11, 26, 10, 0, 0, 0).getTime(),
+    isAllDay: false,
+  };
+  const tomorrowAllDay = {
+    startMs: new Date(2026, 11, 26, 0, 0, 0, 0).getTime(),
+    endMs: new Date(2026, 11, 27, 0, 0, 0, 0).getTime(),
+    isAllDay: true,
+  };
+  const futureEvent = {
+    startMs: new Date(2026, 11, 28, 10, 15, 0, 0).getTime(),
+    endMs: new Date(2026, 11, 28, 11, 15, 0, 0).getTime(),
+    isAllDay: false,
+  };
+
+  assert.equal(formatCalendarEventWhen(nowEvent, baseNow, "en"), "Now");
+  assert.equal(formatCalendarEventWhen(nowEvent, baseNow, "da"), "Nu");
+  assert.equal(formatCalendarEventWhen(todayLater, baseNow, "en"), "Today 15:45");
+  assert.equal(formatCalendarEventWhen(todayLater, baseNow, "da"), "I dag 15:45");
+  assert.equal(formatCalendarEventWhen(todayLater, baseNow, "da", { compactToday: true }), "15:45");
+  assert.equal(formatCalendarEventWhen(tomorrowMorning, baseNow, "en"), "Tomorrow 09:00");
+  assert.equal(formatCalendarEventWhen(tomorrowMorning, baseNow, "da"), "I morgen 09:00");
+  assert.equal(formatCalendarEventWhen(tomorrowAllDay, baseNow, "da"), "I morgen · Hele dagen");
+  assert.match(formatCalendarEventWhen(futureEvent, baseNow, "en"), /28.*10:15/);
+  assert.match(formatCalendarEventWhen(futureEvent, baseNow, "da"), /28\..*10:15/);
+
+  // resolveCalendarAgenda sorts ongoing -> upcoming today -> tomorrow -> future and falls back to hass.states cleanly.
+  const mockHass = {
+    states: {
+      "calendar.family": {
+        state: "off",
+        attributes: {
+          message: "Dentist",
+          start_time: "2026-12-26 09:00:00",
+          end_time: "2026-12-26 10:00:00",
+          all_day: false,
+        },
+      },
+    },
+  };
+  const fallbackAgenda = resolveCalendarAgenda(mockHass, ["calendar.family"], {
+    language: "da",
+    lookaheadDays: 14,
+    nowMs: baseNow,
+  });
+  assert.equal(fallbackAgenda.events.length, 1);
+  assert.equal(fallbackAgenda.events[0].summary, "Dentist");
+  assert.equal(fallbackAgenda.events[0].whenLabel, "I morgen 09:00");
+
+  const multiAgenda = resolveCalendarAgenda(mockHass, ["calendar.family"], {
+    language: "da",
+    lookaheadDays: 14,
+    maxEvents: 3,
+    nowMs: baseNow,
+    overrideEvents: [
+      { ...futureEvent, summary: "Work", calendarId: "calendar.family" },
+      { ...todayLater, summary: "Dinner", calendarId: "calendar.family" },
+      { ...nowEvent, summary: "Lunch", calendarId: "calendar.family" },
+      { ...tomorrowMorning, summary: "Dentist", calendarId: "calendar.family" },
+    ],
+  });
+  assert.deepEqual(
+    multiAgenda.events.map((e) => e.summary),
+    ["Lunch", "Dinner", "Dentist"]
+  );
+  assert.equal(multiAgenda.remainingTodayCount, 2);
+  assert.equal(multiAgenda.extraTodayLabel, "+1 i dag");
+});
+
+test("energy helper: extractUpcomingPriceSlots normalizes raw_today/raw_tomorrow for mini-sparklines", async () => {
+  const { extractUpcomingPriceSlots } = await import("../src/strategy/helpers/energy.js");
+  const nowDate = new Date(2026, 11, 25, 10, 15, 0, 0);
+  const makeHourIso = (hour) => new Date(2026, 11, 25, hour, 0, 0, 0).toISOString();
+  const mockHass = {
+    states: {
+      "sensor.spot_price": {
+        state: "1.85",
+        attributes: {
+          raw_today: [
+            { hour: makeHourIso(9), price: 2.1 },
+            { hour: makeHourIso(10), price: 1.85 },
+            { hour: makeHourIso(11), price: 1.4 },
+            { hour: makeHourIso(12), price: 0.95 },
+            { hour: makeHourIso(13), price: 2.6 },
+            { hour: makeHourIso(14), price: 2.9 },
+          ],
+        },
+      },
+    },
+  };
+  const slots = extractUpcomingPriceSlots(mockHass, "sensor.spot_price", {
+    maxHours: 12,
+    nowMs: nowDate.getTime(),
+  });
+  assert.equal(slots.length, 5, "Should slice from current hour (10:00) onward");
+  assert.equal(slots[0].isCurrent, true);
+  assert.equal(slots[2].isCheapest, true, "12:00 at 0.95 must be marked cheapest");
+  assert.equal(slots[2].level, "low");
+  assert.equal(slots[4].level, "high");
+  assert.deepEqual(extractUpcomingPriceSlots(mockHass, "sensor.missing"), []);
+});
+
+test("bento_widgets & right_now_customizer: balances unpaired 1x2 tiles and merges localStorage over YAML defaults", async () => {
+  const {
+    balanceBentoGridSizes,
+    renderEnergySparklineSvg,
+    renderCalendarAgendaRowsHtml,
+    renderVehicleBatteryBarHtml,
+  } = await import("../src/cards/shared/bento_widgets.js");
+  const {
+    resolveEffectiveRightNowPrefs,
+    resolveEffectiveExplorePrefs,
+    applyPreferredItemOrder,
+    writeBentoPrefs,
+    resetBentoPrefs,
+  } = await import("../src/cards/shared/right_now_customizer.js");
+
+  // Unpaired flexible 1x2 energy tile promotes cleanly to 2x2 when fewer than 2 compact 1x1 tiles exist.
+  const unbalanced = [
+    { kind: "energy_price", bentoSize: "1x2", canPromoteTo2x2: true, isUserSized: false },
+    { kind: "cameras", bentoSize: "1x1" },
+  ];
+  balanceBentoGridSizes(unbalanced);
+  assert.equal(unbalanced[0].bentoSize, "2x2");
+
+  // Paired 1x2 lights + 1x2 energy stays side-by-side 1x2 + 1x2.
+  const paired = [
+    { kind: "active_lights", bentoSize: "1x2", isUserSized: false },
+    { kind: "energy_price", bentoSize: "1x2", canPromoteTo2x2: true, isUserSized: false },
+  ];
+  balanceBentoGridSizes(paired);
+  assert.equal(paired[0].bentoSize, "1x2");
+  assert.equal(paired[1].bentoSize, "1x2");
+
+  const svg = renderEnergySparklineSvg([
+    { ratio: 0.5, isCurrent: true, level: "medium" },
+    { ratio: 0.2, isCheapest: true, level: "low" },
+    { ratio: 0.9, level: "high" },
+  ]);
+  assert.ok(svg.includes("<svg") && svg.includes("<rect"), "Sparkline must render inline SVG bars");
+  assert.ok(
+    renderCalendarAgendaRowsHtml([{ summary: "Meeting", whenLabel: "I dag 14:00", isToday: true }]).includes(
+      "I dag 14:00"
+    )
+  );
+  assert.ok(
+    renderVehicleBatteryBarHtml({ percent: 68, targetPercent: 80, isCharging: true }).includes(
+      "is-charging"
+    )
+  );
+
+  // Preferences precedence: localStorage > YAML > zero-config defaults.
+  resetBentoPrefs();
+  const yamlPrefs = resolveEffectiveRightNowPrefs({
+    bento_style: "compact",
+    hidden_items: ["cameras"],
+    tile_sizes: { energy_price: "2x2" },
+    item_order: ["calendar", "active_lights"],
+    show_quick_scenes: false,
+  });
+  assert.equal(yamlPrefs.style, "compact");
+  assert.equal(yamlPrefs.hiddenItems.has("cameras"), true);
+  assert.equal(yamlPrefs.tileSizes.energy_price, "2x2");
+  assert.equal(yamlPrefs.showQuickScenes, false);
+
+  writeBentoPrefs({
+    right_now_style: "bento",
+    explore_style: "compact",
+    right_now_hidden: ["covers"],
+    right_now_tile_sizes: { energy_price: "auto", active_lights: "1x1" },
+    show_quick_scenes: true,
+  });
+  const overridden = resolveEffectiveRightNowPrefs({
+    bento_style: "compact",
+    hidden_items: ["cameras"],
+    tile_sizes: { energy_price: "2x2" },
+    show_quick_scenes: false,
+  });
+  assert.equal(overridden.style, "bento");
+  assert.equal(overridden.hiddenItems.has("covers"), true);
+  assert.equal(overridden.hiddenItems.has("cameras"), false);
+  assert.equal(overridden.tileSizes.energy_price, undefined, "'auto' must clear YAML fixed size");
+  assert.equal(overridden.tileSizes.active_lights, "1x1");
+  assert.equal(overridden.showQuickScenes, true);
+
+  const exploreOverridden = resolveEffectiveExplorePrefs({ explore_style: "bento" });
+  assert.equal(exploreOverridden.exploreStyle, "compact");
+
+  const sorted = applyPreferredItemOrder(
+    [{ k: "a" }, { k: "b" }, { k: "c" }],
+    ["c", "a"],
+    (entry) => entry.k
+  );
+  assert.deepEqual(sorted.map((entry) => entry.k), ["c", "a", "b"]);
+  resetBentoPrefs();
+});

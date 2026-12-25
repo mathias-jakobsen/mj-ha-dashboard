@@ -21,8 +21,25 @@ import {
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
   getSharedKeyframesCss,
+  getStripOverflowFadeCss,
 } from "./shared/card_styles.js";
+import {
+  balanceBentoGridSizes,
+  getBentoWidgetsCss,
+  normalizeBentoSize,
+  renderBentoInlineActionHtml,
+  renderCalendarAgendaRowsHtml,
+  renderEnergySparklineSvg,
+  renderVehicleBatteryBarHtml,
+} from "./shared/bento_widgets.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
+import {
+  BENTO_PREFS_EVENT_NAME,
+  applyPreferredItemOrder,
+  installRightNowCustomizerHashListener,
+  registerRightNowCustomizerContext,
+  resolveEffectiveRightNowPrefs,
+} from "./shared/right_now_customizer.js";
 import {
   ATTENTION_SEEN_EVENT_NAME,
   buildWeatherAlertFingerprint,
@@ -33,6 +50,11 @@ import {
   markAttentionSeen,
   registerActiveAttention,
 } from "../strategy/helpers/attention_seen.js";
+import {
+  ensureCalendarEventsCached,
+  resolveCalendarAgenda,
+} from "../strategy/helpers/calendar.js";
+import { extractUpcomingPriceSlots } from "../strategy/helpers/energy.js";
 import {
   deletePlayingSnapshot,
   evaluatePausedOrIdlePlayer,
@@ -83,17 +105,25 @@ const TRANSLATIONS = {
     "empty.no_items": "No quick actions configured",
     "editor.title": "Title (optional)",
     "editor.layout": "Layout",
+    "editor.bento_style": "Tile style",
+    "editor.show_quick_scenes": "Show quick scenes row",
     "editor.card_surface": "Wrap in card background",
     "editor.wrap_on_desktop": "Wrap pills on wider screens",
     "live.active_lights": "Lights",
     "live.lights_on_count": "{count} on",
     "live.all_lights_off": "All off",
+    "live.lights_turn_off_all": "All off",
     "live.playing_now": "Media",
     "live.media_active_count": "{count} active",
+    "live.media_more_active": "+{count}",
     "live.media_playing": "Playing",
     "live.media_paused": "Paused",
     "live.media_on": "On",
+    "live.media_play": "Play",
+    "live.media_pause": "Pause",
+    "live.media_next": "Next track",
     "live.energy_price": "Electricity",
+    "live.energy_sparkline_aria": "Upcoming electricity prices",
     "live.cheap_now": "Cheap now",
     "live.cheapest_window_now": "Cheapest window now",
     "live.lowest_at": "Lowest {time}",
@@ -178,17 +208,25 @@ const TRANSLATIONS = {
     "empty.no_items": "Ingen hurtighandlinger konfigureret",
     "editor.title": "Titel (valgfrit)",
     "editor.layout": "Layout",
+    "editor.bento_style": "Flisestil",
+    "editor.show_quick_scenes": "Vis hurtig-scener nederst",
     "editor.card_surface": "Vis kortbaggrund omkring række",
     "editor.wrap_on_desktop": "Ombryd knapper på bredere skærme",
     "live.active_lights": "Lys",
     "live.lights_on_count": "{count} tændt",
     "live.all_lights_off": "Alt slukket",
+    "live.lights_turn_off_all": "Sluk alle",
     "live.playing_now": "Medier",
     "live.media_active_count": "{count} aktive",
+    "live.media_more_active": "+{count}",
     "live.media_playing": "Afspiller",
     "live.media_paused": "Sat på pause",
     "live.media_on": "Tændt",
+    "live.media_play": "Afspil",
+    "live.media_pause": "Pause",
+    "live.media_next": "Næste nummer",
     "live.energy_price": "Elpris",
+    "live.energy_sparkline_aria": "Kommende elpriser",
     "live.cheap_now": "Billig nu",
     "live.cheapest_window_now": "Billigste vindue nu",
     "live.lowest_at": "Billigst {time}",
@@ -485,11 +523,10 @@ class MjQuickLauncherCard extends HTMLElement {
     this._holdTimerId = null;
     this._hassThrottleTimerId = null;
     this._stripOverflowCleanup = null;
+    this._scenesOverflowCleanup = null;
     this._heightAnimTimerId = null;
     this._prevItemKeys = new Set();
     this._connectedAtMs = 0;
-    this._calendarEventsCache = null;
-    this._calendarFetchInFlight = false;
     this._calendarRefreshTimerId = null;
     this._mediaPausedExpiryTimerId = null;
     this._mediaPausedExpiryTargetAt = 0;
@@ -508,15 +545,23 @@ class MjQuickLauncherCard extends HTMLElement {
         this._evaluateAndRender(false);
       }
     };
+    this._onBentoPrefsChanged = () => {
+      if (this.isConnected && this._hass) {
+        this._lastRenderSignature = "";
+        this._evaluateAndRender(true);
+      }
+    };
   }
 
   connectedCallback() {
     this._connectedAtMs = Date.now();
     this._prevItemKeys = new Set();
     triggerCardMountFade(this);
+    installRightNowCustomizerHashListener();
     window.addEventListener("focus", this._onAppForeground);
     document.addEventListener("visibilitychange", this._onAppForeground);
     window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
+    window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     if (this._hass && this._config) {
       this._evaluateAndRender(false);
     }
@@ -529,6 +574,7 @@ class MjQuickLauncherCard extends HTMLElement {
     window.removeEventListener("focus", this._onAppForeground);
     document.removeEventListener("visibilitychange", this._onAppForeground);
     window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
+    window.removeEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     if (this._hassThrottleTimerId !== null) {
       window.clearTimeout(this._hassThrottleTimerId);
       this._hassThrottleTimerId = null;
@@ -536,6 +582,10 @@ class MjQuickLauncherCard extends HTMLElement {
     if (this._stripOverflowCleanup) {
       this._stripOverflowCleanup();
       this._stripOverflowCleanup = null;
+    }
+    if (this._scenesOverflowCleanup) {
+      this._scenesOverflowCleanup();
+      this._scenesOverflowCleanup = null;
     }
     if (this._holdTimerId !== null) {
       window.clearTimeout(this._holdTimerId);
@@ -679,6 +729,19 @@ class MjQuickLauncherCard extends HTMLElement {
             },
           },
         },
+        {
+          name: "bento_style",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "bento", label: "Bento" },
+                { value: "compact", label: "Compact" },
+              ],
+            },
+          },
+        },
+        { name: "show_quick_scenes", selector: { boolean: {} } },
         { name: "card_surface", selector: { boolean: {} } },
         { name: "wrap_on_desktop", selector: { boolean: {} } },
       ],
@@ -710,6 +773,14 @@ class MjQuickLauncherCard extends HTMLElement {
     this._config = {
       title: "",
       layout: "pills",
+      bento_style: "bento",
+      mobile_style: null,
+      item_order: [],
+      hidden_items: [],
+      tile_sizes: {},
+      show_quick_scenes: true,
+      quick_scenes: [],
+      use_device_prefs: false,
       card_surface: false,
       wrap_on_desktop: true,
       excluded_entities: [],
@@ -718,6 +789,23 @@ class MjQuickLauncherCard extends HTMLElement {
     };
     this._lastRenderSignature = "";
     this._evaluateAndRender(true);
+  }
+
+  _getEffectivePrefs() {
+    if (this._config?.use_device_prefs === true) {
+      return resolveEffectiveRightNowPrefs(this._config);
+    }
+    return resolveEffectiveRightNowPrefs(this._config, {});
+  }
+
+  _isBentoModeActive() {
+    if (this._config.layout !== "grid" && this._config.layout !== "sidebar") {
+      return false;
+    }
+    const prefs = this._getEffectivePrefs();
+    const activeStyle =
+      this._config.layout === "grid" ? prefs.mobileStyle : prefs.style;
+    return activeStyle === "bento";
   }
 
   set hass(hass) {
@@ -767,44 +855,10 @@ class MjQuickLauncherCard extends HTMLElement {
     };
   }
 
-  _parseCalendarBoundary(rawBoundary) {
-    if (!rawBoundary) {
-      return { timestampMs: Number.NaN, isAllDay: false };
-    }
-    const text = String(rawBoundary).trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-      const [year, month, day] = text.split("-").map(Number);
-      return {
-        timestampMs: new Date(year, month - 1, day, 0, 0, 0, 0).getTime(),
-        isAllDay: true,
-      };
-    }
-    const parsedDate = new Date(text.includes("T") ? text : text.replace(" ", "T"));
-    return {
-      timestampMs: parsedDate.getTime(),
-      isAllDay: false,
-    };
-  }
-
   _ensureCalendarEventsFresh(calendarIds) {
-    const hass = this._hass;
-    if (!hass || typeof hass.callWS !== "function" || !Array.isArray(calendarIds) || calendarIds.length === 0) {
+    if (!this._hass || !Array.isArray(calendarIds) || calendarIds.length === 0) {
       return;
     }
-
-    const stateDigest = calendarIds
-      .map((calendarId) => {
-        const st = hass.states?.[calendarId];
-        return `${calendarId}:${st?.state || ""}:${st?.attributes?.message || ""}:${st?.attributes?.start_time || ""}`;
-      })
-      .join("|");
-
-    const nowMs = Date.now();
-    const isCacheFresh =
-      this._calendarEventsCache &&
-      this._calendarEventsCache.stateDigest === stateDigest &&
-      nowMs - this._calendarEventsCache.fetchedAtMs < 300000;
-
     if (this._calendarRefreshTimerId === null) {
       this._calendarRefreshTimerId = window.setInterval(() => {
         if (this.isConnected && this._hass && !document.hidden) {
@@ -812,90 +866,14 @@ class MjQuickLauncherCard extends HTMLElement {
         }
       }, 60000);
     }
-
-    if (isCacheFresh || this._calendarFetchInFlight) {
-      return;
-    }
-
-    this._calendarFetchInFlight = true;
-    const nowDate = new Date(nowMs);
-    const startOfToday = new Date(
-      nowDate.getFullYear(),
-      nowDate.getMonth(),
-      nowDate.getDate(),
-      0,
-      0,
-      0,
-      0
-    );
-    const endWindow = new Date(startOfToday.getTime() + 48 * 60 * 60 * 1000);
-
-    const padTwo = (value) => String(value).padStart(2, "0");
-    const formatLocalIso = (dateObj) =>
-      `${dateObj.getFullYear()}-${padTwo(dateObj.getMonth() + 1)}-${padTwo(dateObj.getDate())}T${padTwo(dateObj.getHours())}:${padTwo(dateObj.getMinutes())}:${padTwo(dateObj.getSeconds())}`;
-
-    hass
-      .callWS({
-        type: "call_service",
-        domain: "calendar",
-        service: "get_events",
-        service_data: {
-          start_date_time: formatLocalIso(startOfToday),
-          end_date_time: formatLocalIso(endWindow),
-        },
-        target: { entity_id: calendarIds },
-        return_response: true,
-      })
-      .then((wsResult) => {
-        const responseMap = wsResult?.response || wsResult || {};
-        const normalizedEvents = [];
-        for (const calendarId of calendarIds) {
-          const calendarPayload = responseMap?.[calendarId];
-          const rawEvents = Array.isArray(calendarPayload?.events) ? calendarPayload.events : [];
-          for (const rawEvent of rawEvents) {
-            const summary = String(rawEvent?.summary || rawEvent?.message || "").trim();
-            if (!summary) {
-              continue;
-            }
-            const startMeta = this._parseCalendarBoundary(rawEvent?.start);
-            const endMeta = this._parseCalendarBoundary(rawEvent?.end);
-            if (Number.isNaN(startMeta.timestampMs)) {
-              continue;
-            }
-            const isAllDay = startMeta.isAllDay || endMeta.isAllDay;
-            const fallbackEndMs = isAllDay
-              ? startMeta.timestampMs + 86400000
-              : startMeta.timestampMs + 3600000;
-            normalizedEvents.push({
-              calendarId,
-              summary,
-              startRaw: rawEvent?.start,
-              startMs: startMeta.timestampMs,
-              endMs: Number.isNaN(endMeta.timestampMs) ? fallbackEndMs : endMeta.timestampMs,
-              isAllDay,
-            });
-          }
-        }
-        this._calendarEventsCache = {
-          stateDigest,
-          fetchedAtMs: Date.now(),
-          events: normalizedEvents,
-        };
-        if (this.isConnected) {
+    ensureCalendarEventsCached(this._hass, calendarIds, {
+      lookaheadDays: 2,
+      onUpdate: () => {
+        if (this.isConnected && this._hass) {
           this._evaluateAndRender(true);
         }
-      })
-      .catch(() => {
-        // Keep graceful fallback to hass.states when calendar.get_events is unavailable.
-        this._calendarEventsCache = {
-          stateDigest,
-          fetchedAtMs: Date.now(),
-          events: null,
-        };
-      })
-      .finally(() => {
-        this._calendarFetchInFlight = false;
-      });
+      },
+    });
   }
 
   _resolveDynamicItem(rawItem, language, excludedSet) {
@@ -921,6 +899,7 @@ class MjQuickLauncherCard extends HTMLElement {
           icon: "mdi:lightbulb-outline",
           color: "neutral",
           isActive: false,
+          defaultBentoSize: "1x1",
           tapAction: {
             type: "navigate",
             navigationPath: rawItem.inactive_navigation_path || "lights",
@@ -932,12 +911,37 @@ class MjQuickLauncherCard extends HTMLElement {
         rawItem.master_entity && hass.states[rawItem.master_entity]
           ? rawItem.master_entity
           : activeIds;
+
+      const activeRoomNames = [];
+      const seenAreaIds = new Set();
+      for (const lightId of activeIds) {
+        const areaId = resolveEntityAreaWithParents(hass, hass.entities?.[lightId]);
+        if (areaId && !seenAreaIds.has(areaId)) {
+          seenAreaIds.add(areaId);
+          const areaName = String(hass.areas?.[areaId]?.name || "").trim();
+          if (areaName) {
+            activeRoomNames.push(areaName);
+          }
+        }
+      }
+      const roomsPreview =
+        activeRoomNames.length > 2
+          ? `${activeRoomNames.slice(0, 2).join(", ")} +${activeRoomNames.length - 2}`
+          : activeRoomNames.join(", ");
+
       return {
         name: rawItem.name || translate("live.active_lights", language),
         subtitle: translate("live.lights_on_count", language, { count: activeIds.length }),
         icon: rawItem.icon || "mdi:lightbulb-on",
         color: "amber",
         isActive: true,
+        defaultBentoSize: "1x2",
+        bentoWidget: {
+          type: "active_lights",
+          activeCount: activeIds.length,
+          roomsPreview,
+          turnOffTarget,
+        },
         tapAction: {
           type: "navigate",
           navigationPath: rawItem.navigation_path || "#active-lights",
@@ -1117,6 +1121,11 @@ class MjQuickLauncherCard extends HTMLElement {
 
       const activeIds = activePlayers.map((player) => player.entityId);
       const pausedExpiresAt = resolveSoonestPausedExpiry(activePlayers);
+      const primaryPlayer =
+        activePlayers.find((player) => player.isPlaying || player.isBuffering) || activePlayers[0];
+      const primaryState = hass.states?.[primaryPlayer.entityId];
+      const supportedFeatures = Number(primaryState?.attributes?.supported_features || 0);
+      const canNextTrack = !primaryPlayer.isTv && Boolean(supportedFeatures & 32);
 
       let title = rawItem.name || translate("live.playing_now", language);
       let subtitle = translate("live.media_active_count", language, { count: activePlayers.length });
@@ -1139,10 +1148,30 @@ class MjQuickLauncherCard extends HTMLElement {
       return {
         name: title,
         subtitle,
-        icon: rawItem.icon || "mdi:speaker-play",
+        icon: rawItem.icon || (primaryPlayer.isTv ? "mdi:television" : "mdi:speaker-play"),
         color: "green",
         isActive: true,
         pausedExpiresAt,
+        defaultBentoSize: "2x2",
+        bentoWidget: {
+          type: "active_media",
+          entityId: primaryPlayer.entityId,
+          playerName: primaryPlayer.friendlyName || title,
+          mediaTitle:
+            primaryPlayer.mediaTitle ||
+            (primaryPlayer.isPaused
+              ? translate("live.media_paused", language)
+              : primaryPlayer.isTvOn
+                ? translate("live.media_on", language)
+                : translate("live.media_playing", language)),
+          mediaArtist: primaryPlayer.mediaArtist || "",
+          pictureUrl: primaryPlayer.pictureUrl || "",
+          isPlaying: Boolean(primaryPlayer.isPlaying || primaryPlayer.isBuffering),
+          isPaused: Boolean(primaryPlayer.isPaused),
+          isTv: Boolean(primaryPlayer.isTv),
+          canNextTrack,
+          extraCount: Math.max(0, activePlayers.length - 1),
+        },
         tapAction: {
           type: "navigate",
           navigationPath: rawItem.navigation_path || "#active-media",
@@ -1222,12 +1251,25 @@ class MjQuickLauncherCard extends HTMLElement {
         }
       }
 
+      const sparklineSlots = extractUpcomingPriceSlots(hass, priceEntityId, { maxHours: 14 });
+      const hasSparkline = sparklineSlots.length >= 4;
+
       return {
         name: rawItem.name || formattedPrice,
         subtitle,
         icon: visual.icon,
         color: visual.color,
         isActive: visual.isActive,
+        defaultBentoSize: hasSparkline ? "1x2" : "1x1",
+        canPromoteTo2x2: hasSparkline,
+        bentoWidget: hasSparkline
+          ? {
+              type: "energy_price",
+              formattedPrice,
+              label: translate("live.energy_price", language),
+              slots: sparklineSlots,
+            }
+          : null,
         tapAction: {
           type: "navigate",
           navigationPath: rawItem.navigation_path || "#energy",
@@ -1585,6 +1627,56 @@ class MjQuickLauncherCard extends HTMLElement {
 
       const firstMatch = attentionMatches[0];
       const isSingle = attentionMatches.length === 1;
+      let vehicleBentoWidget = null;
+      let vehicleBentoSize = "2x1";
+
+      if (isSingle) {
+        const spec = firstMatch.vehicleSpec;
+        const rawBattery =
+          spec.battery && isEntityVisible(hass, spec.battery, excludedSet)
+            ? Number(hass.states[spec.battery]?.state)
+            : Number.NaN;
+        const rawLimitMax =
+          spec.charge_limit_max && hass.states?.[spec.charge_limit_max]
+            ? Number(hass.states[spec.charge_limit_max]?.state)
+            : Number.NaN;
+        const isChargingMatch = firstMatch.reason === translate("live.vehicle_charging", language);
+        const isEtaMatch = firstMatch.color === "indigo";
+
+        if (Number.isFinite(rawBattery) && (isChargingMatch || isEtaMatch)) {
+          const telemetryParts = [];
+          if (isChargingMatch && spec.charge_power && hass.states?.[spec.charge_power]) {
+            const pwrVal = Number(hass.states[spec.charge_power]?.state);
+            const pwrUnit = hass.states[spec.charge_power]?.attributes?.unit_of_measurement || "kW";
+            if (Number.isFinite(pwrVal) && pwrVal > 0) {
+              telemetryParts.push(`${pwrVal.toFixed(1)} ${pwrUnit}`);
+            }
+          }
+          if (isChargingMatch && spec.charge_time && hass.states?.[spec.charge_time]) {
+            const ctRaw = String(hass.states[spec.charge_time]?.state || "").trim();
+            if (ctRaw && !["unknown", "unavailable", "0", "none"].includes(ctRaw.toLowerCase())) {
+              const ctUnit = hass.states[spec.charge_time]?.attributes?.unit_of_measurement || "";
+              telemetryParts.push(ctUnit ? `${ctRaw} ${ctUnit}` : ctRaw);
+            }
+          }
+          if (spec.range && hass.states?.[spec.range]) {
+            const rngVal = Number(hass.states[spec.range]?.state);
+            const rngUnit = hass.states[spec.range]?.attributes?.unit_of_measurement || "km";
+            if (Number.isFinite(rngVal) && rngVal > 0) {
+              telemetryParts.push(`${Math.round(rngVal)} ${rngUnit}`);
+            }
+          }
+          vehicleBentoSize = "2x2";
+          vehicleBentoWidget = {
+            type: "vehicle_active",
+            batteryPercent: Math.round(rawBattery),
+            targetPercent: Number.isFinite(rawLimitMax) ? Math.round(rawLimitMax) : null,
+            isCharging: isChargingMatch,
+            rightText: telemetryParts.slice(0, 2).join(" · "),
+          };
+        }
+      }
+
       return {
         name: isSingle
           ? firstMatch.vehicleSpec.name
@@ -1597,6 +1689,8 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: firstMatch.vehicleSpec.icon || "mdi:car-electric",
         color: firstMatch.color,
         isActive: true,
+        defaultBentoSize: vehicleBentoSize,
+        bentoWidget: vehicleBentoWidget,
         attentionKey: vehicleAttentionFingerprint ? "vehicles_attention" : "",
         attentionFingerprint: vehicleAttentionFingerprint,
         tapAction: {
@@ -1772,187 +1866,47 @@ class MjQuickLauncherCard extends HTMLElement {
       }
 
       this._ensureCalendarEventsFresh(calendarIds);
+      const agenda = resolveCalendarAgenda(hass, calendarIds, {
+        language,
+        lookaheadDays: 2,
+        maxEvents: 3,
+        horizonHours: 18,
+        compactToday: true,
+      });
 
-      const nowMs = Date.now();
-      const nowDate = new Date(nowMs);
-      const startOfTodayMs = new Date(
-        nowDate.getFullYear(),
-        nowDate.getMonth(),
-        nowDate.getDate(),
-        0,
-        0,
-        0,
-        0
-      ).getTime();
-      const startOfTomorrowMs = startOfTodayMs + 86400000;
-      const horizonMs = 18 * 60 * 60 * 1000;
-
-      const cachedEvents = Array.isArray(this._calendarEventsCache?.events)
-        ? this._calendarEventsCache.events
-        : null;
-
-      let chosenEvent = null;
-
-      if (cachedEvents !== null) {
-        const ongoingTimed = [];
-        const upcomingTimedToday = [];
-        const allDayToday = [];
-        const upcomingTomorrow = [];
-
-        for (const eventItem of cachedEvents) {
-          if (eventItem.isAllDay) {
-            if (eventItem.startMs <= startOfTodayMs && eventItem.endMs > startOfTodayMs) {
-              allDayToday.push(eventItem);
-            } else if (
-              eventItem.startMs >= startOfTomorrowMs &&
-              eventItem.startMs - nowMs <= horizonMs
-            ) {
-              upcomingTomorrow.push(eventItem);
-            }
-          } else {
-            if (eventItem.endMs <= nowMs) {
-              continue;
-            }
-            if (eventItem.startMs <= nowMs && eventItem.endMs > nowMs) {
-              ongoingTimed.push(eventItem);
-            } else if (eventItem.startMs > nowMs && eventItem.startMs < startOfTomorrowMs) {
-              upcomingTimedToday.push(eventItem);
-            } else if (
-              eventItem.startMs >= startOfTomorrowMs &&
-              eventItem.startMs - nowMs <= horizonMs
-            ) {
-              upcomingTomorrow.push(eventItem);
-            }
-          }
-        }
-
-        ongoingTimed.sort((a, b) => a.endMs - b.endMs || a.startMs - b.startMs);
-        upcomingTimedToday.sort((a, b) => a.startMs - b.startMs);
-        upcomingTomorrow.sort(
-          (a, b) =>
-            (a.isAllDay === b.isAllDay ? 0 : a.isAllDay ? 1 : -1) || a.startMs - b.startMs
-        );
-
-        const remainingTodayCount =
-          ongoingTimed.length + upcomingTimedToday.length + allDayToday.length;
-        const extraTodaySuffix =
-          remainingTodayCount > 1
-            ? ` · ${translate("live.calendar_more_today", language, { count: remainingTodayCount - 1 })}`
-            : "";
-
-        if (ongoingTimed.length > 0) {
-          chosenEvent = {
-            message: ongoingTimed[0].summary,
-            subtitle: `${translate("live.calendar_now", language)}${extraTodaySuffix}`,
-            isActive: true,
-          };
-        } else if (upcomingTimedToday.length > 0) {
-          const nextTimed = upcomingTimedToday[0];
-          const shortTime = formatShortTime(nextTimed.startRaw);
-          chosenEvent = {
-            message: nextTimed.summary,
-            subtitle: `${shortTime}${extraTodaySuffix}`,
-            isActive: false,
-          };
-        } else if (allDayToday.length > 0) {
-          chosenEvent = {
-            message: allDayToday[0].summary,
-            subtitle: `${translate("live.calendar_all_day", language)}${extraTodaySuffix}`,
-            isActive: true,
-          };
-        } else if (upcomingTomorrow.length > 0) {
-          const nextTomorrow = upcomingTomorrow[0];
-          const subtitle = nextTomorrow.isAllDay
-            ? translate("live.calendar_tomorrow_all_day", language)
-            : translate("live.calendar_tomorrow", language, {
-                time: formatShortTime(nextTomorrow.startRaw),
-              });
-          chosenEvent = {
-            message: nextTomorrow.summary,
-            subtitle,
-            isActive: false,
-          };
-        }
-      } else {
-        // Immediate fallback using hass.states before get_events completes or when unsupported.
-        let activeTimed = null;
-        let activeAllDay = null;
-        let soonestUpcoming = null;
-
-        for (const calendarId of calendarIds) {
-          const stateObject = hass.states[calendarId];
-          if (!stateObject) {
-            continue;
-          }
-          const message = stateObject.attributes?.message;
-          const startTimeRaw = stateObject.attributes?.start_time;
-          const isAllDayAttr = stateObject.attributes?.all_day === true;
-          if (stateObject.state === "on" && message) {
-            if (isAllDayAttr) {
-              if (!activeAllDay) {
-                activeAllDay = {
-                  message,
-                  subtitle: translate("live.calendar_all_day", language),
-                  isActive: true,
-                };
-              }
-            } else if (!activeTimed) {
-              activeTimed = {
-                message,
-                subtitle: translate("live.calendar_now", language),
-                isActive: true,
-              };
-            }
-            continue;
-          }
-          if (message && startTimeRaw) {
-            const parsedStartMeta = this._parseCalendarBoundary(startTimeRaw);
-            const parsedStartMs = parsedStartMeta.timestampMs;
-            if (
-              !Number.isNaN(parsedStartMs) &&
-              parsedStartMs >= nowMs &&
-              parsedStartMs - nowMs <= horizonMs
-            ) {
-              if (!soonestUpcoming || parsedStartMs < soonestUpcoming.startMs) {
-                const isTomorrow = parsedStartMs >= startOfTomorrowMs;
-                const isAllDay = isAllDayAttr || parsedStartMeta.isAllDay;
-                const subtitle = isTomorrow
-                  ? isAllDay
-                    ? translate("live.calendar_tomorrow_all_day", language)
-                    : translate("live.calendar_tomorrow", language, {
-                        time: formatShortTime(startTimeRaw),
-                      })
-                  : isAllDay
-                    ? translate("live.calendar_all_day", language)
-                    : formatShortTime(startTimeRaw);
-                soonestUpcoming = {
-                  message,
-                  subtitle,
-                  startMs: parsedStartMs,
-                  isActive: false,
-                };
-              }
-            }
-          }
-        }
-
-        chosenEvent = activeTimed || (soonestUpcoming && soonestUpcoming.startMs < startOfTomorrowMs ? soonestUpcoming : null) || activeAllDay || soonestUpcoming;
-      }
-
-      if (!chosenEvent) {
+      if (agenda.events.length === 0) {
         return null;
       }
 
+      const primaryEvent = agenda.events[0];
+      const compactSubtitle =
+        agenda.extraTodayLabel && primaryEvent.isToday
+          ? `${primaryEvent.whenLabel} · ${agenda.extraTodayLabel}`
+          : primaryEvent.whenLabel || translate("live.calendar", language);
+
       return {
-        name: chosenEvent.message,
-        subtitle: chosenEvent.subtitle || translate("live.calendar", language),
+        name: primaryEvent.summary,
+        subtitle: compactSubtitle,
         icon: "mdi:calendar-clock",
         color: "indigo",
-        isActive: chosenEvent.isActive,
+        isActive: Boolean(primaryEvent.isOngoing || (primaryEvent.isToday && primaryEvent.isAllDay)),
+        defaultBentoSize: agenda.events.length >= 2 ? "2x2" : "2x1",
+        bentoWidget: {
+          type: "calendar",
+          headerLabel: translate("live.calendar", language),
+          events: agenda.events,
+          extraTodayLabel: agenda.extraTodayLabel,
+        },
         tapAction: {
           type: "navigate",
           navigationPath: rawItem.navigation_path || "calendar",
         },
+        holdAction: rawItem.hold_navigation_path
+          ? {
+              type: "navigate",
+              navigationPath: rawItem.hold_navigation_path,
+            }
+          : undefined,
       };
     }
 
@@ -2641,11 +2595,72 @@ class MjQuickLauncherCard extends HTMLElement {
     return null;
   }
 
+  _resolveQuickScenes(language) {
+    const prefs = this._getEffectivePrefs();
+    if (!prefs.showQuickScenes) {
+      return [];
+    }
+    const rawScenes = Array.isArray(this._config.quick_scenes) ? this._config.quick_scenes : [];
+    if (rawScenes.length === 0) {
+      return [];
+    }
+    const hass = this._hass;
+    const excludedSet = new Set(this._config.excluded_entities || []);
+    const resolved = [];
+    for (let index = 0; index < rawScenes.length; index += 1) {
+      const entry = rawScenes[index];
+      const normalized = typeof entry === "string" ? { entity: entry } : { ...(entry || {}) };
+      const entityId = normalized.entity || "";
+      if (!entityId) {
+        continue;
+      }
+      if (hass?.states && !isEntityVisible(hass, entityId, excludedSet)) {
+        continue;
+      }
+      const stateObj = hass?.states?.[entityId];
+      const domain = entityId.split(".")[0];
+      const name =
+        normalized.name ||
+        stateObj?.attributes?.friendly_name ||
+        entityId;
+      const icon =
+        normalized.icon ||
+        stateObj?.attributes?.icon ||
+        defaultIconForDomain(domain);
+      const color = normalized.color || (domain === "scene" ? "purple" : "primary");
+      resolved.push({
+        index: resolved.length,
+        entityId,
+        domain,
+        name,
+        icon,
+        color,
+        tapAction: { type: "entity_default", entityId, domain, label: name },
+      });
+    }
+    void language;
+    return resolved;
+  }
+
   _resolveItems() {
     const rawItems = Array.isArray(this._config.items) ? this._config.items : [];
     const hass = this._hass;
     const language = resolveLanguage(this._config, hass);
     const excludedSet = new Set(this._config.excluded_entities || []);
+    const effectivePrefs = this._getEffectivePrefs();
+
+    if (this._config.use_device_prefs === true) {
+      const availableKinds = rawItems
+        .map((entry) => (entry && typeof entry === "object" ? entry.kind : null))
+        .filter(Boolean);
+      registerRightNowCustomizerContext({
+        hass,
+        language,
+        yamlRightNow: this._config,
+        availableKinds,
+      });
+    }
+
     const resolvedItems = [];
 
     for (let itemIndex = 0; itemIndex < rawItems.length; itemIndex += 1) {
@@ -2655,6 +2670,9 @@ class MjQuickLauncherCard extends HTMLElement {
       }
 
       if (typeof rawItem === "object" && rawItem.kind) {
+        if (effectivePrefs.hiddenItems.has(rawItem.kind)) {
+          continue;
+        }
         const dynamicItem = this._resolveDynamicItem(rawItem, language, excludedSet);
         if (dynamicItem) {
           resolvedItems.push({
@@ -2746,7 +2764,65 @@ class MjQuickLauncherCard extends HTMLElement {
       });
     }
 
-    const soonestPausedExpiry = resolvedItems.reduce((soonest, item) => {
+    const orderedItems = applyPreferredItemOrder(
+      resolvedItems,
+      effectivePrefs.order,
+      (item) => item.kind || item.itemKey
+    );
+
+    const wideFallbackKinds = new Set([
+      "active_media",
+      "system_attention",
+      "alerts",
+      "weather_alerts",
+      "calendar",
+      "vehicles_attention",
+      "vehicle_preheat",
+      "indoor_air",
+      "active_appliances",
+      "security_perimeter",
+      "security_presence",
+      "security_outdoor",
+    ]);
+    const isBentoActive = this._isBentoModeActive();
+
+    orderedItems.forEach((item, index) => {
+      item.index = index;
+      const userOverride = item.kind ? effectivePrefs.tileSizes[item.kind] : "";
+      if (isBentoActive) {
+        if (userOverride && userOverride !== "auto") {
+          item.bentoSize = normalizeBentoSize(userOverride);
+          item.isUserSized = true;
+        } else if (item.defaultBentoSize) {
+          item.bentoSize = normalizeBentoSize(item.defaultBentoSize);
+          item.isUserSized = false;
+        } else if (
+          item.kind
+            ? wideFallbackKinds.has(item.kind)
+            : String(item.name || "").length > 13 || String(item.subtitle || "").length > 15
+        ) {
+          item.bentoSize = "2x1";
+          item.isUserSized = false;
+        } else {
+          item.bentoSize = "1x1";
+          item.isUserSized = false;
+        }
+      } else {
+        const isCompactWide =
+          this._config.layout === "sidebar" &&
+          (item.kind
+            ? wideFallbackKinds.has(item.kind)
+            : String(item.name || "").length > 13 || String(item.subtitle || "").length > 15);
+        item.bentoSize = isCompactWide ? "2x1" : "1x1";
+        item.isUserSized = false;
+      }
+    });
+
+    if (isBentoActive) {
+      balanceBentoGridSizes(orderedItems);
+    }
+
+    const soonestPausedExpiry = orderedItems.reduce((soonest, item) => {
       if (item.pausedExpiresAt > 0 && (soonest === 0 || item.pausedExpiresAt < soonest)) {
         return item.pausedExpiresAt;
       }
@@ -2754,7 +2830,7 @@ class MjQuickLauncherCard extends HTMLElement {
     }, 0);
     this._syncMediaPausedExpiryTimer(soonestPausedExpiry);
 
-    for (const item of resolvedItems) {
+    for (const item of orderedItems) {
       if (item.attentionKey && item.attentionFingerprint) {
         item.hasUnseenAttention = !isAttentionSeen(item.attentionKey, item.attentionFingerprint);
       } else {
@@ -2762,7 +2838,7 @@ class MjQuickLauncherCard extends HTMLElement {
       }
     }
 
-    return resolvedItems;
+    return orderedItems;
   }
 
   _serializeActionDigest(actionSpec) {
@@ -2787,16 +2863,44 @@ class MjQuickLauncherCard extends HTMLElement {
     ].join("~");
   }
 
+  _serializeBentoDigest(widget) {
+    if (!widget) {
+      return "";
+    }
+    if (widget.type === "active_lights") {
+      return `L:${widget.activeCount}:${widget.roomsPreview || ""}`;
+    }
+    if (widget.type === "active_media") {
+      return `M:${widget.entityId}:${widget.isPlaying ? 1 : 0}:${widget.mediaTitle}:${widget.mediaArtist}:${widget.pictureUrl}:${widget.extraCount}`;
+    }
+    if (widget.type === "energy_price") {
+      const slotSig = (widget.slots || [])
+        .map((slot) => `${Math.round(slot.ratio * 10)}:${slot.isCurrent ? 1 : 0}:${slot.level}`)
+        .join(",");
+      return `E:${widget.formattedPrice}:${slotSig}`;
+    }
+    if (widget.type === "calendar") {
+      return `C:${(widget.events || []).map((ev) => `${ev.summary}@${ev.whenLabel}`).join(";")}`;
+    }
+    if (widget.type === "vehicle_active") {
+      return `V:${widget.batteryPercent}:${widget.targetPercent || ""}:${widget.isCharging ? 1 : 0}:${widget.rightText || ""}`;
+    }
+    return "";
+  }
+
   _computeSignature(items = null) {
     const language = resolveLanguage(this._config, this._hass);
     const resolvedItems = Array.isArray(items) ? items : this._resolveItems();
+    const quickScenes = this._resolveQuickScenes(language);
+    const isBentoActive = this._isBentoModeActive();
     const stateDigest = resolvedItems
       .map(
         (item) =>
-          `${item.index}:${item.name}:${item.subtitle || ""}:${item.color}:${item.icon}:${item.isActive ? 1 : 0}:${item.hasUnseenAttention ? 1 : 0}:${this._serializeActionDigest(item.tapAction)}:${this._serializeActionDigest(item.holdAction)}`
+          `${item.index}:${item.bentoSize || "1x1"}:${item.name}:${item.subtitle || ""}:${item.color}:${item.icon}:${item.isActive ? 1 : 0}:${item.hasUnseenAttention ? 1 : 0}:${this._serializeBentoDigest(item.bentoWidget)}:${this._serializeActionDigest(item.tapAction)}:${this._serializeActionDigest(item.holdAction)}`
       )
       .join("|");
-    return `${language}#${this._config.layout}#${this._config.card_surface ? 1 : 0}#${stateDigest}`;
+    const scenesDigest = quickScenes.map((scene) => `${scene.entityId}:${scene.name}:${scene.icon}`).join(",");
+    return `${language}#${this._config.layout}#${isBentoActive ? 1 : 0}#${this._config.card_surface ? 1 : 0}#${stateDigest}#${scenesDigest}`;
   }
 
   _pulseActionButton(buttonElement) {
@@ -2925,7 +3029,68 @@ class MjQuickLauncherCard extends HTMLElement {
     }
   }
 
-  _bindInteractionHandlers(items) {
+  _handleBentoInlineAction(actionName, actionTarget, actionElement, items) {
+    if (!this._hass || !actionName) {
+      return;
+    }
+    triggerHaptic("light");
+    this._pulseActionButton(actionElement);
+
+    if (actionName === "lights_all_off") {
+      const targetItem = items.find((item) => item.kind === "active_lights");
+      const targetEntityId = targetItem?.bentoWidget?.turnOffTarget;
+      if (targetEntityId) {
+        this._hass.callService("light", "turn_off", { entity_id: targetEntityId });
+      }
+      return;
+    }
+
+    if (actionName === "media_play_pause" && actionTarget) {
+      const stateObj = this._hass.states?.[actionTarget];
+      if (stateObj?.state === "playing") {
+        setPausedMediaRecord(actionTarget, Date.now(), "");
+      }
+      this._hass.callService("media_player", "media_play_pause", { entity_id: actionTarget });
+      return;
+    }
+
+    if (actionName === "media_next" && actionTarget) {
+      this._hass.callService("media_player", "media_next_track", { entity_id: actionTarget });
+    }
+  }
+
+  _bindInteractionHandlers(items, quickScenes = []) {
+    this.shadowRoot.querySelectorAll("[data-bento-action]").forEach((actionElement) => {
+      const actionName = actionElement.getAttribute("data-bento-action");
+      const actionTarget = actionElement.getAttribute("data-bento-target") || "";
+      actionElement.addEventListener("pointerdown", (pointerEvent) => {
+        pointerEvent.stopPropagation();
+      });
+      actionElement.addEventListener("click", (clickEvent) => {
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+        this._handleBentoInlineAction(actionName, actionTarget, actionElement, items);
+      });
+      actionElement.addEventListener("keydown", (keyEvent) => {
+        if (keyEvent.key === "Enter" || keyEvent.key === " ") {
+          keyEvent.preventDefault();
+          keyEvent.stopPropagation();
+          this._handleBentoInlineAction(actionName, actionTarget, actionElement, items);
+        }
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-quick-scene-index]").forEach((sceneButton) => {
+      const sceneIdx = Number(sceneButton.getAttribute("data-quick-scene-index"));
+      const targetScene = quickScenes[sceneIdx];
+      if (!targetScene) {
+        return;
+      }
+      sceneButton.addEventListener("click", () => {
+        this._runAction(targetScene.tapAction, "light", sceneButton);
+      });
+    });
+
     this.shadowRoot.querySelectorAll("[data-item-index]").forEach((buttonElement) => {
       const itemIndex = Number(buttonElement.getAttribute("data-item-index"));
       const targetItem = items[itemIndex];
@@ -2945,7 +3110,11 @@ class MjQuickLauncherCard extends HTMLElement {
       };
 
       buttonElement.addEventListener("pointerdown", (pointerEvent) => {
-        if (pointerEvent.button !== 0 || !targetItem.holdAction) {
+        if (
+          pointerEvent.button !== 0 ||
+          !targetItem.holdAction ||
+          pointerEvent.target?.closest?.(".bento-inline-action")
+        ) {
           return;
         }
         holdTriggered = false;
@@ -2984,6 +3153,9 @@ class MjQuickLauncherCard extends HTMLElement {
       });
 
       buttonElement.addEventListener("click", (clickEvent) => {
+        if (clickEvent.target?.closest?.(".bento-inline-action")) {
+          return;
+        }
         if (holdTriggered) {
           clickEvent.preventDefault();
           clickEvent.stopPropagation();
@@ -2996,6 +3168,165 @@ class MjQuickLauncherCard extends HTMLElement {
         this._runAction(targetItem.tapAction, "light", buttonElement);
       });
     });
+  }
+
+  _renderBentoTileBody(item, accent, language) {
+    const iconBadgeStyle = `background: ${accent.iconBg}; color: ${accent.fg};`;
+    const widget = item.bentoWidget;
+    const isTall = item.bentoSize === "1x2" || item.bentoSize === "2x2";
+
+    if (!isTall || !widget) {
+      const subtitleHtml = item.subtitle
+        ? `<span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>`
+        : "";
+      return `
+        <span class="tile-icon-badge" style="${iconBadgeStyle}">
+          <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+        </span>
+        <span class="tile-text">
+          <span class="grid-title">${escapeHtml(item.name)}</span>
+          ${subtitleHtml}
+        </span>
+      `;
+    }
+
+    if (widget.type === "active_lights") {
+      return `
+        <div class="bento-top-row">
+          <span class="tile-icon-badge" style="${iconBadgeStyle}">
+            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+          </span>
+          ${renderBentoInlineActionHtml({
+            icon: "mdi:lightbulb-off-outline",
+            label: translate("live.lights_turn_off_all", language),
+            actionName: "lights_all_off",
+            ariaLabel: translate("live.lights_turn_off_all", language),
+            variant: "pill",
+          })}
+        </div>
+        <div class="bento-metric-block">
+          <span class="bento-kpi">${escapeHtml(item.subtitle)}</span>
+          <span class="bento-sub">${escapeHtml(widget.roomsPreview || item.name)}</span>
+        </div>
+      `;
+    }
+
+    if (widget.type === "active_media") {
+      const artHtml = widget.pictureUrl
+        ? `<img src="${escapeHtml(widget.pictureUrl)}" alt="" loading="lazy" />`
+        : `<ha-icon icon="${escapeHtml(widget.isTv ? "mdi:television" : "mdi:music-note")}"></ha-icon>`;
+      const extraTagHtml =
+        widget.extraCount > 0
+          ? `<span class="bento-pill-tag">${escapeHtml(translate("live.media_more_active", language, { count: widget.extraCount }))}</span>`
+          : "";
+      const secondaryLine = [widget.mediaArtist, widget.playerName].filter(Boolean).join(" · ");
+      return `
+        <div class="bento-media-stage">
+          <span class="bento-media-art">${artHtml}</span>
+          <div class="bento-media-meta">
+            <div class="bento-top-row">
+              <span class="bento-label">${escapeHtml(widget.mediaTitle)}</span>
+              ${extraTagHtml}
+            </div>
+            <span class="bento-sub">${escapeHtml(secondaryLine || item.name)}</span>
+          </div>
+          <div class="bento-actions-row">
+            ${renderBentoInlineActionHtml({
+              icon: widget.isPlaying ? "mdi:pause" : "mdi:play",
+              actionName: "media_play_pause",
+              actionTarget: widget.entityId,
+              ariaLabel: translate(widget.isPlaying ? "live.media_pause" : "live.media_play", language),
+              variant: "icon",
+              isPrimary: true,
+            })}
+            ${
+              widget.canNextTrack
+                ? renderBentoInlineActionHtml({
+                    icon: "mdi:skip-next",
+                    actionName: "media_next",
+                    actionTarget: widget.entityId,
+                    ariaLabel: translate("live.media_next", language),
+                    variant: "icon",
+                  })
+                : ""
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    if (widget.type === "energy_price") {
+      const sparklineHtml = renderEnergySparklineSvg(widget.slots, {
+        ariaLabel: translate("live.energy_sparkline_aria", language),
+      });
+      return `
+        <div class="bento-top-row">
+          <div class="bento-top-left">
+            <span class="tile-icon-badge" style="${iconBadgeStyle}">
+              <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+            </span>
+            <div class="bento-metric-block">
+              <span class="bento-kpi compact">${escapeHtml(widget.formattedPrice)}</span>
+              <span class="bento-sub">${escapeHtml(item.subtitle)}</span>
+            </div>
+          </div>
+        </div>
+        ${sparklineHtml}
+      `;
+    }
+
+    if (widget.type === "calendar") {
+      const extraTagHtml = widget.extraTodayLabel
+        ? `<span class="bento-pill-tag">${escapeHtml(widget.extraTodayLabel)}</span>`
+        : "";
+      return `
+        <div class="bento-top-row">
+          <div class="bento-top-left">
+            <span class="tile-icon-badge" style="${iconBadgeStyle}">
+              <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+            </span>
+            <span class="bento-label">${escapeHtml(widget.headerLabel || translate("live.calendar", language))}</span>
+          </div>
+          ${extraTagHtml}
+        </div>
+        ${renderCalendarAgendaRowsHtml(widget.events, { maxRows: 3 })}
+      `;
+    }
+
+    if (widget.type === "vehicle_active") {
+      return `
+        <div class="bento-top-row">
+          <div class="bento-top-left">
+            <span class="tile-icon-badge" style="${iconBadgeStyle}">
+              <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+            </span>
+            <div class="bento-metric-block">
+              <span class="bento-label">${escapeHtml(item.name)}</span>
+              <span class="bento-sub">${escapeHtml(item.subtitle)}</span>
+            </div>
+          </div>
+        </div>
+        ${renderVehicleBatteryBarHtml({
+          percent: widget.batteryPercent,
+          targetPercent: widget.targetPercent,
+          isCharging: widget.isCharging,
+          fillColor: accent.fg,
+          rightText: widget.rightText,
+        })}
+      `;
+    }
+
+    return `
+      <div class="bento-top-row">
+        <span class="tile-icon-badge" style="${iconBadgeStyle}">
+          <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+        </span>
+      </div>
+      <div class="bento-metric-block">
+        <span class="bento-label">${escapeHtml(item.name)}</span>
+        ${item.subtitle ? `<span class="bento-sub">${escapeHtml(item.subtitle)}</span>` : ""}
+      </div>
+    `;
   }
 
   _render(precomputedItems = null) {
@@ -3011,12 +3342,19 @@ class MjQuickLauncherCard extends HTMLElement {
       this._stripOverflowCleanup();
       this._stripOverflowCleanup = null;
     }
+    if (this._scenesOverflowCleanup) {
+      this._scenesOverflowCleanup();
+      this._scenesOverflowCleanup = null;
+    }
 
     const prevHeight = this.isConnected ? this.getBoundingClientRect().height : 0;
     const prevKeys = this._prevItemKeys;
+    const language = resolveLanguage(this._config, this._hass);
     const items = Array.isArray(precomputedItems) ? precomputedItems : this._resolveItems();
+    const quickScenes = this._resolveQuickScenes(language);
     const isSidebarLayout = this._config.layout === "sidebar";
     const isGridLayout = this._config.layout === "grid" || isSidebarLayout;
+    const isBentoActive = this._isBentoModeActive();
     const useCardSurface = this._config.card_surface === true;
 
     if (this._heightAnimTimerId !== null) {
@@ -3027,7 +3365,7 @@ class MjQuickLauncherCard extends HTMLElement {
     this.style.height = "";
     this.style.overflow = "";
 
-    if (items.length === 0) {
+    if (items.length === 0 && quickScenes.length === 0) {
       this._prevItemKeys = new Set();
       this.style.display = "none";
       const existingContainer = this.shadowRoot.querySelector("[data-launcher-items]");
@@ -3041,26 +3379,12 @@ class MjQuickLauncherCard extends HTMLElement {
     }
     this.style.display = "block";
 
-    const sidebarWideKinds = new Set([
-      "active_media",
-      "system_attention",
-      "alerts",
-      "weather_alerts",
-      "calendar",
-      "vehicles_attention",
-      "vehicle_preheat",
-      "indoor_air",
-      "active_appliances",
-      "security_perimeter",
-      "security_presence",
-      "security_outdoor",
-    ]);
-
     const isPostOpenSettled =
       this._connectedAtMs > 0 && Date.now() - this._connectedAtMs > 1000;
     const itemsHtml = items
       .map((item) => {
         const accent = ACCENT_STYLES[item.color] || ACCENT_STYLES.primary;
+        const bentoAccentVars = `--bento-accent-bg: ${accent.iconBg}; --bento-accent-border: ${accent.activeBorder}; --bento-accent-fg: ${accent.fg};`;
         const activeStyle = item.isActive
           ? `background: linear-gradient(0deg, ${accent.activeBg}, ${accent.activeBg}), var(--ha-card-background, var(--card-background-color)); border-color: ${accent.activeBorder}; --mj-ripple-color: ${accent.fg};`
           : "";
@@ -3074,31 +3398,30 @@ class MjQuickLauncherCard extends HTMLElement {
           : "";
 
         if (isGridLayout) {
-          const iconBadgeStyle = `background: ${accent.iconBg}; color: ${accent.fg};`;
-          const subtitleHtml = item.subtitle
-            ? `<span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>`
-            : "";
-          const isWideTile =
-            isSidebarLayout &&
-            (item.kind
-              ? sidebarWideKinds.has(item.kind)
-              : String(item.name || "").length > 13 || String(item.subtitle || "").length > 15);
-          return `
-            <button
-              type="button"
-              class="launcher-tile ${item.isActive ? "active" : ""} ${isWideTile ? "tile-wide" : ""} ${enterClass} ${attentionClass}"
-              data-item-index="${item.index}"
-              style="${activeStyle}${attentionRingStyle}"
-              aria-pressed="${item.isActive ? "true" : "false"}"
-            >
-              <ha-ripple></ha-ripple>
-              <span class="tile-icon-badge" style="${iconBadgeStyle}">
+          const sizeToken = item.bentoSize || "1x1";
+          const bentoSizeClass = isBentoActive ? `bento-${sizeToken}` : sizeToken === "2x1" ? "tile-wide" : "";
+          const innerHtml = isBentoActive
+            ? this._renderBentoTileBody(item, accent, language)
+            : `
+              <span class="tile-icon-badge" style="background: ${accent.iconBg}; color: ${accent.fg};">
                 <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
               </span>
               <span class="tile-text">
                 <span class="grid-title">${escapeHtml(item.name)}</span>
-                ${subtitleHtml}
+                ${item.subtitle ? `<span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>` : ""}
               </span>
+            `;
+          return `
+            <button
+              type="button"
+              class="launcher-tile ${item.isActive ? "active" : ""} ${bentoSizeClass} ${enterClass} ${attentionClass}"
+              data-item-index="${item.index}"
+              data-bento-size="${sizeToken}"
+              style="${bentoAccentVars}${activeStyle}${attentionRingStyle}"
+              aria-pressed="${item.isActive ? "true" : "false"}"
+            >
+              <ha-ripple></ha-ripple>
+              ${innerHtml}
             </button>
           `;
         }
@@ -3118,6 +3441,27 @@ class MjQuickLauncherCard extends HTMLElement {
         `;
       })
       .join("");
+
+    const quickScenesHtml =
+      isGridLayout && quickScenes.length > 0
+        ? quickScenes
+            .map((sceneItem) => {
+              const accent = ACCENT_STYLES[sceneItem.color] || ACCENT_STYLES.purple;
+              return `
+                <button
+                  type="button"
+                  class="launcher-pill quick-scene-pill"
+                  data-quick-scene-index="${sceneItem.index}"
+                >
+                  <ha-ripple></ha-ripple>
+                  <ha-icon icon="${escapeHtml(sceneItem.icon)}" style="color: ${accent.fg};"></ha-icon>
+                  <span class="pill-label">${escapeHtml(sceneItem.name)}</span>
+                </button>
+              `;
+            })
+            .join("")
+        : "";
+
     const nextKeys = new Set(items.map((item) => item.itemKey).filter(Boolean));
     const didItemSetChange =
       nextKeys.size !== prevKeys.size ||
@@ -3125,9 +3469,9 @@ class MjQuickLauncherCard extends HTMLElement {
     this._prevItemKeys = nextKeys;
 
     const containerClass = isSidebarLayout
-      ? "launcher-grid sidebar-grid"
+      ? `launcher-grid sidebar-grid ${isBentoActive ? "is-bento" : ""}`
       : isGridLayout
-        ? "launcher-grid"
+        ? `launcher-grid ${isBentoActive ? "is-bento" : ""}`
         : `pill-strip ${this._config.wrap_on_desktop !== false ? "wrap-desktop" : ""}`;
 
     const surfaceClass = isSidebarLayout ? "sidebar-panel" : "";
@@ -3142,6 +3486,7 @@ class MjQuickLauncherCard extends HTMLElement {
       const shellBodyHtml = `
         <div class="launcher-title" data-launcher-title hidden></div>
         <div class="${containerClass}" data-launcher-items></div>
+        <div class="quick-scenes-strip" data-quick-scenes hidden></div>
       `;
       this.shadowRoot.innerHTML = `
       <style>
@@ -3152,6 +3497,7 @@ class MjQuickLauncherCard extends HTMLElement {
         }
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
+        ${getStripOverflowFadeCss(".quick-scenes-strip")}
         ha-card {
           padding: 12px;
           box-sizing: border-box;
@@ -3175,8 +3521,30 @@ class MjQuickLauncherCard extends HTMLElement {
           margin-bottom: 8px;
           padding-left: 2px;
         }
-        .launcher-title[hidden] {
+        .launcher-title[hidden],
+        .quick-scenes-strip[hidden] {
           display: none;
+        }
+        .quick-scenes-strip {
+          display: flex;
+          flex-wrap: nowrap;
+          gap: 7px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          -webkit-overflow-scrolling: touch;
+          margin-top: 8px;
+          padding: 1px 0;
+        }
+        .quick-scenes-strip::-webkit-scrollbar {
+          display: none;
+        }
+        .quick-scene-pill {
+          height: 32px;
+          padding: 0 12px 0 9px;
+          font-size: 12.5px;
+        }
+        .quick-scene-pill ha-icon {
+          --mdc-icon-size: 16px;
         }
 
         /* Frameless floating pills */
@@ -3241,7 +3609,8 @@ class MjQuickLauncherCard extends HTMLElement {
           transform: scale(var(--mj-press-pill, 0.96));
         }
         .launcher-pill.is-action-sent,
-        .launcher-tile.is-action-sent {
+        .launcher-tile.is-action-sent,
+        .bento-inline-action.is-action-sent {
           animation: mjCommandPulse 420ms var(--mj-ease-standard, ease);
         }
         .launcher-pill ha-icon {
@@ -3249,23 +3618,31 @@ class MjQuickLauncherCard extends HTMLElement {
           flex-shrink: 0;
         }
 
-        /* Responsive native launcher grid (auto-fill prevents single active tiles from stretching full-width) */
+        /* Responsive native launcher grid */
         .launcher-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
+          grid-auto-flow: dense;
           gap: 8px;
         }
         @container (min-width: 520px) {
-          .launcher-grid {
+          .launcher-grid:not(.sidebar-grid):not(.is-bento) {
             grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
           }
+          .launcher-grid.is-bento:not(.sidebar-grid) {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+          }
+          .launcher-grid.is-bento:not(.sidebar-grid) .launcher-tile.bento-2x1,
+          .launcher-grid.is-bento:not(.sidebar-grid) .launcher-tile.bento-2x2 {
+            grid-column: span 2;
+          }
         }
-        /* Smart 2-column dense sidebar grid: compact tiles pair 2-by-2, dynamic/text-rich tiles span full width */
+        /* Smart 2-column dense sidebar grid: compact tiles pair 2-by-2, Bento & text-rich tiles span cleanly */
         .launcher-grid.sidebar-grid {
           grid-template-columns: 1fr;
           gap: 8px;
         }
-        @container (min-width: 330px) {
+        @container (min-width: 300px) {
           .launcher-grid.sidebar-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
             grid-auto-flow: dense;
@@ -3289,6 +3666,8 @@ class MjQuickLauncherCard extends HTMLElement {
           box-shadow: var(--ha-card-box-shadow, none);
         }
         .launcher-tile {
+          position: relative;
+          overflow: hidden;
           appearance: none;
           display: flex;
           align-items: center;
@@ -3311,6 +3690,12 @@ class MjQuickLauncherCard extends HTMLElement {
           min-width: 0;
         }
         ${getNativeRippleSurfaceCss(".launcher-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
+        ${getNativeRippleSurfaceCss(".bento-inline-action", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getBentoWidgetsCss({
+          tileSelector: ".launcher-tile",
+          desktopTallMinHeight: "120px",
+          mobileTallMinHeight: "104px",
+        })}
         .launcher-tile:focus-visible {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
@@ -3396,12 +3781,24 @@ class MjQuickLauncherCard extends HTMLElement {
       itemsContainer.innerHTML = itemsHtml;
     }
 
+    const scenesContainer = this.shadowRoot.querySelector("[data-quick-scenes]");
+    if (scenesContainer) {
+      if (quickScenesHtml) {
+        scenesContainer.innerHTML = quickScenesHtml;
+        scenesContainer.hidden = false;
+        this._scenesOverflowCleanup = attachStripOverflowFade(scenesContainer);
+      } else {
+        scenesContainer.innerHTML = "";
+        scenesContainer.hidden = true;
+      }
+    }
+
     const pillStrip = this.shadowRoot.querySelector(".pill-strip");
     if (pillStrip) {
       this._stripOverflowCleanup = attachStripOverflowFade(pillStrip);
     }
 
-    this._bindInteractionHandlers(items);
+    this._bindInteractionHandlers(items, quickScenes);
 
     if (
       !isSidebarLayout &&

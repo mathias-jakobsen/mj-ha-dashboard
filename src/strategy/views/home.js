@@ -18,6 +18,7 @@ import { buildNavbarCard } from "../builders/navbar.js";
 import {
   buildActiveLightsPopup,
   buildActiveMediaPopup,
+  buildCalendarPopup,
   buildCamerasPopup,
   buildCoversPopup,
   buildEnergyPopup,
@@ -161,10 +162,14 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
       slug: vehicleRecord.slug,
       icon: vehicleRecord.icon,
       battery: vehicleRecord.slots?.battery || null,
+      range: vehicleRecord.slots?.range || null,
       location: vehicleRecord.slots?.location || null,
       plug: vehicleRecord.slots?.plug || null,
       charging: vehicleRecord.slots?.charging || null,
+      charge_power: vehicleRecord.slots?.chargePower || null,
+      charge_time: vehicleRecord.slots?.chargeTimeRemaining || null,
       charge_limit_min: vehicleRecord.slots?.chargeLimitMin || null,
+      charge_limit_max: vehicleRecord.slots?.chargeLimitMax || null,
       time_to_arrival: vehicleRecord.slots?.timeToArrival || null,
       distance_to_arrival: vehicleRecord.slots?.distanceToArrival || null,
       climate: vehicleRecord.slots?.climate || null,
@@ -214,7 +219,8 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     items.push({
       kind: "calendar",
       entities: houseCalendarEntities,
-      navigation_path: "calendar",
+      navigation_path: usePopups ? "#calendar" : "calendar",
+      hold_navigation_path: "calendar",
     });
   }
 
@@ -387,7 +393,42 @@ export function generateHomeView(options, hass) {
     vehicleEntityIdSet
   );
   const houseCalendarEntities = getEntitiesByDomain(hass, "calendar", options, filterOptions);
+  const houseTodoEntities = getEntitiesByDomain(hass, "todo", options, filterOptions);
   const houseAlertEntities = getHouseAlertEntities(hass, options, vehicleEntityIdSet);
+
+  const rightNowOptions = options?.home?.right_now || {};
+  const maxQuickScenes = Math.max(0, Math.min(12, Number(rightNowOptions.max_quick_scenes ?? 6)));
+  const configuredQuickScenes = Array.isArray(options?.home?.quick_scenes)
+    ? options.home.quick_scenes.filter((entry) => {
+        const entityId = typeof entry === "string" ? entry : entry?.entity;
+        return Boolean(entityId && hass?.states?.[entityId]);
+      })
+    : [];
+  let resolvedQuickScenes = configuredQuickScenes;
+  if (resolvedQuickScenes.length === 0 && rightNowOptions.auto_discover_scenes !== false) {
+    const allVisibleScenes = getEntitiesByDomain(hass, "scene", options, filterOptions);
+    // Auto-discover area-less (house-wide) scenes cleanly without pulling every individual room scene onto Home.
+    resolvedQuickScenes = allVisibleScenes
+      .filter((sceneEntityId) => !resolveEntityAreaId(hass, sceneEntityId))
+      .slice(0, maxQuickScenes)
+      .map((sceneEntityId) => ({ entity: sceneEntityId, color: "primary" }));
+  } else {
+    resolvedQuickScenes = resolvedQuickScenes.slice(0, maxQuickScenes);
+  }
+
+  const sharedRightNowConfig = {
+    bento_style: rightNowOptions.style || "bento",
+    mobile_style: rightNowOptions.mobile_style || null,
+    item_order: Array.isArray(rightNowOptions.order) ? rightNowOptions.order : [],
+    hidden_items: Array.isArray(rightNowOptions.hidden_items) ? rightNowOptions.hidden_items : [],
+    tile_sizes:
+      rightNowOptions.tile_sizes && typeof rightNowOptions.tile_sizes === "object"
+        ? rightNowOptions.tile_sizes
+        : {},
+    show_quick_scenes: rightNowOptions.show_quick_scenes !== false,
+    quick_scenes: resolvedQuickScenes,
+    use_device_prefs: rightNowOptions.allow_ui_customize !== false,
+  };
 
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
   const hasVehicles = vehicles.length > 0;
@@ -421,6 +462,7 @@ export function generateHomeView(options, hass) {
             layout: "grid",
             card_surface: false,
             excluded_entities: excludedEntities,
+            ...sharedRightNowConfig,
             items: launcherItems,
             grid_options: { columns: "full" },
           },
@@ -435,18 +477,36 @@ export function generateHomeView(options, hass) {
     hasLauncherItems
   );
 
+  const rightNowHeadingBadges =
+    rightNowOptions.allow_ui_customize !== false
+      ? [
+          {
+            type: "button",
+            icon: "mdi:tune-variant",
+            text: t("actions.customize", language),
+            tap_action: {
+              action: "navigate",
+              navigation_path: "#customize-right-now",
+            },
+          },
+        ]
+      : undefined;
+
   const desktopLauncherSection = hasLauncherItems
     ? {
         type: "grid",
         column_span: 1,
         visibility: [screenCondition("(min-width: 1024px)")],
         cards: [
-          buildSectionHeading(t("sections.right_now", language), "mdi:lightning-bolt-outline"),
+          buildSectionHeading(t("sections.right_now", language), "mdi:lightning-bolt-outline", {
+            badges: rightNowHeadingBadges,
+          }),
           {
             type: "custom:mj-quick-launcher-card",
             layout: "sidebar",
             card_surface: false,
             excluded_entities: excludedEntities,
+            ...sharedRightNowConfig,
             items: launcherItems,
             grid_options: { columns: "full" },
           },
@@ -461,6 +521,7 @@ export function generateHomeView(options, hass) {
       buildEnergyPopup(hass, options, language),
       buildActiveLightsPopup(hass, options, language, houseLightEntities),
       buildActiveMediaPopup(hass, options, language, houseMediaEntities),
+      buildCalendarPopup(hass, options, language, houseCalendarEntities, houseTodoEntities),
       buildCoversPopup(hass, options, language, houseCoverEntities),
       buildCamerasPopup(hass, options, language, houseCameraEntities),
       buildVehiclePreheatPopup(hass, options, language, vehicles),

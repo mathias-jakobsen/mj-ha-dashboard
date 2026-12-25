@@ -182,6 +182,9 @@ export const TRANSLATIONS = {
     "more.sections_title": "Explore",
     "more.customize_nav": "Customize navigation",
     "more.customize_nav_subtitle": "Choose shortcuts for this device",
+    "more.customize_right_now": "Customize Right now",
+    "more.customize_right_now_subtitle": "Layout, tiles, order & Bento style",
+    "actions.customize": "Customize",
   },
   da: {
     // Strategy metadata & top-level views
@@ -361,6 +364,9 @@ export const TRANSLATIONS = {
     "more.sections_title": "Udforsk",
     "more.customize_nav": "Tilpas menu",
     "more.customize_nav_subtitle": "Vælg genveje til denne enhed",
+    "more.customize_right_now": "Tilpas Lige nu",
+    "more.customize_right_now_subtitle": "Layout, fliser, rækkefølge & Bento-stil",
+    "actions.customize": "Tilpas",
   },
 };
 

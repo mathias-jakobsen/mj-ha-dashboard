@@ -59,8 +59,23 @@ strategy:
 
     home:
       house_mode_entity: input_select.house_mode # Optional header badge & popup
-      quick_scenes: [] # Optional scene.* entity IDs shown inside #house-mode popup
+      quick_scenes: [] # Optional scene.*/script.* entity IDs shown in Right now & #house-mode popup (auto-discovers area-less house scenes when empty)
       quick_launcher: [] # Optional extra static tiles in the live Home overview
+      badges:
+        show_persons: true # Show person presence chips in Home header
+        show_weather: true # Show primary weather chip in Home header
+        show_alarm: true # Auto-discover alarm_control_panel chip in Home header
+        show_house_mode: true # Show house_mode_entity chip when configured
+      right_now:
+        style: bento # bento (multi-size 1x1/2x1/1x2/2x2 live widgets) | compact (uniform rows)
+        mobile_style: null # Optional mobile override: null (inherits style) | bento | compact
+        order: [] # Optional ordered list of kinds, e.g. [active_media, active_lights, energy_price, calendar]
+        hidden_items: [] # Optional list of kinds to hide, e.g. [cameras, covers, vehicle_preheat]
+        tile_sizes: {} # Optional per-kind Bento size overrides, e.g. { energy_price: 2x2, active_lights: 1x1 }
+        show_quick_scenes: true # Show compact quick scenes pill row at the bottom of Right now
+        auto_discover_scenes: true # Auto-discover area-less house scenes when quick_scenes is empty
+        max_quick_scenes: 6 # Maximum quick scene pills displayed in Right now
+        allow_ui_customize: true # Enable per-device Customize Right now dialog on Home & More
       show_attention_section: true
       preheat_temp_threshold: 5 # Outside temperature threshold (C) for morning preheat
       preheat_morning_start: "05:30"
@@ -71,6 +86,13 @@ strategy:
       air_quality_pm25_threshold: 25
       air_quality_co2_threshold: 1000
       high_humidity_threshold: 72
+
+    more:
+      explore_style: bento # bento | compact
+      explore_order: [] # Optional ordered list of Explore route IDs
+      explore_hidden: [] # Optional list of Explore route IDs to hide
+      explore_tile_sizes: {} # Optional per-route Bento size overrides, e.g. { weather: 2x1, calendar: 1x1 }
+      extra_links: [] # Optional custom navigation shortcuts added to Explore
 
     lighting:
       all_lights_entity: light.all_house_lights # Optional master light group

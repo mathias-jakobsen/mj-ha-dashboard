@@ -1924,3 +1924,165 @@ test("mj-weather-card: 7-day forecast uses WAAPI height expand without padding j
     "Radar slot and frame wrapper must use CSS containment to isolate layout/paint during forecast expansion"
   );
 });
+
+test("mj-quick-launcher-card: renders Bento live widgets, quick scenes strip, and respects compact/hidden/order config", () => {
+  const LauncherCard = registeredElements.get("mj-quick-launcher-card");
+  assert.ok(LauncherCard, "mj-quick-launcher-card must be registered");
+
+  const card = new LauncherCard();
+  const makeHourIso = (hour) => new Date(2026, 11, 25, hour, 0, 0, 0).toISOString();
+  const mockHass = {
+    language: "da",
+    areas: {
+      living_room: { area_id: "living_room", name: "Stue" },
+    },
+    entities: {
+      "light.living_spot": { entity_id: "light.living_spot", area_id: "living_room" },
+      "media_player.living_sonos": { entity_id: "media_player.living_sonos", area_id: "living_room" },
+      "scene.evening": { entity_id: "scene.evening", area_id: null },
+    },
+    devices: {},
+    states: {
+      "light.living_spot": { state: "on", attributes: { friendly_name: "Spot" } },
+      "media_player.living_sonos": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Stue Sonos",
+          media_title: "Midnight City",
+          media_artist: "M83",
+          supported_features: 32,
+        },
+      },
+      "sensor.spot_price": {
+        state: "1.25",
+        attributes: {
+          unit_of_measurement: "kr/kWh",
+          raw_today: [
+            { hour: makeHourIso(0), price: 1.1 },
+            { hour: makeHourIso(1), price: 1.25 },
+            { hour: makeHourIso(2), price: 1.9 },
+            { hour: makeHourIso(3), price: 2.4 },
+            { hour: makeHourIso(4), price: 0.8 },
+          ],
+        },
+      },
+      "scene.evening": { state: "scening", attributes: { friendly_name: "Aften" } },
+    },
+  };
+
+  const itemsSlot = new HTMLElement();
+  const scenesSlot = new HTMLElement();
+  scenesSlot.hidden = true;
+  card.shadowRoot.querySelector = (selector) => {
+    if (selector === "[data-launcher-items]") return itemsSlot;
+    if (selector === "[data-quick-scenes]") return scenesSlot;
+    return null;
+  };
+  card.setConfig({
+    layout: "sidebar",
+    bento_style: "bento",
+    show_quick_scenes: true,
+    quick_scenes: [{ entity: "scene.evening", color: "purple" }],
+    items: [
+      { kind: "active_lights", entities: ["light.living_spot"], always_show: true },
+      { kind: "active_media", entities: ["media_player.living_sonos"] },
+      { kind: "energy_price", entity: "sensor.spot_price" },
+    ],
+  });
+  card.hass = mockHass;
+  card.connectedCallback();
+
+  const html = itemsSlot.innerHTML;
+  assert.ok(html.includes('data-bento-size="1x2"'), "Active lights and energy price must render as 1x2 Bento pair");
+  assert.ok(html.includes('data-bento-size="2x2"'), "Active media must render as 2x2 Bento hero");
+  assert.ok(html.includes('data-bento-action="lights_all_off"'), "Active lights 1x2 tile must include inline All off button");
+  assert.ok(html.includes('data-bento-action="media_play_pause"'), "Active media 2x2 tile must include inline Play/Pause button");
+  assert.ok(html.includes("bento-sparkline-svg"), "Energy price Bento tile must include inline SVG mini-sparkline");
+  assert.ok(
+    scenesSlot.innerHTML.includes('data-quick-scene-index="0"') && scenesSlot.innerHTML.includes("Aften"),
+    "Quick scenes strip must render configured scenes"
+  );
+
+  // Compact mode & hidden_items disable tall Bento widgets and hide excluded kinds cleanly.
+  card.setConfig({
+    layout: "sidebar",
+    bento_style: "compact",
+    hidden_items: ["energy_price"],
+    show_quick_scenes: false,
+    quick_scenes: [{ entity: "scene.evening" }],
+    items: [
+      { kind: "active_lights", entities: ["light.living_spot"], always_show: true },
+      { kind: "energy_price", entity: "sensor.spot_price" },
+    ],
+  });
+  card.hass = mockHass;
+  card._evaluateAndRender(true);
+  const compactHtml = itemsSlot.innerHTML;
+  assert.equal(compactHtml.includes("bento-sparkline-svg"), false, "Hidden energy_price must not render");
+  assert.equal(compactHtml.includes('data-bento-size="1x2"'), false, "Compact mode must not render 1x2 Bento tiles");
+  assert.equal(scenesSlot.hidden, true, "show_quick_scenes: false must hide scene strip");
+  card.disconnectedCallback();
+});
+
+test("mj-nav-tile-card: Explore Bento renders 2x2 Weather/Calendar with Today/Tomorrow dates, 1x2 Lights/Climate, and live Sensors/Automations", () => {
+  const NavTileCard = registeredElements.get("mj-nav-tile-card");
+  assert.ok(NavTileCard, "mj-nav-tile-card must be registered");
+
+  const card = new NavTileCard();
+  const todayIso = new Date().toISOString();
+  const tomorrowDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const pad = (v) => String(v).padStart(2, "0");
+  const tomorrowStr = `${tomorrowDate.getFullYear()}-${pad(tomorrowDate.getMonth() + 1)}-${pad(tomorrowDate.getDate())} 09:30:00`;
+
+  const mockHass = {
+    language: "da",
+    areas: { kitchen: { area_id: "kitchen", name: "Køkken" } },
+    entities: {
+      "light.kitchen": { entity_id: "light.kitchen", area_id: "kitchen" },
+    },
+    devices: {},
+    states: {
+      "weather.home": {
+        state: "partlycloudy",
+        attributes: { temperature: 6.4, apparent_temperature: 3.8, wind_speed: 5.2, wind_speed_unit: "m/s" },
+      },
+      "light.kitchen": { state: "on", attributes: { friendly_name: "Køkken" } },
+      "climate.living": { state: "heat", attributes: { current_temperature: 21.6, hvac_action: "heating" } },
+      "calendar.family": {
+        state: "off",
+        attributes: { message: "Tandlæge", start_time: tomorrowStr, all_day: false },
+      },
+      "todo.shopping": { state: "3", attributes: { friendly_name: "Indkøb" } },
+      "sensor.indoor_temp": { state: "21.5", attributes: { device_class: "temperature" } },
+      "sensor.indoor_hum": { state: "47", attributes: { device_class: "humidity" } },
+      "automation.morning": { state: "on", attributes: { last_triggered: todayIso } },
+      "automation.guest": { state: "off", attributes: {} },
+    },
+  };
+
+  card.setConfig({
+    mode: "hidden_nav_grid",
+    explore_style: "bento",
+    default_navbar_ids: [],
+    routes_catalog: [
+      { id: "weather", featured: true, bento_size: "2x2", title: "Vejr", icon: "mdi:weather-partly-cloudy", color: "blue", navigation_path: "weather", live_metric: "weather", live_config: { weather_entity: "weather.home" } },
+      { id: "lights", bento_size: "1x2", title: "Lys", icon: "mdi:lightbulb-group-outline", color: "amber", navigation_path: "lights", live_metric: "lights", live_config: { entities: ["light.kitchen"] } },
+      { id: "climate", bento_size: "1x2", title: "Klima", icon: "mdi:thermostat", color: "red", navigation_path: "climate", live_metric: "climate", live_config: { entities: ["climate.living"] } },
+      { id: "calendar", bento_size: "2x2", title: "Kalender", icon: "mdi:calendar-month-outline", color: "purple", navigation_path: "calendar", live_metric: "calendar", live_config: { entities: ["calendar.family"], todo_entities: ["todo.shopping"] } },
+      { id: "sensors", bento_size: "1x1", title: "Sensorer", icon: "mdi:chart-box-outline", color: "teal", navigation_path: "sensors", live_metric: "sensors", live_config: { entities: ["sensor.indoor_temp", "sensor.indoor_hum"] } },
+      { id: "automations", bento_size: "1x1", title: "Automatiseringer", icon: "mdi:robot-outline", color: "primary", navigation_path: "automations", live_metric: "automations", live_config: { entities: ["automation.morning", "automation.guest"] } },
+    ],
+  });
+  card.hass = mockHass;
+  card.connectedCallback();
+
+  const html = card.shadowRoot.innerHTML;
+  assert.ok(html.includes("I morgen 09:30"), "Explore Calendar tile must display Tomorrow time instead of bare event title");
+  assert.ok(html.includes("Tandlæge"), "Explore Calendar tile must display upcoming event title");
+  assert.ok(html.includes("3 opgaver"), "Explore Calendar tile must display active To-do count badge");
+  assert.ok(html.includes('data-bento-action="explore_lights_off"'), "Explore 1x2 Lights tile must include inline All off pill when lights are on");
+  assert.ok(html.includes("21.6 °C"), "Explore 1x2 Climate tile must display big average temperature KPI");
+  assert.ok(html.includes("21.5 °C · 47%"), "Explore Sensors tile must show live indoor temp and humidity");
+  assert.ok(html.includes("1 aktive · 1 i dag"), "Explore Automations tile must show live enabled and triggered-today counts");
+  card.disconnectedCallback();
+});

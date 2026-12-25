@@ -981,3 +981,71 @@ export function buildSystemUnavailablePopup(options, language, liveHealthConfig 
     { widthDesktop: "560px" }
   );
 }
+
+/**
+ * Builds the #calendar native quick popup showing the upcoming week agenda alongside
+ * active to-do lists (when present) and a header button to jump to the full Calendar view.
+ */
+export function buildCalendarPopup(
+  hass,
+  options,
+  language,
+  calendarEntities = [],
+  todoEntities = []
+) {
+  void hass;
+  if (
+    !isPopupsEnabled(options) ||
+    (!Array.isArray(calendarEntities) || calendarEntities.length === 0) &&
+      (!Array.isArray(todoEntities) || todoEntities.length === 0)
+  ) {
+    return null;
+  }
+
+  const contentCards = [];
+  if (Array.isArray(calendarEntities) && calendarEntities.length > 0) {
+    contentCards.push({
+      type: "calendar",
+      initial_view: "listWeek",
+      entities: calendarEntities,
+      grid_options: { columns: "full", rows: 6 },
+    });
+  }
+  if (Array.isArray(todoEntities) && todoEntities.length > 0) {
+    contentCards.push(
+      buildSectionHeading(t("calendar.todo_lists", language), "mdi:checkbox-marked-outline", {
+        headingStyle: "subtitle",
+      }),
+      {
+        type: "custom:mj-todo-card",
+        entities: todoEntities,
+        hide_completed: true,
+        grid_options: { columns: "full" },
+      }
+    );
+  }
+
+  return buildNativeStylePopup(
+    "#calendar",
+    t("views.calendar", language),
+    "mdi:calendar-month-outline",
+    contentCards,
+    {
+      widthDesktop: "680px",
+      prewarm: true,
+      subButtons: [
+        {
+          name: t("energy.open_full_view", language),
+          icon: "mdi:open-in-new",
+          show_name: false,
+          show_icon: true,
+          show_background: true,
+          tap_action: {
+            action: "navigate",
+            navigation_path: "calendar",
+          },
+        },
+      ],
+    }
+  );
+}

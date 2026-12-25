@@ -634,4 +634,99 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   // Remote platform mapping uses SETTINGS on Android TV instead of deprecated MENU.
   assert.equal(resolveRemotePlatformCommands("androidtv_remote").settings, "SETTINGS");
   assert.equal(resolveRemotePlatformCommands("braviatv").settings, "Options");
+
+  // Home view: auto-discovered alarm badge, #calendar popup, auto-discovered area-less quick scenes,
+  // Customize Right now heading button, and configurable home.badges / home.right_now / more.explore_* options.
+  const bentoHass = {
+    ...hass,
+    entities: {
+      ...hass.entities,
+      "alarm_control_panel.home_alarm": { entity_id: "alarm_control_panel.home_alarm", area_id: null },
+      "calendar.family": { entity_id: "calendar.family", area_id: null },
+      "todo.shopping": { entity_id: "todo.shopping", area_id: null },
+      "scene.goodnight": { entity_id: "scene.goodnight", area_id: null },
+    },
+    states: {
+      ...hass.states,
+      "alarm_control_panel.home_alarm": { state: "disarmed", attributes: { friendly_name: "Home alarm" } },
+      "calendar.family": { state: "off", attributes: { friendly_name: "Family", message: "Dinner" } },
+      "todo.shopping": { state: "2", attributes: { friendly_name: "Shopping" } },
+      "scene.goodnight": { state: "scening", attributes: { friendly_name: "Goodnight" } },
+    },
+  };
+  const bentoHome = generateHomeView(
+    resolveStrategyOptions({
+      language: "en",
+      home: {
+        right_now: { style: "bento", hidden_items: ["cameras"] },
+      },
+    }),
+    bentoHass
+  );
+  assert.ok(
+    bentoHome.badges.some((badge) => badge.entity === "alarm_control_panel.home_alarm"),
+    "Home header badges must auto-discover visible alarm_control_panel entities"
+  );
+  const calendarPopup = bentoHome.sections
+    .flatMap((section) => section.cards || [])
+    .find((card) => card.type === "custom:mj-popup-card" && card.hash === "#calendar");
+  assert.ok(calendarPopup, "Home view must build native #calendar popup when calendar/to-do entities exist");
+  assert.ok(
+    calendarPopup.cards.some((card) => card.type === "custom:mj-todo-card"),
+    "#calendar popup must include mj-todo-card when to-do lists exist"
+  );
+  const desktopLauncherCard = bentoHome.sections
+    .flatMap((section) => section.cards || [])
+    .find((card) => card.type === "custom:mj-quick-launcher-card" && card.layout === "sidebar");
+  assert.equal(desktopLauncherCard?.bento_style, "bento");
+  assert.deepEqual(desktopLauncherCard?.hidden_items, ["cameras"]);
+  assert.ok(
+    desktopLauncherCard?.quick_scenes?.some((scene) => scene.entity === "scene.goodnight"),
+    "Right now must auto-discover area-less house scenes when options.home.quick_scenes is empty"
+  );
+  const desktopRightNowHeading = bentoHome.sections
+    .flatMap((section) => section.cards || [])
+    .find((card) => card.type === "heading" && card.icon === "mdi:lightning-bolt-outline");
+  assert.ok(
+    desktopRightNowHeading?.badges?.some(
+      (badge) => badge.tap_action?.navigation_path === "#customize-right-now"
+    ),
+    "Desktop Right now heading must include Customize button targeting #customize-right-now"
+  );
+
+  // Respects options.home.badges opt-out flags cleanly.
+  const quietBadgesHome = generateHomeView(
+    resolveStrategyOptions({
+      language: "en",
+      home: { badges: { show_alarm: false, show_weather: false } },
+    }),
+    bentoHass
+  );
+  assert.equal(
+    quietBadgesHome.badges.some((badge) => badge.entity === "alarm_control_panel.home_alarm"),
+    false,
+    "options.home.badges.show_alarm: false must suppress the alarm chip"
+  );
+
+  // More view includes Customize Right now tile and Bento Explore catalog.
+  const bentoMore = generateMoreView(resolveStrategyOptions({ language: "en" }), bentoHass);
+  const bentoMoreCards = bentoMore.sections.flatMap((section) => section.cards || []);
+  assert.ok(
+    bentoMoreCards.some((card) => card.navigation_path === "#customize-right-now"),
+    "More view must include a Customize Right now tile under Maintenance & tools"
+  );
+  const exploreGridCard = bentoMoreCards.find((card) => card.mode === "hidden_nav_grid");
+  assert.equal(exploreGridCard?.explore_style, "bento");
+  assert.equal(
+    exploreGridCard?.routes_catalog?.find((r) => r.id === "calendar")?.bento_size,
+    "2x2"
+  );
+  assert.equal(
+    exploreGridCard?.routes_catalog?.find((r) => r.id === "sensors")?.live_metric,
+    "sensors"
+  );
+  assert.equal(
+    exploreGridCard?.routes_catalog?.find((r) => r.id === "automations")?.live_metric,
+    "automations"
+  );
 });

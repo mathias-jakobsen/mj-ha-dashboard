@@ -664,3 +664,190 @@ export function discoverEnergyPriceSetup(hass, options = {}) {
     relatedEntities,
   };
 }
+
+function parseEnergySlotEntries(rawEntries, baseMidnightMs = null) {
+  if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
+    return [];
+  }
+  const parsed = [];
+  for (let index = 0; index < rawEntries.length; index += 1) {
+    const entry = rawEntries[index];
+    if (typeof entry === "number" && Number.isFinite(entry) && baseMidnightMs !== null) {
+      parsed.push({
+        startMs: baseMidnightMs + index * 3600000,
+        price: entry,
+      });
+      continue;
+    }
+    if (!entry || typeof entry !== "object") {
+      continue;
+    }
+    const rawPrice =
+      entry.price ?? entry.value ?? entry.total ?? entry.price_per_kwh ?? entry.spot_price;
+    const numericPrice = Number(rawPrice);
+    if (!Number.isFinite(numericPrice)) {
+      continue;
+    }
+    const rawStart =
+      entry.hour ??
+      entry.start ??
+      entry.startsAt ??
+      entry.starts_at ??
+      entry.start_time ??
+      entry.time;
+    const parsedStartMs = rawStart ? new Date(rawStart).getTime() : Number.NaN;
+    if (!Number.isNaN(parsedStartMs)) {
+      parsed.push({
+        startMs: parsedStartMs,
+        price: numericPrice,
+        level: typeof entry.level === "string" ? entry.level.toLowerCase() : "",
+      });
+    } else if (baseMidnightMs !== null) {
+      parsed.push({
+        startMs: baseMidnightMs + index * 3600000,
+        price: numericPrice,
+        level: typeof entry.level === "string" ? entry.level.toLowerCase() : "",
+      });
+    }
+  }
+  return parsed;
+}
+
+/**
+ * Extracts a compact, chronologically sorted list of upcoming hourly electricity price slots
+ * for inline Bento mini-sparklines across Danish Energy Prices, Nordpool, Energi Data Service,
+ * Tibber, EPEX Spot, and Stromligning sensors.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Primary electricity price sensor entity ID.
+ * @param {Object} [options={}] - Extraction options ({ maxHours, nowMs }).
+ * @returns {Array<{
+ *   startMs: number,
+ *   price: number,
+ *   ratio: number,
+ *   isCurrent: boolean,
+ *   isCheapest: boolean,
+ *   level: string
+ * }>} Normalized slots for rendering a mini-sparkline, or empty array if unavailable.
+ */
+export function extractUpcomingPriceSlots(hass, entityId, options = {}) {
+  const stateObj = entityId ? hass?.states?.[entityId] : null;
+  if (!stateObj?.attributes) {
+    return [];
+  }
+  const attributes = stateObj.attributes;
+  const maxHours = Math.max(4, Math.min(24, Number(options.maxHours ?? 14)));
+  const nowMs = Number(options.nowMs ?? Date.now());
+  const nowDate = new Date(nowMs);
+  const startOfTodayMs = new Date(
+    nowDate.getFullYear(),
+    nowDate.getMonth(),
+    nowDate.getDate(),
+    0,
+    0,
+    0,
+    0
+  ).getTime();
+  const startOfTomorrowMs = startOfTodayMs + 24 * 3600000;
+  const currentHourMs = new Date(
+    nowDate.getFullYear(),
+    nowDate.getMonth(),
+    nowDate.getDate(),
+    nowDate.getHours(),
+    0,
+    0,
+    0
+  ).getTime();
+
+  let combined = [];
+  if (Array.isArray(attributes.raw_today) && attributes.raw_today.length > 0) {
+    combined.push(...parseEnergySlotEntries(attributes.raw_today, startOfTodayMs));
+    if (Array.isArray(attributes.raw_tomorrow) && attributes.raw_tomorrow.length > 0) {
+      combined.push(...parseEnergySlotEntries(attributes.raw_tomorrow, startOfTomorrowMs));
+    }
+  } else if (Array.isArray(attributes.prices) && attributes.prices.length > 0) {
+    combined = parseEnergySlotEntries(attributes.prices, startOfTodayMs);
+  } else if (Array.isArray(attributes.data) && attributes.data.length > 0) {
+    combined = parseEnergySlotEntries(attributes.data, startOfTodayMs);
+  } else if (Array.isArray(attributes.today) && attributes.today.length > 0) {
+    combined.push(...parseEnergySlotEntries(attributes.today, startOfTodayMs));
+    if (Array.isArray(attributes.tomorrow) && attributes.tomorrow.length > 0) {
+      combined.push(...parseEnergySlotEntries(attributes.tomorrow, startOfTomorrowMs));
+    }
+  }
+
+  if (combined.length === 0) {
+    return [];
+  }
+
+  // Collapse sub-hourly (e.g. 15-min) slots to hourly averages so the compact sparkline stays crisp.
+  const hourlyBuckets = new Map();
+  for (const slot of combined) {
+    const slotDate = new Date(slot.startMs);
+    const hourKey = new Date(
+      slotDate.getFullYear(),
+      slotDate.getMonth(),
+      slotDate.getDate(),
+      slotDate.getHours(),
+      0,
+      0,
+      0
+    ).getTime();
+    if (!hourlyBuckets.has(hourKey)) {
+      hourlyBuckets.set(hourKey, { sum: 0, count: 0, level: slot.level || "" });
+    }
+    const bucket = hourlyBuckets.get(hourKey);
+    bucket.sum += slot.price;
+    bucket.count += 1;
+    if (!bucket.level && slot.level) {
+      bucket.level = slot.level;
+    }
+  }
+
+  const allHourly = Array.from(hourlyBuckets.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([startMs, bucket]) => ({
+      startMs,
+      price: bucket.sum / bucket.count,
+      level: bucket.level,
+    }));
+
+  let windowSlots = allHourly.filter((slot) => slot.startMs >= currentHourMs).slice(0, maxHours);
+  if (windowSlots.length < 4) {
+    windowSlots = allHourly.slice(-Math.min(maxHours, allHourly.length));
+  }
+  if (windowSlots.length < 2) {
+    return [];
+  }
+
+  const prices = windowSlots.map((slot) => slot.price);
+  const minPrice = Math.min(...prices);
+  const maxPrice = Math.max(...prices);
+  const span = Math.max(0.05, maxPrice - minPrice);
+
+  let cheapestIndex = 0;
+  for (let index = 1; index < windowSlots.length; index += 1) {
+    if (windowSlots[index].price < windowSlots[cheapestIndex].price) {
+      cheapestIndex = index;
+    }
+  }
+
+  return windowSlots.map((slot, index) => {
+    const ratio = Math.max(0.14, Math.min(1, 0.14 + ((slot.price - minPrice) / span) * 0.86));
+    let resolvedLevel = slot.level;
+    if (!resolvedLevel) {
+      const normalized = (slot.price - minPrice) / span;
+      if (normalized <= 0.33) resolvedLevel = "low";
+      else if (normalized >= 0.72) resolvedLevel = "high";
+      else resolvedLevel = "medium";
+    }
+    return {
+      startMs: slot.startMs,
+      price: slot.price,
+      ratio,
+      isCurrent: slot.startMs === currentHourMs,
+      isCheapest: index === cheapestIndex,
+      level: resolvedLevel,
+    };
+  });
+}

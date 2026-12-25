@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.6.1-beta05";
+export const STRATEGY_VERSION = "1.7.0-beta01";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -23,6 +23,23 @@ export const DEFAULT_OPTIONS = {
     house_mode_entity: null,
     quick_scenes: [],
     quick_launcher: [],
+    badges: {
+      show_persons: true,
+      show_weather: true,
+      show_alarm: true,
+      show_house_mode: true,
+    },
+    right_now: {
+      style: "bento",
+      mobile_style: null,
+      order: [],
+      hidden_items: [],
+      tile_sizes: {},
+      show_quick_scenes: true,
+      auto_discover_scenes: true,
+      max_quick_scenes: 6,
+      allow_ui_customize: true,
+    },
     preheat_temp_threshold: 5,
     preheat_morning_start: "05:30",
     preheat_morning_end: "09:30",
@@ -33,6 +50,13 @@ export const DEFAULT_OPTIONS = {
     air_quality_co2_threshold: 1000,
     high_humidity_threshold: 72,
     show_attention_section: true,
+  },
+  more: {
+    explore_style: "bento",
+    explore_order: [],
+    explore_hidden: [],
+    explore_tile_sizes: {},
+    extra_links: [],
   },
   lighting: {
     all_lights_entity: null,
