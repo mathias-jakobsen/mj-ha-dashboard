@@ -1392,13 +1392,12 @@ class MjNavTileCard extends HTMLElement {
             subtitle = combined;
           }
           bentoKpi = avgValue ? `${avgValue} °C` : subtitle;
-          bentoMeta = [heatText || translate("explore.climate_stable", language), avgHumText]
-            .filter(Boolean)
-            .join(" · ");
+          const climateStatusText = heatText || translate("explore.climate_stable", language);
+          bentoMeta = climateStatusText;
           bentoWidget = {
             type: "explore_climate",
             kpiText: bentoKpi,
-            metaText: `${entry.title} · ${bentoMeta}`,
+            metaText: `${entry.title} · ${climateStatusText}`,
             humidityText: avgHumText,
             humidityBadge: avgHumText,
             heatingCount,

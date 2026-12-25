@@ -749,7 +749,7 @@ export function renderBentoTileInnerHtml({
           <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
         </span>
         <div class="bento-actions-row">
-          ${widget.humidityBadge ? `<span class="bento-pill-tag">${escapeHtml(widget.humidityBadge)}</span>` : ""}
+          ${widget.humidityBadge ? `<span class="bento-pill-tag"><ha-icon icon="mdi:water-percent"></ha-icon><span>${escapeHtml(widget.humidityBadge)}</span></span>` : ""}
           ${chevronHtml}
         </div>
       </div>
@@ -782,9 +782,13 @@ export function renderBentoTileInnerHtml({
       <div class="bento-metric-block">
         <span class="bento-kpi">${escapeHtml(widget.tempText || item.subtitle)}</span>
         <span class="bento-sub">${escapeHtml(
-          isWide && widget.rangeText
-            ? [widget.humidityText, widget.rangeText].filter(Boolean).join(" · ")
-            : [widget.humidityText, item.name].filter(Boolean).join(" · ")
+          widget.heatingLabel
+            ? isWide && widget.rangeText
+              ? [widget.humidityText, widget.rangeText].filter(Boolean).join(" · ")
+              : [widget.humidityText, item.name].filter(Boolean).join(" · ")
+            : isWide && widget.rangeText
+              ? [item.name, widget.rangeText].filter(Boolean).join(" · ")
+              : item.name
         )}</span>
       </div>
     `;

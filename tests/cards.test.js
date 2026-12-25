@@ -2642,4 +2642,28 @@ test("Bento 2.2 visual polish: Weather top-hero hierarchy, System stacked rows, 
       launcherSource.includes("calc(var(--row-height, 56px) * 2 + var(--row-gap, 8px))"),
     "Frameless quick launcher must have zero top padding and match HA Sections row height/gap tokens"
   );
+
+  // 7. Climate & Indoor climate tall tiles do not duplicate humidity between top-right pill and bottom subtitle.
+  const indoorHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Indoor climate",
+      subtitle: "21.3 °C · 52%",
+      icon: "mdi:home-thermometer-outline",
+      bentoSize: "1x2",
+      bentoWidget: {
+        type: "indoor_climate",
+        tempText: "21.3 °C",
+        humidityText: "52%",
+        heatingLabel: "",
+        isHeating: false,
+      },
+    },
+    accent,
+    showChevron: true,
+  });
+  assert.equal(
+    (indoorHtml.match(/52%/g) || []).length,
+    1,
+    "Indoor climate 1x2 must display humidity once (in the top-right pill) without duplicating it in the subtitle"
+  );
 });

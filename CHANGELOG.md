@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta08] - 2026-12-25
+
+### Fixed
+- **Deduplicated Climate & Indoor climate humidity display:** Removed redundant humidity percentage from the bottom subtitle of tall **Explore -> Climate** and **Home -> Indoor climate** Bento tiles when humidity is already shown in the top-right pill, and added the matching `mdi:water-percent` icon to the Explore Climate humidity pill.
+
 ## [v1.7.0-beta07] - 2026-12-25
 
 ### Fixed
