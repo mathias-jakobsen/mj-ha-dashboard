@@ -447,6 +447,55 @@ export function dispatchNativeHassAction(hostElement, tapAction, entityId = unde
 }
 
 /**
+ * Enables live responsive mode switching (`<ha-bottom-sheet>` <-> `<ha-dialog>`) on
+ * Home Assistant's `<ha-adaptive-dialog>` when the viewport crosses HA's responsive
+ * breakpoint while open (e.g. tablet rotation, split-screen, or desktop window resizing).
+ */
+export function configureAdaptiveDialog(dialogEl, { tagName = "", allowModeChange = true } = {}) {
+  if (!dialogEl) {
+    return dialogEl;
+  }
+  const resolvedTag = String(tagName || dialogEl.tagName || "").toLowerCase();
+  if (resolvedTag === "ha-adaptive-dialog" && allowModeChange) {
+    if (typeof dialogEl.setAttribute === "function") {
+      dialogEl.setAttribute("allow-mode-change", "");
+    }
+    dialogEl.allowModeChange = true;
+  }
+  return dialogEl;
+}
+
+/**
+ * Binds native close lifecycle listener(s) on `<ha-adaptive-dialog>` or `<ha-dialog>`.
+ * - Ignores bubbled events from nested child elements inside the dialog slot.
+ * - For `<ha-adaptive-dialog>`, listens strictly to Home Assistant's `closed` event so
+ *   live `allow-mode-change` transitions (`<ha-bottom-sheet>` <-> `<ha-dialog>`) never
+ *   trigger premature teardown from internal `after-hide` events.
+ */
+export function bindNativeDialogClose(dialogEl, onClosed, { tagName = "" } = {}) {
+  if (!dialogEl || typeof onClosed !== "function") {
+    return () => {};
+  }
+  const resolvedTag = String(tagName || dialogEl.tagName || "").toLowerCase();
+  const eventNames =
+    resolvedTag === "ha-adaptive-dialog" ? ["closed"] : ["closed", "after-hide"];
+  const handleClose = (closeEvent) => {
+    if (closeEvent?.target && closeEvent.target !== dialogEl) {
+      return;
+    }
+    onClosed(closeEvent);
+  };
+  for (const eventName of eventNames) {
+    dialogEl.addEventListener(eventName, handleClose);
+  }
+  return () => {
+    for (const eventName of eventNames) {
+      dialogEl.removeEventListener(eventName, handleClose);
+    }
+  };
+}
+
+/**
  * Opens a native-styled dropdown menu in the browser Top Layer (via the HTML Popover API
  * `popover="manual"` + `showPopover()`), guaranteeing it renders ABOVE `<ha-adaptive-dialog>`,
  * `<ha-dialog>`, and `<ha-bottom-sheet>` popups such as `#active-media`.

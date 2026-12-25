@@ -52,6 +52,8 @@ import {
   THEME_CSS_VARS,
   bindAxisLockedSlider,
   bindFadeImages,
+  bindNativeDialogClose,
+  configureAdaptiveDialog,
   escapeHtml,
   formatMediaDuration as formatDuration,
   installBottomSheetHorizontalGuard,
@@ -1918,6 +1920,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     }
 
     const dialogEl = document.createElement(tagName);
+    configureAdaptiveDialog(dialogEl, { tagName });
     const widthPreset = snap.hasSidePanel ? "large" : "medium";
     dialogEl.setAttribute("width", widthPreset);
     dialogEl.setAttribute("flexcontent", "");
@@ -2033,8 +2036,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       }
       this._closeInternal({ popHistory: true, animate: false });
     };
-    dialogEl.addEventListener("closed", onNativeClosed);
-    dialogEl.addEventListener("after-hide", onNativeClosed);
+    bindNativeDialogClose(dialogEl, onNativeClosed, { tagName });
 
     mountEl.appendChild(dialogEl);
     this._activeDialogEl = dialogEl;

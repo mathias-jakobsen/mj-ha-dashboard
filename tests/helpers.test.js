@@ -84,6 +84,8 @@ const {
 } = await import("../src/cards/shared/music_playback.js");
 
 const {
+  bindNativeDialogClose,
+  configureAdaptiveDialog,
   escapeHtml,
   formatMediaDuration,
   getDeviceHierarchy,
@@ -2009,4 +2011,81 @@ test("resolveTvVolumeTarget: prefers native hardware soundbar over music_assista
   assert.equal(offMusicResolved.volumeEntityId, "media_player.living_tv");
   assert.equal(offMusicResolved.volumeTargetLabel, "");
   assert.equal(offMusicResolved.volumeAttrs.volume_level, undefined);
+});
+
+test("ui_helpers: configureAdaptiveDialog enables live mode switching and bindNativeDialogClose guards close events", () => {
+  const createMockDialog = (tagName) => {
+    const attributes = new Map();
+    const listeners = new Map();
+    return {
+      tagName: tagName.toUpperCase(),
+      attributes,
+      listeners,
+      setAttribute(name, value) {
+        attributes.set(name, value);
+      },
+      addEventListener(name, handler) {
+        if (!listeners.has(name)) {
+          listeners.set(name, new Set());
+        }
+        listeners.get(name).add(handler);
+      },
+      removeEventListener(name, handler) {
+        listeners.get(name)?.delete(handler);
+      },
+      emit(name, event = {}) {
+        for (const handler of listeners.get(name) || []) {
+          handler(event);
+        }
+      },
+    };
+  };
+
+  // <ha-adaptive-dialog> gets allow-mode-change attribute and allowModeChange property.
+  const adaptiveDialog = createMockDialog("ha-adaptive-dialog");
+  configureAdaptiveDialog(adaptiveDialog);
+  assert.equal(adaptiveDialog.attributes.get("allow-mode-change"), "");
+  assert.equal(adaptiveDialog.allowModeChange, true);
+
+  // Explicit opt-out leaves <ha-adaptive-dialog> static.
+  const staticAdaptiveDialog = createMockDialog("ha-adaptive-dialog");
+  configureAdaptiveDialog(staticAdaptiveDialog, { allowModeChange: false });
+  assert.equal(staticAdaptiveDialog.attributes.has("allow-mode-change"), false);
+  assert.equal(staticAdaptiveDialog.allowModeChange, undefined);
+
+  // Legacy <ha-dialog> fallback is untouched by configureAdaptiveDialog.
+  const legacyDialog = createMockDialog("ha-dialog");
+  configureAdaptiveDialog(legacyDialog);
+  assert.equal(legacyDialog.attributes.has("allow-mode-change"), false);
+  assert.equal(legacyDialog.allowModeChange, undefined);
+
+  // bindNativeDialogClose on <ha-adaptive-dialog> listens only to `closed` (ignoring `after-hide`
+  // and bubbled events from nested child elements).
+  let adaptiveClosedCount = 0;
+  const unbindAdaptive = bindNativeDialogClose(adaptiveDialog, () => {
+    adaptiveClosedCount += 1;
+  });
+  assert.equal(adaptiveDialog.listeners.has("closed"), true);
+  assert.equal(adaptiveDialog.listeners.has("after-hide"), false);
+
+  const nestedChild = {};
+  adaptiveDialog.emit("closed", { target: nestedChild });
+  assert.equal(adaptiveClosedCount, 0);
+
+  adaptiveDialog.emit("closed", { target: adaptiveDialog });
+  assert.equal(adaptiveClosedCount, 1);
+
+  unbindAdaptive();
+  adaptiveDialog.emit("closed", { target: adaptiveDialog });
+  assert.equal(adaptiveClosedCount, 1);
+
+  // bindNativeDialogClose on legacy <ha-dialog> supports both `closed` and `after-hide`.
+  let legacyClosedCount = 0;
+  bindNativeDialogClose(legacyDialog, () => {
+    legacyClosedCount += 1;
+  });
+  assert.equal(legacyDialog.listeners.has("closed"), true);
+  assert.equal(legacyDialog.listeners.has("after-hide"), true);
+  legacyDialog.emit("after-hide", { target: legacyDialog });
+  assert.equal(legacyClosedCount, 1);
 });

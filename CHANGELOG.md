@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.1-beta04] - 2026-12-25
+
+### Improved
+- **Live responsive popup mode switching:** Enabled Home Assistant's native `allow-mode-change` behavior across all adaptive popups (**MJ Popup card**, **Media player popup**, **TV popup**, **MJ Room context card**, and **MJ Navbar card** customizer) so open popups automatically transition between bottom sheets and centered dialogs when resizing the browser window or rotating a tablet across Home Assistant's responsive breakpoint, while guarding close listeners against nested or internal mode-switch events.
+
 ## [v1.6.1-beta03] - 2026-12-25
 
 ### Fixed

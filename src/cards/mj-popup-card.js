@@ -25,6 +25,8 @@ import {
   isTvAudioPassthrough,
 } from "../strategy/helpers/media_activity.js";
 import {
+  bindNativeDialogClose,
+  configureAdaptiveDialog,
   dispatchNativeHassAction,
   escapeHtml,
   installBottomSheetHorizontalGuard,
@@ -605,6 +607,7 @@ class MjPopupCard extends HTMLElement {
     const language = resolveLanguage(this._config, this._hass);
     const widthPreset = resolveNativeDialogWidth(this._config.width_desktop);
     const dialogEl = document.createElement(tagName);
+    configureAdaptiveDialog(dialogEl, { tagName });
     dialogEl.setAttribute("width", widthPreset);
     dialogEl.setAttribute("header-title", this._config.name || "");
     dialogEl.headerTitle = this._config.name || "";
@@ -658,8 +661,7 @@ class MjPopupCard extends HTMLElement {
       this._destroyActiveDialogOnly();
       this._clearMatchingHash();
     };
-    dialogEl.addEventListener("closed", onNativeClosed);
-    dialogEl.addEventListener("after-hide", onNativeClosed);
+    bindNativeDialogClose(dialogEl, onNativeClosed, { tagName });
 
     mountEl.appendChild(dialogEl);
     this._activeDialogEl = dialogEl;

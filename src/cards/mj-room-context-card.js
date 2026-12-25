@@ -37,6 +37,8 @@ import {
 } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
+  bindNativeDialogClose,
+  configureAdaptiveDialog,
   escapeHtml,
   getDeviceHierarchy,
   loadSharedCardHelpers,
@@ -1862,6 +1864,7 @@ class MjRoomContextCard extends HTMLElement {
       (this._config.area_id ? this._hass.areas?.[this._config.area_id]?.name || "" : "");
 
     const dialogEl = document.createElement(dialogTag);
+    configureAdaptiveDialog(dialogEl, { tagName: dialogTag });
     dialogEl.setAttribute("width", "medium");
     dialogEl.setAttribute("flexcontent", "");
     dialogEl.setAttribute("header-title", tabLabel);
@@ -1924,8 +1927,7 @@ class MjRoomContextCard extends HTMLElement {
       }
       this._finishPopupCleanup(dialogEl);
     };
-    dialogEl.addEventListener("closed", handleNativeClosed);
-    dialogEl.addEventListener("after-hide", handleNativeClosed);
+    bindNativeDialogClose(dialogEl, handleNativeClosed, { tagName: dialogTag });
 
     popupHost.innerHTML = "";
     popupHost.appendChild(dialogEl);

@@ -56,6 +56,8 @@ import {
   THEME_CSS_VARS,
   bindAxisLockedSlider,
   bindFadeImages,
+  bindNativeDialogClose,
+  configureAdaptiveDialog,
   escapeHtml,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
@@ -2315,6 +2317,7 @@ const NavbarPortalManager = {
 
       if (hasAdaptiveDialog) {
         const dialogEl = document.createElement("ha-adaptive-dialog");
+        configureAdaptiveDialog(dialogEl, { tagName: "ha-adaptive-dialog" });
         dialogEl.setAttribute("width", "medium");
         dialogEl.setAttribute("flexcontent", "");
         dialogEl.setAttribute("header-title", titleText);
@@ -2365,8 +2368,7 @@ const NavbarPortalManager = {
           this.customizerBodyEl = null;
           this.render(true);
         };
-        dialogEl.addEventListener("closed", onNativeClosed);
-        dialogEl.addEventListener("after-hide", onNativeClosed);
+        bindNativeDialogClose(dialogEl, onNativeClosed, { tagName: "ha-adaptive-dialog" });
 
         this.customizerLayerEl.innerHTML = "";
         this.customizerLayerEl.appendChild(dialogEl);
