@@ -399,7 +399,7 @@ export function renderBentoTileInnerHtml({
           ariaLabel: labels.allOff || "All off",
           variant: "pill",
         })
-      : chevronHtml;
+      : "";
     const brightnessHtml =
       widget.avgBrightnessPercent > 0
         ? `<div class="bento-brightness-track"><div class="bento-brightness-fill" style="width:${Math.max(8, Math.min(100, widget.avgBrightnessPercent))}%;"></div></div>`
@@ -419,7 +419,10 @@ export function renderBentoTileInnerHtml({
         <span class="tile-icon-badge" style="background: ${iconBg}; color: ${iconFg};">
           <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
         </span>
-        ${offBtnHtml}
+        <div class="bento-actions-row">
+          ${offBtnHtml}
+          ${chevronHtml}
+        </div>
       </div>
       <div class="bento-bottom-stack">
         <div class="bento-metric-block">

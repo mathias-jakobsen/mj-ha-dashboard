@@ -2521,4 +2521,36 @@ test("Bento 2.1 helpers: weather tile 4h forecast + rain detection, optimistic t
     RIGHT_NOW_CATALOG.every((entry) => RIGHT_NOW_CATEGORIES.includes(entry.category)),
     "Every RIGHT_NOW_CATALOG entry must declare a valid category"
   );
+
+  // 4. Home header badges preferences: opt-in chips default hidden, YAML overrides work, and localStorage overrides YAML.
+  const {
+    HOME_BADGES_DEFAULT_HIDDEN_IDS,
+    resolveEffectiveHomeBadgesPrefs,
+    writeBentoPrefs,
+    resetBentoPrefs,
+  } = await import("../src/cards/shared/right_now_customizer.js");
+  resetBentoPrefs();
+  assert.deepEqual(HOME_BADGES_DEFAULT_HIDDEN_IDS, ["energy_price", "indoor_climate", "sun"]);
+  const defaultBadgePrefs = resolveEffectiveHomeBadgesPrefs({});
+  assert.equal(defaultBadgePrefs.hiddenIds.has("energy_price"), true);
+  assert.equal(defaultBadgePrefs.hiddenIds.has("indoor_climate"), true);
+  assert.equal(defaultBadgePrefs.hiddenIds.has("sun"), true);
+  assert.equal(defaultBadgePrefs.hiddenIds.has("persons"), false);
+
+  const yamlBadgePrefs = resolveEffectiveHomeBadgesPrefs({
+    show_alarm: false,
+    show_energy_price: true,
+    order: ["weather", "energy_price"],
+  });
+  assert.equal(yamlBadgePrefs.hiddenIds.has("alarm"), true);
+  assert.equal(yamlBadgePrefs.hiddenIds.has("energy_price"), false);
+  assert.deepEqual(yamlBadgePrefs.order, ["weather", "energy_price"]);
+
+  writeBentoPrefs({ home_badges_hidden: ["persons"], home_badges_order: ["sun", "weather"] });
+  const deviceBadgePrefs = resolveEffectiveHomeBadgesPrefs({ show_persons: true });
+  assert.equal(deviceBadgePrefs.hiddenIds.has("persons"), true);
+  assert.equal(deviceBadgePrefs.hiddenIds.has("sun"), false);
+  assert.deepEqual(deviceBadgePrefs.order, ["sun", "weather"]);
+  resetBentoPrefs("right_now");
+  assert.equal(resolveEffectiveHomeBadgesPrefs({}).hiddenIds.has("persons"), false);
 });

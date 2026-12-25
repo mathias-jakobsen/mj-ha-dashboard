@@ -17,6 +17,8 @@ import {
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
   getSharedKeyframesCss,
+  getSoundIndicatorCss,
+  renderSoundIndicatorHtml,
 } from "./shared/card_styles.js";
 import {
   escapeHtml,
@@ -664,6 +666,7 @@ class MjAreaCard extends HTMLElement {
           label: translate("status.playing", language),
           tone: "success",
           pulse: false,
+          motion: isTvPlaying ? "tv" : "music",
         });
       }
       if (isHeating) {
@@ -673,6 +676,7 @@ class MjAreaCard extends HTMLElement {
           label: translate("status.heating", language),
           tone: "danger",
           pulse: false,
+          motion: "heating",
         });
       }
       if (isFanActive) {
@@ -682,6 +686,7 @@ class MjAreaCard extends HTMLElement {
           label: translate("status.fan", language),
           tone: "teal",
           pulse: false,
+          motion: "fan",
         });
       }
     }
@@ -790,6 +795,13 @@ class MjAreaCard extends HTMLElement {
       return;
     }
     triggerHaptic("light");
+    const buttonEl = event.currentTarget;
+    if (buttonEl?.classList) {
+      buttonEl.classList.remove("is-toggling");
+      void buttonEl.offsetWidth;
+      buttonEl.classList.add("is-toggling");
+      window.setTimeout(() => buttonEl.classList?.remove("is-toggling"), 280);
+    }
     const targetService = snapshot.isAnyLightOn ? "turn_off" : "turn_on";
     this._hass.callService("light", targetService, {
       entity_id: snapshot.lightEntityIds,
@@ -832,9 +844,16 @@ class MjAreaCard extends HTMLElement {
     const showBrightnessBar =
       isAnyLightOn && this._config.show_brightness_bar && displayedBrightnessPercent > 0;
 
+    const prevActiveLightsCount = this._prevActiveLightsCount;
+    const isCountPopping =
+      typeof prevActiveLightsCount === "number" &&
+      activeLightsCount > 1 &&
+      activeLightsCount !== prevActiveLightsCount;
+    this._prevActiveLightsCount = activeLightsCount;
+
     const lightCountHtml =
       activeLightsCount > 1
-        ? `<span class="light-count-dot">${activeLightsCount}</span>`
+        ? `<span class="light-count-dot ${isCountPopping ? "is-popping" : ""}">${activeLightsCount}</span>`
         : "";
 
     const lightButtonHtml = showLightButton
@@ -845,6 +864,7 @@ class MjAreaCard extends HTMLElement {
           aria-label="${escapeHtml(translate("action.toggle_lights", language))}"
           aria-pressed="${isAnyLightOn ? "true" : "false"}"
         >
+          <span class="action-ripple-layer"><ha-ripple></ha-ripple></span>
           <ha-icon icon="${isAnyLightOn ? "mdi:lightbulb" : "mdi:lightbulb-outline"}"></ha-icon>
           ${lightCountHtml}
         </button>
@@ -863,13 +883,18 @@ class MjAreaCard extends HTMLElement {
               .map((badge) => {
                 const badgeKey = `${badge.icon}|${badge.tone}`;
                 const isEnteringDot = Boolean(prevStatusKeys && !prevStatusKeys.has(badgeKey));
+                const motionClass = badge.motion ? `is-${badge.motion}` : "";
+                const innerIconHtml =
+                  badge.motion === "music"
+                    ? renderSoundIndicatorHtml({ isPaused: false })
+                    : `<ha-icon icon="${escapeHtml(badge.icon)}"></ha-icon>`;
                 return `
                   <span
-                    class="status-dot tone-${badge.tone} ${badge.pulse ? "is-pulse" : ""} ${isEnteringDot ? "is-entering" : ""}"
+                    class="status-dot tone-${badge.tone} ${badge.pulse ? "is-pulse" : ""} ${motionClass} ${isEnteringDot ? "is-entering" : ""}"
                     title="${escapeHtml(badge.label)}"
                     aria-label="${escapeHtml(badge.label)}"
                   >
-                    <ha-icon icon="${escapeHtml(badge.icon)}"></ha-icon>
+                    ${innerIconHtml}
                   </span>
                 `;
               })
@@ -947,6 +972,21 @@ class MjAreaCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
         }
         ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+        ${getNativeRippleSurfaceCss(".action-ripple-layer", { hoverOpacity: "0.1", pressedOpacity: "0.18", includePosition: false })}
+        ${getSoundIndicatorCss(".mj-sound-bars")}
+        ha-card:has(.action-circle:hover) > ha-ripple,
+        ha-card:has(.action-circle:active) > ha-ripple {
+          opacity: 0 !important;
+          pointer-events: none;
+        }
+        @media (hover: hover) {
+          ha-card:hover .room-icon {
+            transform: scale(1.04);
+          }
+          ha-card:hover {
+            border-color: color-mix(in srgb, var(--primary-text-color) 20%, transparent);
+          }
+        }
         ha-card:focus-visible {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
@@ -1040,9 +1080,41 @@ class MjAreaCard extends HTMLElement {
         .status-dot.is-pulse {
           animation: mj-badge-pulse 1.8s ease-in-out infinite;
         }
+        .status-dot.is-fan ha-icon {
+          animation: mjAreaFanSpin 3.4s linear infinite;
+        }
+        .status-dot.is-heating ha-icon {
+          animation: mjAreaFlameBreath 2.8s ease-in-out infinite;
+        }
+        .status-dot.is-tv ha-icon {
+          animation: mjAreaTvBreath 3s ease-in-out infinite;
+        }
+        .status-dot.is-music .mj-sound-bars {
+          height: 10px;
+          gap: 1.5px;
+        }
+        .status-dot.is-music .mj-sound-bars span {
+          width: 2px;
+        }
         @keyframes mj-badge-pulse {
           0%, 100% { transform: scale(1); opacity: 1; }
           50% { transform: scale(1.08); opacity: 0.78; }
+        }
+        @keyframes mjAreaFanSpin {
+          to { transform: rotate(360deg); }
+        }
+        @keyframes mjAreaFlameBreath {
+          0%, 100% { transform: scale(1); opacity: 0.9; }
+          50% { transform: scale(1.1); opacity: 1; }
+        }
+        @keyframes mjAreaTvBreath {
+          0%, 100% { opacity: 0.84; }
+          50% { opacity: 1; }
+        }
+        @keyframes mjAreaBulbPop {
+          0% { transform: scale(1); }
+          45% { transform: scale(1.14); }
+          100% { transform: scale(1); }
         }
         .room-icon {
           width: 36px;
@@ -1055,7 +1127,7 @@ class MjAreaCard extends HTMLElement {
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.09);
           color: var(--secondary-text-color);
           --mdc-icon-size: 20px;
-          transition: background-color 200ms var(--mj-ease-standard, ease), color 200ms var(--mj-ease-standard, ease);
+          transition: background-color 200ms var(--mj-ease-standard, ease), color 200ms var(--mj-ease-standard, ease), transform 180ms var(--mj-ease-standard, ease);
         }
         .action-circle {
           position: relative;
@@ -1074,10 +1146,26 @@ class MjAreaCard extends HTMLElement {
           --mdc-icon-size: 18px;
           transition: background-color 180ms var(--mj-ease-standard, ease), color 180ms var(--mj-ease-standard, ease), transform 100ms ease;
         }
+        .action-ripple-layer {
+          position: absolute;
+          inset: 0;
+          border-radius: 50%;
+          overflow: hidden;
+        }
+        .action-circle ha-icon {
+          position: relative;
+          z-index: 1;
+          pointer-events: none;
+        }
+        .action-circle.is-toggling ha-icon {
+          animation: mjAreaBulbPop 260ms var(--mj-ease-standard, ease);
+        }
         .light-count-dot {
           position: absolute;
           top: -3px;
           right: -3px;
+          z-index: 2;
+          pointer-events: none;
           min-width: 16px;
           height: 16px;
           padding: 0 4px;
@@ -1090,6 +1178,9 @@ class MjAreaCard extends HTMLElement {
           line-height: 16px;
           text-align: center;
           box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        }
+        .light-count-dot.is-popping {
+          animation: mjDotEnter 200ms var(--mj-ease-decelerate, ease-out);
         }
         .action-circle:active {
           transform: scale(var(--mj-press-icon, 0.92));
@@ -1196,6 +1287,18 @@ class MjAreaCard extends HTMLElement {
           }
         }
         ${getReducedMotionCss()}
+        @media (prefers-reduced-motion: reduce) {
+          .status-dot.is-fan ha-icon,
+          .status-dot.is-heating ha-icon,
+          .status-dot.is-tv ha-icon,
+          .action-circle.is-toggling ha-icon,
+          .light-count-dot.is-popping {
+            animation: none !important;
+          }
+          ha-card:hover .room-icon {
+            transform: none !important;
+          }
+        }
       </style>
       <ha-card
         style="${cardInlineStyle}"

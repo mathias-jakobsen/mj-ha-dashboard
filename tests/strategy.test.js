@@ -664,8 +664,14 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     }),
     bentoHass
   );
+  const homeBadgesCard = bentoHome.badges.find(
+    (badge) => badge.type === "custom:mj-home-badges-card"
+  );
+  assert.ok(homeBadgesCard, "Home view must emit custom:mj-home-badges-card in view.badges");
   assert.ok(
-    bentoHome.badges.some((badge) => badge.entity === "alarm_control_panel.home_alarm"),
+    homeBadgesCard.badge_entries.some(
+      (entry) => entry.id === "alarm" && entry.entity === "alarm_control_panel.home_alarm"
+    ),
     "Home header badges must auto-discover visible alarm_control_panel entities"
   );
   const calendarPopup = bentoHome.sections
@@ -700,18 +706,38 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     "Both mobile and desktop Right now headings must include the Customize button targeting #customize-right-now"
   );
 
-  // Respects options.home.badges opt-out flags cleanly.
+  // Respects options.home.badges opt-out & opt-in flags cleanly.
   const quietBadgesHome = generateHomeView(
     resolveStrategyOptions({
       language: "en",
-      home: { badges: { show_alarm: false, show_weather: false } },
+      home: {
+        badges: {
+          show_alarm: false,
+          show_weather: false,
+          show_indoor_climate: true,
+          allow_ui_customize: false,
+        },
+      },
     }),
     bentoHass
   );
+  const quietBadgesCard = quietBadgesHome.badges.find(
+    (badge) => badge.type === "custom:mj-home-badges-card"
+  );
   assert.equal(
-    quietBadgesHome.badges.some((badge) => badge.entity === "alarm_control_panel.home_alarm"),
+    quietBadgesCard?.badge_entries?.some((entry) => entry.id === "alarm"),
     false,
-    "options.home.badges.show_alarm: false must suppress the alarm chip"
+    "options.home.badges.show_alarm: false must suppress the alarm chip when UI customize is off"
+  );
+  assert.equal(
+    quietBadgesCard?.yaml_badges?.show_alarm,
+    false,
+    "yaml_badges must carry show_alarm: false"
+  );
+  assert.equal(
+    quietBadgesCard?.yaml_badges?.show_indoor_climate,
+    true,
+    "yaml_badges must carry opt-in show_indoor_climate: true"
   );
 
   // More view includes Explore Customize heading badge, full-width Maintenance customize tiles, and Bento Explore catalog.

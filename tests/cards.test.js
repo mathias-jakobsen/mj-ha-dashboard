@@ -2717,3 +2717,121 @@ test("Bento 2.2 visual polish: Weather top-hero hierarchy, System stacked rows, 
     "Sensors 2x2 must display top-left title label and wrap pill text in span for optical centering"
   );
 });
+
+test("v1.7.0-beta10: Explore Lights chevron, configurable mj-home-badges-card, and MJ Area card Native Plus motion", async () => {
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const { writeBentoPrefs, resetBentoPrefs } = await import(
+    "../src/cards/shared/right_now_customizer.js"
+  );
+
+  // 1. Explore Lights 1x2 renders BOTH inline All off pill AND navigation chevron.
+  const exploreLightsHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Lights",
+      subtitle: "2 on",
+      icon: "mdi:lightbulb-group-outline",
+      bentoSize: "1x2",
+      bentoWidget: {
+        type: "active_lights",
+        kpiText: "2 on",
+        avgBrightnessPercent: 75,
+        roomsPreview: "Kitchen",
+        canTurnOff: true,
+      },
+    },
+    accent: { iconBg: "rgba(255, 193, 7, 0.2)", fg: "#ffc107" },
+    showChevron: true,
+    lightsOffActionName: "explore_lights_off",
+    lightsOffTarget: "0",
+  });
+  assert.ok(
+    exploreLightsHtml.includes('data-bento-action="explore_lights_off"') &&
+      exploreLightsHtml.includes('class="chevron"'),
+    "Explore Lights 1x2 must display navigation chevron alongside All off button"
+  );
+
+  // 2. mj-home-badges-card renders default chips, hides opt-in chips by default, and reacts to device prefs.
+  resetBentoPrefs();
+  const HomeBadgesCard = registeredElements.get("mj-home-badges-card");
+  assert.ok(HomeBadgesCard, "mj-home-badges-card must be registered");
+  const badgesCard = new HomeBadgesCard();
+  badgesCard.setConfig({
+    use_device_prefs: true,
+    yaml_badges: {
+      show_persons: true,
+      show_weather: true,
+      show_alarm: true,
+      show_energy_price: false,
+      show_indoor_climate: false,
+      show_sun: false,
+    },
+    badge_entries: [
+      { id: "persons", entities: ["person.alex"] },
+      { id: "weather", entity: "weather.home" },
+      { id: "alarm", entity: "alarm_control_panel.home" },
+      { id: "energy_price", entity: "sensor.spot_price" },
+      { id: "indoor_climate", temperature_entities: ["sensor.indoor_t"], humidity_entities: ["sensor.indoor_h"] },
+      { id: "sun", entity: "sun.sun" },
+    ],
+  });
+  badgesCard.hass = {
+    language: "en",
+    config: { unit_system: { temperature: "°C" } },
+    states: {
+      "person.alex": { state: "home", attributes: { friendly_name: "Alex" } },
+      "weather.home": { state: "cloudy", attributes: { temperature: 8.5, temperature_unit: "°C" } },
+      "alarm_control_panel.home": { state: "disarmed", attributes: {} },
+      "sensor.spot_price": { state: "1.95", attributes: { unit_of_measurement: "kr/kWh" } },
+      "sensor.indoor_t": { state: "21.4", attributes: { device_class: "temperature" } },
+      "sensor.indoor_h": { state: "49", attributes: { device_class: "humidity" } },
+      "sun.sun": { state: "above_horizon", attributes: { next_setting: "2026-12-25T15:45:00Z" } },
+    },
+  };
+  badgesCard.connectedCallback();
+  const defaultHtml = badgesCard.shadowRoot.innerHTML;
+  assert.ok(defaultHtml.includes("Alex") && defaultHtml.includes("Cloudy · 8.5 °C") && defaultHtml.includes("Disarmed"));
+  assert.equal(defaultHtml.includes("1.95 kr/kWh"), false, "Opt-in energy_price chip must stay hidden by default");
+  assert.equal(defaultHtml.includes("21.4 °C"), false, "Opt-in indoor_climate chip must stay hidden by default");
+
+  // Enable opt-in chips via device preferences -> renders immediately.
+  writeBentoPrefs({ home_badges_hidden: ["alarm"], home_badges_order: ["energy_price", "indoor_climate", "sun"] });
+  badgesCard._render(true);
+  const customHtml = badgesCard.shadowRoot.innerHTML;
+  assert.ok(customHtml.includes("1.95 kr/kWh") && customHtml.includes("21.4 °C · 49%"));
+  assert.equal(customHtml.includes("Disarmed"), false, "Hidden alarm chip must be omitted");
+  resetBentoPrefs();
+  badgesCard.disconnectedCallback();
+
+  // 3. MJ Area card renders Native Plus micro-animations (fan spin, flame breath, 3-bar music indicator, static motion) and isolated light button ripple.
+  const AreaCard = registeredElements.get("mj-area-card");
+  const areaCard = new AreaCard();
+  areaCard.isConnected = true;
+  areaCard.setConfig({ area_id: "living_room" });
+  areaCard._hass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: { living_room: { area_id: "living_room", name: "Living room" } },
+    devices: {},
+    entities: {
+      "light.living": { entity_id: "light.living", area_id: "living_room" },
+      "fan.purifier": { entity_id: "fan.purifier", area_id: "living_room" },
+      "climate.living": { entity_id: "climate.living", area_id: "living_room" },
+      "media_player.sonos": { entity_id: "media_player.sonos", area_id: "living_room" },
+      "binary_sensor.motion": { entity_id: "binary_sensor.motion", area_id: "living_room" },
+    },
+    states: {
+      "light.living": { state: "on", attributes: { brightness: 200, supported_color_modes: ["brightness"] } },
+      "fan.purifier": { state: "on", attributes: {} },
+      "climate.living": { state: "heat", attributes: { hvac_action: "heating", current_temperature: 21.0 } },
+      "media_player.sonos": { state: "playing", attributes: { media_title: "Song" } },
+      "binary_sensor.motion": { state: "on", attributes: { device_class: "motion" } },
+    },
+  };
+  areaCard._evaluateAndRender(true);
+  const areaHtml = areaCard.shadowRoot.innerHTML;
+  assert.ok(areaHtml.includes("status-dot tone-teal  is-fan") || areaHtml.includes("is-fan"), "Active fan dot must have spinning is-fan class");
+  assert.ok(areaHtml.includes("is-heating"), "Active heating dot must have breathing is-heating class");
+  assert.ok(areaHtml.includes("is-music") && areaHtml.includes("mj-sound-bars"), "Playing music dot must render live 3-bar sound indicator");
+  assert.ok(areaHtml.includes("action-ripple-layer") && areaHtml.includes("ha-card:has(.action-circle:hover) > ha-ripple"), "Area light toggle must isolate ripple from parent card");
+  assert.ok(areaHtml.includes("mjAreaFanSpin") && areaHtml.includes("prefers-reduced-motion: reduce"), "Area micro-animations must respect prefers-reduced-motion");
+});

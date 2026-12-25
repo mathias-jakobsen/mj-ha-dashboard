@@ -66,6 +66,12 @@ strategy:
         show_weather: true # Show primary weather chip in Home header
         show_alarm: true # Auto-discover alarm_control_panel chip in Home header
         show_house_mode: true # Show house_mode_entity chip when configured
+        show_energy_price: false # Opt-in live electricity price chip in Home header
+        show_indoor_climate: false # Opt-in house average temperature & humidity chip
+        show_sun: false # Opt-in next sunrise / sunset chip (sun.sun)
+        order: [] # Optional ordered list of header chip IDs
+        extra_badges: [] # Optional extra entity IDs or { entity, name, icon, color, navigation_path }
+        allow_ui_customize: true # Enable per-device Header chips tab inside Customize Home
       right_now:
         style: bento # bento (multi-size 1x1/2x1/1x2/2x2 live widgets) | compact (uniform rows)
         mobile_style: null # Optional mobile override: null (inherits style) | bento | compact

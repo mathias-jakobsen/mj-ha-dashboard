@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta10] - 2026-12-25
+
+### Added
+- **Configurable Home header chips (`mj-home-badges-card`) & Header chips tab:** Added a native-matched Home header chip strip supporting default ambient chips (**Persons**, **Weather**, **Alarm**, **House mode**), opt-in chips (**Electricity price**, **Indoor climate**, **Sun**), and custom YAML `options.home.badges.extra_badges`, with live per-device visibility and ordering inside a new **Header chips** (`Top-chips`) tab in **Customize Home** (`#customize-right-now`).
+- **MJ Area card Native Plus micro-animations & ripple isolation:** Added calm GPU-composited status micro-animations to **MJ Area card** — slow spin on active **Fans**, warm flame breath on active **Heating**, live 3-bar sound indicator on playing **Music** (keeping **Motion** calm/static) — plus a dedicated `<ha-ripple>` on the room light toggle button with parent-card ripple suppression, tactile bulb toggle pop, and subtle desktop hover polish (all strictly respecting `prefers-reduced-motion`).
+
+### Fixed
+- **Explore Lights navigation chevron:** Restored the animated `>` navigation chevron beside the inline **All off** pill on active `1x2` / `2x2` **More -> Explore -> Lights** tiles so every Explore tile displays consistent navigation cues.
+
 ## [v1.7.0-beta09] - 2026-12-25
 
 ### Improved

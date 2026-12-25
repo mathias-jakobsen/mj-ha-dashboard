@@ -118,12 +118,28 @@ export const EXPLORE_CATALOG = [
   { id: "vehicles", icon: "mdi:car-electric-outline", color: "blue" },
 ];
 
+export const HOME_BADGES_CATALOG = [
+  { id: "persons", icon: "mdi:account-group-outline", color: "green", yamlKey: "show_persons" },
+  { id: "weather", icon: "mdi:weather-partly-cloudy", color: "blue", yamlKey: "show_weather" },
+  { id: "alarm", icon: "mdi:shield-home-outline", color: "red", yamlKey: "show_alarm" },
+  { id: "house_mode", icon: "mdi:home-switch-outline", color: "purple", yamlKey: "show_house_mode" },
+  { id: "energy_price", icon: "mdi:flash-outline", color: "amber", yamlKey: "show_energy_price", defaultHidden: true },
+  { id: "indoor_climate", icon: "mdi:home-thermometer-outline", color: "teal", yamlKey: "show_indoor_climate", defaultHidden: true },
+  { id: "sun", icon: "mdi:weather-sunset", color: "orange", yamlKey: "show_sun", defaultHidden: true },
+];
+
+export const HOME_BADGES_DEFAULT_HIDDEN_IDS = HOME_BADGES_CATALOG.filter(
+  (entry) => entry.defaultHidden === true
+).map((entry) => entry.id);
+
 const RIGHT_NOW_PREF_KEYS = [
   "right_now_style",
   "right_now_order",
   "right_now_hidden",
   "right_now_tile_sizes",
   "show_quick_scenes",
+  "home_badges_order",
+  "home_badges_hidden",
 ];
 
 const EXPLORE_PREF_KEYS = [
@@ -135,9 +151,22 @@ const EXPLORE_PREF_KEYS = [
 
 const TRANSLATIONS = {
   en: {
-    "dialog.right_now_title": "Customize Right now",
+    "dialog.right_now_title": "Customize Home",
     "dialog.explore_title": "Customize Explore",
+    "dialog.tab_right_now": "Right now",
+    "dialog.tab_header_chips": "Header chips",
     "dialog.subtitle": "Saved on this device. Overrides dashboard defaults.",
+    "dialog.badges_visible": "Visible chips",
+    "dialog.badges_hidden": "Hidden & optional chips",
+    "dialog.badges_hint": "Reorder or hide chips shown in the Home header bar.",
+    "dialog.badges_hidden_hint": "Enable any chip to show it at the top of Home.",
+    "badge.persons": "Persons",
+    "badge.weather": "Weather",
+    "badge.alarm": "Alarm",
+    "badge.house_mode": "House mode",
+    "badge.energy_price": "Electricity price",
+    "badge.indoor_climate": "Indoor climate",
+    "badge.sun": "Sun (sunrise & sunset)",
     "dialog.style_label": "Layout style",
     "dialog.style_bento": "Bento",
     "dialog.style_compact": "Compact",
@@ -191,9 +220,22 @@ const TRANSLATIONS = {
     "explore.vehicles": "Vehicles",
   },
   da: {
-    "dialog.right_now_title": "Tilpas Lige nu",
+    "dialog.right_now_title": "Tilpas forside",
     "dialog.explore_title": "Tilpas Udforsk",
+    "dialog.tab_right_now": "Lige nu",
+    "dialog.tab_header_chips": "Top-chips",
     "dialog.subtitle": "Gemmes på denne enhed og tilsidesætter standardopsætningen.",
+    "dialog.badges_visible": "Synlige top-chips",
+    "dialog.badges_hidden": "Skjulte & valgfrie top-chips",
+    "dialog.badges_hint": "Skift rækkefølge eller skjul chips øverst på forsiden.",
+    "dialog.badges_hidden_hint": "Slå en chip til for at vise den øverst på forsiden.",
+    "badge.persons": "Personer",
+    "badge.weather": "Vejr",
+    "badge.alarm": "Alarm",
+    "badge.house_mode": "Hus-tilstand",
+    "badge.energy_price": "Elpris",
+    "badge.indoor_climate": "Indeklima",
+    "badge.sun": "Sol (opgang & nedgang)",
     "dialog.style_label": "Layout-stil",
     "dialog.style_bento": "Bento",
     "dialog.style_compact": "Kompakt",
@@ -471,6 +513,47 @@ export function resolveEffectiveExplorePrefs(yamlConfig = {}, overrideStoredPref
 }
 
 /**
+ * Merges device-local overrides over YAML Home header badge options and zero-config defaults.
+ *
+ * @param {Object} [yamlBadges={}] - Strategy `options.home.badges` config.
+ * @param {Object} [overrideStoredPrefs=null] - Optional pre-read prefs (for tests).
+ * @returns {{ order: Array<string>, hiddenIds: Set<string>, hasDeviceOverrides: boolean }} Effective header chip preferences.
+ */
+export function resolveEffectiveHomeBadgesPrefs(yamlBadges = {}, overrideStoredPrefs = null) {
+  const stored = overrideStoredPrefs ?? readBentoPrefs();
+  const yamlOrder = normalizeStringArray(yamlBadges?.order);
+  const order = Array.isArray(stored.home_badges_order)
+    ? normalizeStringArray(stored.home_badges_order)
+    : yamlOrder;
+
+  let hiddenIds;
+  if (Array.isArray(stored.home_badges_hidden)) {
+    hiddenIds = new Set(normalizeStringArray(stored.home_badges_hidden));
+  } else {
+    hiddenIds = new Set();
+    for (const entry of HOME_BADGES_CATALOG) {
+      const yamlFlag = yamlBadges?.[entry.yamlKey];
+      if (entry.defaultHidden) {
+        if (yamlFlag !== true && !yamlOrder.includes(entry.id)) {
+          hiddenIds.add(entry.id);
+        }
+      } else if (yamlFlag === false) {
+        hiddenIds.add(entry.id);
+      }
+    }
+  }
+
+  const hasDeviceOverrides =
+    stored.home_badges_order !== undefined || stored.home_badges_hidden !== undefined;
+
+  return {
+    order,
+    hiddenIds,
+    hasDeviceOverrides,
+  };
+}
+
+/**
  * Orders an array of items according to an explicit preferred key order, keeping unlisted items
  * in their original relative order afterward.
  *
@@ -505,8 +588,10 @@ let lastKnownCustomizerContext = {
   language: "en",
   yamlRightNow: {},
   yamlExplore: {},
+  yamlBadges: {},
   availableKinds: null,
   availableExploreRoutes: null,
+  availableBadges: null,
 };
 let isHashListenerInstalled = false;
 
@@ -520,11 +605,15 @@ export function registerRightNowCustomizerContext(contextPatch = {}) {
   if (contextPatch.language) lastKnownCustomizerContext.language = contextPatch.language;
   if (contextPatch.yamlRightNow) lastKnownCustomizerContext.yamlRightNow = contextPatch.yamlRightNow;
   if (contextPatch.yamlExplore) lastKnownCustomizerContext.yamlExplore = contextPatch.yamlExplore;
+  if (contextPatch.yamlBadges) lastKnownCustomizerContext.yamlBadges = contextPatch.yamlBadges;
   if (Array.isArray(contextPatch.availableKinds) && contextPatch.availableKinds.length > 0) {
     lastKnownCustomizerContext.availableKinds = contextPatch.availableKinds;
   }
   if (Array.isArray(contextPatch.availableExploreRoutes) && contextPatch.availableExploreRoutes.length > 0) {
     lastKnownCustomizerContext.availableExploreRoutes = contextPatch.availableExploreRoutes;
+  }
+  if (Array.isArray(contextPatch.availableBadges) && contextPatch.availableBadges.length > 0) {
+    lastKnownCustomizerContext.availableBadges = contextPatch.availableBadges;
   }
 }
 
@@ -570,6 +659,7 @@ export function openRightNowCustomizerDialog(options = {}) {
     (hass ? resolveCardLanguage({}, hass) : lastKnownCustomizerContext.language || "en");
   const yamlRightNow = options.yamlRightNow || lastKnownCustomizerContext.yamlRightNow || {};
   const yamlExplore = options.yamlExplore || lastKnownCustomizerContext.yamlExplore || {};
+  const yamlBadges = options.yamlBadges || lastKnownCustomizerContext.yamlBadges || {};
   const availableKinds =
     Array.isArray(options.availableKinds) && options.availableKinds.length > 0
       ? options.availableKinds
@@ -578,6 +668,11 @@ export function openRightNowCustomizerDialog(options = {}) {
     Array.isArray(options.availableExploreRoutes) && options.availableExploreRoutes.length > 0
       ? options.availableExploreRoutes
       : lastKnownCustomizerContext.availableExploreRoutes;
+  const availableBadges =
+    Array.isArray(options.availableBadges) && options.availableBadges.length > 0
+      ? options.availableBadges
+      : lastKnownCustomizerContext.availableBadges;
+  let activeHomeTab = options.initialTab === "badges" ? "badges" : "right_now";
 
   const dialogTag = customElements.get("ha-adaptive-dialog")
     ? "ha-adaptive-dialog"
@@ -765,24 +860,56 @@ export function openRightNowCustomizerDialog(options = {}) {
     return applyPreferredItemOrder(baseList, effectiveOrder, (entry) => entry.key);
   };
 
-  const renderDialogBody = (prevTabRect = null) => {
+  const resolveBadgesCatalog = (effectiveOrder) => {
+    const badgeColorById = new Map(HOME_BADGES_CATALOG.map((entry) => [entry.id, entry.color]));
+    const badgeIconById = new Map(HOME_BADGES_CATALOG.map((entry) => [entry.id, entry.icon]));
+    const baseList =
+      Array.isArray(availableBadges) && availableBadges.length > 0
+        ? availableBadges.map((entry) => ({
+            key: entry.id,
+            icon: entry.icon || badgeIconById.get(entry.id) || "mdi:tag-outline",
+            color: entry.color || badgeColorById.get(entry.id) || "primary",
+            label: entry.label || translate(`badge.${entry.id}`, language),
+          }))
+        : HOME_BADGES_CATALOG.map((entry) => ({
+            key: entry.id,
+            icon: entry.icon,
+            color: entry.color,
+            label: translate(`badge.${entry.id}`, language),
+          }));
+    return applyPreferredItemOrder(baseList, effectiveOrder, (entry) => entry.key);
+  };
+
+  const renderDialogBody = (prevTabRect = null, prevHomeTabRect = null) => {
     closeActiveDropdown();
     const stored = readBentoPrefs();
     const rightNowPrefs = resolveEffectiveRightNowPrefs(yamlRightNow, stored);
     const explorePrefs = resolveEffectiveExplorePrefs(yamlExplore, stored);
+    const badgesPrefs = resolveEffectiveHomeBadgesPrefs(yamlBadges, stored);
+    const isBadgesTab = !isExploreMode && activeHomeTab === "badges";
 
     const activeStyle = isExploreMode ? explorePrefs.exploreStyle : rightNowPrefs.style;
-    const activeOrder = isExploreMode ? explorePrefs.exploreOrder : rightNowPrefs.order;
-    const activeHidden = isExploreMode ? explorePrefs.exploreHidden : rightNowPrefs.hiddenItems;
+    const activeOrder = isExploreMode
+      ? explorePrefs.exploreOrder
+      : isBadgesTab
+        ? badgesPrefs.order
+        : rightNowPrefs.order;
+    const activeHidden = isExploreMode
+      ? explorePrefs.exploreHidden
+      : isBadgesTab
+        ? badgesPrefs.hiddenIds
+        : rightNowPrefs.hiddenItems;
     const activeTileSizes = isExploreMode ? explorePrefs.exploreTileSizes : rightNowPrefs.tileSizes;
     const hasOverrides = isExploreMode
       ? explorePrefs.hasDeviceOverrides
-      : rightNowPrefs.hasDeviceOverrides;
+      : rightNowPrefs.hasDeviceOverrides || badgesPrefs.hasDeviceOverrides;
 
     renderHeaderActions(hasOverrides);
 
-    const orderedCatalog = resolveItemsCatalog(activeOrder);
-    const showSizePicker = activeStyle === "bento";
+    const orderedCatalog = isBadgesTab
+      ? resolveBadgesCatalog(activeOrder)
+      : resolveItemsCatalog(activeOrder);
+    const showSizePicker = !isBadgesTab && activeStyle === "bento";
     const visibleItems = orderedCatalog.filter((entry) => !activeHidden.has(entry.key));
     const hiddenItems = orderedCatalog.filter((entry) => activeHidden.has(entry.key));
 
@@ -855,7 +982,7 @@ export function openRightNowCustomizerDialog(options = {}) {
     let hiddenSectionHtml = "";
     if (hiddenItems.length > 0) {
       let hiddenGroupsHtml = "";
-      if (!isExploreMode) {
+      if (!isExploreMode && !isBadgesTab) {
         for (const catKey of RIGHT_NOW_CATEGORIES) {
           const catEntries = hiddenItems.filter((entry) => entry.category === catKey);
           if (catEntries.length === 0) continue;
@@ -915,15 +1042,16 @@ export function openRightNowCustomizerDialog(options = {}) {
       }
       hiddenSectionHtml = `
         <div class="section-head">
-          <span class="section-title">${escapeHtml(translate("dialog.hidden_tiles", language))}</span>
-          <span class="section-hint">${escapeHtml(translate("dialog.hidden_hint", language))}</span>
+          <span class="section-title">${escapeHtml(translate(isBadgesTab ? "dialog.badges_hidden" : "dialog.hidden_tiles", language))}</span>
+          <span class="section-hint">${escapeHtml(translate(isBadgesTab ? "dialog.badges_hidden_hint" : "dialog.hidden_hint", language))}</span>
         </div>
         ${hiddenGroupsHtml}
       `;
     }
 
-    const quickScenesRowHtml = !isExploreMode
-      ? `
+    const quickScenesRowHtml =
+      !isExploreMode && !isBadgesTab
+        ? `
         <div class="setting-row">
           <span class="setting-row-left">
             <ha-icon icon="mdi:palette-outline"></ha-icon>
@@ -1115,26 +1243,50 @@ export function openRightNowCustomizerDialog(options = {}) {
       <div class="customizer-body">
         <p class="customizer-subtitle">${escapeHtml(translate("dialog.subtitle", language))}</p>
 
-        <div class="control-group">
-          <span class="control-label">${escapeHtml(translate("dialog.style_label", language))}</span>
-          <div class="seg-track" id="seg-style" role="tablist">
-            <div class="mj-tab-indicator"></div>
-            <button type="button" class="seg-btn ${activeStyle === "bento" ? "active" : ""}" data-layout-style="bento">
-              <ha-ripple></ha-ripple>
-              <span>${escapeHtml(translate("dialog.style_bento", language))}</span>
-            </button>
-            <button type="button" class="seg-btn ${activeStyle === "compact" ? "active" : ""}" data-layout-style="compact">
-              <ha-ripple></ha-ripple>
-              <span>${escapeHtml(translate("dialog.style_compact", language))}</span>
-            </button>
-          </div>
-        </div>
+        ${
+          !isExploreMode
+            ? `
+              <div class="seg-track" id="seg-home-section" role="tablist">
+                <div class="mj-tab-indicator"></div>
+                <button type="button" class="seg-btn ${!isBadgesTab ? "active" : ""}" data-home-tab="right_now">
+                  <ha-ripple></ha-ripple>
+                  <span>${escapeHtml(translate("dialog.tab_right_now", language))}</span>
+                </button>
+                <button type="button" class="seg-btn ${isBadgesTab ? "active" : ""}" data-home-tab="badges">
+                  <ha-ripple></ha-ripple>
+                  <span>${escapeHtml(translate("dialog.tab_header_chips", language))}</span>
+                </button>
+              </div>
+            `
+            : ""
+        }
+
+        ${
+          !isBadgesTab
+            ? `
+              <div class="control-group">
+                <span class="control-label">${escapeHtml(translate("dialog.style_label", language))}</span>
+                <div class="seg-track" id="seg-style" role="tablist">
+                  <div class="mj-tab-indicator"></div>
+                  <button type="button" class="seg-btn ${activeStyle === "bento" ? "active" : ""}" data-layout-style="bento">
+                    <ha-ripple></ha-ripple>
+                    <span>${escapeHtml(translate("dialog.style_bento", language))}</span>
+                  </button>
+                  <button type="button" class="seg-btn ${activeStyle === "compact" ? "active" : ""}" data-layout-style="compact">
+                    <ha-ripple></ha-ripple>
+                    <span>${escapeHtml(translate("dialog.style_compact", language))}</span>
+                  </button>
+                </div>
+              </div>
+            `
+            : ""
+        }
 
         ${quickScenesRowHtml}
 
         <div class="section-head">
-          <span class="section-title">${escapeHtml(translate(isExploreMode ? "dialog.explore_tiles" : "dialog.right_now_tiles", language))}</span>
-          <span class="section-hint">${escapeHtml(translate("dialog.tiles_hint", language))}</span>
+          <span class="section-title">${escapeHtml(translate(isBadgesTab ? "dialog.badges_visible" : isExploreMode ? "dialog.explore_tiles" : "dialog.right_now_tiles", language))}</span>
+          <span class="section-hint">${escapeHtml(translate(isBadgesTab ? "dialog.badges_hint" : "dialog.tiles_hint", language))}</span>
         </div>
 
         ${visibleRowsHtml ? `<div class="tiles-list">${visibleRowsHtml}</div>` : ""}
@@ -1142,6 +1294,15 @@ export function openRightNowCustomizerDialog(options = {}) {
         ${hiddenSectionHtml}
       </div>
     `;
+
+    const homeTabTrack = shadow.getElementById("seg-home-section");
+    const activeHomeTabBtn = homeTabTrack?.querySelector(".seg-btn.active");
+    if (homeTabTrack && activeHomeTabBtn) {
+      syncSegmentedTabIndicator(homeTabTrack, activeHomeTabBtn, {
+        animate: Boolean(prevHomeTabRect),
+        fromRect: prevHomeTabRect,
+      });
+    }
 
     const segTrack = shadow.getElementById("seg-style");
     const activeSegBtn = segTrack?.querySelector(".seg-btn.active");
@@ -1153,9 +1314,31 @@ export function openRightNowCustomizerDialog(options = {}) {
     }
 
     const styleKey = isExploreMode ? "explore_style" : "right_now_style";
-    const orderKey = isExploreMode ? "explore_order" : "right_now_order";
-    const hiddenKey = isExploreMode ? "explore_hidden" : "right_now_hidden";
+    const orderKey = isExploreMode
+      ? "explore_order"
+      : isBadgesTab
+        ? "home_badges_order"
+        : "right_now_order";
+    const hiddenKey = isExploreMode
+      ? "explore_hidden"
+      : isBadgesTab
+        ? "home_badges_hidden"
+        : "right_now_hidden";
     const sizesKey = isExploreMode ? "explore_tile_sizes" : "right_now_tile_sizes";
+
+    shadow.querySelectorAll("[data-home-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextTab = btn.getAttribute("data-home-tab");
+        if (!nextTab || nextTab === activeHomeTab) return;
+        const prevBtn = shadow.querySelector("#seg-home-section .seg-btn.active");
+        const capturedRect = prevBtn
+          ? { left: prevBtn.offsetLeft, width: prevBtn.offsetWidth }
+          : null;
+        triggerHaptic("selection");
+        activeHomeTab = nextTab;
+        renderDialogBody(null, capturedRect);
+      });
+    });
 
     shadow.querySelectorAll("[data-layout-style]").forEach((btn) => {
       btn.addEventListener("click", () => {
