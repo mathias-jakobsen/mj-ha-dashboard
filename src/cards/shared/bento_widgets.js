@@ -6,7 +6,7 @@
  * inner-button <ha-ripple> suppression, and prefers-reduced-motion.
  */
 
-import { getSoundIndicatorCss } from "./card_styles.js";
+import { getNativeSliderCss, getSoundIndicatorCss } from "./card_styles.js";
 import { escapeHtml } from "./ui_helpers.js";
 
 export const BENTO_VALID_SIZES = ["auto", "1x1", "2x1", "1x2", "2x2"];
@@ -118,13 +118,13 @@ export function getBentoWidgetsCss(options = {}) {
       }
     }
 
-    /* Suppress parent card ripple when interacting with nested inline action buttons */
-    ${tileSelector}:has(.bento-inline-action:hover) > ha-ripple,
-    ${tileSelector}:has(.bento-inline-action:active) > ha-ripple {
+    /* Suppress parent card ripple when interacting with nested inline action buttons or volume sliders */
+    ${tileSelector}:has(.bento-inline-action:hover, .mj-slider-track:hover) > ha-ripple,
+    ${tileSelector}:has(.bento-inline-action:active, .mj-slider-track:active) > ha-ripple {
       opacity: 0 !important;
       pointer-events: none;
     }
-    ${tileSelector}:has(.bento-inline-action:active) {
+    ${tileSelector}:has(.bento-inline-action:active, .mj-slider-track:active) {
       transform: none;
     }
 
@@ -208,7 +208,7 @@ export function getBentoWidgetsCss(options = {}) {
       justify-content: center;
       flex-shrink: 0;
     }
-    .bento-pill-tag > span:not(.bento-live-dot) {
+    .bento-pill-tag > span:not(.bento-live-dot):not(.mj-sound-bars) {
       display: inline-block;
       line-height: 1.2;
       transform: translateY(0.5px);
@@ -372,10 +372,10 @@ export function getBentoWidgetsCss(options = {}) {
       flex: 1 1 auto;
     }
     .bento-media-art.hero {
-      width: 48px;
-      height: 48px;
+      width: 46px;
+      height: 46px;
       border-radius: 11px;
-      --mdc-icon-size: 24px;
+      --mdc-icon-size: 23px;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
     }
     .bento-media-hero-title {
@@ -391,42 +391,63 @@ export function getBentoWidgetsCss(options = {}) {
     .bento-media-hero-bottom {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
       width: 100%;
       min-width: 0;
     }
-    .bento-media-hero-dock {
+    .bento-media-volume-row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
       gap: 8px;
       width: 100%;
       min-width: 0;
     }
-    .bento-media-hero-dock.is-right-only {
-      justify-content: flex-end;
+    .bento-media-volume-row .bento-inline-action.variant-icon {
+      width: 32px;
+      height: 32px;
+      --mdc-icon-size: 17px;
     }
-    .bento-media-vol-group,
+    .bento-media-volume-row .bento-inline-action.is-muted {
+      background: rgba(var(--rgb-error-color, 244, 67, 54), 0.18);
+      color: var(--error-color, #ef5350);
+    }
+    .bento-media-vol-static {
+      width: 24px;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--secondary-text-color);
+      --mdc-icon-size: 17px;
+      flex-shrink: 0;
+    }
+    .bento-media-vol-pct {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+      min-width: 32px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+    ${getNativeSliderCss({
+      defaultHeight: "32px",
+      compactHeight: "30px",
+      accentVar: "var(--green-color, var(--success-color, #4caf50))",
+      accentRgbVar: "var(--rgb-green-color, 76, 175, 80)",
+      borderRadius: "10px",
+    })}
+    .bento-media-step-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
     .bento-media-transport-group {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       flex-shrink: 0;
-    }
-    .bento-media-vol-group .bento-inline-btn.variant-icon {
-      width: 30px;
-      height: 30px;
-      --mdc-icon-size: 16px;
-    }
-    .bento-media-vol-group .bento-inline-btn.variant-pill {
-      height: 30px;
-      padding: 0 9px 0 7px;
-      font-size: 11.5px;
-      font-variant-numeric: tabular-nums;
-      --mdc-icon-size: 14px;
-    }
-    .bento-media-status-pill {
-      gap: 5px;
     }
     .bento-media-deck {
       display: flex;

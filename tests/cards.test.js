@@ -3024,6 +3024,7 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
         volumeTargetLabel: "Sonos Beam",
         volumePercent: 24,
         isMuted: false,
+        canVolumeSet: true,
         canVolume: true,
         canMute: true,
         statusLabel: "Paused",
@@ -3034,15 +3035,14 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
   });
   assert.ok(
     tvHeroHtml.includes("bento-media-hero-top") &&
-      tvHeroHtml.includes("bento-media-hero-dock") &&
+      tvHeroHtml.includes("bento-media-volume-row") &&
       tvHeroHtml.includes("Paused") &&
       tvHeroHtml.includes("Sonos Beam") &&
       tvHeroHtml.includes("24%") &&
-      tvHeroHtml.includes('data-bento-action="media_vol_down"') &&
-      tvHeroHtml.includes('data-bento-action="media_vol_up"') &&
+      tvHeroHtml.includes('data-bento-vol-slider="media_player.living_beam"') &&
       tvHeroHtml.includes('data-bento-action="media_mute"') &&
       tvHeroHtml.includes('data-bento-action="media_power_off"') &&
       tvHeroHtml.includes('data-bento-action="media_play_pause"'),
-    "Single-player 2x2 TV media tile must render status pill, soundbar label, volume cluster, power off, and play/pause dock"
+    "Single-player 2x2 TV media tile must render native interactive volume slider, soundbar label, mute, power off, and play/pause controls"
   );
 });

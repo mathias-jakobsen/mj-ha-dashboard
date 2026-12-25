@@ -99,6 +99,7 @@ import {
 } from "../strategy/helpers/weather.js";
 import {
   attachStripOverflowFade,
+  bindAxisLockedSlider,
   dispatchNativeHassAction,
   escapeHtml,
   navigateToDashboardPath,
@@ -136,6 +137,7 @@ const TRANSLATIONS = {
     "live.media_next": "Next track",
     "live.media_vol_down": "Volume down",
     "live.media_vol_up": "Volume up",
+    "live.media_volume": "Volume",
     "live.media_mute": "Mute",
     "live.media_unmute": "Unmute",
     "live.media_muted": "Muted",
@@ -297,6 +299,7 @@ const TRANSLATIONS = {
     "live.media_next": "Næste nummer",
     "live.media_vol_down": "Skru ned",
     "live.media_vol_up": "Skru op",
+    "live.media_volume": "Lydstyrke",
     "live.media_mute": "Lyd fra",
     "live.media_unmute": "Lyd til",
     "live.media_muted": "Lydløs",
@@ -661,6 +664,9 @@ class MjQuickLauncherCard extends HTMLElement {
     this._unavailableExpiryTargetAt = 0;
     this._vehicleClimateExpiryTimerId = null;
     this._vehicleClimateExpiryTargetAt = 0;
+    this._isDraggingVolume = false;
+    this._hasPendingRender = false;
+    this._volumeCommitTimer = null;
     this._attentionSourceId = createAttentionSourceId();
     this._onAppForeground = () => {
       if (!document.hidden && this.isConnected && this._hass) {
@@ -741,6 +747,12 @@ class MjQuickLauncherCard extends HTMLElement {
       this._vehicleClimateExpiryTimerId = null;
     }
     this._vehicleClimateExpiryTargetAt = 0;
+    if (this._volumeCommitTimer !== null) {
+      window.clearTimeout(this._volumeCommitTimer);
+      this._volumeCommitTimer = null;
+    }
+    this._isDraggingVolume = false;
+    this._hasPendingRender = false;
     this.style.height = "";
     this.style.transition = "";
     this.style.overflow = "";
@@ -956,6 +968,10 @@ class MjQuickLauncherCard extends HTMLElement {
   }
 
   _evaluateAndRender(force = false) {
+    if (this._isDraggingVolume) {
+      this._hasPendingRender = true;
+      return;
+    }
     const resolvedItems = this._resolveItems();
     const nextSignature = this._computeSignature(resolvedItems);
     if (!force && nextSignature === this._lastRenderSignature) {
@@ -1310,7 +1326,8 @@ class MjQuickLauncherCard extends HTMLElement {
             ? Math.max(0, Math.min(100, Math.round(rawVol * 100)))
             : null;
         const isMuted = volumeAttrs?.is_volume_muted === true;
-        const canVolume = Boolean((volumeFeatures & 4) || (volumeFeatures & 1024));
+        const canVolumeSet = Boolean(volumeFeatures & 4);
+        const canVolume = Boolean(canVolumeSet || (volumeFeatures & 1024));
         const canMute = Boolean(volumeFeatures & 8);
         const canTurnOff = Boolean(supportedFeatures & 256);
         const statusLabel = player.isPlaying || player.isBuffering
@@ -1340,6 +1357,7 @@ class MjQuickLauncherCard extends HTMLElement {
           volumeTargetLabel,
           volumePercent,
           isMuted,
+          canVolumeSet,
           canVolume,
           canMute,
           statusLabel,
@@ -4109,6 +4127,58 @@ class MjQuickLauncherCard extends HTMLElement {
       });
     });
 
+    this.shadowRoot.querySelectorAll("[data-bento-vol-slider]").forEach((sliderElement) => {
+      const targetEntityId = sliderElement.getAttribute("data-bento-vol-slider");
+      if (!targetEntityId) return;
+      const pctLabel = this.shadowRoot.querySelector(
+        `[data-bento-vol-pct="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(targetEntityId) : targetEntityId}"]`
+      );
+      sliderElement.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+      sliderElement.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      const sendVolume = (percentValue) => {
+        const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
+        this._hass?.callService("media_player", "volume_set", {
+          entity_id: targetEntityId,
+          volume_level: Number(normalized.toFixed(2)),
+        });
+      };
+      bindAxisLockedSlider(sliderElement, {
+        min: 0,
+        max: 100,
+        onDragStart: () => {
+          this._isDraggingVolume = true;
+        },
+        onInput: (nextPercent) => {
+          if (pctLabel) {
+            pctLabel.textContent = `${nextPercent}%`;
+          }
+          if (this._volumeCommitTimer === null) {
+            this._volumeCommitTimer = window.setTimeout(() => {
+              this._volumeCommitTimer = null;
+              sendVolume(Number(sliderElement.getAttribute("data-value") ?? nextPercent));
+            }, 120);
+          }
+        },
+        onCommit: (nextPercent) => {
+          if (this._volumeCommitTimer !== null) {
+            window.clearTimeout(this._volumeCommitTimer);
+            this._volumeCommitTimer = null;
+          }
+          sendVolume(nextPercent);
+        },
+        onDragEnd: () => {
+          this._isDraggingVolume = false;
+          if (this._hasPendingRender) {
+            this._hasPendingRender = false;
+            this._evaluateAndRender(false);
+          }
+        },
+      });
+    });
+
     this.shadowRoot.querySelectorAll("[data-quick-scene-index]").forEach((sceneButton) => {
       const sceneIdx = Number(sceneButton.getAttribute("data-quick-scene-index"));
       const targetScene = quickScenes[sceneIdx];
@@ -4232,6 +4302,7 @@ class MjQuickLauncherCard extends HTMLElement {
         next: translate("live.media_next", language),
         volDown: translate("live.media_vol_down", language),
         volUp: translate("live.media_vol_up", language),
+        volume: translate("live.media_volume", language),
         mute: translate("live.media_mute", language),
         unmute: translate("live.media_unmute", language),
         muted: translate("live.media_muted", language),

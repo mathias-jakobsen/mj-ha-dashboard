@@ -6,7 +6,7 @@
  * across every tile type and every size choice.
  */
 
-import { renderSoundIndicatorHtml } from "./card_styles.js";
+import { renderNativeSliderHtml, renderSoundIndicatorHtml } from "./card_styles.js";
 import {
   renderBentoInlineActionHtml,
   renderCalendarAgendaRowsHtml,
@@ -532,34 +532,53 @@ export function renderBentoTileInnerHtml({
         ? `<div class="bento-media-progress-track"><div class="bento-media-progress-fill" style="width:${widget.progressPercent}%;"></div></div>`
         : "";
 
-    // Rich 2-zone single-player 2x2 hero: top artwork + title + status pill, bottom progress + volume + transport dock.
+    // Native-matched 2-zone single-player 2x2 card (matches mj-media-player-card & mj-tv-card):
+    // Top row = artwork + sound bars/title/subtitle + transport/power buttons;
+    // Bottom row = native interactive volume slider + % (or step controls) + optional progress track.
     if (isWide) {
-      const statusText =
-        widget.statusLabel ||
-        (widget.isPlaying
-          ? labels.playing || "Playing"
-          : widget.isPaused
-            ? labels.paused || "Paused"
-            : labels.on || "On");
-      const statusPillHtml = statusText
-        ? `<span class="bento-pill-tag bento-media-status-pill ${widget.isPlaying ? "tone-green" : ""}">${
-            widget.isPlaying
-              ? soundBarsHtml
-              : `<ha-icon icon="${widget.isPaused ? "mdi:pause" : widget.isTv ? "mdi:television" : "mdi:music-note"}"></ha-icon>`
-          }<span>${escapeHtml(statusText)}</span></span>`
-        : "";
-
       const volTarget = widget.volumeEntityId || widget.entityId || "";
-      const hasVolControls = Boolean(widget.canVolume && volTarget);
-      const muteLabel =
-        widget.isMuted
-          ? labels.muted || "Muted"
-          : widget.volumePercent !== null && widget.volumePercent !== undefined
-            ? `${widget.volumePercent}%`
-            : "";
-      const volumeGroupHtml = hasVolControls
-        ? `
-          <div class="bento-media-vol-group">
+      const hasNumericVolume = Boolean(
+        widget.canVolumeSet &&
+          volTarget &&
+          widget.volumePercent !== null &&
+          widget.volumePercent !== undefined
+      );
+      const hasStepVolume = Boolean(!hasNumericVolume && widget.canVolume && volTarget);
+      const volIcon = widget.isMuted
+        ? "mdi:volume-off"
+        : widget.volumePercent === 0
+          ? "mdi:volume-low"
+          : "mdi:volume-high";
+
+      let volumeRowHtml = "";
+      if (hasNumericVolume) {
+        const muteBtnHtml = widget.canMute
+          ? `<span
+              class="bento-inline-action variant-icon ${widget.isMuted ? "is-muted" : ""}"
+              role="button"
+              tabindex="0"
+              data-bento-action="media_mute"
+              data-bento-target="${escapeHtml(volTarget)}"
+              aria-label="${escapeHtml(widget.isMuted ? labels.unmute || "Unmute" : labels.mute || "Mute")}"
+            ><ha-ripple></ha-ripple><ha-icon icon="${volIcon}"></ha-icon></span>`
+          : `<span class="bento-media-vol-static"><ha-icon icon="${volIcon}"></ha-icon></span>`;
+        volumeRowHtml = `
+          <div class="bento-media-volume-row">
+            ${muteBtnHtml}
+            ${renderNativeSliderHtml({
+              value: widget.volumePercent,
+              min: 0,
+              max: 100,
+              isCompact: true,
+              ariaLabel: labels.volume || "Volume",
+              dataAttrs: `data-bento-vol-slider="${escapeHtml(volTarget)}"`,
+            })}
+            <span class="bento-media-vol-pct" data-bento-vol-pct="${escapeHtml(volTarget)}">${widget.volumePercent}%</span>
+          </div>
+        `;
+      } else if (hasStepVolume) {
+        volumeRowHtml = `
+          <div class="bento-media-step-row">
             ${renderBentoInlineActionHtml({
               icon: "mdi:volume-minus",
               actionName: "media_vol_down",
@@ -569,22 +588,13 @@ export function renderBentoTileInnerHtml({
             })}
             ${
               widget.canMute
-                ? muteLabel
-                  ? renderBentoInlineActionHtml({
-                      icon: widget.isMuted ? "mdi:volume-off" : "mdi:volume-high",
-                      label: muteLabel,
-                      actionName: "media_mute",
-                      actionTarget: volTarget,
-                      ariaLabel: widget.isMuted ? labels.unmute || "Unmute" : labels.mute || "Mute",
-                      variant: "pill",
-                    })
-                  : renderBentoInlineActionHtml({
-                      icon: widget.isMuted ? "mdi:volume-off" : "mdi:volume-high",
-                      actionName: "media_mute",
-                      actionTarget: volTarget,
-                      ariaLabel: widget.isMuted ? labels.unmute || "Unmute" : labels.mute || "Mute",
-                      variant: "icon",
-                    })
+                ? renderBentoInlineActionHtml({
+                    icon: volIcon,
+                    actionName: "media_mute",
+                    actionTarget: volTarget,
+                    ariaLabel: widget.isMuted ? labels.unmute || "Unmute" : labels.mute || "Mute",
+                    variant: "icon",
+                  })
                 : ""
             }
             ${renderBentoInlineActionHtml({
@@ -595,8 +605,8 @@ export function renderBentoTileInnerHtml({
               variant: "icon",
             })}
           </div>
-        `
-        : "";
+        `;
+      }
 
       const powerBtnHtml =
         widget.isTv && widget.canTurnOff && widget.entityId
@@ -609,63 +619,74 @@ export function renderBentoTileInnerHtml({
             })
           : "";
 
+      const subtitleLine = [
+        widget.isPaused ? labels.paused || "Paused" : "",
+        secondaryLine || item.name,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
       return `
         <div class="bento-media-hero-top">
           <div class="bento-media-hero-identity">
             <span class="bento-media-art hero">${artHtml}</span>
             <div class="bento-media-meta">
-              <span class="bento-media-hero-title">${escapeHtml(widget.mediaTitle)}</span>
-              <span class="bento-sub">${escapeHtml(secondaryLine || item.name)}</span>
+              <span class="bento-media-hero-title bento-title-with-bars">
+                ${soundBarsHtml}
+                <span>${escapeHtml(widget.mediaTitle)}</span>
+              </span>
+              <span class="bento-sub">${escapeHtml(subtitleLine)}</span>
             </div>
           </div>
-          <div class="bento-actions-row">
-            ${statusPillHtml}
+          <div class="bento-media-transport-group">
+            ${powerBtnHtml}
+            ${
+              widget.canPrevTrack
+                ? renderBentoInlineActionHtml({
+                    icon: "mdi:skip-previous",
+                    actionName: "media_prev",
+                    actionTarget: widget.entityId,
+                    ariaLabel: labels.prev || "Previous track",
+                    variant: "icon",
+                  })
+                : ""
+            }
+            ${
+              widget.entityId
+                ? renderBentoInlineActionHtml({
+                    icon: widget.isPlaying ? "mdi:pause" : "mdi:play",
+                    actionName: "media_play_pause",
+                    actionTarget: widget.entityId,
+                    ariaLabel: widget.isPlaying ? labels.pause || "Pause" : labels.play || "Play",
+                    variant: "icon",
+                    isPrimary: true,
+                  })
+                : ""
+            }
+            ${
+              widget.canNextTrack
+                ? renderBentoInlineActionHtml({
+                    icon: "mdi:skip-next",
+                    actionName: "media_next",
+                    actionTarget: widget.entityId,
+                    ariaLabel: labels.next || "Next track",
+                    variant: "icon",
+                  })
+                : ""
+            }
             ${chevronHtml}
           </div>
         </div>
-        <div class="bento-media-hero-bottom">
-          ${progressBarHtml}
-          <div class="bento-media-hero-dock ${hasVolControls ? "" : "is-right-only"}">
-            ${volumeGroupHtml}
-            <div class="bento-media-transport-group">
-              ${powerBtnHtml}
-              ${
-                widget.canPrevTrack
-                  ? renderBentoInlineActionHtml({
-                      icon: "mdi:skip-previous",
-                      actionName: "media_prev",
-                      actionTarget: widget.entityId,
-                      ariaLabel: labels.prev || "Previous track",
-                      variant: "icon",
-                    })
-                  : ""
-              }
-              ${
-                widget.entityId
-                  ? renderBentoInlineActionHtml({
-                      icon: widget.isPlaying ? "mdi:pause" : "mdi:play",
-                      actionName: "media_play_pause",
-                      actionTarget: widget.entityId,
-                      ariaLabel: widget.isPlaying ? labels.pause || "Pause" : labels.play || "Play",
-                      variant: "icon",
-                      isPrimary: true,
-                    })
-                  : ""
-              }
-              ${
-                widget.canNextTrack
-                  ? renderBentoInlineActionHtml({
-                      icon: "mdi:skip-next",
-                      actionName: "media_next",
-                      actionTarget: widget.entityId,
-                      ariaLabel: labels.next || "Next track",
-                      variant: "icon",
-                    })
-                  : ""
-              }
-            </div>
-          </div>
-        </div>
+        ${
+          volumeRowHtml || progressBarHtml
+            ? `
+              <div class="bento-media-hero-bottom">
+                ${volumeRowHtml}
+                ${progressBarHtml}
+              </div>
+            `
+            : ""
+        }
       `;
     }
 

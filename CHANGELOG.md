@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta15] - 2026-12-25
+
+### Improved
+- **Single-player `2x2` Media Bento tile redesigned to match MJ Media Player & MJ TV cards (`bento_renderers.js`, `bento_widgets.js`, `mj-quick-launcher-card.js`):**
+  - Top row places `46px` artwork, inline sound-bar indicator + title, and subtitle on the left with **Power + Play/Pause** (TV) or **Prev + Play/Pause + Next** (music) cleanly on the right — removing the broken floating status pill.
+  - Bottom row embeds the exact same native interactive **Volume Slider** (`renderNativeSliderHtml` + `bindAxisLockedSlider`) with **Mute** toggle and live percentage used in **MJ Media player** and **MJ TV** cards, automatically controlling the active soundbar for TVs via `resolveTvVolumeTarget`.
+
+### Fixed
+- **Sound indicator bars inside Bento pills (`bento_widgets.js`):** Excluded `.mj-sound-bars` from the `.bento-pill-tag > span` inline-block text centering rule so animated equalizer bars never stretch vertically inside pills.
+
 ## [v1.7.0-beta14] - 2026-12-25
 
 ### Improved
