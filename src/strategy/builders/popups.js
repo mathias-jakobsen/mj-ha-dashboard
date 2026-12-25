@@ -1049,3 +1049,45 @@ export function buildCalendarPopup(
     }
   );
 }
+
+/**
+ * Builds the dedicated #todo native quick popup displaying ONLY active to-do lists
+ * via custom:mj-todo-card (without mixing in the calendar widget).
+ */
+export function buildTodoPopup(hass, options, language, todoEntities = []) {
+  void hass;
+  if (!isPopupsEnabled(options) || !Array.isArray(todoEntities) || todoEntities.length === 0) {
+    return null;
+  }
+
+  return buildNativeStylePopup(
+    "#todo",
+    t("calendar.todo_lists", language),
+    "mdi:checkbox-marked-outline",
+    [
+      {
+        type: "custom:mj-todo-card",
+        entities: todoEntities,
+        hide_completed: true,
+        grid_options: { columns: "full" },
+      },
+    ],
+    {
+      widthDesktop: "560px",
+      prewarm: true,
+      subButtons: [
+        {
+          name: t("energy.open_full_view", language),
+          icon: "mdi:open-in-new",
+          show_name: false,
+          show_icon: true,
+          show_background: true,
+          tap_action: {
+            action: "navigate",
+            navigation_path: "calendar",
+          },
+        },
+      ],
+    }
+  );
+}

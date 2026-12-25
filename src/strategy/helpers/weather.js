@@ -1450,3 +1450,322 @@ export function collectHomeRelevantWeatherAlerts(hass, config = {}) {
       : "",
   };
 }
+
+// ============================================================================
+// Shared lightweight weather forecast cache for Home ("Right now") & More ("Explore")
+// ============================================================================
+
+const WEATHER_TILE_FORECAST_CACHE = new Map();
+const WEATHER_TILE_FORECAST_IN_FLIGHT = new Map();
+const WEATHER_TILE_FORECAST_TTL_MS = 10 * 60 * 1000;
+
+const WEATHER_CONDITION_ICONS = {
+  "clear-night": "mdi:weather-night",
+  cloudy: "mdi:weather-cloudy",
+  exceptional: "mdi:alert-circle-outline",
+  fog: "mdi:weather-fog",
+  hail: "mdi:weather-hail",
+  lightning: "mdi:weather-lightning",
+  "lightning-rainy": "mdi:weather-lightning-rainy",
+  partlycloudy: "mdi:weather-partly-cloudy",
+  pouring: "mdi:weather-pouring",
+  rainy: "mdi:weather-rainy",
+  snowy: "mdi:weather-snowy",
+  "snowy-rainy": "mdi:weather-snowy-rainy",
+  sunny: "mdi:weather-sunny",
+  windy: "mdi:weather-windy",
+  "windy-variant": "mdi:weather-windy-variant",
+};
+
+const PRECIPITATION_CONDITIONS = new Set([
+  "rainy",
+  "pouring",
+  "lightning-rainy",
+  "snowy",
+  "snowy-rainy",
+  "hail",
+]);
+
+const SNOW_CONDITIONS = new Set(["snowy", "snowy-rainy", "hail"]);
+
+/**
+ * Resolves the Material Design Icon for a Home Assistant weather condition string.
+ *
+ * @param {string} condition - Weather condition token.
+ * @returns {string} MDI icon name.
+ */
+export function resolveWeatherConditionIcon(condition) {
+  return WEATHER_CONDITION_ICONS[String(condition || "").toLowerCase()] || "mdi:weather-partly-cloudy";
+}
+
+function formatHourShort(dateMs) {
+  const d = new Date(dateMs);
+  return `${String(d.getHours()).padStart(2, "0")}:00`;
+}
+
+function isForecastSlotWet(slot) {
+  if (!slot || typeof slot !== "object") {
+    return false;
+  }
+  const cond = String(slot.condition || "").toLowerCase();
+  if (PRECIPITATION_CONDITIONS.has(cond)) {
+    return true;
+  }
+  const mm = Number(slot.precipitation);
+  if (Number.isFinite(mm) && mm >= 0.15) {
+    return true;
+  }
+  const prob = Number(slot.precipitation_probability);
+  return Number.isFinite(prob) && prob >= 55 && Number.isFinite(mm) && mm > 0;
+}
+
+/**
+ * Ensures lightweight hourly + daily forecasts are cached for a `weather.*` entity
+ * via Home Assistant's `weather.get_forecasts` WebSocket service.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Target `weather.*` entity ID.
+ * @param {Object} [options={}] - Cache options ({ ttlMs, onUpdate }).
+ */
+export function ensureWeatherForecastsCached(hass, entityId, options = {}) {
+  if (!hass || typeof hass.callWS !== "function" || !entityId) {
+    return;
+  }
+  const stateObj = hass.states?.[entityId];
+  if (!stateObj || stateObj.state === "unavailable" || stateObj.state === "unknown") {
+    return;
+  }
+  const ttlMs = Math.max(60000, Number(options.ttlMs ?? WEATHER_TILE_FORECAST_TTL_MS));
+  const nowMs = Date.now();
+  const cached = WEATHER_TILE_FORECAST_CACHE.get(entityId);
+  if (cached && nowMs - cached.fetchedAtMs < ttlMs) {
+    return;
+  }
+
+  let pending = WEATHER_TILE_FORECAST_IN_FLIGHT.get(entityId);
+  if (pending) {
+    if (typeof options.onUpdate === "function") {
+      pending.listeners.add(options.onUpdate);
+    }
+    return;
+  }
+
+  const listeners = new Set();
+  if (typeof options.onUpdate === "function") {
+    listeners.add(options.onUpdate);
+  }
+  pending = { listeners };
+  WEATHER_TILE_FORECAST_IN_FLIGHT.set(entityId, pending);
+
+  const supportedFeatures = Number(stateObj?.attributes?.supported_features || 0);
+  const supportsDaily = supportedFeatures === 0 || (supportedFeatures & 1) !== 0;
+  const supportsHourly = supportedFeatures === 0 || (supportedFeatures & 2) !== 0;
+
+  const fetchOne = async (forecastType) => {
+    try {
+      const wsResult = await hass.callWS({
+        type: "call_service",
+        domain: "weather",
+        service: "get_forecasts",
+        service_data: { type: forecastType },
+        target: { entity_id: entityId },
+        return_response: true,
+      });
+      const responseObj = wsResult?.response ?? wsResult;
+      const list = responseObj?.[entityId]?.forecast;
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  };
+
+  Promise.all([
+    supportsHourly ? fetchOne("hourly") : Promise.resolve([]),
+    supportsDaily ? fetchOne("daily") : Promise.resolve([]),
+  ])
+    .then(([hourly, daily]) => {
+      WEATHER_TILE_FORECAST_CACHE.set(entityId, {
+        fetchedAtMs: Date.now(),
+        hourly,
+        daily,
+      });
+    })
+    .catch(() => {
+      WEATHER_TILE_FORECAST_CACHE.set(entityId, {
+        fetchedAtMs: Date.now(),
+        hourly: [],
+        daily: [],
+      });
+    })
+    .finally(() => {
+      const completed = WEATHER_TILE_FORECAST_IN_FLIGHT.get(entityId);
+      WEATHER_TILE_FORECAST_IN_FLIGHT.delete(entityId);
+      if (completed) {
+        for (const callback of completed.listeners) {
+          try {
+            callback();
+          } catch {
+            // Ignore disconnected callbacks.
+          }
+        }
+      }
+    });
+}
+
+/**
+ * Clears the lightweight tile weather forecast cache (used by unit tests).
+ */
+export function clearWeatherForecastCache() {
+  WEATHER_TILE_FORECAST_CACHE.clear();
+  WEATHER_TILE_FORECAST_IN_FLIGHT.clear();
+}
+
+/**
+ * Resolves compact 4-hour forecast slots, today's High/Low range, and live/upcoming rain status
+ * for Bento Weather & Rain tiles across Home and Explore.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Target `weather.*` entity ID.
+ * @param {Object} [options={}] - Options ({ maxHours, nowMs, overrideCache }).
+ * @returns {{
+ *   hourlySlots: Array<{ timeLabel: string, icon: string, tempText: string, precipText: string, isWet: boolean }>,
+ *   highTemp: number|null,
+ *   lowTemp: number|null,
+ *   precipUnit: string,
+ *   rainSummary: {
+ *     isRainingNow: boolean,
+ *     isRainSoon: boolean,
+ *     isSnow: boolean,
+ *     precipMm: number|null,
+ *     precipProb: number|null,
+ *     startsAtTime: string,
+ *     endsAtTime: string,
+ *     wetHours: Array<{ timeLabel: string, icon: string, tempText: string, precipText: string, isWet: boolean }>
+ *   }
+ * }} Structured forecast summary.
+ */
+export function resolveWeatherTileForecast(hass, entityId, options = {}) {
+  const stateObj = entityId ? hass?.states?.[entityId] : null;
+  const cached = options.overrideCache ?? WEATHER_TILE_FORECAST_CACHE.get(entityId) ?? null;
+  const maxHours = Math.max(2, Math.min(6, Number(options.maxHours ?? 4)));
+  const nowMs = Number(options.nowMs ?? Date.now());
+  const precipUnit = stateObj?.attributes?.precipitation_unit || "mm";
+
+  const rawHourly = Array.isArray(cached?.hourly)
+    ? cached.hourly
+    : Array.isArray(stateObj?.attributes?.forecast)
+      ? stateObj.attributes.forecast
+      : [];
+  const rawDaily = Array.isArray(cached?.daily) ? cached.daily : [];
+
+  const parsedHourly = rawHourly
+    .map((entry) => {
+      const startMs = new Date(entry?.datetime).getTime();
+      if (Number.isNaN(startMs)) return null;
+      return { ...entry, startMs };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.startMs - b.startMs);
+
+  // Include slots from the current hour forward (up to 45m grace for the active hour slot).
+  const upcomingHourly = parsedHourly.filter((slot) => slot.startMs >= nowMs - 45 * 60 * 1000);
+  const toSlotView = (slot) => {
+    const tVal = Number(slot.temperature);
+    const mmVal = Number(slot.precipitation);
+    const probVal = Number(slot.precipitation_probability);
+    let precipText = "";
+    if (Number.isFinite(mmVal) && mmVal >= 0.1) {
+      precipText = `${mmVal < 1 ? mmVal.toFixed(1) : Math.round(mmVal * 10) / 10} ${precipUnit}`;
+    } else if (Number.isFinite(probVal) && probVal >= 25) {
+      precipText = `${Math.round(probVal)}%`;
+    }
+    return {
+      timeLabel: formatHourShort(slot.startMs),
+      icon: resolveWeatherConditionIcon(slot.condition),
+      tempText: Number.isFinite(tVal) ? `${Math.round(tVal)}°` : "",
+      precipText,
+      isWet: isForecastSlotWet(slot),
+    };
+  };
+
+  const hourlySlots = upcomingHourly.slice(0, maxHours).map(toSlotView);
+
+  // Resolve today's High / Low temperature from daily[0] or 24h hourly window.
+  let highTemp = null;
+  let lowTemp = null;
+  if (rawDaily.length > 0) {
+    const todayEntry = rawDaily[0];
+    const h = Number(todayEntry?.temperature);
+    const l = Number(todayEntry?.templow);
+    if (Number.isFinite(h)) highTemp = Math.round(h);
+    if (Number.isFinite(l)) lowTemp = Math.round(l);
+  }
+  if ((highTemp === null || lowTemp === null) && upcomingHourly.length >= 2) {
+    const next24 = upcomingHourly
+      .slice(0, 24)
+      .map((s) => Number(s.temperature))
+      .filter(Number.isFinite);
+    if (next24.length >= 2) {
+      if (highTemp === null) highTemp = Math.round(Math.max(...next24));
+      if (lowTemp === null) lowTemp = Math.round(Math.min(...next24));
+    }
+  }
+
+  // Evaluate live + next-2-hour rain/snow status.
+  const currentCond = String(stateObj?.state || "").toLowerCase();
+  const currentPrecip = Number(stateObj?.attributes?.precipitation);
+  const firstUpcoming = upcomingHourly[0] || null;
+  const firstIsNow = firstUpcoming && Math.abs(firstUpcoming.startMs - nowMs) <= 45 * 60 * 1000;
+
+  const isRainingNow =
+    PRECIPITATION_CONDITIONS.has(currentCond) ||
+    (Number.isFinite(currentPrecip) && currentPrecip >= 0.15) ||
+    Boolean(firstIsNow && isForecastSlotWet(firstUpcoming));
+
+  const nearWindowSlots = upcomingHourly.filter(
+    (slot) => slot.startMs > nowMs - 45 * 60 * 1000 && slot.startMs <= nowMs + 2.5 * 3600000
+  );
+  const firstWetSlot = nearWindowSlots.find((slot) => isForecastSlotWet(slot)) || null;
+  const isRainSoon = !isRainingNow && Boolean(firstWetSlot);
+
+  const isSnow =
+    SNOW_CONDITIONS.has(currentCond) ||
+    Boolean(firstWetSlot && SNOW_CONDITIONS.has(String(firstWetSlot.condition || "").toLowerCase()));
+
+  let precipMm = Number.isFinite(currentPrecip) && currentPrecip > 0 ? currentPrecip : null;
+  let precipProb = null;
+  if (firstWetSlot) {
+    const mm = Number(firstWetSlot.precipitation);
+    const prob = Number(firstWetSlot.precipitation_probability);
+    if (precipMm === null && Number.isFinite(mm) && mm > 0) precipMm = mm;
+    if (Number.isFinite(prob) && prob > 0) precipProb = Math.round(prob);
+  }
+
+  const startsAtTime = isRainSoon && firstWetSlot ? formatHourShort(firstWetSlot.startMs) : "";
+  let endsAtTime = "";
+  if (isRainingNow && upcomingHourly.length >= 2) {
+    const dryIndex = upcomingHourly.findIndex(
+      (slot, idx) => idx > 0 && slot.startMs > nowMs && !isForecastSlotWet(slot)
+    );
+    if (dryIndex > 0) {
+      endsAtTime = formatHourShort(upcomingHourly[dryIndex].startMs);
+    }
+  }
+
+  return {
+    hourlySlots,
+    highTemp,
+    lowTemp,
+    precipUnit,
+    rainSummary: {
+      isRainingNow,
+      isRainSoon,
+      isSnow,
+      precipMm,
+      precipProb,
+      startsAtTime,
+      endsAtTime,
+      wetHours: upcomingHourly.slice(0, 4).map(toSlotView),
+    },
+  };
+}

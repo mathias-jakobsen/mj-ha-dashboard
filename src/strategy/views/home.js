@@ -26,6 +26,7 @@ import {
   buildOverlayFooterSection,
   buildSystemUnavailablePopup,
   buildSystemUpdatesPopup,
+  buildTodoPopup,
   buildVehiclePreheatPopup,
   buildWeatherPopup,
   isPopupsEnabled,
@@ -234,7 +235,7 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     items.push({
       kind: "todo_list",
       entities: houseTodoEntities,
-      navigation_path: usePopups ? "#calendar" : "calendar",
+      navigation_path: usePopups ? "#todo" : "calendar",
       hold_navigation_path: "calendar",
     });
   }
@@ -250,6 +251,13 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
       excluded_entities: options?.exclusions?.entities || [],
       excluded_labels: options?.exclusions?.labels || [],
       vehicle_label: options?.vehicles?.label || "vehicle",
+      navigation_path: usePopups ? "#weather" : "weather",
+      hold_navigation_path: "weather",
+    });
+    items.push({
+      kind: "rain_now",
+      weather_entity: primaryWeatherEntityId,
+      home_weather_entity: options?.weather?.entity || null,
       navigation_path: usePopups ? "#weather" : "weather",
       hold_navigation_path: "weather",
     });
@@ -600,6 +608,7 @@ export function generateHomeView(options, hass) {
       buildActiveLightsPopup(hass, options, language, houseLightEntities),
       buildActiveMediaPopup(hass, options, language, houseMediaEntities),
       buildCalendarPopup(hass, options, language, houseCalendarEntities, houseTodoEntities),
+      buildTodoPopup(hass, options, language, houseTodoEntities),
       buildCoversPopup(hass, options, language, houseCoverEntities),
       buildCamerasPopup(hass, options, language, houseCameraEntities),
       buildVehiclePreheatPopup(hass, options, language, vehicles),

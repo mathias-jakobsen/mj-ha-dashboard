@@ -751,7 +751,19 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.ok(desktopKinds.includes("indoor_climate"), "Home Right now must emit indoor_climate item");
   assert.ok(desktopKinds.includes("security_status"), "Home Right now must emit security_status item");
   assert.ok(desktopKinds.includes("weather_now"), "Home Right now must emit opt-in weather_now item");
+  assert.ok(desktopKinds.includes("rain_now"), "Home Right now must emit contextual rain_now item");
   assert.ok(desktopKinds.includes("todo_list"), "Home Right now must emit opt-in todo_list item");
+  const todoItem = (desktopLauncherCard?.items || []).find((item) => item.kind === "todo_list");
+  assert.equal(todoItem?.navigation_path, "#todo", "Home todo_list tile must open dedicated #todo popup");
+  const todoPopup = bentoHome.sections
+    .flatMap((section) => section.cards || [])
+    .find((card) => card.type === "custom:mj-popup-card" && card.hash === "#todo");
+  assert.ok(
+    todoPopup &&
+      todoPopup.cards.some((card) => card.type === "custom:mj-todo-card") &&
+      !todoPopup.cards.some((card) => card.type === "calendar"),
+    "#todo popup must display only to-do lists without mixing in calendar cards"
+  );
   const calendarItem = (desktopLauncherCard?.items || []).find((item) => item.kind === "calendar");
   assert.ok(
     Array.isArray(calendarItem?.todo_entities) && calendarItem.todo_entities.includes("todo.shopping"),

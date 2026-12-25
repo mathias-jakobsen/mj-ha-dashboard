@@ -55,6 +55,8 @@ import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import {
   collectHomeRelevantWeatherAlerts,
   discoverWeatherLocations,
+  ensureWeatherForecastsCached,
+  resolveWeatherTileForecast,
 } from "../strategy/helpers/weather.js";
 import {
   attachStripOverflowFade,
@@ -132,6 +134,7 @@ const TRANSLATIONS = {
     "explore.vehicles_charging": "Charging",
     "explore.weather_warning": "Weather alert",
     "explore.weather_feels_like": "Feels like {temp}",
+    "explore.weather_high_low": "H: {high}° · L: {low}°",
     "weather.clear-night": "Clear night",
     "weather.cloudy": "Cloudy",
     "weather.exceptional": "Exceptional",
@@ -212,6 +215,7 @@ const TRANSLATIONS = {
     "explore.vehicles_charging": "Lader",
     "explore.weather_warning": "Vejrvarsel",
     "explore.weather_feels_like": "Føles som {temp}",
+    "explore.weather_high_low": "H: {high}° · L: {low}°",
     "weather.clear-night": "Klar nat",
     "weather.cloudy": "Overskyet",
     "weather.exceptional": "Usædvanligt",
@@ -1180,6 +1184,23 @@ class MjNavTileCard extends HTMLElement {
           Object.keys(this._hass.states || {}).find((id) => id.startsWith("weather."));
         const weatherState = weatherEntityId ? this._hass.states?.[weatherEntityId] : null;
         if (weatherState) {
+          ensureWeatherForecastsCached(this._hass, weatherEntityId, {
+            onUpdate: () => {
+              if (this.isConnected && this._hass && this._config?.mode === "hidden_nav_grid") {
+                this._render(true);
+              }
+            },
+          });
+          const forecastSummary = resolveWeatherTileForecast(this._hass, weatherEntityId, {
+            maxHours: 4,
+          });
+          const rangeText =
+            forecastSummary.highTemp !== null && forecastSummary.lowTemp !== null
+              ? translate("explore.weather_high_low", language, {
+                  high: forecastSummary.highTemp,
+                  low: forecastSummary.lowTemp,
+                })
+              : "";
           const cond = String(weatherState.state || "");
           const condLabel = translate(`weather.${cond}`, language);
           const tempVal = weatherState.attributes?.temperature;
@@ -1234,6 +1255,8 @@ class MjNavTileCard extends HTMLElement {
             type: "weather_now",
             tempText,
             conditionLabel: condLabel || subtitle,
+            rangeText,
+            hourlySlots: forecastSummary.hourlySlots,
             metaText: bentoMeta,
             alertLabel: featuredAlertLabel,
             alertTone: featuredAlertTone,
@@ -1787,7 +1810,7 @@ class MjNavTileCard extends HTMLElement {
     const sig = `hidden_nav_grid|${isBentoMode ? "bento" : "compact"}|${visibleEntries
       .map(
         (e) =>
-          `${e.id || e.navigation_path}:${e.resolvedSize}:${e.title}:${e.subtitle}:${e.featuredValue}:${e.bentoKpi}:${e.bentoMeta}:${e.bentoTodoBadge}:${e.bentoWidget?.avgBrightnessPercent || ""}:${e.bentoWidget?.rangeText || ""}:${e.bentoWidget?.lastTriggeredText || ""}:${e.bentoWidget?.mediaTitle || ""}:${(e.bentoWidget?.slots || []).length}:${(e.bentoAgendaEvents || []).map((ev) => `${ev.summary}@${ev.whenLabel}`).join(";")}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`
+          `${e.id || e.navigation_path}:${e.resolvedSize}:${e.title}:${e.subtitle}:${e.featuredValue}:${e.bentoKpi}:${e.bentoMeta}:${e.bentoTodoBadge}:${e.bentoWidget?.avgBrightnessPercent || ""}:${e.bentoWidget?.rangeText || ""}:${(e.bentoWidget?.hourlySlots || []).length}:${e.bentoWidget?.lastTriggeredText || ""}:${e.bentoWidget?.mediaTitle || ""}:${(e.bentoWidget?.slots || []).length}:${(e.bentoAgendaEvents || []).map((ev) => `${ev.summary}@${ev.whenLabel}`).join(";")}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`
       )
       .join(",")}`;
     if (!force && sig === this._lastSignature) {

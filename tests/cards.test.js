@@ -2381,3 +2381,126 @@ test("Bento 2.0: shared renderBentoTileInnerHtml covers all 4 sizes, Native Plus
   assert.ok(expHtml.includes("Starlight") && expHtml.includes('data-bento-action="media_play_pause"'), "Unpinned Explore Media must show playing track with inline play/pause button");
   exploreCard.disconnectedCallback();
 });
+
+test("Bento 2.1 polish: interactive todo check-off, offline camera status, weather 4h strip, rain_now tile, system deduplication, and nav chevrons", async () => {
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const accent = { iconBg: "rgba(3, 169, 244, 0.16)", fg: "#03a9f4" };
+
+  // 1. System 2x2 with chips omits duplicate header subtitle text.
+  const sysHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "System",
+      subtitle: "1 low battery · 28 offline",
+      icon: "mdi:alert-circle-outline",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "system_attention",
+        badgeText: "29",
+        badgeTone: "red",
+        chips: [
+          { icon: "mdi:battery-alert", label: "1 low battery", tone: "red" },
+          { icon: "mdi:cloud-off-outline", label: "28 offline", tone: "orange" },
+        ],
+      },
+    },
+    accent,
+    showChevron: true,
+  });
+  assert.equal(sysHtml.includes("1 low battery · 28 offline"), false, "System 2x2 must not repeat chip text in header subtitle");
+  assert.ok(sysHtml.includes("1 low battery") && sysHtml.includes("28 offline") && sysHtml.includes('class="chevron"'));
+
+  // 2. Weather 2x2 renders 4-hour mini-forecast strip and High/Low pill.
+  const weatherHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Weather",
+      subtitle: "Cloudy · 8.2 °C",
+      icon: "mdi:weather-cloudy",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "weather_now",
+        tempText: "8.2 °C",
+        conditionLabel: "Cloudy",
+        rangeText: "H: 10° · L: 5°",
+        metaText: "Feels like 6° · 13 km/h",
+        hourlySlots: [
+          { timeLabel: "19:00", icon: "mdi:weather-cloudy", tempText: "8°", precipText: "", isWet: false },
+          { timeLabel: "20:00", icon: "mdi:weather-rainy", tempText: "7°", precipText: "0.8 mm", isWet: true },
+        ],
+      },
+    },
+    accent,
+  });
+  assert.ok(weatherHtml.includes("bento-weather-hourly") && weatherHtml.includes("H: 10° · L: 5°") && weatherHtml.includes("0.8 mm"));
+
+  // 3. Cameras 2x2 distinguishes offline camera with mdi:cctv-off and muted non-pulsing dot.
+  const camHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Cameras",
+      subtitle: "1/2 live",
+      icon: "mdi:cctv",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "cameras",
+        hasActivity: false,
+        cameras: [
+          { entityId: "camera.back", name: "Back yard", pictureUrl: "/back.jpg", isOnline: true, hasActivity: false },
+          { entityId: "camera.driveway", name: "Driveway", pictureUrl: "", isOnline: false, hasActivity: false },
+        ],
+      },
+    },
+    accent,
+  });
+  assert.ok(camHtml.includes("mdi:cctv-off") && camHtml.includes("bento-live-dot is-muted"));
+
+  // 4. Right now launcher: interactive todo_complete, dynamic rain_now, offline camera ratio, and nav chevron only on view-navigating tiles.
+  const LauncherCard = registeredElements.get("mj-quick-launcher-card");
+  const launcher = new LauncherCard();
+  const itemsSlot = new HTMLElement();
+  launcher.shadowRoot.querySelector = (selector) => (selector === "[data-launcher-items]" ? itemsSlot : null);
+  const serviceCalls = [];
+  launcher.setConfig({
+    layout: "sidebar",
+    bento_style: "bento",
+    item_order: ["rain_now", "indoor_climate", "cameras", "todo_list"],
+    tile_sizes: { cameras: "2x2", todo_list: "2x2" },
+    items: [
+      { kind: "rain_now", weather_entity: "weather.home", navigation_path: "#weather" },
+      { kind: "indoor_climate", temperature_entities: ["sensor.temp"], navigation_path: "climate" },
+      { kind: "cameras", entities: ["camera.back", "camera.driveway"], navigation_path: "#cameras" },
+      { kind: "todo_list", entities: ["todo.backlog"], navigation_path: "#todo" },
+    ],
+  });
+  launcher.hass = {
+    language: "en",
+    config: { unit_system: { temperature: "°C" } },
+    areas: {},
+    entities: {},
+    devices: {},
+    states: {
+      "weather.home": { state: "rainy", attributes: { temperature: 8.1, precipitation: 1.4, precipitation_unit: "mm" } },
+      "sensor.temp": { state: "21.4", attributes: { device_class: "temperature" } },
+      "camera.back": { state: "idle", attributes: { friendly_name: "Back yard", entity_picture: "/back.jpg" } },
+      "camera.driveway": { state: "unavailable", attributes: { friendly_name: "Driveway" } },
+      "todo.backlog": { state: "1", attributes: { friendly_name: "Backlog" } },
+    },
+    callService(domain, service, data) {
+      serviceCalls.push({ domain, service, data });
+    },
+  };
+  launcher.connectedCallback();
+  const html = itemsSlot.innerHTML;
+  assert.ok(html.includes("Rain now") && html.includes("1.4 mm"), "rain_now tile must appear when raining");
+  assert.ok(html.includes("1/2 live"), "Cameras tile must count only online cameras");
+  assert.ok(html.includes('class="chevron"'), "Indoor climate navigating to 'climate' must display navigation chevron");
+
+  // Verify todo_complete inline action dispatches todo.update_item(status: 'completed').
+  const resolved = launcher._resolveItems();
+  launcher._handleBentoInlineAction("todo_complete", "todo.backlog||uid_42", null, resolved);
+  assert.ok(
+    serviceCalls.some(
+      (c) => c.domain === "todo" && c.service === "update_item" && c.data.entity_id === "todo.backlog" && c.data.item === "uid_42" && c.data.status === "completed"
+    ),
+    "Clicking a to-do check button must complete the item via todo.update_item"
+  );
+  launcher.disconnectedCallback();
+});

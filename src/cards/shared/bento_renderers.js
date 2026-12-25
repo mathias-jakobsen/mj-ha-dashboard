@@ -80,11 +80,14 @@ export function renderBentoTileInnerHtml({
     (widget?.type === "indoor_climate" && widget.isHeating === true) ||
     (widget?.type === "explore_climate" && widget.heatingCount > 0);
   const isFanAnimated = widget?.type === "active_appliances" && widget.isFan === true;
+  const isRainAnimated = widget?.type === "rain_now" && widget.isRainingNow === true;
   const iconMotionClass = isFlameAnimated
     ? "bento-icon-flame"
     : isFanAnimated
       ? "bento-icon-fan"
-      : "";
+      : isRainAnimated
+        ? "bento-icon-rain"
+        : "";
 
   // 1. Compact 1x1 layout (uniform crisp 1-row tile for every kind).
   if (sizeToken === "1x1") {
@@ -586,29 +589,36 @@ export function renderBentoTileInnerHtml({
 
   if (isTall && widget?.type === "cameras") {
     const cams = Array.isArray(widget.cameras) ? widget.cameras.slice(0, isWide ? 2 : 1) : [];
+    const hasOnlineCam = cams.some((cam) => cam.isOnline !== false);
     const activityPillHtml = widget.hasActivity
       ? `<span class="bento-mini-chip tone-red"><span class="bento-live-dot is-red"></span><span>${escapeHtml(widget.activityLabel || item.subtitle)}</span></span>`
-      : `<span class="bento-pill-tag"><span class="bento-live-dot is-green"></span><span>${escapeHtml(item.subtitle)}</span></span>`;
+      : `<span class="bento-pill-tag"><span class="bento-live-dot ${hasOnlineCam ? "is-green" : "is-muted"}"></span><span>${escapeHtml(item.subtitle)}</span></span>`;
     const thumbsHtml =
       cams.length > 0
         ? `
           <div class="bento-cam-grid ${cams.length === 1 ? "is-single" : ""}">
             ${cams
-              .map(
-                (cam) => `
+              .map((cam) => {
+                const isOnline = cam.isOnline !== false;
+                const dotClass = cam.hasActivity
+                  ? "is-red"
+                  : isOnline
+                    ? "is-green"
+                    : "is-muted";
+                return `
                   <div class="bento-cam-thumb">
                     ${
-                      cam.pictureUrl
+                      cam.pictureUrl && isOnline
                         ? `<img src="${escapeHtml(cam.pictureUrl)}" alt="${escapeHtml(cam.name)}" loading="lazy" />`
-                        : `<ha-icon icon="mdi:cctv"></ha-icon>`
+                        : `<ha-icon icon="${isOnline ? "mdi:cctv" : "mdi:cctv-off"}"></ha-icon>`
                     }
                     <div class="bento-cam-overlay">
-                      <span class="bento-live-dot ${cam.hasActivity ? "is-red" : "is-green"}"></span>
+                      <span class="bento-live-dot ${dotClass}"></span>
                       <span>${escapeHtml(cam.name)}</span>
                     </div>
                   </div>
-                `
-              )
+                `;
+              })
               .join("")}
           </div>
         `
@@ -721,7 +731,10 @@ export function renderBentoTileInnerHtml({
           </span>
           ${isWide ? `<span class="bento-label">${escapeHtml(item.name)}</span>` : ""}
         </div>
-        ${badgeHtml}
+        <div class="bento-actions-row">
+          ${badgeHtml}
+          ${chevronHtml}
+        </div>
       </div>
       <div class="bento-metric-block">
         <span class="bento-kpi">${escapeHtml(widget.tempText || item.subtitle)}</span>
@@ -760,6 +773,10 @@ export function renderBentoTileInnerHtml({
     const alertHtml = widget.alertLabel
       ? `<span class="bento-mini-chip tone-${escapeHtml(widget.alertTone || "amber")}"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${escapeHtml(widget.alertLabel)}</span></span>`
       : "";
+    const rangeTagHtml =
+      !alertHtml && widget.rangeText
+        ? `<span class="bento-pill-tag">${escapeHtml(widget.rangeText)}</span>`
+        : "";
     if (!isWide) {
       return `
         <div class="bento-top-row">
@@ -770,10 +787,32 @@ export function renderBentoTileInnerHtml({
         </div>
         <div class="bento-metric-block">
           <span class="bento-kpi">${escapeHtml(widget.tempText || "--")}</span>
-          <span class="bento-sub">${escapeHtml(widget.conditionLabel || item.name)}</span>
+          <span class="bento-sub">${escapeHtml(
+            [widget.conditionLabel || item.name, widget.rangeText].filter(Boolean).join(" · ")
+          )}</span>
         </div>
       `;
     }
+    const hourlySlots = Array.isArray(widget.hourlySlots) ? widget.hourlySlots.slice(0, 4) : [];
+    const hourlyStripHtml =
+      hourlySlots.length >= 2
+        ? `
+          <div class="bento-weather-hourly">
+            ${hourlySlots
+              .map(
+                (slot) => `
+                  <div class="bento-weather-hour ${slot.isWet ? "is-wet" : ""}">
+                    <span class="bento-weather-hour-time">${escapeHtml(slot.timeLabel)}</span>
+                    <ha-icon icon="${escapeHtml(slot.icon)}"></ha-icon>
+                    <span class="bento-weather-hour-temp">${escapeHtml(slot.tempText)}</span>
+                    ${slot.precipText ? `<span class="bento-weather-hour-precip">${escapeHtml(slot.precipText)}</span>` : ""}
+                  </div>
+                `
+              )
+              .join("")}
+          </div>
+        `
+        : "";
     return `
       <div class="bento-top-row">
         <div class="bento-top-left">
@@ -786,10 +825,11 @@ export function renderBentoTileInnerHtml({
           </div>
         </div>
         <div class="bento-actions-row">
-          ${alertHtml}
+          ${alertHtml || rangeTagHtml}
           ${chevronHtml}
         </div>
       </div>
+      ${hourlyStripHtml}
       <div class="bento-top-row">
         <span class="bento-kpi" style="font-size:22px;">${escapeHtml(widget.tempText || "--")}</span>
         ${widget.metaText ? `<span class="bento-sub">${escapeHtml(widget.metaText)}</span>` : ""}
@@ -797,21 +837,75 @@ export function renderBentoTileInnerHtml({
     `;
   }
 
+  if (isTall && widget?.type === "rain_now") {
+    const wetHours = Array.isArray(widget.hourlySlots) ? widget.hourlySlots.slice(0, 4) : [];
+    const hourlyStripHtml =
+      isWide && wetHours.length >= 2
+        ? `
+          <div class="bento-weather-hourly">
+            ${wetHours
+              .map(
+                (slot) => `
+                  <div class="bento-weather-hour ${slot.isWet ? "is-wet" : ""}">
+                    <span class="bento-weather-hour-time">${escapeHtml(slot.timeLabel)}</span>
+                    <ha-icon icon="${escapeHtml(slot.icon)}"></ha-icon>
+                    <span class="bento-weather-hour-precip">${escapeHtml(slot.precipText || slot.tempText)}</span>
+                  </div>
+                `
+              )
+              .join("")}
+          </div>
+        `
+        : "";
+    return `
+      <div class="bento-top-row">
+        <div class="bento-top-left">
+          <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
+            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+          </span>
+          <div class="bento-metric-block">
+            <span class="bento-label">${escapeHtml(item.name)}</span>
+            <span class="bento-sub">${escapeHtml(item.subtitle)}</span>
+          </div>
+        </div>
+        <div class="bento-actions-row">
+          ${widget.intensityBadge ? `<span class="bento-mini-chip tone-blue">${escapeHtml(widget.intensityBadge)}</span>` : ""}
+          ${chevronHtml}
+        </div>
+      </div>
+      ${hourlyStripHtml}
+    `;
+  }
+
   if (isTall && widget?.type === "todo_list") {
     const previewItems = Array.isArray(widget.items) ? widget.items.slice(0, isWide ? 3 : 2) : [];
+    const completeLabel = labels.completeTask || "Mark complete";
     const listBodyHtml =
       previewItems.length > 0
         ? `
           <div class="bento-todo-list">
             ${previewItems
-              .map(
-                (task) => `
+              .map((task) => {
+                const taskKey = task.uid || task.summary;
+                const actionPayload = `${task.todoId}||${taskKey}`;
+                return `
                   <div class="bento-todo-row">
-                    <ha-icon icon="mdi:checkbox-blank-circle-outline"></ha-icon>
-                    <span>${escapeHtml(task.summary)}</span>
+                    <span
+                      class="bento-inline-action bento-todo-check"
+                      role="button"
+                      tabindex="0"
+                      data-bento-action="todo_complete"
+                      data-bento-target="${escapeHtml(actionPayload)}"
+                      aria-label="${escapeHtml(`${completeLabel}: ${task.summary}`)}"
+                      title="${escapeHtml(completeLabel)}"
+                    >
+                      <ha-ripple></ha-ripple>
+                      <ha-icon icon="mdi:checkbox-blank-circle-outline"></ha-icon>
+                    </span>
+                    <span class="bento-todo-row-text">${escapeHtml(task.summary)}</span>
                   </div>
-                `
-              )
+                `;
+              })
               .join("")}
           </div>
         `
@@ -824,7 +918,10 @@ export function renderBentoTileInnerHtml({
           </span>
           <span class="bento-label">${escapeHtml(item.name)}</span>
         </div>
-        ${widget.countBadge ? `<span class="bento-pill-tag">${escapeHtml(widget.countBadge)}</span>` : ""}
+        <div class="bento-actions-row">
+          ${widget.countBadge ? `<span class="bento-pill-tag">${escapeHtml(widget.countBadge)}</span>` : ""}
+          ${chevronHtml}
+        </div>
       </div>
       ${listBodyHtml}
     `;
@@ -947,6 +1044,13 @@ export function renderBentoTileInnerHtml({
   }
 
   if (isTall && (widget?.type === "system_attention" || widget?.type === "alerts" || widget?.type === "weather_alerts")) {
+    const hasChips = Array.isArray(widget.chips) && widget.chips.length > 0;
+    const headerSubHtml =
+      !hasChips && item.subtitle
+        ? `<span class="bento-sub">${escapeHtml(item.subtitle)}</span>`
+        : widget.headerSubtitle
+          ? `<span class="bento-sub">${escapeHtml(widget.headerSubtitle)}</span>`
+          : "";
     return `
       <div class="bento-top-row">
         <div class="bento-top-left">
@@ -955,13 +1059,16 @@ export function renderBentoTileInnerHtml({
           </span>
           <div class="bento-metric-block">
             <span class="bento-label">${escapeHtml(item.name)}</span>
-            <span class="bento-sub">${escapeHtml(item.subtitle)}</span>
+            ${headerSubHtml}
           </div>
         </div>
-        ${widget.badgeText ? `<span class="bento-mini-chip tone-${escapeHtml(widget.badgeTone || "orange")}">${escapeHtml(widget.badgeText)}</span>` : ""}
+        <div class="bento-actions-row">
+          ${widget.badgeText ? `<span class="bento-mini-chip tone-${escapeHtml(widget.badgeTone || "orange")}">${escapeHtml(widget.badgeText)}</span>` : ""}
+          ${chevronHtml}
+        </div>
       </div>
       ${
-        Array.isArray(widget.chips) && widget.chips.length > 0
+        hasChips
           ? renderChipsHtml(widget.chips, isWide ? 4 : 2)
           : widget.detailLine
             ? `<span class="bento-sub">${escapeHtml(widget.detailLine)}</span>`

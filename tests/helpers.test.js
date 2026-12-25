@@ -2419,3 +2419,106 @@ test("Bento 2.0 helpers: todo preview cache, sparkline axis summary, and opt-in 
   assert.equal(deviceOptIn.hiddenItems.has("todo_list"), false);
   resetBentoPrefs();
 });
+
+test("Bento 2.1 helpers: weather tile 4h forecast + rain detection, optimistic todo completion, and customizer categories", async () => {
+  const {
+    ensureWeatherForecastsCached,
+    resolveWeatherTileForecast,
+    clearWeatherForecastCache,
+  } = await import("../src/strategy/helpers/weather.js");
+  const {
+    ensureTodoItemsCached,
+    markTodoItemCompletedLocally,
+    resolveTodoPreview,
+    clearTodoItemsCache,
+  } = await import("../src/strategy/helpers/todo.js");
+  const {
+    RIGHT_NOW_CATALOG,
+    RIGHT_NOW_CATEGORIES,
+  } = await import("../src/cards/shared/right_now_customizer.js");
+
+  // 1. Weather forecast cache extracts 4-hour micro-forecast, High/Low, and rain timing.
+  clearWeatherForecastCache();
+  const baseMs = new Date(2026, 11, 25, 18, 0, 0, 0).getTime();
+  const isoAt = (offsetHours) => new Date(baseMs + offsetHours * 3600000).toISOString();
+  const weatherHass = {
+    states: {
+      "weather.home": {
+        state: "rainy",
+        attributes: { temperature: 8.2, precipitation_unit: "mm", supported_features: 3 },
+      },
+    },
+    async callWS(msg) {
+      if (msg?.service === "get_forecasts" && msg?.service_data?.type === "hourly") {
+        return {
+          response: {
+            "weather.home": {
+              forecast: [
+                { datetime: isoAt(0), condition: "rainy", temperature: 8.2, precipitation: 1.2 },
+                { datetime: isoAt(1), condition: "rainy", temperature: 7.9, precipitation: 0.8 },
+                { datetime: isoAt(2), condition: "cloudy", temperature: 7.4, precipitation: 0 },
+                { datetime: isoAt(3), condition: "partlycloudy", temperature: 6.8, precipitation: 0 },
+              ],
+            },
+          },
+        };
+      }
+      if (msg?.service === "get_forecasts" && msg?.service_data?.type === "daily") {
+        return {
+          response: {
+            "weather.home": {
+              forecast: [{ datetime: isoAt(0), temperature: 10.4, templow: 4.7 }],
+            },
+          },
+        };
+      }
+      return {};
+    },
+  };
+  ensureWeatherForecastsCached(weatherHass, "weather.home");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const summary = resolveWeatherTileForecast(weatherHass, "weather.home", {
+    maxHours: 4,
+    nowMs: baseMs,
+  });
+  assert.equal(summary.hourlySlots.length, 4);
+  assert.equal(summary.hourlySlots[0].isWet, true);
+  assert.equal(summary.hourlySlots[0].precipText, "1.2 mm");
+  assert.equal(summary.highTemp, 10);
+  assert.equal(summary.lowTemp, 5);
+  assert.equal(summary.rainSummary.isRainingNow, true);
+  assert.equal(summary.rainSummary.endsAtTime, "20:00");
+  clearWeatherForecastCache();
+
+  // 2. Optimistic todo completion removes the checked item immediately from the cache.
+  clearTodoItemsCache();
+  const todoHass = {
+    states: { "todo.backlog": { state: "2", attributes: { friendly_name: "Backlog" } } },
+    async callWS() {
+      return {
+        response: {
+          "todo.backlog": {
+            items: [
+              { uid: "u1", summary: "Fix camera dot", status: "needs_action" },
+              { uid: "u2", summary: "Add rain tile", status: "needs_action" },
+            ],
+          },
+        },
+      };
+    },
+  };
+  ensureTodoItemsCached(todoHass, ["todo.backlog"]);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  markTodoItemCompletedLocally(["todo.backlog"], "todo.backlog", "u1");
+  const afterComplete = resolveTodoPreview(todoHass, ["todo.backlog"]);
+  assert.equal(afterComplete.items.length, 1);
+  assert.equal(afterComplete.items[0].uid, "u2");
+  clearTodoItemsCache();
+
+  // 3. Every Right now catalog item belongs to a valid category and includes rain_now.
+  assert.ok(RIGHT_NOW_CATALOG.some((entry) => entry.kind === "rain_now"));
+  assert.ok(
+    RIGHT_NOW_CATALOG.every((entry) => RIGHT_NOW_CATEGORIES.includes(entry.category)),
+    "Every RIGHT_NOW_CATALOG entry must declare a valid category"
+  );
+});

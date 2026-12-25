@@ -80,6 +80,7 @@ export function ensureTodoItemsCached(hass, todoIds, options = {}) {
         itemsByEntity[todoId] = rawItems
           .filter((item) => String(item?.status || "").toLowerCase() !== "completed")
           .map((item) => ({
+            uid: item?.uid ? String(item.uid) : "",
             summary: String(item?.summary || "").trim(),
             due: item?.due ? String(item.due) : "",
             todoId,
@@ -120,6 +121,30 @@ export function ensureTodoItemsCached(hass, todoIds, options = {}) {
 export function clearTodoItemsCache() {
   TODO_CACHE.clear();
   TODO_IN_FLIGHT.clear();
+}
+
+/**
+ * Optimistically removes a completed task from the shared cache so the Right now tile
+ * reflects the check-off immediately while Home Assistant updates entity state.
+ *
+ * @param {Array<string>} todoIds - Visible `todo.*` entity IDs.
+ * @param {string} todoId - Target `todo.*` entity ID.
+ * @param {string} itemKey - Completed item `uid` or `summary`.
+ */
+export function markTodoItemCompletedLocally(todoIds, todoId, itemKey) {
+  if (!Array.isArray(todoIds) || todoIds.length === 0 || !todoId || !itemKey) {
+    return;
+  }
+  const cacheKey = buildTodoCacheKey(todoIds);
+  const entry = TODO_CACHE.get(cacheKey);
+  if (!entry?.itemsByEntity || !Array.isArray(entry.itemsByEntity[todoId])) {
+    return;
+  }
+  entry.itemsByEntity[todoId] = entry.itemsByEntity[todoId].filter(
+    (item) => item.uid !== itemKey && item.summary !== itemKey
+  );
+  // Expire TTL quickly so the next Home Assistant state update refreshes cleanly.
+  entry.fetchedAtMs = 0;
 }
 
 /**
@@ -184,6 +209,7 @@ export function resolveTodoPreview(hass, todoIds, options = {}) {
       const entries = Array.isArray(cachedItemsMap[todoId]) ? cachedItemsMap[todoId] : [];
       for (const entry of entries) {
         collected.push({
+          uid: entry.uid || "",
           summary: entry.summary,
           due: entry.due || "",
           listName: listFriendlyName,

@@ -34,25 +34,28 @@ export const CUSTOMIZE_RIGHT_NOW_HASH = "#customize-right-now";
 export const CUSTOMIZE_EXPLORE_HASH = "#customize-explore";
 
 export const RIGHT_NOW_CATALOG = [
-  { kind: "active_lights", icon: "mdi:lightbulb-on-outline" },
-  { kind: "active_media", icon: "mdi:speaker-play" },
-  { kind: "energy_price", icon: "mdi:flash-outline" },
-  { kind: "calendar", icon: "mdi:calendar-clock" },
-  { kind: "indoor_climate", icon: "mdi:home-thermometer-outline" },
-  { kind: "security_status", icon: "mdi:shield-home-outline" },
-  { kind: "weather_now", icon: "mdi:weather-partly-cloudy", defaultHidden: true },
-  { kind: "todo_list", icon: "mdi:checkbox-marked-outline", defaultHidden: true },
-  { kind: "vehicles_attention", icon: "mdi:car-electric-outline" },
-  { kind: "vehicle_preheat", icon: "mdi:car-defrost-front" },
-  { kind: "heating", icon: "mdi:thermostat" },
-  { kind: "covers", icon: "mdi:blinds" },
-  { kind: "cameras", icon: "mdi:cctv" },
-  { kind: "weather_alerts", icon: "mdi:weather-lightning-rainy" },
-  { kind: "alerts", icon: "mdi:shield-alert-outline" },
-  { kind: "indoor_air", icon: "mdi:air-filter" },
-  { kind: "active_appliances", icon: "mdi:robot-vacuum" },
-  { kind: "system_attention", icon: "mdi:heart-pulse" },
+  { kind: "active_lights", icon: "mdi:lightbulb-on-outline", category: "status" },
+  { kind: "active_media", icon: "mdi:speaker-play", category: "live" },
+  { kind: "energy_price", icon: "mdi:flash-outline", category: "status" },
+  { kind: "calendar", icon: "mdi:calendar-clock", category: "status" },
+  { kind: "indoor_climate", icon: "mdi:home-thermometer-outline", category: "status" },
+  { kind: "security_status", icon: "mdi:shield-home-outline", category: "status" },
+  { kind: "weather_now", icon: "mdi:weather-partly-cloudy", category: "status", defaultHidden: true },
+  { kind: "todo_list", icon: "mdi:checkbox-marked-outline", category: "status", defaultHidden: true },
+  { kind: "rain_now", icon: "mdi:weather-rainy", category: "alerts" },
+  { kind: "vehicles_attention", icon: "mdi:car-electric-outline", category: "alerts" },
+  { kind: "vehicle_preheat", icon: "mdi:car-defrost-front", category: "alerts" },
+  { kind: "heating", icon: "mdi:thermostat", category: "live" },
+  { kind: "covers", icon: "mdi:blinds", category: "live" },
+  { kind: "cameras", icon: "mdi:cctv", category: "live" },
+  { kind: "weather_alerts", icon: "mdi:weather-lightning-rainy", category: "alerts" },
+  { kind: "alerts", icon: "mdi:shield-alert-outline", category: "alerts" },
+  { kind: "indoor_air", icon: "mdi:air-filter", category: "alerts" },
+  { kind: "active_appliances", icon: "mdi:robot-vacuum", category: "live" },
+  { kind: "system_attention", icon: "mdi:heart-pulse", category: "alerts" },
 ];
+
+export const RIGHT_NOW_CATEGORIES = ["status", "live", "alerts"];
 
 export const RIGHT_NOW_DEFAULT_HIDDEN_KINDS = RIGHT_NOW_CATALOG.filter(
   (entry) => entry.defaultHidden === true
@@ -95,9 +98,14 @@ const TRANSLATIONS = {
     "dialog.style_bento": "Bento",
     "dialog.style_compact": "Compact",
     "dialog.quick_scenes": "Show quick scenes row",
-    "dialog.right_now_tiles": "Right now tiles",
-    "dialog.explore_tiles": "Explore tiles",
-    "dialog.tiles_hint": "Toggle visibility, reorder, or choose any Bento tile size.",
+    "dialog.right_now_tiles": "Visible tiles",
+    "dialog.explore_tiles": "Visible tiles",
+    "dialog.hidden_tiles": "Hidden & optional tiles",
+    "dialog.hidden_hint": "Enable any tile to add it to your layout above.",
+    "dialog.tiles_hint": "Reorder, resize, or hide active tiles.",
+    "dialog.cat_status": "Status & overview",
+    "dialog.cat_live": "Live activity",
+    "dialog.cat_alerts": "Alerts, weather & vehicles",
     "dialog.reset": "Reset to defaults",
     "dialog.done": "Done",
     "dialog.move_up": "Move up",
@@ -116,6 +124,7 @@ const TRANSLATIONS = {
     "kind.security_status": "Security & access",
     "kind.weather_now": "Weather",
     "kind.todo_list": "To-do list",
+    "kind.rain_now": "Rain & precipitation",
     "kind.vehicles_attention": "Vehicles",
     "kind.vehicle_preheat": "Preheat vehicle",
     "kind.heating": "Heating",
@@ -123,7 +132,7 @@ const TRANSLATIONS = {
     "kind.cameras": "Cameras",
     "kind.weather_alerts": "Weather warnings",
     "kind.alerts": "Security alerts",
-    "kind.indoor_air": "Indoor air",
+    "kind.indoor_air": "Indoor air quality",
     "kind.active_appliances": "Active appliances",
     "kind.system_attention": "System health",
     "explore.weather": "Weather",
@@ -145,9 +154,14 @@ const TRANSLATIONS = {
     "dialog.style_bento": "Bento",
     "dialog.style_compact": "Kompakt",
     "dialog.quick_scenes": "Vis hurtig-scener nederst",
-    "dialog.right_now_tiles": "Fliser i Lige nu",
-    "dialog.explore_tiles": "Fliser i Udforsk",
-    "dialog.tiles_hint": "Vis/skjul, skift rækkefølge eller vælg valgfri Bento-størrelse.",
+    "dialog.right_now_tiles": "Synlige fliser",
+    "dialog.explore_tiles": "Synlige fliser",
+    "dialog.hidden_tiles": "Skjulte & valgfrie fliser",
+    "dialog.hidden_hint": "Slå en flise til for at tilføje den til listen ovenfor.",
+    "dialog.tiles_hint": "Skift rækkefølge, vælg Bento-størrelse eller skjul fliser.",
+    "dialog.cat_status": "Status & overblik",
+    "dialog.cat_live": "Aktivt lige nu",
+    "dialog.cat_alerts": "Varsler, vejr & biler",
     "dialog.reset": "Nulstil til standard",
     "dialog.done": "Færdig",
     "dialog.move_up": "Flyt op",
@@ -166,6 +180,7 @@ const TRANSLATIONS = {
     "kind.security_status": "Sikkerhed & adgang",
     "kind.weather_now": "Vejr",
     "kind.todo_list": "Opgaveliste",
+    "kind.rain_now": "Regn & nedbør",
     "kind.vehicles_attention": "Biler",
     "kind.vehicle_preheat": "Forvarm bil",
     "kind.heating": "Varme",
@@ -173,7 +188,7 @@ const TRANSLATIONS = {
     "kind.cameras": "Kameraer",
     "kind.weather_alerts": "Vejrvarsler",
     "kind.alerts": "Sikkerhedsadvarsler",
-    "kind.indoor_air": "Indeklima",
+    "kind.indoor_air": "Luftkvalitet",
     "kind.active_appliances": "Aktive apparater",
     "kind.system_attention": "Systemstatus",
     "explore.weather": "Vejr",
@@ -696,6 +711,7 @@ export function openRightNowCustomizerDialog(options = {}) {
     const baseList = (filtered.length > 0 ? filtered : RIGHT_NOW_CATALOG).map((entry) => ({
       key: entry.kind,
       icon: entry.icon,
+      category: entry.category || "status",
       label: translate(`kind.${entry.kind}`, language),
     }));
     return applyPreferredItemOrder(baseList, effectiveOrder, (entry) => entry.key);
@@ -719,13 +735,14 @@ export function openRightNowCustomizerDialog(options = {}) {
 
     const orderedCatalog = resolveItemsCatalog(activeOrder);
     const showSizePicker = activeStyle === "bento";
+    const visibleItems = orderedCatalog.filter((entry) => !activeHidden.has(entry.key));
+    const hiddenItems = orderedCatalog.filter((entry) => activeHidden.has(entry.key));
 
-    const rowsHtml = orderedCatalog
+    const visibleRowsHtml = visibleItems
       .map((entry, index) => {
-        const isVisible = !activeHidden.has(entry.key);
         const currentSize = activeTileSizes[entry.key] || "auto";
         const isFirst = index === 0;
-        const isLast = index === orderedCatalog.length - 1;
+        const isLast = index === visibleItems.length - 1;
         const sizeTriggerHtml = showSizePicker
           ? `
             <button
@@ -744,7 +761,7 @@ export function openRightNowCustomizerDialog(options = {}) {
           : "";
 
         return `
-          <div class="tile-pref-row ${isVisible ? "" : "is-hidden"}" data-key-row="${escapeHtml(entry.key)}">
+          <div class="tile-pref-row" data-key-row="${escapeHtml(entry.key)}">
             <span class="row-icon"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
             <span class="row-label">${escapeHtml(entry.label)}</span>
             <div class="row-controls">
@@ -773,9 +790,9 @@ export function openRightNowCustomizerDialog(options = {}) {
               </button>
               <button
                 type="button"
-                class="toggle-switch ${isVisible ? "is-on" : ""}"
+                class="toggle-switch is-on"
                 role="switch"
-                aria-checked="${isVisible ? "true" : "false"}"
+                aria-checked="true"
                 data-toggle-key="${escapeHtml(entry.key)}"
                 aria-label="${escapeHtml(entry.label)}"
               >
@@ -786,6 +803,76 @@ export function openRightNowCustomizerDialog(options = {}) {
         `;
       })
       .join("");
+
+    let hiddenSectionHtml = "";
+    if (hiddenItems.length > 0) {
+      let hiddenGroupsHtml = "";
+      if (!isExploreMode) {
+        for (const catKey of RIGHT_NOW_CATEGORIES) {
+          const catEntries = hiddenItems.filter((entry) => entry.category === catKey);
+          if (catEntries.length === 0) continue;
+          const catRows = catEntries
+            .map(
+              (entry) => `
+                <div class="tile-pref-row is-hidden" data-key-row="${escapeHtml(entry.key)}">
+                  <span class="row-icon"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
+                  <span class="row-label">${escapeHtml(entry.label)}</span>
+                  <div class="row-controls">
+                    <button
+                      type="button"
+                      class="toggle-switch"
+                      role="switch"
+                      aria-checked="false"
+                      data-toggle-key="${escapeHtml(entry.key)}"
+                      aria-label="${escapeHtml(entry.label)}"
+                    >
+                      <span class="toggle-thumb"></span>
+                    </button>
+                  </div>
+                </div>
+              `
+            )
+            .join("");
+          hiddenGroupsHtml += `
+            <div class="cat-group">
+              <span class="cat-label">${escapeHtml(translate(`dialog.cat_${catKey}`, language))}</span>
+              <div class="tiles-list">${catRows}</div>
+            </div>
+          `;
+        }
+      } else {
+        const hiddenRows = hiddenItems
+          .map(
+            (entry) => `
+              <div class="tile-pref-row is-hidden" data-key-row="${escapeHtml(entry.key)}">
+                <span class="row-icon"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
+                <span class="row-label">${escapeHtml(entry.label)}</span>
+                <div class="row-controls">
+                  <button
+                    type="button"
+                    class="toggle-switch"
+                    role="switch"
+                    aria-checked="false"
+                    data-toggle-key="${escapeHtml(entry.key)}"
+                    aria-label="${escapeHtml(entry.label)}"
+                  >
+                    <span class="toggle-thumb"></span>
+                  </button>
+                </div>
+              </div>
+            `
+          )
+          .join("");
+        hiddenGroupsHtml = `<div class="tiles-list">${hiddenRows}</div>`;
+      }
+      hiddenSectionHtml = `
+        <div class="section-head">
+          <span class="section-title">${escapeHtml(translate("dialog.hidden_tiles", language))}</span>
+          <span class="section-hint">${escapeHtml(translate("dialog.hidden_hint", language))}</span>
+        </div>
+        ${hiddenGroupsHtml}
+      `;
+    }
 
     const quickScenesRowHtml = !isExploreMode
       ? `
@@ -873,6 +960,18 @@ export function openRightNowCustomizerDialog(options = {}) {
         .section-hint {
           font-size: 12px;
           color: var(--secondary-text-color);
+        }
+        .cat-group {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        .cat-label {
+          font-size: 11.5px;
+          font-weight: 600;
+          letter-spacing: 0.02em;
+          color: var(--secondary-text-color);
+          padding-left: 2px;
         }
         .tiles-list {
           display: flex;
@@ -986,7 +1085,9 @@ export function openRightNowCustomizerDialog(options = {}) {
           <span class="section-hint">${escapeHtml(translate("dialog.tiles_hint", language))}</span>
         </div>
 
-        <div class="tiles-list">${rowsHtml}</div>
+        ${visibleRowsHtml ? `<div class="tiles-list">${visibleRowsHtml}</div>` : ""}
+
+        ${hiddenSectionHtml}
       </div>
     `;
 
@@ -1046,16 +1147,23 @@ export function openRightNowCustomizerDialog(options = {}) {
         const itemKey = btn.getAttribute("data-move-key");
         const direction = Number(btn.getAttribute("data-move-dir") || 0);
         if (!itemKey || !direction) return;
-        const currentOrder = orderedCatalog.map((entry) => entry.key);
-        const currentIdx = currentOrder.indexOf(itemKey);
+        const visibleKeys = visibleItems.map((entry) => entry.key);
+        const hiddenKeys = hiddenItems.map((entry) => entry.key);
+        const currentIdx = visibleKeys.indexOf(itemKey);
         const targetIdx = currentIdx + direction;
-        if (currentIdx < 0 || targetIdx < 0 || targetIdx >= currentOrder.length) {
+        if (currentIdx < 0 || targetIdx < 0 || targetIdx >= visibleKeys.length) {
           return;
         }
         triggerHaptic("selection");
-        const swapped = [...currentOrder];
-        [swapped[currentIdx], swapped[targetIdx]] = [swapped[targetIdx], swapped[currentIdx]];
-        writeBentoPrefs({ ...readBentoPrefs(), [orderKey]: swapped });
+        const swappedVisible = [...visibleKeys];
+        [swappedVisible[currentIdx], swappedVisible[targetIdx]] = [
+          swappedVisible[targetIdx],
+          swappedVisible[currentIdx],
+        ];
+        writeBentoPrefs({
+          ...readBentoPrefs(),
+          [orderKey]: [...swappedVisible, ...hiddenKeys],
+        });
         renderDialogBody();
       });
     });

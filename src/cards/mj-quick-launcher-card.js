@@ -17,6 +17,7 @@
 
 import {
   getCardEnterCss,
+  getChevronHoverCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
@@ -57,6 +58,7 @@ import {
 } from "../strategy/helpers/energy.js";
 import {
   ensureTodoItemsCached,
+  markTodoItemCompletedLocally,
   resolveTodoPreview,
 } from "../strategy/helpers/todo.js";
 import {
@@ -86,8 +88,11 @@ import {
 } from "../strategy/helpers/vehicles.js";
 import {
   collectHomeRelevantWeatherAlerts,
+  ensureWeatherForecastsCached,
   getAlertIcon,
   getAlertLevelStyle,
+  resolveWeatherConditionIcon,
+  resolveWeatherTileForecast,
   setWeatherLocationHandoff,
 } from "../strategy/helpers/weather.js";
 import {
@@ -142,6 +147,8 @@ const TRANSLATIONS = {
     "live.heating_active": "Heating",
     "live.cameras": "Cameras",
     "live.cameras_count": "{count} live",
+    "live.cameras_online_ratio": "{online}/{total} live",
+    "live.cameras_offline": "Offline",
     "live.camera_activity": "Activity detected",
     "live.vehicle_charging": "Charging",
     "live.vehicle_climate_on": "Climate on",
@@ -188,10 +195,35 @@ const TRANSLATIONS = {
     "live.security_cameras_short": "{count} cameras",
     "live.weather_now": "Weather",
     "live.weather_feels_like": "Feels like {temp}",
+    "live.weather_high_low": "H: {high}° · L: {low}°",
+    "live.rain_now": "Rain now",
+    "live.snow_now": "Snow now",
+    "live.rain_soon": "Rain soon",
+    "live.snow_soon": "Snow soon",
+    "live.rain_stops_at": "Stops ~{time}",
+    "live.rain_continuing": "Continuing",
+    "live.rain_from": "From {time}",
+    "weather.clear-night": "Clear night",
+    "weather.cloudy": "Cloudy",
+    "weather.exceptional": "Exceptional",
+    "weather.fog": "Fog",
+    "weather.hail": "Hail",
+    "weather.lightning": "Lightning",
+    "weather.lightning-rainy": "Thunderstorm",
+    "weather.partlycloudy": "Partly cloudy",
+    "weather.pouring": "Heavy rain",
+    "weather.rainy": "Rainy",
+    "weather.snowy": "Snowy",
+    "weather.snowy-rainy": "Sleet",
+    "weather.sunny": "Sunny",
+    "weather.windy": "Windy",
+    "weather.windy-variant": "Windy & cloudy",
     "live.todo_list": "To-do",
     "live.todo_count_one": "1 task",
     "live.todo_count_many": "{count} tasks",
     "live.todo_all_done": "All clear",
+    "live.todo_complete": "Mark complete",
+    "toast.todo_completed": "Completed: {name}",
     "live.action_open_all": "Open all",
     "live.action_close_all": "Close all",
     "live.action_start_fan": "Start fan",
@@ -357,7 +389,34 @@ const TRANSLATIONS = {
     "toast.preheat_sent": "Forvarmning sendt til {name}",
     "toast.turned_on": "Startet: {name}",
     "toast.turned_off": "Stoppet: {name}",
+    "toast.todo_completed": "Fuldført: {name}",
     "confirm.preheat_vehicle": "Start forvarmning af {name}?",
+    "live.cameras_online_ratio": "{online}/{total} live",
+    "live.cameras_offline": "Offline",
+    "live.weather_high_low": "H: {high}° · L: {low}°",
+    "live.rain_now": "Regner nu",
+    "live.snow_now": "Sner nu",
+    "live.rain_soon": "Regn snart",
+    "live.snow_soon": "Sne snart",
+    "live.rain_stops_at": "Slutter ca. {time}",
+    "live.rain_continuing": "Fortsætter",
+    "live.rain_from": "Fra {time}",
+    "live.todo_complete": "Marker som fuldført",
+    "weather.clear-night": "Klar nat",
+    "weather.cloudy": "Overskyet",
+    "weather.exceptional": "Usædvanligt",
+    "weather.fog": "Tåge",
+    "weather.hail": "Hagl",
+    "weather.lightning": "Lyn",
+    "weather.lightning-rainy": "Tordenvejr",
+    "weather.partlycloudy": "Delvist skyet",
+    "weather.pouring": "Skybrud",
+    "weather.rainy": "Regn",
+    "weather.snowy": "Sne",
+    "weather.snowy-rainy": "Slud",
+    "weather.sunny": "Solskin",
+    "weather.windy": "Blæsende",
+    "weather.windy-variant": "Blæsende & skyet",
   },
 };
 
@@ -1580,17 +1639,37 @@ class MjQuickLauncherCard extends HTMLElement {
           const hasCamActivity = Boolean(
             camEntry?.device_id && activeDetectionDevices.has(camEntry.device_id)
           );
+          const stateStr = String(camState?.state || "").toLowerCase();
+          const isOnline = stateStr !== "" && stateStr !== "unavailable" && stateStr !== "unknown";
           return {
             entityId: camId,
             name:
               camAreaName ||
               resolveEntityDisplayName(hass, camId, "", { preferDeviceName: true }) ||
               camId,
-            pictureUrl: camState?.attributes?.entity_picture || "",
+            pictureUrl: isOnline ? camState?.attributes?.entity_picture || "" : "",
             hasActivity: hasCamActivity,
+            isOnline,
           };
         })
-        .sort((a, b) => (b.hasActivity ? 1 : 0) - (a.hasActivity ? 1 : 0));
+        .sort(
+          (a, b) =>
+            (b.hasActivity ? 1 : 0) - (a.hasActivity ? 1 : 0) ||
+            (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0)
+        );
+      const onlineCamCount = cameraCards.filter((cam) => cam.isOnline).length;
+      if (!hasDetection) {
+        if (onlineCamCount === 0) {
+          cameraSubtitle = translate("live.cameras_offline", language);
+        } else if (onlineCamCount < cameraCards.length) {
+          cameraSubtitle = translate("live.cameras_online_ratio", language, {
+            online: onlineCamCount,
+            total: cameraCards.length,
+          });
+        } else {
+          cameraSubtitle = translate("live.cameras_count", language, { count: onlineCamCount });
+        }
+      }
 
       return {
         name: rawItem.name || translate("live.cameras", language),
@@ -2303,28 +2382,33 @@ class MjQuickLauncherCard extends HTMLElement {
       if (!weatherState) {
         return null;
       }
-      const cond = String(weatherState.state || "");
-      const condIcons = {
-        "clear-night": "mdi:weather-night",
-        cloudy: "mdi:weather-cloudy",
-        fog: "mdi:weather-fog",
-        hail: "mdi:weather-hail",
-        lightning: "mdi:weather-lightning",
-        "lightning-rainy": "mdi:weather-lightning-rainy",
-        partlycloudy: "mdi:weather-partly-cloudy",
-        pouring: "mdi:weather-pouring",
-        rainy: "mdi:weather-rainy",
-        snowy: "mdi:weather-snowy",
-        "snowy-rainy": "mdi:weather-snowy-rainy",
-        sunny: "mdi:weather-sunny",
-        windy: "mdi:weather-windy",
-        "windy-variant": "mdi:weather-windy-variant",
-      };
+      ensureWeatherForecastsCached(hass, weatherId, {
+        onUpdate: () => {
+          if (this.isConnected && this._hass) {
+            this._evaluateAndRender(true);
+          }
+        },
+      });
+      const forecastSummary = resolveWeatherTileForecast(hass, weatherId, { maxHours: 4 });
+      const cond = String(weatherState.state || "").toLowerCase();
+      const condTranslationKey = `weather.${cond}`;
+      const localizedCond = translate(condTranslationKey, language);
+      const conditionLabel =
+        localizedCond !== condTranslationKey
+          ? localizedCond
+          : cond.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase());
       const tempVal = weatherState.attributes?.temperature;
       const tempUnit = weatherState.attributes?.temperature_unit || "°C";
       const tempText =
         tempVal != null && !Number.isNaN(Number(tempVal))
           ? `${Number(tempVal).toFixed(1)} ${tempUnit}`
+          : "";
+      const rangeText =
+        forecastSummary.highTemp !== null && forecastSummary.lowTemp !== null
+          ? translate("live.weather_high_low", language, {
+              high: forecastSummary.highTemp,
+              low: forecastSummary.lowTemp,
+            })
           : "";
       const metaParts = [];
       const appTemp = weatherState.attributes?.apparent_temperature;
@@ -2363,21 +2447,96 @@ class MjQuickLauncherCard extends HTMLElement {
 
       return {
         name: rawItem.name || translate("live.weather_now", language),
-        subtitle: tempText || cond,
-        icon: condIcons[cond] || "mdi:weather-partly-cloudy",
+        subtitle: [conditionLabel, tempText].filter(Boolean).join(" · ") || cond,
+        icon: resolveWeatherConditionIcon(cond),
         color,
         isActive: false,
         defaultBentoSize: "2x2",
         bentoWidget: {
           type: "weather_now",
           tempText,
-          conditionLabel:
-            weatherState.attributes?.friendly_name && !cond
-              ? weatherState.attributes.friendly_name
-              : cond.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase()),
+          conditionLabel,
+          rangeText,
+          hourlySlots: forecastSummary.hourlySlots,
           metaText: metaParts.slice(0, 3).join(" · "),
           alertLabel: hasAlert ? translate("live.weather_alert", language) : "",
           alertTone,
+        },
+        tapAction: {
+          type: "navigate",
+          navigationPath: rawItem.navigation_path || "#weather",
+        },
+        holdAction: {
+          type: "navigate",
+          navigationPath: rawItem.hold_navigation_path || "weather",
+        },
+      };
+    }
+
+    if (kind === "rain_now") {
+      const weatherId =
+        (rawItem.home_weather_entity && hass.states?.[rawItem.home_weather_entity]
+          ? rawItem.home_weather_entity
+          : null) ||
+        (rawItem.weather_entity && hass.states?.[rawItem.weather_entity]
+          ? rawItem.weather_entity
+          : null) ||
+        Object.keys(hass.states || {}).find((id) => id.startsWith("weather."));
+      const weatherState = weatherId ? hass.states?.[weatherId] : null;
+      if (!weatherState) {
+        return null;
+      }
+      ensureWeatherForecastsCached(hass, weatherId, {
+        onUpdate: () => {
+          if (this.isConnected && this._hass) {
+            this._evaluateAndRender(true);
+          }
+        },
+      });
+      const forecastSummary = resolveWeatherTileForecast(hass, weatherId, { maxHours: 4 });
+      const rain = forecastSummary.rainSummary;
+      if (!rain.isRainingNow && !rain.isRainSoon) {
+        return null;
+      }
+      const isSnow = rain.isSnow;
+      const titleKey = rain.isRainingNow
+        ? isSnow
+          ? "live.snow_now"
+          : "live.rain_now"
+        : isSnow
+          ? "live.snow_soon"
+          : "live.rain_soon";
+      const intensityText =
+        rain.precipMm !== null
+          ? `${rain.precipMm < 1 ? rain.precipMm.toFixed(1) : Math.round(rain.precipMm * 10) / 10} ${forecastSummary.precipUnit}`
+          : rain.precipProb !== null
+            ? `${rain.precipProb}%`
+            : "";
+      const timingText = rain.isRainingNow
+        ? rain.endsAtTime
+          ? translate("live.rain_stops_at", language, { time: rain.endsAtTime })
+          : translate("live.rain_continuing", language)
+        : rain.startsAtTime
+          ? translate("live.rain_from", language, { time: rain.startsAtTime })
+          : "";
+      const subtitle = [timingText, intensityText].filter(Boolean).join(" · ");
+      const icon = isSnow
+        ? "mdi:weather-snowy"
+        : String(weatherState.state || "").toLowerCase() === "pouring"
+          ? "mdi:weather-pouring"
+          : "mdi:weather-rainy";
+      return {
+        name: rawItem.name || translate(titleKey, language),
+        subtitle: subtitle || translate(titleKey, language),
+        icon,
+        color: "blue",
+        isActive: rain.isRainingNow,
+        defaultBentoSize: "2x1",
+        bentoWidget: {
+          type: "rain_now",
+          isRainingNow: rain.isRainingNow,
+          intensityBadge: intensityText,
+          hourlySlots: rain.wetHours,
         },
         tapAction: {
           type: "navigate",
@@ -2411,8 +2570,12 @@ class MjQuickLauncherCard extends HTMLElement {
             ? translate("live.todo_count_one", language)
             : translate("live.todo_count_many", language, { count: preview.totalActiveCount })
           : "";
+      const resolvedTitle =
+        rawItem.name ||
+        (todoIds.length === 1 ? preview.listName : translate("live.todo_list", language)) ||
+        translate("live.todo_list", language);
       return {
-        name: rawItem.name || preview.listName || translate("live.todo_list", language),
+        name: resolvedTitle,
         subtitle: countBadge || translate("live.todo_all_done", language),
         icon: "mdi:checkbox-marked-outline",
         color: preview.totalActiveCount > 0 ? "primary" : "neutral",
@@ -2420,12 +2583,13 @@ class MjQuickLauncherCard extends HTMLElement {
         defaultBentoSize: preview.items.length >= 2 ? "2x2" : "1x1",
         bentoWidget: {
           type: "todo_list",
+          todoIds,
           countBadge,
           items: preview.items,
         },
         tapAction: {
           type: "navigate",
-          navigationPath: rawItem.navigation_path || "#calendar",
+          navigationPath: rawItem.navigation_path || "#todo",
         },
         holdAction: {
           type: "navigate",
@@ -3490,7 +3654,7 @@ class MjQuickLauncherCard extends HTMLElement {
       return `VP:${widget.preheatSlug || ""}`;
     }
     if (widget.type === "cameras") {
-      return `CAM:${widget.hasActivity ? 1 : 0}:${(widget.cameras || []).map((c) => `${c.entityId}:${c.pictureUrl}:${c.hasActivity ? 1 : 0}`).join(";")}`;
+      return `CAM:${widget.hasActivity ? 1 : 0}:${(widget.cameras || []).map((c) => `${c.entityId}:${c.isOnline ? 1 : 0}:${c.pictureUrl}:${c.hasActivity ? 1 : 0}`).join(";")}`;
     }
     if (widget.type === "covers") {
       return `COV:${widget.canControl ? 1 : 0}:${widget.roomsPreview || ""}`;
@@ -3505,10 +3669,19 @@ class MjQuickLauncherCard extends HTMLElement {
       return `SEC:${widget.detailText || ""}:${(widget.chips || []).map((c) => `${c.label}:${c.tone || ""}`).join(",")}`;
     }
     if (widget.type === "weather_now") {
-      return `W:${widget.tempText || ""}:${widget.conditionLabel || ""}:${widget.metaText || ""}:${widget.alertLabel || ""}`;
+      const hoursSig = (widget.hourlySlots || [])
+        .map((s) => `${s.timeLabel}:${s.tempText}:${s.precipText}`)
+        .join(",");
+      return `W:${widget.tempText || ""}:${widget.conditionLabel || ""}:${widget.rangeText || ""}:${widget.metaText || ""}:${widget.alertLabel || ""}:${hoursSig}`;
+    }
+    if (widget.type === "rain_now") {
+      const hoursSig = (widget.hourlySlots || [])
+        .map((s) => `${s.timeLabel}:${s.precipText || s.tempText}`)
+        .join(",");
+      return `RN:${widget.isRainingNow ? 1 : 0}:${widget.intensityBadge || ""}:${hoursSig}`;
     }
     if (widget.type === "todo_list") {
-      return `TD:${widget.countBadge || ""}:${(widget.items || []).map((t) => t.summary).join(";")}`;
+      return `TD:${widget.countBadge || ""}:${(widget.items || []).map((t) => `${t.uid || t.summary}`).join(";")}`;
     }
     if (widget.type === "indoor_air") {
       return `IA:${widget.fanEntityId || ""}`;
@@ -3742,6 +3915,35 @@ class MjQuickLauncherCard extends HTMLElement {
       return;
     }
 
+    if (actionName === "todo_complete" && actionTarget) {
+      const sepIdx = actionTarget.indexOf("||");
+      if (sepIdx > 0) {
+        const todoId = actionTarget.slice(0, sepIdx);
+        const itemKey = actionTarget.slice(sepIdx + 2);
+        const todoItem = items.find((item) => item.kind === "todo_list");
+        const matchedTask = (todoItem?.bentoWidget?.items || []).find(
+          (t) => t.todoId === todoId && (t.uid === itemKey || t.summary === itemKey)
+        );
+        const todoIds = todoItem?.bentoWidget?.todoIds || [todoId];
+        markTodoItemCompletedLocally(todoIds, todoId, itemKey);
+        this._hass.callService("todo", "update_item", {
+          entity_id: todoId,
+          item: itemKey,
+          status: "completed",
+        });
+        const language = resolveLanguage(this._config, this._hass);
+        showHassToast(
+          this,
+          translate("toast.todo_completed", language, {
+            name: matchedTask?.summary || itemKey,
+          }),
+          3000
+        );
+        this._evaluateAndRender(true);
+      }
+      return;
+    }
+
     if (actionName === "media_next" && actionTarget) {
       this._hass.callService("media_player", "media_next_track", { entity_id: actionTarget });
     }
@@ -3858,11 +4060,27 @@ class MjQuickLauncherCard extends HTMLElement {
     });
   }
 
+  _doesItemNavigateAway(item) {
+    const action = item?.tapAction;
+    if (!action) {
+      return false;
+    }
+    if (
+      action.type === "navigate" ||
+      action.type === "navigate_weather" ||
+      action.type === "navigate_batteries"
+    ) {
+      const path = String(action.navigationPath || "").trim();
+      return Boolean(path && !path.startsWith("#"));
+    }
+    return false;
+  }
+
   _renderBentoTileBody(item, accent, language) {
     return renderBentoTileInnerHtml({
       item,
       accent,
-      showChevron: false,
+      showChevron: this._doesItemNavigateAway(item),
       lightsOffActionName: "lights_all_off",
       labels: {
         allOff: translate("live.lights_turn_off_all", language),
@@ -3877,6 +4095,7 @@ class MjQuickLauncherCard extends HTMLElement {
         stop: translate("live.action_stop", language),
         lock: translate("live.action_lock", language),
         preheat: translate("live.action_preheat", language),
+        completeTask: translate("live.todo_complete", language),
         now: translate("live.now", language),
       },
     });
@@ -3958,16 +4177,20 @@ class MjQuickLauncherCard extends HTMLElement {
             isBentoActive && isTallTile && !item.isActive && item.color !== "neutral"
               ? "bento-tinted"
               : "";
+          const compactChevronHtml = this._doesItemNavigateAway(item)
+            ? `<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>`
+            : "";
           const innerHtml = isBentoActive
             ? this._renderBentoTileBody(item, accent, language)
             : `
               <span class="tile-icon-badge" style="background: ${accent.iconBg}; color: ${accent.fg};">
                 <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
               </span>
-              <span class="tile-text">
+              <span class="tile-text" style="flex:1 1 auto;">
                 <span class="grid-title">${escapeHtml(item.name)}</span>
                 ${item.subtitle ? `<span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>` : ""}
               </span>
+              ${compactChevronHtml}
             `;
           return `
             <button
@@ -4249,11 +4472,18 @@ class MjQuickLauncherCard extends HTMLElement {
         }
         ${getNativeRippleSurfaceCss(".launcher-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         ${getNativeRippleSurfaceCss(".bento-inline-action", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getChevronHoverCss(".launcher-tile", ".chevron")}
         ${getBentoWidgetsCss({
           tileSelector: ".launcher-tile",
           desktopTallMinHeight: "120px",
           mobileTallMinHeight: "104px",
         })}
+        .launcher-tile .chevron {
+          color: var(--secondary-text-color);
+          opacity: 0.55;
+          --mdc-icon-size: 18px;
+          flex-shrink: 0;
+        }
         .launcher-tile:focus-visible {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;

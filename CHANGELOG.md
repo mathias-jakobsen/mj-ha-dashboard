@@ -4,6 +4,21 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta05] - 2026-12-25
+
+### Added
+- **Dynamic Rain & precipitation Right now tile (`rain_now`):** Added an auto-discovered contextual precipitation tile powered by a shared `weather.get_forecasts` WebSocket cache that appears automatically when it is raining/snowing now or forecast within the next 2 hours — displaying precipitation intensity, expected start/end time, hourly wet-slot preview in `2x2`, and a subtle raindrop pulse — and stays hidden when dry.
+- **Dedicated `#todo` popup & interactive To-do check-off:** Added a focused `#todo` quick popup on **Home** displaying only to-do lists (without mixing in the calendar widget), and turned each circle on the `1x2`/`2x2` **To-do** Bento tile into an interactive check-off button (`todo.update_item` with instant optimistic removal and toast feedback).
+- **4-hour mini-forecast strip & High/Low on `2x2` Weather tiles:** Upgraded both **Home -> Weather** and **More -> Explore -> Weather** `2x2` tiles with a compact 4-hour forecast strip (time, condition icon, temperature, and rain indicator) plus today's High/Low temperature badge.
+
+### Improved
+- **Categorized Customize Right now dialog:** Split **Customize Right now** into **Visible tiles** at the top (freely reorderable with size pickers) and **Hidden & optional tiles** grouped cleanly by category below (**Status & overview**, **Live activity**, and **Alerts, weather & vehicles**).
+- **Animated navigation chevrons on view-navigating Right now tiles:** Added the subtle hover-gliding chevron (`>`) to Right now tiles that navigate away to another full view (such as **Indoor climate**, **Security**, **Heating**, and **System**), while keeping popup-opening tiles clean without a chevron.
+- **Deduplicated System & Alerts Bento headers:** Suppressed redundant header subtitle text in `1x2`/`2x2` **System** and **Alerts** tiles when semantic breakdown chips are already displayed below.
+
+### Fixed
+- **Camera live dot alignment & offline camera status:** Fixed vertical optical alignment of the live indicator dot inside camera pills and thumbnail overlays, counted only online cameras in `live` status (showing `1/2 live` when partially offline), and rendered `mdi:cctv-off` with a muted non-pulsing dot on unavailable cameras instead of a glowing green live dot.
+
 ## [v1.7.0-beta04] - 2026-12-25
 
 ### Added
