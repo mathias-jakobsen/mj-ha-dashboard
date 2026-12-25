@@ -744,4 +744,22 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     exploreGridCard?.routes_catalog?.find((r) => r.id === "automations")?.live_metric,
     "automations"
   );
+
+  // Bento 2.0: Home emits new auto-discovered Right now items (indoor_climate, security_status, weather_now, todo_list)
+  // and passes todo_entities into calendar; More passes enriched climate/security/energy/vehicles live_config.
+  const desktopKinds = (desktopLauncherCard?.items || []).map((item) => item.kind);
+  assert.ok(desktopKinds.includes("indoor_climate"), "Home Right now must emit indoor_climate item");
+  assert.ok(desktopKinds.includes("security_status"), "Home Right now must emit security_status item");
+  assert.ok(desktopKinds.includes("weather_now"), "Home Right now must emit opt-in weather_now item");
+  assert.ok(desktopKinds.includes("todo_list"), "Home Right now must emit opt-in todo_list item");
+  const calendarItem = (desktopLauncherCard?.items || []).find((item) => item.kind === "calendar");
+  assert.ok(
+    Array.isArray(calendarItem?.todo_entities) && calendarItem.todo_entities.includes("todo.shopping"),
+    "Home Right now calendar item must receive todo_entities for 2x2 task badge"
+  );
+  const moreClimate = exploreGridCard?.routes_catalog?.find((r) => r.id === "climate");
+  const moreSecurity = exploreGridCard?.routes_catalog?.find((r) => r.id === "security");
+  assert.ok(Array.isArray(moreClimate?.live_config?.humidity_entities), "Explore Climate must receive humidity_entities");
+  assert.ok(Array.isArray(moreSecurity?.live_config?.cameras), "Explore Security must receive cameras");
+  assert.ok(Array.isArray(moreSecurity?.live_config?.alarms), "Explore Security must receive alarms");
 });

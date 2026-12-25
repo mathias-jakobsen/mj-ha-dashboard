@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta04] - 2026-12-25
+
+### Added
+- **Four new auto-discovered Right now tiles:** Added **Indoor climate** (`indoor_climate`, `1x1` default with average temperature, humidity, and heating badge) and **Security** (`security_status`, `1x1` default with lock/door/alert status and `2x2` breakdown chips), plus opt-in **Weather** (`weather_now`) and **To-do** (`todo_list`, backed by a shared `todo.get_items` WebSocket preview cache) available in **Customize Right now**.
+- **Shared 4-size Bento renderer across all 18 Right now and 10 Explore tiles:** Extracted `src/cards/shared/bento_renderers.js` so every tile in **Home -> Right now** and **More -> Explore** renders a tailored layout across `1x1`, `2x1`, `1x2`, and `2x2` sizes — including live **Camera** snapshot thumbnails (`1x2`/`2x2`), **Blinds** inline Open/Close controls, **Heating** room temperature breakdowns, **Lights** average brightness hairline bars and active room chips, **Electricity** `2x2` sparkline min/max/cheapest-hour axis labels, **Calendar** to-do count badges, **Indoor air** Start fan pills, **Appliances** Stop/Dock pills, **Vehicle** Lock and confirmed Preheat pills, and **System/Alerts** breakdown chips.
+- **Native Plus semantic tints & subtle state micro-animations:** Added calm semantic wash gradients (`.bento-tinted`) and GPU-composited state micro-animations — 3-bar sound indicator on playing **Media**, gentle flame breath on active **Heating**/**Climate**, slow spin on active **Fans**, pulsing live dots on ongoing **Now** calendar events and live **Cameras**, charging shimmer on **Vehicles**, and brightness hairline bars on active **Lights** — all strictly respecting `prefers-reduced-motion`.
+
+### Improved
+- **Full Explore Bento 2.0 parity:** Enriched all 10 **More -> Explore** routes with shared Bento widgets — adding indoor min–max temperature range on **Sensors**, most recently triggered automation name and relative time on **Automations**, average humidity and active heating room rows on **Climate**, lock/door/camera breakdown chips on **Security**, and live sparkline, inline Play/Pause, and charging telemetry on unpinned **Energy**, **Media**, and **Vehicles** routes.
+
 ## [v1.7.0-beta03] - 2026-12-25
 
 ### Improved

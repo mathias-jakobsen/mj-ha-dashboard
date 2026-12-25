@@ -17,9 +17,8 @@ import {
 import {
   getBentoWidgetsCss,
   normalizeBentoSize,
-  renderBentoInlineActionHtml,
-  renderCalendarAgendaRowsHtml,
 } from "./shared/bento_widgets.js";
+import { renderBentoTileInnerHtml } from "./shared/bento_renderers.js";
 import {
   BENTO_PREFS_EVENT_NAME,
   applyPreferredItemOrder,
@@ -41,6 +40,10 @@ import {
   resolveCalendarAgenda,
 } from "../strategy/helpers/calendar.js";
 import {
+  extractUpcomingPriceSlots,
+  summarizeSparklineSlots,
+} from "../strategy/helpers/energy.js";
+import {
   createUnavailableFilterContext,
   createVehicleUnavailableMatcher,
   evaluateUnavailableCooldown,
@@ -59,6 +62,7 @@ import {
   getDeviceHierarchy as getDeviceChain,
   navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
+  resolveEntityDisplayName,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -100,6 +104,10 @@ const TRANSLATIONS = {
     "explore.security_open_many": "{count} open",
     "explore.security_alert_one": "1 alert",
     "explore.security_alert_many": "{count} alerts",
+    "explore.security_locked": "Locked",
+    "explore.security_unlocked": "{count} unlocked",
+    "explore.security_cameras": "{count} cameras",
+    "explore.security_perimeter_clear": "Closed",
     "explore.calendar_now": "Now: {title}",
     "explore.calendar_empty": "No upcoming events",
     "explore.todo_count_one": "1 task",
@@ -109,9 +117,18 @@ const TRANSLATIONS = {
     "explore.automations_running": "{count} running",
     "explore.automations_today": "{count} ran today",
     "explore.automations_off": "{count} off",
+    "explore.automations_last": "Last: {name} · {ago}",
+    "explore.time_just_now": "now",
+    "explore.time_minutes_ago": "{m}m ago",
+    "explore.time_hours_ago": "{h}h ago",
     "explore.media_playing_one": "1 playing",
     "explore.media_playing_many": "{count} playing",
     "explore.media_idle": "Idle",
+    "explore.media_play": "Play",
+    "explore.media_pause": "Pause",
+    "explore.energy_sparkline_aria": "Upcoming electricity prices",
+    "explore.energy_cheap_now": "Cheap now",
+    "explore.now": "Now",
     "explore.vehicles_charging": "Charging",
     "explore.weather_warning": "Weather alert",
     "explore.weather_feels_like": "Feels like {temp}",
@@ -167,6 +184,10 @@ const TRANSLATIONS = {
     "explore.security_open_many": "{count} åbne",
     "explore.security_alert_one": "1 alarm",
     "explore.security_alert_many": "{count} alarmer",
+    "explore.security_locked": "Låst",
+    "explore.security_unlocked": "{count} ulåst",
+    "explore.security_cameras": "{count} kameraer",
+    "explore.security_perimeter_clear": "Lukket",
     "explore.calendar_now": "Nu: {title}",
     "explore.calendar_empty": "Ingen kommende aftaler",
     "explore.todo_count_one": "1 opgave",
@@ -176,9 +197,18 @@ const TRANSLATIONS = {
     "explore.automations_running": "{count} kører",
     "explore.automations_today": "{count} kørt i dag",
     "explore.automations_off": "{count} fra",
+    "explore.automations_last": "Senest: {name} · {ago}",
+    "explore.time_just_now": "nu",
+    "explore.time_minutes_ago": "{m}m siden",
+    "explore.time_hours_ago": "{h}t siden",
     "explore.media_playing_one": "1 afspiller",
     "explore.media_playing_many": "{count} afspiller",
     "explore.media_idle": "Inaktiv",
+    "explore.media_play": "Afspil",
+    "explore.media_pause": "Pause",
+    "explore.energy_sparkline_aria": "Kommende elpriser",
+    "explore.energy_cheap_now": "Billig nu",
+    "explore.now": "Nu",
     "explore.vehicles_charging": "Lader",
     "explore.weather_warning": "Vejrvarsel",
     "explore.weather_feels_like": "Føles som {temp}",
@@ -1139,6 +1169,7 @@ class MjNavTileCard extends HTMLElement {
       let bentoAgendaEvents = null;
       let bentoTodoBadge = "";
       let bentoLightOffTarget = null;
+      let bentoWidget = null;
       let isPromotedWide = false;
 
       if (entry.live_metric === "weather" && this._hass) {
@@ -1198,6 +1229,15 @@ class MjNavTileCard extends HTMLElement {
             featuredAlertLabel = translate("explore.weather_warning", language);
             featuredAlertTone = badgeColor;
           }
+
+          bentoWidget = {
+            type: "weather_now",
+            tempText,
+            conditionLabel: condLabel || subtitle,
+            metaText: bentoMeta,
+            alertLabel: featuredAlertLabel,
+            alertTone: featuredAlertTone,
+          };
         }
       } else if (entry.live_metric === "lights" && this._hass) {
         const lightIds = Array.isArray(entry.live_config?.entities) ? entry.live_config.entities : [];
@@ -1211,13 +1251,22 @@ class MjNavTileCard extends HTMLElement {
                 ? translate("explore.lights_on_one", language)
                 : translate("explore.lights_on_many", language, { count: onCount });
           bentoKpi = subtitle;
+          let avgBrightnessPercent = 0;
+          const roomChips = [];
           if (onCount > 0) {
             const masterEntity = entry.live_config?.master_entity;
             bentoLightOffTarget =
               masterEntity && this._hass.states?.[masterEntity] ? masterEntity : activeLightIds;
             const roomNames = [];
             const seenAreas = new Set();
+            let brightnessSum = 0;
+            let brightnessSamples = 0;
             for (const lightId of activeLightIds) {
+              const rawBright = Number(this._hass.states?.[lightId]?.attributes?.brightness);
+              if (Number.isFinite(rawBright) && rawBright > 0) {
+                brightnessSum += Math.round((rawBright / 255) * 100);
+                brightnessSamples += 1;
+              }
               const entityEntry = this._hass.entities?.[lightId];
               const deviceChain = getDeviceChain(this._hass, entityEntry?.device_id);
               const areaId =
@@ -1228,31 +1277,77 @@ class MjNavTileCard extends HTMLElement {
                 if (areaName) roomNames.push(areaName);
               }
             }
+            avgBrightnessPercent =
+              brightnessSamples > 0 ? Math.round(brightnessSum / brightnessSamples) : 100;
             bentoMeta =
               roomNames.length > 2
                 ? `${roomNames.slice(0, 2).join(", ")} +${roomNames.length - 2}`
                 : roomNames.join(", ");
+            for (const roomName of roomNames.slice(0, 3)) {
+              roomChips.push({ label: roomName, tone: "amber" });
+            }
+            if (roomNames.length > 3) {
+              roomChips.push({ label: `+${roomNames.length - 3}` });
+            }
           } else {
             color = "neutral";
             bentoMeta = `${lightIds.length}`;
           }
+          bentoWidget = {
+            type: "active_lights",
+            kpiText: bentoKpi,
+            roomsPreview: bentoMeta,
+            avgBrightnessPercent,
+            roomChips,
+            canTurnOff: Boolean(bentoLightOffTarget),
+          };
         }
       } else if (entry.live_metric === "climate" && this._hass) {
         const climateIds = Array.isArray(entry.live_config?.entities) ? entry.live_config.entities : [];
+        const humIds = Array.isArray(entry.live_config?.humidity_entities)
+          ? entry.live_config.humidity_entities
+          : [];
         if (climateIds.length > 0) {
           const temps = [];
+          const heatingRooms = [];
           let heatingCount = 0;
           for (const id of climateIds) {
             const st = this._hass.states?.[id];
             if (!st) continue;
             const curTemp = Number(st.attributes?.current_temperature);
+            const targetTemp = Number(st.attributes?.temperature);
             if (Number.isFinite(curTemp)) {
               temps.push(curTemp);
             }
             if (st.attributes?.hvac_action === "heating") {
               heatingCount += 1;
+              const entityEntry = this._hass.entities?.[id];
+              const deviceChain = getDeviceChain(this._hass, entityEntry?.device_id);
+              const areaId =
+                entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
+              const roomName =
+                (areaId ? String(this._hass.areas?.[areaId]?.name || "").trim() : "") ||
+                resolveEntityDisplayName(this._hass, id, "");
+              const tempSummary =
+                Number.isFinite(curTemp) && Number.isFinite(targetTemp)
+                  ? `${curTemp.toFixed(1)}° → ${targetTemp.toFixed(1)}°`
+                  : Number.isFinite(curTemp)
+                    ? `${curTemp.toFixed(1)}°`
+                    : "";
+              heatingRooms.push({ name: roomName, tempSummary });
             }
           }
+          const humidities = [];
+          for (const hid of humIds) {
+            const hVal = Number(this._hass.states?.[hid]?.state);
+            if (Number.isFinite(hVal) && hVal >= 0 && hVal <= 100) {
+              humidities.push(hVal);
+            }
+          }
+          const avgHumText =
+            humidities.length > 0
+              ? `${Math.round(humidities.reduce((a, b) => a + b, 0) / humidities.length)}%`
+              : "";
           const avgValue =
             temps.length > 0
               ? (temps.reduce((sum, val) => sum + val, 0) / temps.length).toFixed(1)
@@ -1269,7 +1364,18 @@ class MjNavTileCard extends HTMLElement {
             subtitle = combined;
           }
           bentoKpi = avgValue ? `${avgValue} °C` : subtitle;
-          bentoMeta = heatText || translate("explore.climate_stable", language);
+          bentoMeta = [heatText || translate("explore.climate_stable", language), avgHumText]
+            .filter(Boolean)
+            .join(" · ");
+          bentoWidget = {
+            type: "explore_climate",
+            kpiText: bentoKpi,
+            metaText: `${entry.title} · ${bentoMeta}`,
+            humidityText: avgHumText,
+            humidityBadge: avgHumText,
+            heatingCount,
+            heatingRooms,
+          };
         }
       } else if (entry.live_metric === "security" && this._hass) {
         const lockIds = Array.isArray(entry.live_config?.locks) ? entry.live_config.locks : [];
@@ -1277,15 +1383,16 @@ class MjNavTileCard extends HTMLElement {
           ? entry.live_config.doors_windows
           : [];
         const alertIds = Array.isArray(entry.live_config?.alerts) ? entry.live_config.alerts : [];
-        const activeAlerts = alertIds.filter((id) => this._hass.states?.[id]?.state === "on").length;
-        const openCount =
-          doorIds.filter((id) => this._hass.states?.[id]?.state === "on").length +
-          lockIds.filter((id) => this._hass.states?.[id]?.state === "unlocked").length;
-        if (activeAlerts > 0) {
+        const cameraIds = Array.isArray(entry.live_config?.cameras) ? entry.live_config.cameras : [];
+        const activeAlerts = alertIds.filter((id) => this._hass.states?.[id]?.state === "on");
+        const openDoors = doorIds.filter((id) => this._hass.states?.[id]?.state === "on");
+        const unlockedLocks = lockIds.filter((id) => this._hass.states?.[id]?.state === "unlocked");
+        const openCount = openDoors.length + unlockedLocks.length;
+        if (activeAlerts.length > 0) {
           subtitle =
-            activeAlerts === 1
+            activeAlerts.length === 1
               ? translate("explore.security_alert_one", language)
-              : translate("explore.security_alert_many", language, { count: activeAlerts });
+              : translate("explore.security_alert_many", language, { count: activeAlerts.length });
           color = "red";
           isPromotedWide = true;
         } else if (openCount > 0) {
@@ -1298,6 +1405,53 @@ class MjNavTileCard extends HTMLElement {
         } else if (lockIds.length > 0 || doorIds.length > 0 || alertIds.length > 0) {
           subtitle = translate("explore.security_secure", language);
         }
+        const openNames = [...unlockedLocks, ...openDoors]
+          .slice(0, 2)
+          .map((id) => {
+            const entityEntry = this._hass.entities?.[id];
+            const deviceChain = getDeviceChain(this._hass, entityEntry?.device_id);
+            const areaId =
+              entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
+            return (
+              (areaId ? String(this._hass.areas?.[areaId]?.name || "").trim() : "") ||
+              resolveEntityDisplayName(this._hass, id, "")
+            );
+          })
+          .filter(Boolean);
+        const chips = [];
+        if (lockIds.length > 0) {
+          chips.push({
+            icon: unlockedLocks.length > 0 ? "mdi:lock-open-outline" : "mdi:lock-outline",
+            label:
+              unlockedLocks.length > 0
+                ? translate("explore.security_unlocked", language, { count: unlockedLocks.length })
+                : translate("explore.security_locked", language),
+            tone: unlockedLocks.length > 0 ? "orange" : "green",
+          });
+        }
+        if (doorIds.length > 0) {
+          chips.push({
+            icon: openDoors.length > 0 ? "mdi:door-open" : "mdi:door-closed",
+            label:
+              openDoors.length > 0
+                ? openDoors.length === 1
+                  ? translate("explore.security_open_one", language)
+                  : translate("explore.security_open_many", language, { count: openDoors.length })
+                : translate("explore.security_perimeter_clear", language),
+            tone: openDoors.length > 0 ? "orange" : "",
+          });
+        }
+        if (cameraIds.length > 0) {
+          chips.push({
+            icon: "mdi:cctv",
+            label: translate("explore.security_cameras", language, { count: cameraIds.length }),
+          });
+        }
+        bentoWidget = {
+          type: "security_status",
+          detailText: openNames.join(", ") || entry.title,
+          chips,
+        };
       } else if (entry.live_metric === "calendar" && this._hass) {
         const calIds = Array.isArray(entry.live_config?.entities) ? entry.live_config.entities : [];
         const todoIds = Array.isArray(entry.live_config?.todo_entities)
@@ -1339,6 +1493,13 @@ class MjNavTileCard extends HTMLElement {
               ? translate("explore.todo_count_one", language)
               : translate("explore.todo_count_many", language, { count: totalTodoActive });
         }
+        bentoWidget = {
+          type: "calendar",
+          headerLabel: entry.title,
+          events: bentoAgendaEvents || [],
+          todoBadge: bentoTodoBadge,
+          emptyLabel: translate("explore.calendar_empty", language),
+        };
       } else if (entry.live_metric === "sensors" && this._hass) {
         const sensorIds = Array.isArray(entry.live_config?.entities) ? entry.live_config.entities : [];
         if (sensorIds.length > 0) {
@@ -1353,18 +1514,34 @@ class MjNavTileCard extends HTMLElement {
             if (dc === "temperature" && val > -30 && val < 50) temps.push(val);
             else if (dc === "humidity" && val >= 0 && val <= 100) humidities.push(val);
           }
+          const unit = this._hass.config?.unit_system?.temperature || "°C";
+          let rangeText = "";
+          if (temps.length >= 2) {
+            const minT = Math.min(...temps);
+            const maxT = Math.max(...temps);
+            if (maxT - minT >= 0.4) {
+              rangeText = `${minT.toFixed(1)}–${maxT.toFixed(1)} ${unit}`;
+            }
+          }
           if (temps.length > 0 && humidities.length > 0) {
             const avgTemp = (temps.reduce((a, b) => a + b, 0) / temps.length).toFixed(1);
             const avgHum = Math.round(humidities.reduce((a, b) => a + b, 0) / humidities.length);
-            subtitle = `${avgTemp} °C · ${avgHum}%`;
+            subtitle = `${avgTemp} ${unit} · ${avgHum}%`;
           } else {
             subtitle = translate("explore.sensors_count", language, { count: sensorIds.length });
           }
+          bentoWidget = {
+            type: "explore_sensors",
+            kpiText: subtitle,
+            rangeText,
+            countBadge: translate("explore.sensors_count", language, { count: sensorIds.length }),
+          };
         }
       } else if (entry.live_metric === "automations" && this._hass) {
         const autoIds = Array.isArray(entry.live_config?.entities) ? entry.live_config.entities : [];
         if (autoIds.length > 0) {
-          const nowDate = new Date();
+          const nowMs = Date.now();
+          const nowDate = new Date(nowMs);
           const startOfTodayMs = new Date(
             nowDate.getFullYear(),
             nowDate.getMonth(),
@@ -1378,6 +1555,8 @@ class MjNavTileCard extends HTMLElement {
           let disabledCount = 0;
           let runningCount = 0;
           let ranTodayCount = 0;
+          let latestMs = 0;
+          let latestId = "";
           for (const id of autoIds) {
             const st = this._hass.states?.[id];
             if (!st) continue;
@@ -1389,8 +1568,14 @@ class MjNavTileCard extends HTMLElement {
             const lastTriggered = st.attributes?.last_triggered;
             if (lastTriggered) {
               const triggeredMs = new Date(lastTriggered).getTime();
-              if (!Number.isNaN(triggeredMs) && triggeredMs >= startOfTodayMs) {
-                ranTodayCount += 1;
+              if (!Number.isNaN(triggeredMs)) {
+                if (triggeredMs >= startOfTodayMs) {
+                  ranTodayCount += 1;
+                }
+                if (triggeredMs > latestMs && triggeredMs <= nowMs + 60000) {
+                  latestMs = triggeredMs;
+                  latestId = id;
+                }
               }
             }
           }
@@ -1405,36 +1590,144 @@ class MjNavTileCard extends HTMLElement {
             parts.push(translate("explore.automations_off", language, { count: disabledCount }));
           }
           subtitle = parts.join(" · ");
+          let lastTriggeredText = "";
+          if (latestId && latestMs > 0) {
+            const diffMin = Math.max(0, Math.round((nowMs - latestMs) / 60000));
+            const agoLabel =
+              diffMin < 1
+                ? translate("explore.time_just_now", language)
+                : diffMin < 60
+                  ? translate("explore.time_minutes_ago", language, { m: diffMin })
+                  : translate("explore.time_hours_ago", language, { h: Math.floor(diffMin / 60) });
+            const autoName = resolveEntityDisplayName(this._hass, latestId, "");
+            if (autoName) {
+              lastTriggeredText = translate("explore.automations_last", language, {
+                name: autoName,
+                ago: agoLabel,
+              });
+            }
+          }
+          bentoWidget = {
+            type: "explore_automations",
+            lastTriggeredText,
+          };
         }
       } else if (entry.live_metric === "media" && this._hass) {
         const mediaIds = Array.isArray(entry.live_config?.entities) ? entry.live_config.entities : [];
-        const playingCount = mediaIds.filter(
+        const playingIds = mediaIds.filter(
           (id) => this._hass.states?.[id]?.state === "playing"
-        ).length;
+        );
         subtitle =
-          playingCount === 0
+          playingIds.length === 0
             ? translate("explore.media_idle", language)
-            : playingCount === 1
+            : playingIds.length === 1
               ? translate("explore.media_playing_one", language)
-              : translate("explore.media_playing_many", language, { count: playingCount });
+              : translate("explore.media_playing_many", language, { count: playingIds.length });
+        if (playingIds.length > 0) {
+          const players = playingIds.slice(0, 2).map((id) => {
+            const st = this._hass.states[id];
+            const playerName = resolveEntityDisplayName(this._hass, id, "");
+            return {
+              entityId: id,
+              isPlaying: true,
+              isTv: st?.attributes?.device_class === "tv",
+              mediaTitle:
+                String(st?.attributes?.media_title || st?.attributes?.app_name || playerName || entry.title).trim(),
+              mediaArtist: String(st?.attributes?.media_artist || "").trim(),
+              playerName,
+              pictureUrl: String(
+                st?.attributes?.entity_picture_local || st?.attributes?.entity_picture || ""
+              ).trim(),
+            };
+          });
+          const primary = players[0];
+          bentoWidget = {
+            type: "active_media",
+            entityId: primary.entityId,
+            isPlaying: true,
+            isTv: primary.isTv,
+            mediaTitle: primary.mediaTitle,
+            mediaArtist: primary.mediaArtist,
+            playerName: primary.playerName,
+            pictureUrl: primary.pictureUrl,
+            extraCount: Math.max(0, playingIds.length - 1),
+            extraDeckCount: Math.max(0, playingIds.length - 2),
+            players,
+          };
+        }
       } else if (entry.live_metric === "energy" && this._hass) {
         const priceId = entry.live_config?.price_entity;
+        const levelId = entry.live_config?.price_level_entity;
+        const inCheapestId = entry.live_config?.in_cheapest_window_entity;
         const st = priceId ? this._hass.states?.[priceId] : null;
         if (st && !Number.isNaN(Number(st.state))) {
           const unit = st.attributes?.unit_of_measurement || "";
-          subtitle = unit ? `${Number(st.state).toFixed(2)} ${unit}` : Number(st.state).toFixed(2);
+          const formattedPrice = unit
+            ? `${Number(st.state).toFixed(2)} ${unit}`
+            : Number(st.state).toFixed(2);
+          const isCheap =
+            (inCheapestId && this._hass.states?.[inCheapestId]?.state === "on") ||
+            String(levelId ? this._hass.states?.[levelId]?.state || "" : "").toLowerCase() === "low";
+          subtitle = isCheap ? translate("explore.energy_cheap_now", language) : formattedPrice;
+          const slots = extractUpcomingPriceSlots(this._hass, priceId, { maxHours: 14 });
+          if (slots.length >= 2) {
+            bentoWidget = {
+              type: "energy_price",
+              formattedPrice,
+              slots,
+              axisSummary: summarizeSparklineSlots(slots),
+            };
+          }
         }
       } else if (entry.live_metric === "vehicles" && this._hass) {
         const vList = Array.isArray(entry.live_config?.vehicles) ? entry.live_config.vehicles : [];
         const parts = [];
-        for (const v of vList.slice(0, 2)) {
+        let primaryVehicle = null;
+        for (const v of vList) {
           const batVal = v.battery ? Number(this._hass.states?.[v.battery]?.state) : Number.NaN;
+          const isCharging =
+            Boolean(v.charging) &&
+            ["on", "charging", "true"].includes(
+              String(this._hass.states?.[v.charging]?.state || "").toLowerCase()
+            );
           if (Number.isFinite(batVal)) {
-            parts.push(`${Math.round(batVal)}%`);
+            if (parts.length < 2) {
+              parts.push(`${Math.round(batVal)}%`);
+            }
+            if (!primaryVehicle || (isCharging && !primaryVehicle.isCharging)) {
+              const limitVal = v.charge_limit_max
+                ? Number(this._hass.states?.[v.charge_limit_max]?.state)
+                : Number.NaN;
+              const telemetry = [];
+              if (isCharging && v.charge_power && this._hass.states?.[v.charge_power]) {
+                const pwr = Number(this._hass.states[v.charge_power].state);
+                const pUnit = this._hass.states[v.charge_power].attributes?.unit_of_measurement || "kW";
+                if (Number.isFinite(pwr) && pwr > 0) telemetry.push(`${pwr.toFixed(1)} ${pUnit}`);
+              }
+              if (v.range && this._hass.states?.[v.range]) {
+                const rng = Number(this._hass.states[v.range].state);
+                const rUnit = this._hass.states[v.range].attributes?.unit_of_measurement || "km";
+                if (Number.isFinite(rng) && rng > 0) telemetry.push(`${Math.round(rng)} ${rUnit}`);
+              }
+              primaryVehicle = {
+                batteryPercent: Math.round(batVal),
+                targetPercent: Number.isFinite(limitVal) ? Math.round(limitVal) : null,
+                isCharging,
+                rightText: telemetry.slice(0, 2).join(" · "),
+              };
+            }
           }
         }
         if (parts.length > 0) {
-          subtitle = parts.join(" · ");
+          subtitle = primaryVehicle?.isCharging
+            ? `${translate("explore.vehicles_charging", language)} · ${parts.join(" · ")}`
+            : parts.join(" · ");
+        }
+        if (primaryVehicle) {
+          bentoWidget = {
+            type: "vehicle_active",
+            ...primaryVehicle,
+          };
         }
       }
 
@@ -1472,6 +1765,7 @@ class MjNavTileCard extends HTMLElement {
         bentoAgendaEvents,
         bentoTodoBadge,
         bentoLightOffTarget,
+        bentoWidget,
       };
     });
 
@@ -1493,7 +1787,7 @@ class MjNavTileCard extends HTMLElement {
     const sig = `hidden_nav_grid|${isBentoMode ? "bento" : "compact"}|${visibleEntries
       .map(
         (e) =>
-          `${e.id || e.navigation_path}:${e.resolvedSize}:${e.title}:${e.subtitle}:${e.featuredValue}:${e.bentoKpi}:${e.bentoMeta}:${e.bentoTodoBadge}:${(e.bentoAgendaEvents || []).map((ev) => `${ev.summary}@${ev.whenLabel}`).join(";")}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`
+          `${e.id || e.navigation_path}:${e.resolvedSize}:${e.title}:${e.subtitle}:${e.featuredValue}:${e.bentoKpi}:${e.bentoMeta}:${e.bentoTodoBadge}:${e.bentoWidget?.avgBrightnessPercent || ""}:${e.bentoWidget?.rangeText || ""}:${e.bentoWidget?.lastTriggeredText || ""}:${e.bentoWidget?.mediaTitle || ""}:${(e.bentoWidget?.slots || []).length}:${(e.bentoAgendaEvents || []).map((ev) => `${ev.summary}@${ev.whenLabel}`).join(";")}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`
       )
       .join(",")}`;
     if (!force && sig === this._lastSignature) {
@@ -1618,7 +1912,8 @@ class MjNavTileCard extends HTMLElement {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
         }
-        .icon-circle {
+        .icon-circle,
+        .tile-icon-badge {
           position: relative;
           width: 36px;
           height: 36px;
@@ -1642,13 +1937,15 @@ class MjNavTileCard extends HTMLElement {
           --mdc-icon-size: 11px;
           box-shadow: 0 0 0 2px var(--ha-card-background, var(--card-background-color));
         }
-        .tile-body {
+        .tile-body,
+        .tile-text {
           display: flex;
           flex-direction: column;
           min-width: 0;
           flex: 1;
         }
-        .tile-title {
+        .tile-title,
+        .grid-title {
           font-size: 14px;
           font-weight: 500;
           line-height: 1.3;
@@ -1657,7 +1954,8 @@ class MjNavTileCard extends HTMLElement {
           overflow: hidden;
           text-overflow: ellipsis;
         }
-        .tile-subtitle {
+        .tile-subtitle,
+        .grid-subtitle {
           font-size: 12px;
           font-weight: 400;
           line-height: 1.3;
@@ -1681,8 +1979,7 @@ class MjNavTileCard extends HTMLElement {
             const colorSpec = COLOR_TOKENS[entry.color] || COLOR_TOKENS.primary;
             const sizeToken = entry.resolvedSize || "1x1";
             const isTallBento = sizeToken === "1x2" || sizeToken === "2x2";
-            const isWideBento = sizeToken === "2x1" || sizeToken === "2x2";
-            const isFeatured = Boolean(entry.featured) && sizeToken === "2x1";
+            const isFeatured = Boolean(entry.featured) && !isBentoMode && sizeToken === "2x1";
             const badgeToken = COLOR_TOKENS[entry.badgeColor] || COLOR_TOKENS.yellow;
             const badgeHtml =
               entry.showBadge && !isFeatured && !isTallBento
@@ -1694,137 +1991,40 @@ class MjNavTileCard extends HTMLElement {
 
             let cardInnerHtml = "";
             let extraClasses = `bento-${sizeToken}`;
-            let inlineStyle = "";
+            let inlineStyle = `--bento-accent-bg: ${colorSpec.bg}; --bento-accent-fg: ${colorSpec.fg}; --bento-wash: ${colorSpec.bg};`;
 
-            if (isTallBento && entry.live_metric === "weather") {
-              extraClasses += " is-tinted";
-              inlineStyle = `--featured-tint: ${colorSpec.bg};`;
-              cardInnerHtml = isWideBento
-                ? `
-                  <div class="bento-top-row">
-                    <div class="bento-top-left">
-                      <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
-                        <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
-                      </span>
-                      <div class="tile-body">
-                        <div class="tile-title">${escapeHtml(entry.title)}</div>
-                        ${entry.subtitle ? `<div class="tile-subtitle">${escapeHtml(entry.subtitle)}</div>` : ""}
-                      </div>
-                    </div>
-                    <div class="featured-right">
-                      ${featuredAlertHtml}
-                      <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
-                    </div>
-                  </div>
-                  <div class="bento-top-row">
-                    <span class="featured-value">${escapeHtml(entry.featuredValue || "--")}</span>
-                    ${entry.bentoMeta ? `<span class="bento-sub">${escapeHtml(entry.bentoMeta)}</span>` : ""}
-                  </div>
-                `
-                : `
-                  <div class="bento-top-row">
-                    <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
-                      <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
-                    </span>
-                    <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
-                  </div>
-                  <div class="bento-metric-block">
-                    <span class="bento-kpi">${escapeHtml(entry.featuredValue || "--")}</span>
-                    <span class="bento-sub">${escapeHtml(entry.subtitle || entry.title)}</span>
-                  </div>
-                `;
-            } else if (isTallBento && entry.live_metric === "calendar") {
-              const todoPillHtml =
-                isWideBento && entry.bentoTodoBadge
-                  ? `<span class="bento-pill-tag"><ha-icon icon="mdi:checkbox-marked-outline"></ha-icon><span>${escapeHtml(entry.bentoTodoBadge)}</span></span>`
-                  : "";
-              cardInnerHtml = `
-                <div class="bento-top-row">
-                  <div class="bento-top-left">
-                    <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
-                      <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
-                    </span>
-                    <span class="tile-title">${escapeHtml(entry.title)}</span>
-                  </div>
-                  <div class="featured-right">
-                    ${todoPillHtml}
-                    <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
-                  </div>
-                </div>
-                ${renderCalendarAgendaRowsHtml(entry.bentoAgendaEvents || [], {
-                  maxRows: isWideBento ? 3 : 2,
-                  emptyLabel: translate("explore.calendar_empty", language),
-                })}
-              `;
-            } else if (isTallBento && (entry.live_metric === "lights" || entry.live_metric === "climate")) {
-              if (entry.color !== "neutral") {
-                extraClasses += " is-tinted";
-                inlineStyle = `--featured-tint: ${colorSpec.bg};`;
+            if (isBentoMode) {
+              if (isTallBento && entry.color !== "neutral") {
+                extraClasses += " bento-tinted";
               }
-              const inlineActionHtml =
-                entry.live_metric === "lights" && entry.bentoLightOffTarget
-                  ? renderBentoInlineActionHtml({
-                      icon: "mdi:lightbulb-off-outline",
-                      label: translate("explore.lights_turn_off", language),
-                      actionName: "explore_lights_off",
-                      actionTarget: String(entryIndex),
-                      ariaLabel: translate("explore.lights_turn_off", language),
-                      variant: "pill",
-                    })
-                  : `<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>`;
-              cardInnerHtml = `
-                <div class="bento-top-row">
-                  <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
-                    <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
-                  </span>
-                  ${inlineActionHtml}
-                </div>
-                <div class="bento-metric-block">
-                  <span class="bento-kpi compact">${escapeHtml(entry.bentoKpi || entry.subtitle || entry.title)}</span>
-                  <span class="bento-sub">${escapeHtml(entry.bentoMeta ? `${entry.title} · ${entry.bentoMeta}` : entry.title)}</span>
-                </div>
-              `;
-            } else if (isTallBento) {
-              // Universal tall Bento card for ANY Explore route configured as 1x2 or 2x2.
-              if (entry.color !== "neutral") {
-                extraClasses += " is-tinted";
-                inlineStyle = `--featured-tint: ${colorSpec.bg};`;
-              }
-              cardInnerHtml = `
-                <div class="bento-top-row">
-                  <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
-                    <ha-icon icon="${escapeHtml(entry.icon || "mdi:chevron-right")}"></ha-icon>
-                  </span>
-                  <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
-                </div>
-                <div class="bento-metric-block">
-                  <span class="bento-kpi compact">${escapeHtml(entry.subtitle || entry.title)}</span>
-                  <span class="bento-sub">${escapeHtml(entry.subtitle ? entry.title : "")}</span>
-                </div>
-              `;
-            } else if (sizeToken === "2x1" && entry.live_metric === "lights" && entry.bentoLightOffTarget) {
-              cardInnerHtml = `
-                <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
-                  <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
-                </span>
-                <div class="tile-body">
-                  <div class="tile-title">${escapeHtml(entry.title)}</div>
-                  <div class="tile-subtitle">${escapeHtml([entry.subtitle, entry.bentoMeta].filter(Boolean).join(" · "))}</div>
-                </div>
-                ${renderBentoInlineActionHtml({
-                  icon: "mdi:lightbulb-off-outline",
-                  label: translate("explore.lights_turn_off", language),
-                  actionName: "explore_lights_off",
-                  actionTarget: String(entryIndex),
-                  ariaLabel: translate("explore.lights_turn_off", language),
-                  variant: "pill",
-                })}
-                <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
-              `;
+              cardInnerHtml = renderBentoTileInnerHtml({
+                item: {
+                  name: entry.title || "",
+                  subtitle: entry.subtitle || "",
+                  icon: entry.icon || "mdi:chevron-right",
+                  bentoSize: sizeToken,
+                  bentoWidget: entry.bentoWidget,
+                },
+                accent: {
+                  iconBg: colorSpec.bg,
+                  fg: colorSpec.fg,
+                },
+                showChevron: true,
+                lightsOffActionName: "explore_lights_off",
+                lightsOffTarget: String(entryIndex),
+                labels: {
+                  allOff: translate("explore.lights_turn_off", language),
+                  play: translate("explore.media_play", language),
+                  pause: translate("explore.media_pause", language),
+                  sparklineAria: translate("explore.energy_sparkline_aria", language),
+                  now: translate("explore.now", language),
+                  calendarEmpty: translate("explore.calendar_empty", language),
+                },
+              });
             } else {
               if (isFeatured) {
                 extraClasses += " is-featured";
-                inlineStyle = `--featured-tint: ${colorSpec.bg};`;
+                inlineStyle += ` --featured-tint: ${colorSpec.bg};`;
               }
               const featuredRightHtml = isFeatured
                 ? `<div class="featured-right">${featuredAlertHtml}${entry.featuredValue ? `<span class="featured-value">${escapeHtml(entry.featuredValue)}</span>` : ""}<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon></div>`
@@ -1876,6 +2076,24 @@ class MjNavTileCard extends HTMLElement {
       btnEl.addEventListener("keydown", (ev) => {
         if (ev.key === "Enter" || ev.key === " ") {
           runTurnOff(ev);
+        }
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-bento-action='media_play_pause']").forEach((btnEl) => {
+      const entityId = btnEl.getAttribute("data-bento-target");
+      const runToggle = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!this._hass || !entityId) return;
+        triggerHaptic("light");
+        this._hass.callService("media_player", "media_play_pause", { entity_id: entityId });
+      };
+      btnEl.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+      btnEl.addEventListener("click", runToggle);
+      btnEl.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          runToggle(ev);
         }
       });
     });

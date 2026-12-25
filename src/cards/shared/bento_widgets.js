@@ -6,6 +6,7 @@
  * inner-button <ha-ripple> suppression, and prefers-reduced-motion.
  */
 
+import { getSoundIndicatorCss } from "./card_styles.js";
 import { escapeHtml } from "./ui_helpers.js";
 
 export const BENTO_VALID_SIZES = ["auto", "1x1", "2x1", "1x2", "2x2"];
@@ -458,8 +459,262 @@ export function getBentoWidgetsCss(options = {}) {
       pointer-events: none;
     }
 
+    /* Native Plus subtle state micro-animations (calm, GPU-composited, reduced-motion safe) */
+    @keyframes mjFlameBreath {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 0.92;
+      }
+      50% {
+        transform: scale(1.08);
+        opacity: 1;
+      }
+    }
+    @keyframes mjLiveDotPulse {
+      0%, 100% {
+        opacity: 0.55;
+        transform: scale(0.92);
+      }
+      50% {
+        opacity: 1;
+        transform: scale(1.16);
+      }
+    }
+    @keyframes mjFanSpin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    ${getSoundIndicatorCss(".mj-sound-bars")}
+    .bento-icon-flame ha-icon {
+      animation: mjFlameBreath 2.8s ease-in-out infinite;
+    }
+    .bento-icon-fan ha-icon {
+      animation: mjFanSpin 3.4s linear infinite;
+    }
+    .bento-live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--primary-color, #03a9f4);
+      animation: mjLiveDotPulse 2.2s ease-in-out infinite;
+    }
+    .bento-live-dot.is-red {
+      background: var(--error-color, #f44336);
+    }
+    .bento-live-dot.is-green {
+      background: var(--success-color, #4caf50);
+    }
+
+    /* Subtle Native Plus semantic wash on active/tall Bento tiles */
+    ${tileSelector}.bento-tinted {
+      background:
+        linear-gradient(145deg, var(--bento-wash, var(--bento-accent-bg, rgba(3, 169, 244, 0.1))) 0%, transparent 72%),
+        var(--ha-card-background, var(--card-background-color));
+    }
+
+    /* Hairline brightness indicator bar on active Lights Bento tiles */
+    .bento-brightness-track {
+      width: 100%;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.14);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .bento-brightness-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--bento-accent-fg, var(--state-light-active-color, #ffc107));
+      transition: width 240ms var(--mj-ease-standard, ease);
+    }
+
+    /* Sparkline axis labels under 2x2 Electricity graph */
+    .bento-sparkline-axis {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1;
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+      opacity: 0.85;
+    }
+
+    /* Compact status / breakdown chips row inside 2x2 Bento tiles */
+    .bento-chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-mini-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      --mdc-icon-size: 13px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+      color: var(--primary-text-color);
+      font-variant-numeric: tabular-nums;
+    }
+    .bento-mini-chip.tone-green {
+      background: rgba(var(--rgb-success-color, 76, 175, 80), 0.16);
+      color: var(--success-color, #4caf50);
+    }
+    .bento-mini-chip.tone-amber {
+      background: rgba(var(--rgb-state-light-color, 255, 193, 7), 0.18);
+      color: var(--state-light-active-color, #ffc107);
+    }
+    .bento-mini-chip.tone-orange {
+      background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.16);
+      color: var(--warning-color, #ff9800);
+    }
+    .bento-mini-chip.tone-red {
+      background: rgba(var(--rgb-error-color, 244, 67, 54), 0.16);
+      color: var(--error-color, #f44336);
+    }
+    .bento-mini-chip.tone-blue {
+      background: rgba(var(--rgb-info-color, 3, 169, 244), 0.16);
+      color: var(--info-color, #03a9f4);
+    }
+
+    /* Live Camera snapshot thumbnails in 1x2 / 2x2 Bento tiles */
+    .bento-cam-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      width: 100%;
+      flex: 1 1 auto;
+      min-height: 62px;
+    }
+    .bento-cam-grid.is-single {
+      grid-template-columns: 1fr;
+    }
+    .bento-cam-thumb {
+      position: relative;
+      border-radius: 8px;
+      overflow: hidden;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.12);
+      min-height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--secondary-text-color);
+      --mdc-icon-size: 22px;
+    }
+    .bento-cam-thumb img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .bento-cam-overlay {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 10px 6px 4px;
+      background: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.62) 100%);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1.1;
+    }
+    .bento-cam-overlay > span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    /* To-do checklist preview rows in 1x2 / 2x2 tiles */
+    .bento-todo-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-todo-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      font-size: 12px;
+      line-height: 1.25;
+      color: var(--primary-text-color);
+      --mdc-icon-size: 14px;
+    }
+    .bento-todo-row ha-icon {
+      color: var(--secondary-text-color);
+      opacity: 0.75;
+      flex-shrink: 0;
+    }
+    .bento-todo-row span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    /* Heating room rows inside 1x2 / 2x2 */
+    .bento-room-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-room-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      line-height: 1.25;
+      min-width: 0;
+    }
+    .bento-room-name {
+      color: var(--primary-text-color);
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .bento-room-val {
+      color: var(--secondary-text-color);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
     @media (prefers-reduced-motion: reduce) {
-      .bento-battery-fill.is-charging::after {
+      .bento-battery-fill.is-charging::after,
+      .bento-icon-flame ha-icon,
+      .bento-icon-fan ha-icon,
+      .bento-live-dot {
         animation: none !important;
       }
     }
@@ -501,11 +756,27 @@ export function renderEnergySparklineSvg(slots, options = {}) {
     ? `role="img" aria-label="${escapeHtml(options.ariaLabel)}"`
     : `aria-hidden="true"`;
 
+  const axisHtml =
+    options.axisSummary && options.axisSummary.minText && options.axisSummary.maxText
+      ? `
+        <div class="bento-sparkline-axis">
+          <span>${escapeHtml(options.nowLabel || "Now")}</span>
+          <span>${escapeHtml(
+            options.axisSummary.cheapestTime
+              ? `${options.axisSummary.cheapestTime} · ${options.axisSummary.minText}`
+              : options.axisSummary.minText
+          )}</span>
+          <span>${escapeHtml(options.axisSummary.maxText)}</span>
+        </div>
+      `
+      : "";
+
   return `
     <div class="bento-sparkline-wrap">
       <svg class="bento-sparkline-svg" viewBox="0 0 ${viewWidth} ${viewHeight}" preserveAspectRatio="none" ${ariaAttr}>
         ${barsHtml}
       </svg>
+      ${axisHtml}
     </div>
   `;
 }
@@ -538,7 +809,11 @@ export function renderCalendarAgendaRowsHtml(events, options = {}) {
           return `
             <div class="bento-agenda-row">
               <span class="bento-agenda-left">
-                <span class="bento-agenda-bar ${barClass}"></span>
+                ${
+                  eventItem.isOngoing
+                    ? `<span class="bento-live-dot"></span>`
+                    : `<span class="bento-agenda-bar ${barClass}"></span>`
+                }
                 <span class="bento-agenda-title">${escapeHtml(eventItem.summary)}</span>
               </span>
               <span class="bento-agenda-when ${whenClass}">${escapeHtml(eventItem.whenLabel)}</span>

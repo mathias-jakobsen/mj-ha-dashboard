@@ -35,6 +35,7 @@ import {
   getEntitiesByDomain,
   getEntityRegistryEntry,
   getHouseAlertEntities,
+  getHouseDoorWindowEntities,
   getHouseLightEntities,
   getHouseMediaEntities,
   hasEnergyView,
@@ -101,7 +102,11 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     houseCameraEntities,
     cameraDetectionEntities,
     houseCalendarEntities,
+    houseTodoEntities,
     houseAlertEntities,
+    houseLockEntities,
+    houseDoorWindowEntities,
+    houseAlarmEntities,
     vehicles,
     vehicleDiscovery,
   } = context;
@@ -219,8 +224,34 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     items.push({
       kind: "calendar",
       entities: houseCalendarEntities,
+      todo_entities: houseTodoEntities,
       navigation_path: usePopups ? "#calendar" : "calendar",
       hold_navigation_path: "calendar",
+    });
+  }
+
+  if (houseTodoEntities.length > 0) {
+    items.push({
+      kind: "todo_list",
+      entities: houseTodoEntities,
+      navigation_path: usePopups ? "#calendar" : "calendar",
+      hold_navigation_path: "calendar",
+    });
+  }
+
+  const primaryWeatherEntityId = resolveWeatherEntity(hass, options);
+  if (primaryWeatherEntityId) {
+    items.push({
+      kind: "weather_now",
+      weather_entity: primaryWeatherEntityId,
+      home_weather_entity: options?.weather?.entity || null,
+      locations: options?.weather?.locations || [],
+      min_level: options?.weather?.home_alert_min_level || "yellow",
+      excluded_entities: options?.exclusions?.entities || [],
+      excluded_labels: options?.exclusions?.labels || [],
+      vehicle_label: options?.vehicles?.label || "vehicle",
+      navigation_path: usePopups ? "#weather" : "weather",
+      hold_navigation_path: "weather",
     });
   }
 
@@ -245,7 +276,7 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     });
   }
 
-  // Contextual indoor air quality / high humidity alert (surfaces ONLY when indoor PM2.5, CO2, AQI, or humidity exceeds threshold).
+  // Contextual indoor air quality / high humidity alert AND always-available Indoor climate tile.
   const outdoorEntitySet = new Set(options?.weather?.outdoor_entities || []);
   const outdoorAreaIdSet = new Set(options?.weather?.outdoor_area_ids || []);
   const weatherDiscovery = discoverWeatherLocations(hass, options);
@@ -254,7 +285,7 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
       .map((locationRecord) => getEntityRegistryEntry(hass, locationRecord.entityId)?.device_id)
       .filter(Boolean)
   );
-  const indoorAirSensors = getEntitiesByDomain(hass, "sensor", options, {
+  const indoorSensors = getEntitiesByDomain(hass, "sensor", options, {
     excludedVehicleEntitySet: context.vehicleEntityIdSet,
   }).filter((entityId) => {
     if (outdoorEntitySet.has(entityId)) {
@@ -269,8 +300,45 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
       return false;
     }
     const deviceClass = String(hass?.states?.[entityId]?.attributes?.device_class || "").toLowerCase();
-    return ["pm25", "aqi", "carbon_dioxide", "humidity"].includes(deviceClass);
+    return ["temperature", "pm25", "aqi", "carbon_dioxide", "humidity"].includes(deviceClass);
   });
+  const indoorTempSensors = indoorSensors.filter(
+    (entityId) => String(hass?.states?.[entityId]?.attributes?.device_class || "").toLowerCase() === "temperature"
+  );
+  const indoorHumiditySensors = indoorSensors.filter(
+    (entityId) => String(hass?.states?.[entityId]?.attributes?.device_class || "").toLowerCase() === "humidity"
+  );
+  const indoorAirSensors = indoorSensors.filter((entityId) => {
+    const dc = String(hass?.states?.[entityId]?.attributes?.device_class || "").toLowerCase();
+    return ["pm25", "aqi", "carbon_dioxide", "humidity"].includes(dc);
+  });
+
+  if (indoorTempSensors.length > 0 || houseClimateEntities.length > 0) {
+    items.push({
+      kind: "indoor_climate",
+      temperature_entities: indoorTempSensors,
+      humidity_entities: indoorHumiditySensors,
+      climate_entities: houseClimateEntities,
+      navigation_path: "climate",
+    });
+  }
+
+  if (
+    houseLockEntities.length > 0 ||
+    houseDoorWindowEntities.length > 0 ||
+    houseAlarmEntities.length > 0 ||
+    houseAlertEntities.length > 0
+  ) {
+    items.push({
+      kind: "security_status",
+      locks: houseLockEntities,
+      doors_windows: houseDoorWindowEntities,
+      alarms: houseAlarmEntities,
+      alerts: houseAlertEntities,
+      cameras: houseCameraEntities,
+      navigation_path: "security",
+    });
+  }
   const houseFanEntities = getEntitiesByDomain(hass, "fan", options, {
     excludedVehicleEntitySet: context.vehicleEntityIdSet,
   });
@@ -395,6 +463,9 @@ export function generateHomeView(options, hass) {
   const houseCalendarEntities = getEntitiesByDomain(hass, "calendar", options, filterOptions);
   const houseTodoEntities = getEntitiesByDomain(hass, "todo", options, filterOptions);
   const houseAlertEntities = getHouseAlertEntities(hass, options, vehicleEntityIdSet);
+  const houseLockEntities = getEntitiesByDomain(hass, "lock", options, filterOptions);
+  const houseDoorWindowEntities = getHouseDoorWindowEntities(hass, options, vehicleEntityIdSet);
+  const houseAlarmEntities = getEntitiesByDomain(hass, "alarm_control_panel", options, filterOptions);
 
   const rightNowOptions = options?.home?.right_now || {};
   const maxQuickScenes = Math.max(0, Math.min(12, Number(rightNowOptions.max_quick_scenes ?? 6)));
@@ -442,7 +513,11 @@ export function generateHomeView(options, hass) {
     houseCameraEntities,
     cameraDetectionEntities,
     houseCalendarEntities,
+    houseTodoEntities,
     houseAlertEntities,
+    houseLockEntities,
+    houseDoorWindowEntities,
+    houseAlarmEntities,
     vehicles,
     vehicleDiscovery,
     vehicleEntityIdSet,

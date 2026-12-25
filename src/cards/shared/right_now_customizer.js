@@ -38,6 +38,10 @@ export const RIGHT_NOW_CATALOG = [
   { kind: "active_media", icon: "mdi:speaker-play" },
   { kind: "energy_price", icon: "mdi:flash-outline" },
   { kind: "calendar", icon: "mdi:calendar-clock" },
+  { kind: "indoor_climate", icon: "mdi:home-thermometer-outline" },
+  { kind: "security_status", icon: "mdi:shield-home-outline" },
+  { kind: "weather_now", icon: "mdi:weather-partly-cloudy", defaultHidden: true },
+  { kind: "todo_list", icon: "mdi:checkbox-marked-outline", defaultHidden: true },
   { kind: "vehicles_attention", icon: "mdi:car-electric-outline" },
   { kind: "vehicle_preheat", icon: "mdi:car-defrost-front" },
   { kind: "heating", icon: "mdi:thermostat" },
@@ -49,6 +53,10 @@ export const RIGHT_NOW_CATALOG = [
   { kind: "active_appliances", icon: "mdi:robot-vacuum" },
   { kind: "system_attention", icon: "mdi:heart-pulse" },
 ];
+
+export const RIGHT_NOW_DEFAULT_HIDDEN_KINDS = RIGHT_NOW_CATALOG.filter(
+  (entry) => entry.defaultHidden === true
+).map((entry) => entry.kind);
 
 export const EXPLORE_CATALOG = [
   { id: "weather", icon: "mdi:weather-partly-cloudy" },
@@ -104,6 +112,10 @@ const TRANSLATIONS = {
     "kind.active_media": "Media",
     "kind.energy_price": "Electricity price",
     "kind.calendar": "Calendar",
+    "kind.indoor_climate": "Indoor climate",
+    "kind.security_status": "Security & access",
+    "kind.weather_now": "Weather",
+    "kind.todo_list": "To-do list",
     "kind.vehicles_attention": "Vehicles",
     "kind.vehicle_preheat": "Preheat vehicle",
     "kind.heating": "Heating",
@@ -150,6 +162,10 @@ const TRANSLATIONS = {
     "kind.active_media": "Medier",
     "kind.energy_price": "Elpris",
     "kind.calendar": "Kalender",
+    "kind.indoor_climate": "Indeklima",
+    "kind.security_status": "Sikkerhed & adgang",
+    "kind.weather_now": "Vejr",
+    "kind.todo_list": "Opgaveliste",
     "kind.vehicles_attention": "Biler",
     "kind.vehicle_preheat": "Forvarm bil",
     "kind.heating": "Varme",
@@ -318,11 +334,16 @@ export function resolveEffectiveRightNowPrefs(yamlConfig = {}, overrideStoredPre
     : yamlOrder;
 
   const yamlHidden = normalizeStringArray(yamlConfig?.hidden_items);
-  const effectiveHidden = new Set(
-    Array.isArray(stored.right_now_hidden)
-      ? normalizeStringArray(stored.right_now_hidden)
-      : yamlHidden
-  );
+  let effectiveHidden;
+  if (Array.isArray(stored.right_now_hidden)) {
+    effectiveHidden = new Set(normalizeStringArray(stored.right_now_hidden));
+  } else {
+    const yamlOrderSet = new Set(yamlOrder);
+    const defaultOptInHidden = RIGHT_NOW_DEFAULT_HIDDEN_KINDS.filter(
+      (kind) => !yamlOrderSet.has(kind)
+    );
+    effectiveHidden = new Set([...defaultOptInHidden, ...yamlHidden]);
+  }
 
   const effectiveTileSizes = mergeTileSizeOverrides(
     yamlConfig?.tile_sizes,

@@ -2184,3 +2184,200 @@ test("v1.7.0-beta02 regressions: customizer ripple/dropdown/header actions, Medi
   );
   card.disconnectedCallback();
 });
+
+test("Bento 2.0: shared renderBentoTileInnerHtml covers all 4 sizes, Native Plus animations, new Right now items, and Explore parity", async () => {
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const accent = { iconBg: "rgba(255, 193, 7, 0.2)", fg: "#ffc107" };
+
+  // 1. Lights 2x2 includes average brightness hairline bar, room chips, and All off button.
+  const lightsHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Lights",
+      subtitle: "3 on",
+      icon: "mdi:lightbulb-group",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "active_lights",
+        kpiText: "3 on",
+        avgBrightnessPercent: 65,
+        roomsPreview: "Kitchen, Living room",
+        roomChips: [{ label: "Kitchen", tone: "amber" }, { label: "Living room", tone: "amber" }],
+        canTurnOff: true,
+      },
+    },
+    accent,
+  });
+  assert.ok(lightsHtml.includes("bento-brightness-track") && lightsHtml.includes("width:65%"));
+  assert.ok(lightsHtml.includes("bento-mini-chip") && lightsHtml.includes("Kitchen"));
+  assert.ok(lightsHtml.includes('data-bento-action="lights_all_off"'));
+
+  // 2. Cameras 2x2 renders 2 live snapshot thumbnails with pulsing live dots.
+  const camHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Cameras",
+      subtitle: "2 live",
+      icon: "mdi:cctv",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "cameras",
+        hasActivity: true,
+        activityLabel: "Activity detected",
+        cameras: [
+          { entityId: "camera.front", name: "Front", pictureUrl: "/api/front.jpg", hasActivity: true },
+          { entityId: "camera.garden", name: "Garden", pictureUrl: "/api/garden.jpg", hasActivity: false },
+        ],
+      },
+    },
+    accent,
+  });
+  assert.ok(camHtml.includes("bento-cam-grid") && camHtml.includes("/api/front.jpg") && camHtml.includes("/api/garden.jpg"));
+  assert.ok(camHtml.includes("bento-live-dot is-red"));
+
+  // 3. Heating 2x2 renders flame-breathing icon badge and active room temperature rows.
+  const heatHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Heating",
+      subtitle: "2 active",
+      icon: "mdi:fire",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "heating",
+        isHeating: true,
+        heatingRooms: [
+          { name: "Living room", tempSummary: "20.4° → 22.0°" },
+          { name: "Bathroom", tempSummary: "21.0° → 23.0°" },
+        ],
+      },
+    },
+    accent,
+  });
+  assert.ok(heatHtml.includes("bento-icon-flame") && heatHtml.includes("bento-room-rows") && heatHtml.includes("20.4° → 22.0°"));
+
+  // 4. Covers 2x1 renders inline Open and Close buttons.
+  const coversHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Blinds",
+      subtitle: "2 open",
+      icon: "mdi:blinds-open",
+      bentoSize: "2x1",
+      bentoWidget: { type: "covers", canControl: true, roomsPreview: "Living room" },
+    },
+    accent,
+  });
+  assert.ok(coversHtml.includes('data-bento-action="covers_open"') && coversHtml.includes('data-bento-action="covers_close"'));
+
+  // 5. Right now launcher resolves indoor_climate, security_status, weather_now, todo_list and dispatches inline actions.
+  const LauncherCard = registeredElements.get("mj-quick-launcher-card");
+  const launcher = new LauncherCard();
+  const itemsSlot = new HTMLElement();
+  launcher.shadowRoot.querySelector = (selector) => (selector === "[data-launcher-items]" ? itemsSlot : null);
+  const serviceCalls = [];
+  launcher.setConfig({
+    layout: "sidebar",
+    bento_style: "bento",
+    item_order: ["indoor_climate", "security_status", "weather_now", "todo_list", "covers"],
+    tile_sizes: { indoor_climate: "1x2", security_status: "2x2", weather_now: "2x2", todo_list: "2x2", covers: "2x1" },
+    items: [
+      { kind: "indoor_climate", temperature_entities: ["sensor.temp_a", "sensor.temp_b"], humidity_entities: ["sensor.hum_a"], climate_entities: ["climate.living"] },
+      { kind: "security_status", locks: ["lock.front"], doors_windows: ["binary_sensor.front_door"], cameras: ["camera.driveway"] },
+      { kind: "weather_now", weather_entity: "weather.home" },
+      { kind: "todo_list", entities: ["todo.shopping"] },
+      { kind: "covers", entities: ["cover.living_blind"] },
+    ],
+  });
+  launcher.hass = {
+    language: "en",
+    config: { unit_system: { temperature: "°C" } },
+    areas: { living: { area_id: "living", name: "Living room" } },
+    entities: { "cover.living_blind": { entity_id: "cover.living_blind", area_id: "living" } },
+    devices: {},
+    states: {
+      "sensor.temp_a": { state: "21.0", attributes: { device_class: "temperature" } },
+      "sensor.temp_b": { state: "22.2", attributes: { device_class: "temperature" } },
+      "sensor.hum_a": { state: "46", attributes: { device_class: "humidity" } },
+      "climate.living": { state: "heat", attributes: { current_temperature: 21.0, hvac_action: "heating" } },
+      "lock.front": { state: "locked", attributes: { friendly_name: "Front lock" } },
+      "binary_sensor.front_door": { state: "off", attributes: { friendly_name: "Front door", device_class: "door" } },
+      "camera.driveway": { state: "idle", attributes: { friendly_name: "Driveway" } },
+      "weather.home": { state: "sunny", attributes: { temperature: 14.5, apparent_temperature: 13.2, wind_speed: 3.1, wind_speed_unit: "m/s", humidity: 58 } },
+      "todo.shopping": { state: "2", attributes: { friendly_name: "Shopping" } },
+      "cover.living_blind": { state: "open", attributes: { friendly_name: "Living blind" } },
+    },
+    callService(domain, service, data) {
+      serviceCalls.push({ domain, service, data });
+    },
+  };
+  launcher.connectedCallback();
+  const rnHtml = itemsSlot.innerHTML;
+  assert.ok(rnHtml.includes("21.6 °C") && rnHtml.includes("bento-icon-flame"), "indoor_climate must show avg temp and flame motion when heating");
+  assert.ok(rnHtml.includes("All secure") && rnHtml.includes("1 cameras"), "security_status 2x2 must show status chips");
+  assert.ok(rnHtml.includes("14.5 °C") && rnHtml.includes("Feels like 13°"), "weather_now 2x2 must show outdoor temp and metadata");
+  assert.ok(rnHtml.includes("2 tasks"), "todo_list 2x2 must show active task count");
+
+  const resolvedItems = launcher._resolveItems();
+  launcher._handleBentoInlineAction("covers_close", "", null, resolvedItems);
+  launcher._handleBentoInlineAction("vehicle_lock", "lock.car", null, resolvedItems);
+  launcher._handleBentoInlineAction("fan_start", "fan.bath", null, resolvedItems);
+  launcher._handleBentoInlineAction("appliance_stop", "vacuum.bot", null, resolvedItems);
+  assert.ok(serviceCalls.some((c) => c.domain === "cover" && c.service === "close_cover"));
+  assert.ok(serviceCalls.some((c) => c.domain === "lock" && c.service === "lock" && c.data.entity_id === "lock.car"));
+  assert.ok(serviceCalls.some((c) => c.domain === "fan" && c.service === "turn_on" && c.data.entity_id === "fan.bath"));
+  assert.ok(serviceCalls.some((c) => c.domain === "vacuum" && c.service === "return_to_base" && c.data.entity_id === "vacuum.bot"));
+  launcher.disconnectedCallback();
+
+  // 6. Explore Bento 2.0 renders Sensors min-max range, Automations last triggered, and unpinned Energy sparkline + Media play/pause.
+  const NavTileCard = registeredElements.get("mj-nav-tile-card");
+  const exploreCard = new NavTileCard();
+  const nowDate = new Date();
+  const makeIso = (offsetHours) => {
+    const d = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), nowDate.getHours() + offsetHours, 0, 0, 0);
+    return d.toISOString();
+  };
+  const recentTriggerIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  exploreCard.setConfig({
+    mode: "hidden_nav_grid",
+    explore_style: "bento",
+    default_navbar_ids: [],
+    routes_catalog: [
+      { id: "sensors", bento_size: "2x2", title: "Sensors", icon: "mdi:chart-box-outline", color: "teal", navigation_path: "sensors", live_metric: "sensors", live_config: { entities: ["sensor.t1", "sensor.t2", "sensor.h1"] } },
+      { id: "automations", bento_size: "2x2", title: "Automations", icon: "mdi:robot-outline", color: "primary", navigation_path: "automations", live_metric: "automations", live_config: { entities: ["automation.evening_lights"] } },
+      { id: "energy", bento_size: "2x2", title: "Energy", icon: "mdi:flash-outline", color: "amber", navigation_path: "energy", live_metric: "energy", live_config: { price_entity: "sensor.spot_price" } },
+      { id: "media", bento_size: "2x1", title: "Media", icon: "mdi:speaker-multiple", color: "green", navigation_path: "media", live_metric: "media", live_config: { entities: ["media_player.sonos"] } },
+    ],
+  });
+  exploreCard.hass = {
+    language: "en",
+    config: { unit_system: { temperature: "°C" } },
+    areas: {},
+    entities: {},
+    devices: {},
+    states: {
+      "sensor.t1": { state: "19.5", attributes: { device_class: "temperature" } },
+      "sensor.t2": { state: "22.5", attributes: { device_class: "temperature" } },
+      "sensor.h1": { state: "45", attributes: { device_class: "humidity" } },
+      "automation.evening_lights": { state: "on", attributes: { friendly_name: "Evening lights", last_triggered: recentTriggerIso } },
+      "sensor.spot_price": {
+        state: "1.40",
+        attributes: {
+          unit_of_measurement: "kr/kWh",
+          raw_today: [
+            { hour: makeIso(0), price: 1.4 },
+            { hour: makeIso(1), price: 0.9 },
+            { hour: makeIso(2), price: 2.3 },
+          ],
+        },
+      },
+      "media_player.sonos": {
+        state: "playing",
+        attributes: { friendly_name: "Living Sonos", media_title: "Starlight", media_artist: "Muse" },
+      },
+    },
+  };
+  exploreCard.connectedCallback();
+  const expHtml = exploreCard.shadowRoot.innerHTML;
+  assert.ok(expHtml.includes("19.5–22.5 °C"), "Explore Sensors 2x2 must display indoor min-max range");
+  assert.ok(expHtml.includes("Last: Evening lights · 5m ago"), "Explore Automations 2x2 must display most recent triggered automation");
+  assert.ok(expHtml.includes("bento-sparkline-svg") && expHtml.includes("bento-sparkline-axis"), "Unpinned Explore Energy 2x2 must display sparkline with min/max axis");
+  assert.ok(expHtml.includes("Starlight") && expHtml.includes('data-bento-action="media_play_pause"'), "Unpinned Explore Media must show playing track with inline play/pause button");
+  exploreCard.disconnectedCallback();
+});

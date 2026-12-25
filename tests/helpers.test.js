@@ -2335,3 +2335,87 @@ test("bento_widgets & right_now_customizer: balances unpaired 1x2 tiles and merg
   assert.deepEqual(sorted.map((entry) => entry.k), ["c", "a", "b"]);
   resetBentoPrefs();
 });
+
+test("Bento 2.0 helpers: todo preview cache, sparkline axis summary, and opt-in defaultHidden items", async () => {
+  const {
+    ensureTodoItemsCached,
+    resolveTodoPreview,
+    clearTodoItemsCache,
+  } = await import("../src/strategy/helpers/todo.js");
+  const { summarizeSparklineSlots } = await import("../src/strategy/helpers/energy.js");
+  const {
+    RIGHT_NOW_DEFAULT_HIDDEN_KINDS,
+    resolveEffectiveRightNowPrefs,
+    writeBentoPrefs,
+    resetBentoPrefs,
+  } = await import("../src/cards/shared/right_now_customizer.js");
+
+  // 1. Todo preview falls back to hass.states count before cache hydrates, then reads cached items after callWS.
+  clearTodoItemsCache();
+  const todoHass = {
+    states: {
+      "todo.shopping": { state: "2", attributes: { friendly_name: "Shopping" } },
+    },
+    async callWS(msg) {
+      if (msg?.domain === "todo" && msg?.service === "get_items") {
+        return {
+          response: {
+            "todo.shopping": {
+              items: [
+                { summary: "Milk", status: "needs_action" },
+                { summary: "Coffee beans", status: "needs_action" },
+                { summary: "Done item", status: "completed" },
+              ],
+            },
+          },
+        };
+      }
+      return {};
+    },
+  };
+  const beforeCache = resolveTodoPreview(todoHass, ["todo.shopping"]);
+  assert.equal(beforeCache.totalActiveCount, 2);
+  assert.equal(beforeCache.listName, "Shopping");
+  assert.deepEqual(beforeCache.items, []);
+
+  let updated = false;
+  ensureTodoItemsCached(todoHass, ["todo.shopping"], {
+    onUpdate: () => {
+      updated = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(updated, true);
+  const afterCache = resolveTodoPreview(todoHass, ["todo.shopping"], { maxItems: 3 });
+  assert.equal(afterCache.items.length, 2);
+  assert.equal(afterCache.items[0].summary, "Milk");
+  assert.equal(afterCache.items[1].summary, "Coffee beans");
+  clearTodoItemsCache();
+
+  // 2. Sparkline axis summary computes min/max prices and cheapest hour label.
+  const baseDate = new Date(2026, 11, 25, 10, 0, 0, 0).getTime();
+  const axis = summarizeSparklineSlots([
+    { startMs: baseDate, price: 1.85, isCurrent: true, isCheapest: false },
+    { startMs: baseDate + 3600000, price: 0.92, isCurrent: false, isCheapest: true },
+    { startMs: baseDate + 7200000, price: 2.64, isCurrent: false, isCheapest: false },
+  ]);
+  assert.equal(axis.minText, "0.92");
+  assert.equal(axis.maxText, "2.64");
+  assert.equal(axis.cheapestTime, "11:00");
+
+  // 3. weather_now and todo_list default to hidden until explicitly opted in.
+  resetBentoPrefs();
+  assert.equal(RIGHT_NOW_DEFAULT_HIDDEN_KINDS.includes("weather_now"), true);
+  assert.equal(RIGHT_NOW_DEFAULT_HIDDEN_KINDS.includes("todo_list"), true);
+  const defaults = resolveEffectiveRightNowPrefs({});
+  assert.equal(defaults.hiddenItems.has("weather_now"), true);
+  assert.equal(defaults.hiddenItems.has("todo_list"), true);
+  const yamlOptIn = resolveEffectiveRightNowPrefs({ item_order: ["weather_now", "active_lights"] });
+  assert.equal(yamlOptIn.hiddenItems.has("weather_now"), false);
+  assert.equal(yamlOptIn.hiddenItems.has("todo_list"), true);
+  writeBentoPrefs({ right_now_hidden: [] });
+  const deviceOptIn = resolveEffectiveRightNowPrefs({});
+  assert.equal(deviceOptIn.hiddenItems.has("weather_now"), false);
+  assert.equal(deviceOptIn.hiddenItems.has("todo_list"), false);
+  resetBentoPrefs();
+});

@@ -851,3 +851,30 @@ export function extractUpcomingPriceSlots(hass, entityId, options = {}) {
     };
   });
 }
+
+/**
+ * Computes concise min/max and cheapest-hour labels for a 2x2 Bento electricity sparkline axis.
+ *
+ * @param {Array<{ startMs: number, price: number, isCheapest?: boolean }>} slots - Extracted slots.
+ * @returns {{ minText: string, maxText: string, cheapestTime: string }|null} Axis summary or null.
+ */
+export function summarizeSparklineSlots(slots) {
+  if (!Array.isArray(slots) || slots.length < 2) {
+    return null;
+  }
+  let minSlot = slots[0];
+  let maxSlot = slots[0];
+  for (const slot of slots) {
+    if (slot.price < minSlot.price) minSlot = slot;
+    if (slot.price > maxSlot.price) maxSlot = slot;
+  }
+  const cheapestDate = new Date(minSlot.startMs);
+  const cheapestTime = Number.isNaN(cheapestDate.getTime())
+    ? ""
+    : `${String(cheapestDate.getHours()).padStart(2, "0")}:00`;
+  return {
+    minText: minSlot.price.toFixed(2),
+    maxText: maxSlot.price.toFixed(2),
+    cheapestTime,
+  };
+}

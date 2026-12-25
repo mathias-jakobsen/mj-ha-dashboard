@@ -87,10 +87,17 @@ export function generateMoreView(options, hass) {
     getEntitiesByDomain(hass, "water_heater", options, filterOptions).length;
 
   const houseLockEntities = getEntitiesByDomain(hass, "lock", options, filterOptions);
+  const houseCameraEntities = getEntitiesByDomain(hass, "camera", options, filterOptions);
+  const houseAlarmEntities = getEntitiesByDomain(
+    hass,
+    "alarm_control_panel",
+    options,
+    filterOptions
+  );
   const houseAlertEntities = getHouseAlertEntities(hass, options, vehicleEntityIdSet);
   const houseDoorWindowEntities = getHouseDoorWindowEntities(hass, options, vehicleEntityIdSet);
   const securityCount =
-    getEntitiesByDomain(hass, "camera", options, filterOptions).length +
+    houseCameraEntities.length +
     houseLockEntities.length +
     getEntitiesByDomain(hass, "valve", options, filterOptions).length +
     houseAlertEntities.length;
@@ -98,6 +105,9 @@ export function generateMoreView(options, hass) {
   const houseCalendarEntities = getEntitiesByDomain(hass, "calendar", options, filterOptions);
   const houseTodoEntities = getEntitiesByDomain(hass, "todo", options, filterOptions);
   const houseSensorEntities = getEntitiesByDomain(hass, "sensor", options, filterOptions);
+  const houseHumidityEntities = houseSensorEntities.filter(
+    (id) => String(hass.states?.[id]?.attributes?.device_class || "").toLowerCase() === "humidity"
+  );
   const houseAutomationEntities = getEntitiesByDomain(hass, "automation", options);
   const houseMediaEntities = getHouseMediaEntities(hass, options, vehicleEntityIdSet);
   const energySetup = discoverEnergyPriceSetup(hass, options);
@@ -159,7 +169,10 @@ export function generateMoreView(options, hass) {
       color: "red",
       navigation_path: "climate",
       live_metric: "climate",
-      live_config: { entities: houseClimateEntities },
+      live_config: {
+        entities: houseClimateEntities,
+        humidity_entities: houseHumidityEntities,
+      },
     },
     {
       id: "calendar",
@@ -188,6 +201,8 @@ export function generateMoreView(options, hass) {
         locks: houseLockEntities,
         doors_windows: houseDoorWindowEntities,
         alerts: houseAlertEntities,
+        cameras: houseCameraEntities,
+        alarms: houseAlarmEntities,
       },
     },
     {
@@ -237,6 +252,7 @@ export function generateMoreView(options, hass) {
             live_config: {
               price_entity: energySetup.priceEntity || null,
               price_level_entity: energySetup.priceLevelEntity || null,
+              in_cheapest_window_entity: energySetup.inCheapestWindowEntity || null,
             },
           },
         ]
@@ -257,6 +273,9 @@ export function generateMoreView(options, hass) {
                 name: v.name,
                 battery: v.slots?.battery || null,
                 charging: v.slots?.charging || null,
+                charge_power: v.slots?.charge_power || null,
+                charge_limit_max: v.slots?.charge_limit_max || null,
+                range: v.slots?.range || null,
               })),
             },
           },
