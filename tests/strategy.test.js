@@ -554,6 +554,56 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     "Vehicles desktop map must set explicit grid_options.rows to match stacked vehicle cards height"
   );
   assert.ok(desktopCarsSection, "Vehicles desktop view must include 1/3 stacked vehicle cards section");
+  const singleMobileSection = vehiclesView.sections.find(
+    (s) =>
+      s.column_span === 3 &&
+      s.visibility?.some((v) => v.media_query === "(max-width: 1023px)")
+  );
+  assert.ok(singleMobileSection, "Vehicles view must include mobile/tablet section");
+  assert.equal(
+    singleMobileSection.cards.find((c) => c.type === "custom:mj-vehicle-card")?.grid_options?.columns,
+    12,
+    "Single vehicle card must use 12 sub-columns so it pairs beside the map on tablet and stacks on mobile"
+  );
+  assert.equal(
+    singleMobileSection.cards.find((c) => c.type === "map")?.grid_options?.columns,
+    12,
+    "Single vehicle map must use 12 sub-columns so vehicle + map pair 50/50 on tablet"
+  );
+
+  // Add a second vehicle and verify tablet uses 2 cars per row (12+12) above full-width map while desktop keeps 1/3 stack.
+  hass.devices["dev_ev_tesla"] = { id: "dev_ev_tesla", name: "Tesla Model Y", labels: ["vehicle"] };
+  hass.entities["sensor.tesla_battery"] = { entity_id: "sensor.tesla_battery", device_id: "dev_ev_tesla" };
+  hass.entities["device_tracker.tesla_location"] = { entity_id: "device_tracker.tesla_location", device_id: "dev_ev_tesla" };
+  hass.states["sensor.tesla_battery"] = { state: "80", attributes: { device_class: "battery", unit_of_measurement: "%" } };
+  hass.states["device_tracker.tesla_location"] = { state: "home", attributes: { latitude: 55.6, longitude: 12.5 } };
+  const multiVehiclesView = generateVehiclesView(options, hass);
+  const multiMobileSection = multiVehiclesView.sections.find(
+    (s) =>
+      s.column_span === 3 &&
+      s.visibility?.some((v) => v.media_query === "(max-width: 1023px)")
+  );
+  const multiMobileVehicleCards = (multiMobileSection?.cards || []).filter(
+    (c) => c.type === "custom:mj-vehicle-card"
+  );
+  assert.equal(multiMobileVehicleCards.length, 2, "Multi-vehicle tablet/mobile section must include both vehicle cards");
+  assert.ok(
+    multiMobileVehicleCards.every((c) => c.grid_options?.columns === 12),
+    "Multi-vehicle tablet/mobile cards must each use 12 sub-columns (2 per row on 24-col tablet, 1 per row on 12-col mobile)"
+  );
+  assert.equal(
+    multiMobileSection?.cards?.find((c) => c.type === "map")?.grid_options?.columns,
+    "full",
+    "Multi-vehicle map must span full width underneath the 2-column tablet vehicle cards"
+  );
+  const multiDesktopCarsSection = multiVehiclesView.sections.find(
+    (s) => s.column_span === 1 && s.cards?.some((c) => c.type === "custom:mj-vehicle-card")
+  );
+  assert.ok(
+    multiDesktopCarsSection?.cards?.every((c) => c.grid_options?.columns === "full"),
+    "Desktop 1/3 vehicle cards must remain full width within their 1-column section"
+  );
+
   const vehiclePopup = vehiclesView.sections
     .flatMap((s) => s.cards || [])
     .find((c) => c.type === "custom:mj-popup-card" && c.hash?.startsWith("#vehicle-"));

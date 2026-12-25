@@ -1852,3 +1852,33 @@ test("Native Plus motion system, play/pause shadow, desktop Room filter dropdown
     "MJ Navbar card must cache loaded artwork, toggle group drawer in-place, and suppress pill ripple on inner button presses"
   );
 });
+
+test("mj-popup-card: centers medium/small popup content max-width on wide bottom sheets while keeping large popups full-width", () => {
+  const PopupCard = registeredElements.get("mj-popup-card");
+  assert.ok(PopupCard, "mj-popup-card must be registered");
+
+  const mediumPopup = new PopupCard();
+  mediumPopup.setConfig({ hash: "#vehicle-demo", name: "Demo EV", width_desktop: "680px", cards: [] });
+  mediumPopup._renderHostBase();
+  assert.ok(
+    mediumPopup.shadowRoot.innerHTML.includes("max-width: 560px;") &&
+      mediumPopup.shadowRoot.innerHTML.includes("margin-inline: auto;"),
+    "Medium popups (such as vehicle control popups) must cap inner content to 560px centered inside wide tablet bottom sheets"
+  );
+
+  const smallPopup = new PopupCard();
+  smallPopup.setConfig({ hash: "#house-mode", name: "House mode", width_desktop: "520px", cards: [] });
+  smallPopup._renderHostBase();
+  assert.ok(
+    smallPopup.shadowRoot.innerHTML.includes("max-width: 480px;"),
+    "Small popups must cap inner content to 480px centered inside wide tablet bottom sheets"
+  );
+
+  const largePopup = new PopupCard();
+  largePopup.setConfig({ hash: "#active-lights", name: "Active lights", width_desktop: "820px", cards: [] });
+  largePopup._renderHostBase();
+  assert.ok(
+    largePopup.shadowRoot.innerHTML.includes("max-width: none;"),
+    "Large grid popups (such as Active lights or Cameras) must keep full tablet bottom-sheet width"
+  );
+});

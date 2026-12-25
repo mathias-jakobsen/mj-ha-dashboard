@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.1-beta01] - 2026-12-25
+
+### Improved
+- **Vehicles tablet layout:** Arranged **Vehicles** cards into a balanced 2-per-row grid (`columns: 12`) above the full-width Fleet map on tablet screens (pairing a single vehicle 50/50 beside the map on tablet), while keeping mobile stacked 1-per-row and desktop unchanged (2/3 map + 1/3 stacked vehicles).
+- **Tablet bottom-sheet popup width:** Centered inner content inside wide tablet bottom sheets for `medium` (`560px`) and `small` (`480px`) popups (including vehicle control popups, **Media**, **Blinds**, and **Energy**) so they match desktop proportions while keeping the native `<ha-bottom-sheet>` chrome and full-width `large` grid popups intact.
+
 ## [v1.6.0] - 2026-12-25
 
 ### Added

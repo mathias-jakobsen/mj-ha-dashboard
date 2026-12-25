@@ -3,7 +3,9 @@
  * - Unified Vehicles view (max_columns: 3):
  *   - Desktop (>= 1024px): 2/3 Fleet map on the left (column_span: 2) + 1/3 stacked rich
  *     custom:mj-vehicle-card list on the right (column_span: 1).
- *   - Mobile & tablet (< 1024px): Stacked rich vehicle cards on top + Fleet map below.
+ *   - Tablet (~704-1023px, 24 sub-cols): 2 rich vehicle cards side-by-side (columns: 12) on top
+ *     + full-width Fleet map below (or vehicle + map 50/50 side-by-side for a single vehicle).
+ *   - Mobile (< ~704px, 12 sub-cols): Stacked rich vehicle cards (1 per row) on top + Fleet map below.
  *   - Tapping any vehicle opens its native <ha-adaptive-dialog> control popup (#vehicle-<slug>)
  *     with Charging, Climate & comfort, Security & access, and Remote controls.
  * - Strict zero-empty-section guarantee: headings and grids are suppressed or visibility-gated
@@ -402,7 +404,9 @@ function buildVehicleControlPopup(hass, options, language, vehicleRecord) {
 /**
  * Generates the unified Vehicles view:
  * - Desktop (>= 1024px): 2/3 Fleet map on the left + 1/3 stacked rich vehicle cards on the right.
- * - Mobile & tablet (< 1024px): Stacked rich vehicle cards on top + Fleet map below.
+ * - Tablet (~704-1023px): 2 rich vehicle cards per row on top + full-width Fleet map below
+ *   (or single vehicle + map paired 50/50 side-by-side).
+ * - Mobile (< ~704px): Stacked rich vehicle cards (1 per row) on top + Fleet map below.
  * - Tapping a vehicle opens its native `#vehicle-<slug>` control popup (or detail subview when popups disabled).
  */
 export function generateVehiclesView(options, hass) {
@@ -454,20 +458,26 @@ export function generateVehiclesView(options, hass) {
       hours_to_show: 24,
       grid_options: { columns: "full", rows: desktopMapRows },
     };
+    const isSingleVehicle = vehicleCards.length === 1;
+    const mobileTabletVehicleCards = vehicleCards.map((card) => ({
+      ...card,
+      grid_options: { columns: 12 },
+    }));
     const mobileMapCard = {
       type: "map",
       entities: fleetTrackers,
       default_zoom: 12,
       hours_to_show: 24,
-      grid_options: { columns: "full", rows: 5 },
+      grid_options: { columns: isSingleVehicle ? 12 : "full", rows: 5 },
     };
 
-    // Mobile & tablet (< 1024px): Vehicle cards first, Fleet map directly underneath.
+    // Mobile (12 sub-cols -> 1 car/row) & tablet (24 sub-cols -> 2 cars/row):
+    // Vehicle cards first, Fleet map directly underneath (or 50/50 beside a single vehicle on tablet).
     sections.push({
       type: "grid",
       column_span: 3,
       visibility: [screenCondition("(max-width: 1023px)")],
-      cards: [...vehicleCards, mobileMapCard],
+      cards: [...mobileTabletVehicleCards, mobileMapCard],
     });
 
     // Desktop (>= 1024px): 2/3 Fleet map on the left + 1/3 stacked rich vehicle cards on the right.
@@ -484,12 +494,28 @@ export function generateVehiclesView(options, hass) {
       cards: vehicleCards,
     });
   } else {
+    // Mobile (12 sub-cols -> 1 car/row) & tablet (24 sub-cols -> 2 cars/row).
     sections.push({
       type: "grid",
       column_span: 3,
+      visibility: [screenCondition("(max-width: 1023px)")],
       cards: vehicleCards.map((card) => ({
         ...card,
-        grid_options: { columns: vehicleCards.length === 1 ? "full" : 18 },
+        grid_options: { columns: vehicleCards.length === 1 ? "full" : 12 },
+      })),
+    });
+
+    // Desktop (36 sub-cols): 18+18 (50/50) for 2 cars, 12+12+12 (3/row) for 3+ cars.
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      visibility: [screenCondition("(min-width: 1024px)")],
+      cards: vehicleCards.map((card) => ({
+        ...card,
+        grid_options: {
+          columns:
+            vehicleCards.length === 1 ? "full" : vehicleCards.length === 2 ? 18 : 12,
+        },
       })),
     });
   }
