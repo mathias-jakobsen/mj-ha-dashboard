@@ -122,6 +122,30 @@ const TONE_COLORS = {
   teal: "#26a69a",
 };
 
+const TONE_BGS = {
+  neutral: "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12)",
+  primary: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.16)",
+  green: "rgba(var(--rgb-success-color, 76, 175, 80), 0.18)",
+  blue: "rgba(var(--rgb-info-color, 3, 169, 244), 0.16)",
+  purple: "rgba(var(--rgb-purple-color, 171, 71, 188), 0.16)",
+  amber: "rgba(var(--rgb-state-light-color, 255, 193, 7), 0.18)",
+  orange: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.18)",
+  red: "rgba(var(--rgb-error-color, 244, 67, 54), 0.18)",
+  teal: "rgba(38, 166, 154, 0.18)",
+};
+
+function resolveEntityCustomIcon(hass, entityId, fallbackIcon) {
+  const stateIcon = String(hass?.states?.[entityId]?.attributes?.icon || "").trim();
+  if (stateIcon) {
+    return stateIcon;
+  }
+  const registryIcon = String(hass?.entities?.[entityId]?.icon || "").trim();
+  if (registryIcon) {
+    return registryIcon;
+  }
+  return fallbackIcon;
+}
+
 function translate(key, language = "en") {
   const dict = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dict[key] ?? TRANSLATIONS.en[key] ?? key;
@@ -308,13 +332,18 @@ class MjHomeBadgesCard extends HTMLElement {
         const pictureUrl = String(
           st.attributes?.entity_picture_local || st.attributes?.entity_picture || ""
         ).trim();
+        const personIcon = resolveEntityCustomIcon(
+          hass,
+          personId,
+          isHome ? "mdi:account" : "mdi:account-outline"
+        );
         chips.push({
           key: `person:${personId}`,
           isTwoLine: true,
           topLabel: nameText,
           label: stateText,
           pictureUrl,
-          icon: isHome ? "mdi:home-account" : "mdi:account-outline",
+          icon: personIcon,
           tone: isHome ? "green" : "neutral",
           tapAction: { type: "more-info", entityId: personId },
         });
@@ -402,7 +431,7 @@ class MjHomeBadgesCard extends HTMLElement {
           key: `house_mode:${modeId}`,
           isTwoLine: false,
           label: String(st.state || ""),
-          icon: st.attributes?.icon || "mdi:home-switch-outline",
+          icon: resolveEntityCustomIcon(hass, modeId, "mdi:home-switch-outline"),
           tone: "purple",
           tapAction: entry.tap_action || { type: "more-info", entityId: modeId },
         },
@@ -529,7 +558,7 @@ class MjHomeBadgesCard extends HTMLElement {
           isTwoLine: Boolean(customName),
           topLabel: customName,
           label: stateLabel,
-          icon: entry.icon || st.attributes?.icon || "mdi:tag-outline",
+          icon: entry.icon || resolveEntityCustomIcon(hass, entry.entity, "mdi:tag-outline"),
           tone: entry.color || "primary",
           tapAction: entry.tap_action || { type: "more-info", entityId: entry.entity },
         },
@@ -662,7 +691,7 @@ class MjHomeBadgesCard extends HTMLElement {
           justify-content: center;
           flex-shrink: 0;
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
-          --mdc-icon-size: 16px;
+          --mdc-icon-size: 18px;
         }
         .chip-avatar img {
           width: 100%;
@@ -711,8 +740,9 @@ class MjHomeBadgesCard extends HTMLElement {
         ${chips
           .map((chip, idx) => {
             const fgColor = TONE_COLORS[chip.tone] || TONE_COLORS.neutral;
+            const bgColor = TONE_BGS[chip.tone] || TONE_BGS.neutral;
             const leadingHtml = chip.isTwoLine
-              ? `<span class="chip-avatar" style="color: ${fgColor};">${
+              ? `<span class="chip-avatar" style="color: ${fgColor}; background: ${bgColor};">${
                   chip.pictureUrl
                     ? `<img src="${escapeHtml(chip.pictureUrl)}" alt="" loading="lazy" />`
                     : `<ha-icon icon="${escapeHtml(chip.icon)}"></ha-icon>`

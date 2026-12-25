@@ -2790,6 +2790,9 @@ test("v1.7.0-beta10: Explore Lights chevron, configurable mj-home-badges-card, a
   badgesCard.hass = {
     language: "en",
     config: { unit_system: { temperature: "°C" } },
+    entities: {
+      "person.alex": { entity_id: "person.alex", icon: "mdi:face-man-outline" },
+    },
     states: {
       "person.alex": { state: "home", attributes: { friendly_name: "Alex" } },
       "weather.home": { state: "cloudy", attributes: { temperature: 8.5, temperature_unit: "°C" } },
@@ -2802,6 +2805,10 @@ test("v1.7.0-beta10: Explore Lights chevron, configurable mj-home-badges-card, a
   };
   assert.equal(badgesCard.hidden, false, "mj-home-badges-card must render visible immediately on first set hass");
   assert.ok(badgesCard.shadowRoot.innerHTML.includes("Alex"), "mj-home-badges-card must populate chips before connectedCallback");
+  assert.ok(
+    badgesCard.shadowRoot.innerHTML.includes('icon="mdi:face-man-outline"'),
+    "Person header chips must honor custom entity/registry icons"
+  );
   badgesCard.connectedCallback();
   const defaultHtml = badgesCard.shadowRoot.innerHTML;
   assert.ok(defaultHtml.includes("Alex") && defaultHtml.includes("Cloudy · 8.5 °C") && defaultHtml.includes("Disarmed"));

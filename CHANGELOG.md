@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta12] - 2026-12-25
+
+### Fixed
+- **Person & entity custom icons on Home header chips (`mj-home-badges-card`):** Resolved each `person.*`, house mode, and extra chip's configured icon from both `state.attributes.icon` and `hass.entities[entityId].icon` instead of overriding person chips with a hardcoded generic icon, and tinted the avatar badge circle with the chip's semantic tone to match native Home Assistant person badges.
+
 ## [v1.7.0-beta11] - 2026-12-25
 
 ### Fixed
