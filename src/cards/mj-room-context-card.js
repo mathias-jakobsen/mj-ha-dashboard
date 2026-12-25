@@ -871,7 +871,7 @@ class MjRoomContextCard extends HTMLElement {
           appearance: none;
           flex-shrink: 0;
           height: 36px;
-          padding: 0 13px;
+          padding: 0 13px 0 10px;
           box-sizing: border-box;
           border-radius: 999px;
           border: var(--ha-card-border-width, 1px) solid
@@ -879,26 +879,33 @@ class MjRoomContextCard extends HTMLElement {
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
           font-family: inherit;
-          font-size: 13px;
+          font-size: 12.5px;
           font-weight: 500;
-          line-height: normal;
+          line-height: 1.2;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           gap: 7px;
           cursor: pointer;
           white-space: nowrap;
-          --mdc-icon-size: 17px;
+          --mdc-icon-size: 18px;
           -webkit-tap-highlight-color: transparent;
-          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
+          transition: background-color 140ms ease, border-color 140ms ease, transform 95ms ease;
         }
-        ${getNativeRippleSurfaceCss(".context-pill", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        ${getNativeRippleSurfaceCss(".context-pill", { hoverOpacity: "0.06", pressedOpacity: "0.14" })}
         .context-pill:active {
-          transform: scale(0.96);
+          transform: scale(var(--mj-press-pill, 0.96));
         }
         .context-pill ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           color: var(--secondary-text-color);
           flex-shrink: 0;
+        }
+        .context-pill > span:not(.tab-dot) {
+          line-height: 1.2;
+          transform: translateY(0.5px);
         }
 
         .panel-pane {

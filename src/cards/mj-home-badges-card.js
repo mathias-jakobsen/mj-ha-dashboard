@@ -196,7 +196,9 @@ class MjHomeBadgesCard extends HTMLElement {
       ...(config || {}),
     };
     this._lastSignature = "";
-    this._render(true);
+    if (this._hass) {
+      this._render(true);
+    }
   }
 
   connectedCallback() {
@@ -223,11 +225,14 @@ class MjHomeBadgesCard extends HTMLElement {
   set hass(hass) {
     const isFirst = !this._hass && Boolean(hass);
     this._hass = hass;
-    if (!this.isConnected) {
+    if (!this._config) {
       return;
     }
     if (isFirst || !this._lastSignature) {
       this._render(true);
+      return;
+    }
+    if (!this.isConnected) {
       return;
     }
     if (this._throttleTimer !== null) {
@@ -239,6 +244,29 @@ class MjHomeBadgesCard extends HTMLElement {
         this._render(false);
       }
     }, 250);
+  }
+
+  _setHiddenState(nextHidden) {
+    const wasHidden = this.hidden === true;
+    this.hidden = nextHidden;
+    this.style.display = nextHidden ? "none" : "block";
+    if (wasHidden !== nextHidden && typeof this.dispatchEvent === "function") {
+      const detail = { value: !nextHidden };
+      this.dispatchEvent(
+        new CustomEvent("badge-visibility-changed", {
+          bubbles: true,
+          composed: true,
+          detail,
+        })
+      );
+      this.dispatchEvent(
+        new CustomEvent("card-visibility-changed", {
+          bubbles: true,
+          composed: true,
+          detail,
+        })
+      );
+    }
   }
 
   _runChipAction(actionSpec) {
@@ -512,7 +540,7 @@ class MjHomeBadgesCard extends HTMLElement {
   }
 
   _render(force = false) {
-    if (!this.shadowRoot) {
+    if (!this.shadowRoot || !this._hass) {
       return;
     }
     const language = resolveLanguage(this._config, this._hass);
@@ -560,28 +588,32 @@ class MjHomeBadgesCard extends HTMLElement {
     this._lastSignature = sig;
 
     if (chips.length === 0) {
-      this.hidden = true;
-      this.style.display = "none";
+      this._setHiddenState(true);
       this.shadowRoot.innerHTML = "";
       return;
     }
 
-    this.hidden = false;
-    this.style.display = "block";
+    this._setHiddenState(false);
     this.shadowRoot.innerHTML = `
       <style>
         :host {
           display: block;
+          max-width: 100%;
           ${getMotionTokensCss()}
         }
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
         .home-badges-strip {
           display: flex;
-          flex-wrap: wrap;
+          flex-wrap: nowrap;
           align-items: center;
           gap: 8px;
           padding: 0;
+        }
+        @media (min-width: 768px) {
+          .home-badges-strip {
+            flex-wrap: wrap;
+          }
         }
         .home-chip {
           position: relative;

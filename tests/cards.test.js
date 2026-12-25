@@ -2750,11 +2750,19 @@ test("v1.7.0-beta10: Explore Lights chevron, configurable mj-home-badges-card, a
     "Explore Lights 1x2 must display navigation chevron alongside All off button"
   );
 
-  // 2. mj-home-badges-card renders default chips, hides opt-in chips by default, and reacts to device prefs.
+  // 2. mj-home-badges-card must never hide before hass arrives, renders immediately on set hass (before connectedCallback),
+  // dispatches badge-visibility-changed when hiding/showing all chips, and reacts to device prefs.
   resetBentoPrefs();
   const HomeBadgesCard = registeredElements.get("mj-home-badges-card");
   assert.ok(HomeBadgesCard, "mj-home-badges-card must be registered");
   const badgesCard = new HomeBadgesCard();
+  const visibilityEvents = [];
+  badgesCard.dispatchEvent = (ev) => {
+    if (ev?.type === "badge-visibility-changed") {
+      visibilityEvents.push(ev.detail?.value);
+    }
+    return true;
+  };
   badgesCard.setConfig({
     use_device_prefs: true,
     yaml_badges: {
@@ -2774,6 +2782,11 @@ test("v1.7.0-beta10: Explore Lights chevron, configurable mj-home-badges-card, a
       { id: "sun", entity: "sun.sun" },
     ],
   });
+  assert.equal(
+    Boolean(badgesCard.hidden),
+    false,
+    "mj-home-badges-card must stay visible (hidden=false) after setConfig before hass arrives so hui-badge never permanently hides it"
+  );
   badgesCard.hass = {
     language: "en",
     config: { unit_system: { temperature: "°C" } },
@@ -2787,20 +2800,39 @@ test("v1.7.0-beta10: Explore Lights chevron, configurable mj-home-badges-card, a
       "sun.sun": { state: "above_horizon", attributes: { next_setting: "2026-12-25T15:45:00Z" } },
     },
   };
+  assert.equal(badgesCard.hidden, false, "mj-home-badges-card must render visible immediately on first set hass");
+  assert.ok(badgesCard.shadowRoot.innerHTML.includes("Alex"), "mj-home-badges-card must populate chips before connectedCallback");
   badgesCard.connectedCallback();
   const defaultHtml = badgesCard.shadowRoot.innerHTML;
   assert.ok(defaultHtml.includes("Alex") && defaultHtml.includes("Cloudy · 8.5 °C") && defaultHtml.includes("Disarmed"));
   assert.equal(defaultHtml.includes("1.95 kr/kWh"), false, "Opt-in energy_price chip must stay hidden by default");
   assert.equal(defaultHtml.includes("21.4 °C"), false, "Opt-in indoor_climate chip must stay hidden by default");
 
-  // Enable opt-in chips via device preferences -> renders immediately.
+  // Hiding every chip notifies HA's hui-badge wrapper via badge-visibility-changed, and re-enabling restores visibility.
+  writeBentoPrefs({ home_badges_hidden: ["persons", "weather", "alarm", "energy_price", "indoor_climate", "sun"] });
+  badgesCard._render(true);
+  assert.equal(badgesCard.hidden, true, "Hiding all chips must hide mj-home-badges-card");
+  assert.equal(visibilityEvents.at(-1), false, "Hiding all chips must emit badge-visibility-changed { value: false }");
+
+  // Enable opt-in chips via device preferences -> restores visibility and renders immediately.
   writeBentoPrefs({ home_badges_hidden: ["alarm"], home_badges_order: ["energy_price", "indoor_climate", "sun"] });
   badgesCard._render(true);
+  assert.equal(badgesCard.hidden, false, "Re-enabling chips must unhide mj-home-badges-card");
+  assert.equal(visibilityEvents.at(-1), true, "Re-enabling chips must emit badge-visibility-changed { value: true }");
   const customHtml = badgesCard.shadowRoot.innerHTML;
   assert.ok(customHtml.includes("1.95 kr/kWh") && customHtml.includes("21.4 °C · 49%"));
   assert.equal(customHtml.includes("Disarmed"), false, "Hidden alarm chip must be omitted");
   resetBentoPrefs();
   badgesCard.disconnectedCallback();
+
+  // Room top context pills match Home header chip geometry & optical alignment.
+  const roomContextSource = fs.readFileSync(path.join(CARDS_DIR, "mj-room-context-card.js"), "utf8");
+  assert.ok(
+    roomContextSource.includes("padding: 0 13px 0 10px;") &&
+      roomContextSource.includes("font-size: 12.5px;") &&
+      roomContextSource.includes("--mdc-icon-size: 18px;"),
+    "Room top context pills must match Home header chip padding, typography, and icon sizing"
+  );
 
   // 3. MJ Area card renders Native Plus micro-animations (fan spin, flame breath, 3-bar music indicator, static motion) and isolated light button ripple.
   const AreaCard = registeredElements.get("mj-area-card");

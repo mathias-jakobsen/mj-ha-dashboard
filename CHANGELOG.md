@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta11] - 2026-12-25
+
+### Fixed
+- **Home header chips visibility inside Home Assistant `hui-badge`:** Prevented `mj-home-badges-card` from setting `hidden = true` inside `setConfig()` before `hass` arrives (which caused Home Assistant's `<hui-badge>` and `<hui-view-badges>` containers to permanently hide the entire header chip row), rendered chips immediately on first `set hass`, and dispatched `badge-visibility-changed` / `card-visibility-changed` whenever all chips are hidden or re-enabled.
+
+### Improved
+- **Visual parity between Room view top pills and Home header chips:** Aligned `.context-pill` in **MJ Room context card** (`padding: 0 13px 0 10px`, `12.5px` text with optical centering, `18px` icons, `0.14` pressed ripple) to match the new Home header chips pixel-for-pixel, and kept Home header chips on a clean single horizontal scroll row on mobile (`< 768px`) with desktop wrapping.
+
 ## [v1.7.0-beta10] - 2026-12-25
 
 ### Added
