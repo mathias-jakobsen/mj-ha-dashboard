@@ -534,6 +534,8 @@ function normalizeComparable(rawText) {
     .replace(/[^a-z0-9æøå]+/g, "");
 }
 
+const ACTIVE_TV_PLAYBACK_STATES = new Set(["on", "idle", "playing", "paused", "buffering"]);
+
 /**
  * Resolves TV playback progress (`mediaPosition`, `mediaDuration`, `mediaPositionUpdatedAt`)
  * generically across direct TV players, Universal Media Player `active_child`, and optional
@@ -545,7 +547,18 @@ function normalizeComparable(rawText) {
  */
 export function resolveTvPlaybackProgress(hass, mediaEntityId) {
   const states = hass?.states || {};
-  const primaryAttrs = states[mediaEntityId]?.attributes || {};
+  const primaryStateObj = states[mediaEntityId];
+  const rawState = String(primaryStateObj?.state || "").toLowerCase();
+  if (primaryStateObj && !ACTIVE_TV_PLAYBACK_STATES.has(rawState)) {
+    return {
+      mediaPosition: 0,
+      mediaDuration: 0,
+      mediaPositionUpdatedAt: null,
+      hasProgress: false,
+      hasElapsedOnly: false,
+    };
+  }
+  const primaryAttrs = primaryStateObj?.attributes || {};
   const activeChildId = String(primaryAttrs.active_child || "").trim();
   const childAttrs = activeChildId && states[activeChildId] ? states[activeChildId].attributes || {} : {};
 

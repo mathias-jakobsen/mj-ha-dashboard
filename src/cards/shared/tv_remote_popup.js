@@ -279,6 +279,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     this._lastPlayerSig = "";
     this._lastPanelSig = "";
     this._lastVolumeSig = "";
+    this._lastRenderedTab = "";
     this._hasHistoryEntry = false;
     this._historyToken = "";
 
@@ -411,6 +412,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     this._lastPlayerSig = "";
     this._lastPanelSig = "";
     this._lastVolumeSig = "";
+    this._lastRenderedTab = "";
 
     const snap = this._collectSnapshot();
     const requestedTab = options?.initialTab;
@@ -572,6 +574,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     this._isDraggingSeek = false;
     this._hasPendingRender = false;
     this._activeProgressMeta = null;
+    this._lastRenderedTab = "";
     this._stopProgressTicker();
     this._headerPowerBtn = null;
     this._popoverHost = null;
@@ -1036,7 +1039,6 @@ class MjTvRemoteDialogElement extends HTMLElement {
         this._activeMobileTab = nextTab;
       }
       this._lastPanelSig = "";
-      this._lastPlayerSig = "";
       this._updateContent(this._collectSnapshot(), false);
     }
   }
@@ -1400,7 +1402,6 @@ class MjTvRemoteDialogElement extends HTMLElement {
       snap.hasProgress || snap.hasElapsedOnly ? Math.round(snap.mediaPosition) : 0,
       snap.mediaPositionUpdatedAt || "",
       snap.remoteAvailable ? 1 : 0,
-      this._activeTab,
     ].join("#");
 
     this._syncProgressTicker(snap);
@@ -1565,7 +1566,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
           }
           <span class="tvp-state-pill ${snap.isActive ? "is-active" : ""}">
             <span>${escapeHtml(snap.stateLabel)}</span>${
-              snap.hasElapsedOnly
+              snap.isActive && snap.hasElapsedOnly
                 ? `<span class="tvp-state-sep" aria-hidden="true">·</span><span id="tvp-pos-elapsed">${formatMediaSeconds(snap.livePosition)}</span>`
                 : ""
             }
@@ -1832,10 +1833,6 @@ class MjTvRemoteDialogElement extends HTMLElement {
 
     playerSlot.querySelector("#tvp-stage-power-btn")?.addEventListener("click", () => {
       this._togglePower(this._collectSnapshot());
-    });
-
-    playerSlot.querySelector("#tvp-stage-remote-btn")?.addEventListener("click", () => {
-      this._switchSideTab("remote", { scrollIntoView: true });
     });
 
     const seekSliderEl = playerSlot.querySelector("#tvp-seek-slider");

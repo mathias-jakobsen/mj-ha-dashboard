@@ -1822,7 +1822,29 @@ test("resolveTvPlaybackProgress: resolves direct, active_child, and companion pl
   assert.equal(companionProgress.mediaPosition, 842);
   assert.equal(companionProgress.mediaDuration, 0);
 
-  // 4. Returns empty fallback cleanly when no position is available.
+  // 4. Returns empty fallback cleanly when TV is off even if companion sensor retains stale media_position.
+  const offTvHass = {
+    states: {
+      "media_player.den_den_tv": {
+        state: "off",
+        attributes: {},
+      },
+      "sensor.den_tv_playback_state": {
+        state: "off",
+        attributes: {
+          media_position: 1374,
+          media_position_updated_at: "2026-12-25T10:10:00Z",
+        },
+      },
+    },
+  };
+  const offTvProgress = resolveTvPlaybackProgress(offTvHass, "media_player.den_den_tv");
+  assert.equal(offTvProgress.hasProgress, false);
+  assert.equal(offTvProgress.hasElapsedOnly, false);
+  assert.equal(offTvProgress.mediaPosition, 0);
+  assert.equal(offTvProgress.mediaDuration, 0);
+
+  // 5. Returns empty fallback cleanly when no position is available.
   const emptyProgress = resolveTvPlaybackProgress({ states: {} }, "media_player.missing_tv");
   assert.equal(emptyProgress.hasProgress, false);
   assert.equal(emptyProgress.hasElapsedOnly, false);
@@ -1935,4 +1957,56 @@ test("resolveTvVolumeTarget: prefers native hardware soundbar over music_assista
   const fallbackResolved = resolveTvVolumeTarget(hassWithNative, "media_player.living_tv", { isActive: true });
   assert.equal(fallbackResolved.volumeEntityId, "media_player.living_tv");
   assert.equal(fallbackResolved.volumeTargetLabel, "Soundbar");
+
+  // When a Universal Media Player TV is off, Home Assistant Core strips its volume_level attribute.
+  // Borrow live volume_level and mute attributes from the same-area TV-passthrough soundbar while
+  // keeping volume_set commands routed to the Universal TV entity.
+  const hassOffUniversal = {
+    devices: {
+      tv_dev: { id: "tv_dev", area_id: "living_room" },
+      sonos_dev: { id: "sonos_dev", area_id: "living_room" },
+    },
+    entities: {
+      "media_player.living_tv": { device_id: "tv_dev", area_id: "living_room", platform: "universal" },
+      "media_player.soundbar_sonos": {
+        device_id: "sonos_dev",
+        area_id: "living_room",
+        platform: "sonos",
+        hidden_by: "user",
+      },
+    },
+    states: {
+      "media_player.living_tv": {
+        state: "off",
+        attributes: { device_class: "tv", supported_features: 4 | 8 | 1024 },
+      },
+      "media_player.soundbar_sonos": {
+        state: "paused",
+        attributes: {
+          friendly_name: "Soundbar",
+          source: "TV",
+          volume_level: 0.28,
+          is_volume_muted: false,
+          supported_features: 4 | 8,
+        },
+      },
+    },
+  };
+  const offUniversalResolved = resolveTvVolumeTarget(hassOffUniversal, "media_player.living_tv", {
+    isActive: false,
+  });
+  assert.equal(offUniversalResolved.volumeEntityId, "media_player.living_tv");
+  assert.equal(offUniversalResolved.volumeTargetLabel, "Soundbar");
+  assert.equal(offUniversalResolved.volumeAttrs.volume_level, 0.28);
+  assert.equal(offUniversalResolved.volumeAttrs.is_volume_muted, false);
+
+  // If the same-area soundbar is playing music (not TV passthrough) while TV is off,
+  // do not hijack its volume attributes for the off TV.
+  hassOffUniversal.states["media_player.soundbar_sonos"].attributes.source = "Spotify";
+  const offMusicResolved = resolveTvVolumeTarget(hassOffUniversal, "media_player.living_tv", {
+    isActive: false,
+  });
+  assert.equal(offMusicResolved.volumeEntityId, "media_player.living_tv");
+  assert.equal(offMusicResolved.volumeTargetLabel, "");
+  assert.equal(offMusicResolved.volumeAttrs.volume_level, undefined);
 });

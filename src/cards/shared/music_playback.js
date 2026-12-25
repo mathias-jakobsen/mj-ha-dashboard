@@ -295,7 +295,9 @@ export function resolveTvVolumeTarget(hass, tvEntityId, { isActive = true } = {}
   let volumeAttrs = tvAttrs;
   let volumeFeatures = tvFeatures;
 
-  const passthroughTargetId = isActive
+  const shouldLookupPassthrough =
+    isActive || (tvSupportsVolumeSet && !tvHasNumericVolume);
+  const passthroughTargetId = shouldLookupPassthrough
     ? findSameAreaPassthroughVolumeTarget(hass, tvEntityId)
     : null;
   if (passthroughTargetId && hass?.states?.[passthroughTargetId]) {
@@ -308,16 +310,24 @@ export function resolveTvVolumeTarget(hass, tvEntityId, { isActive = true } = {}
       String(passthroughAttrs.friendly_name || passthroughTargetId).trim()
     );
 
-    if (
-      (tvPlatform === "universal" || passthroughPlatform === "music_assistant") &&
+    if (tvPlatform === "universal" && tvSupportsVolumeSet) {
+      // Respect user-configured Universal Media Player volume_set commands (e.g. Sonos, AVR, IR),
+      // borrowing live volume attributes from the same-area passthrough soundbar when Home Assistant
+      // strips state_attributes while the Universal TV entity is off.
+      volumeTargetLabel = friendlyLabel;
+      if (!tvHasNumericVolume) {
+        volumeAttrs = passthroughAttrs;
+        volumeFeatures = tvFeatures | Number(passthroughAttrs.supported_features || 0);
+      }
+    } else if (
+      passthroughPlatform === "music_assistant" &&
       tvSupportsVolumeSet &&
       tvHasNumericVolume
     ) {
-      // Respect user-configured Universal Media Player volume_set commands (e.g. Sonos, AVR, IR)
-      // and avoid overriding working TV volume with a music_assistant wrapper during TV passthrough,
+      // Avoid overriding working TV volume with a music_assistant wrapper during TV passthrough,
       // while preserving the helpful soundbar label beneath the slider.
       volumeTargetLabel = friendlyLabel;
-    } else {
+    } else if (isActive || passthroughPlatform !== "music_assistant") {
       volumeEntityId = passthroughTargetId;
       volumeAttrs = passthroughAttrs;
       volumeFeatures = Number(passthroughAttrs.supported_features || 0);

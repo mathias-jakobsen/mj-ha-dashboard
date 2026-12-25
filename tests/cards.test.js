@@ -1879,3 +1879,26 @@ test("mj-vehicle-card & mj-popup-card: switch vehicle card to horizontal 2-colum
     "MJ Vehicle card must adapt to a horizontal 2-column layout with 2x2 actions when rendered wide (>= 600px)"
   );
 });
+
+test("tv_remote_popup: switching side tabs never rebuilds hero stage and hides elapsed time when TV is off", () => {
+  const tvPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "tv_remote_popup.js"), "utf8");
+  const switchTabMatch = tvPopupSource.match(/_switchSideTab\([\s\S]*?\n  \}/);
+  assert.ok(switchTabMatch, "_switchSideTab must exist in tv_remote_popup.js");
+  assert.equal(
+    switchTabMatch[0].includes("_lastPlayerSig"),
+    false,
+    "Switching TV popup side tabs must not invalidate or rebuild #tvp-player-slot"
+  );
+
+  const playerSigMatch = tvPopupSource.match(/const playerSig = \[[\s\S]*?\]\.join\("#"\);/);
+  assert.ok(playerSigMatch, "playerSig must exist in tv_remote_popup.js");
+  assert.equal(
+    playerSigMatch[0].includes("this._activeTab"),
+    false,
+    "TV popup hero stage signature must not depend on active side tab"
+  );
+  assert.ok(
+    tvPopupSource.includes("snap.isActive && snap.hasElapsedOnly"),
+    "TV popup state pill must only display elapsed playback time while TV is active"
+  );
+});

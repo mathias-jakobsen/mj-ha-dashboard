@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.1-beta03] - 2026-12-25
+
+### Fixed
+- **TV popup hero stability on tab switch:** Stopped switching between **Sources & apps** and **Remote** tabs from rebuilding the left player stage DOM, eliminating the initial height shift across hero elements after opening the popup.
+- **TV elapsed playback time while off:** Prevented stale elapsed playback timestamps from appearing on the **TV popup** status pill when the TV is powered off or inactive.
+- **TV popup volume slider while off:** Kept the volume slider available for off Universal Media Player TVs paired with a same-area TV-passthrough soundbar by borrowing live soundbar volume attributes while preserving Universal `volume_set` routing.
+
 ## [v1.6.1-beta02] - 2026-12-25
 
 ### Improved
