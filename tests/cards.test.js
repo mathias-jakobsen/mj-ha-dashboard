@@ -2097,8 +2097,10 @@ test("v1.7.0-beta02 regressions: customizer ripple/dropdown/header actions, Medi
 
   assert.ok(
     customizerSource.includes('getSegmentedTabsCss(".seg-track", ".seg-btn")') &&
-      customizerSource.includes("mj-tab-indicator"),
-    "Customizer must pass positional selectors to getSegmentedTabsCss so ha-ripple stays confined inside buttons"
+      customizerSource.includes("mj-tab-indicator") &&
+      customizerSource.includes("syncSegmentedTabIndicator(segTrack, activeSegBtn") &&
+      customizerSource.includes("fromRect: prevTabRect"),
+    "Customizer must pass active DOM button + fromRect to syncSegmentedTabIndicator for smooth tab sliding"
   );
   assert.ok(
     customizerSource.includes("triggerElement: triggerBtn") &&

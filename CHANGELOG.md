@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta03] - 2026-12-25
+
+### Improved
+- **Mobile Home Right now heading & Customize shortcut:** Added the **Right now** section heading with its **Customize** button (`#customize-right-now`) to mobile Home as well as desktop, and removed the redundant **Customize Right now** tile from **More -> Maintenance & tools**.
+
+### Fixed
+- **Customize dialog sliding tab indicator:** Fixed `syncSegmentedTabIndicator()` invocation in **Customize Right now** and **Customize Explore** (passing the active button element and previous tab rect) so switching between **Bento** and **Compact** smoothly slides the indicator pill.
+
 ## [v1.7.0-beta02] - 2026-12-25
 
 ### Added

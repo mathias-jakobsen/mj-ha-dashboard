@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.7.0-beta02";
+export const STRATEGY_VERSION = "1.7.0-beta03";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,

@@ -388,19 +388,6 @@ export function generateMoreView(options, hass) {
     );
   }
 
-  if (allowRightNowCustomize) {
-    rightCards.push(
-      buildMoreTile(
-        t("more.customize_right_now", language),
-        t("more.customize_right_now_subtitle", language),
-        "mdi:tune-variant",
-        "primary",
-        "#customize-right-now",
-        12
-      )
-    );
-  }
-
   rightCards.push(
     buildMoreTile(
       t("system.open_settings", language),

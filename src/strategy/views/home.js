@@ -451,12 +451,30 @@ export function generateHomeView(options, hass) {
   const hasLauncherItems = launcherItems.length > 0;
   const excludedEntities = options?.exclusions?.entities || [];
 
+  const rightNowHeadingBadges =
+    rightNowOptions.allow_ui_customize !== false
+      ? [
+          {
+            type: "button",
+            icon: "mdi:tune-variant",
+            text: t("actions.customize", language),
+            tap_action: {
+              action: "navigate",
+              navigation_path: "#customize-right-now",
+            },
+          },
+        ]
+      : undefined;
+
   const mobileLauncherSection = hasLauncherItems
     ? {
         type: "grid",
         column_span: 3,
         visibility: [screenCondition("(max-width: 1023px)")],
         cards: [
+          buildSectionHeading(t("sections.right_now", language), "mdi:lightning-bolt-outline", {
+            badges: rightNowHeadingBadges,
+          }),
           {
             type: "custom:mj-quick-launcher-card",
             layout: "grid",
@@ -476,21 +494,6 @@ export function generateHomeView(options, hass) {
     language,
     hasLauncherItems
   );
-
-  const rightNowHeadingBadges =
-    rightNowOptions.allow_ui_customize !== false
-      ? [
-          {
-            type: "button",
-            icon: "mdi:tune-variant",
-            text: t("actions.customize", language),
-            tap_action: {
-              action: "navigate",
-              navigation_path: "#customize-right-now",
-            },
-          },
-        ]
-      : undefined;
 
   const desktopLauncherSection = hasLauncherItems
     ? {

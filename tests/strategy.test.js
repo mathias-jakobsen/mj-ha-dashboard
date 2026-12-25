@@ -173,9 +173,10 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const homeMobileLauncher = homeView.sections[0];
   assert.equal(homeMobileLauncher.column_span, 3);
   assert.equal(homeMobileLauncher.visibility?.[0]?.media_query, "(max-width: 1023px)");
-  assert.equal(homeMobileLauncher.cards?.[0]?.type, "custom:mj-quick-launcher-card");
-  assert.equal(homeMobileLauncher.cards?.[0]?.layout, "grid");
-  assert.equal(homeMobileLauncher.cards?.[0]?.card_surface, false);
+  assert.equal(homeMobileLauncher.cards?.[0]?.type, "heading");
+  assert.equal(homeMobileLauncher.cards?.[1]?.type, "custom:mj-quick-launcher-card");
+  assert.equal(homeMobileLauncher.cards?.[1]?.layout, "grid");
+  assert.equal(homeMobileLauncher.cards?.[1]?.card_surface, false);
 
   const homeFloorsSection = homeView.sections[1];
   assert.equal(homeFloorsSection.column_span, 2);
@@ -684,14 +685,19 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     desktopLauncherCard?.quick_scenes?.some((scene) => scene.entity === "scene.goodnight"),
     "Right now must auto-discover area-less house scenes when options.home.quick_scenes is empty"
   );
-  const desktopRightNowHeading = bentoHome.sections
+  const rightNowHeadings = bentoHome.sections
     .flatMap((section) => section.cards || [])
-    .find((card) => card.type === "heading" && card.icon === "mdi:lightning-bolt-outline");
+    .filter((card) => card.type === "heading" && card.icon === "mdi:lightning-bolt-outline");
+  assert.equal(
+    rightNowHeadings.length,
+    2,
+    "Both mobile and desktop Right now sections must render the Right now heading"
+  );
   assert.ok(
-    desktopRightNowHeading?.badges?.some(
-      (badge) => badge.tap_action?.navigation_path === "#customize-right-now"
+    rightNowHeadings.every((heading) =>
+      heading.badges?.some((badge) => badge.tap_action?.navigation_path === "#customize-right-now")
     ),
-    "Desktop Right now heading must include Customize button targeting #customize-right-now"
+    "Both mobile and desktop Right now headings must include the Customize button targeting #customize-right-now"
   );
 
   // Respects options.home.badges opt-out flags cleanly.
@@ -719,7 +725,11 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const customizeNavTile = bentoMoreCards.find((card) => card.navigation_path === "#customize-navbar");
   const customizeRnTile = bentoMoreCards.find((card) => card.navigation_path === "#customize-right-now");
   assert.equal(customizeNavTile?.grid_options?.columns, 12, "Customize navigation tile must span full width");
-  assert.equal(customizeRnTile?.grid_options?.columns, 12, "Customize Right now tile must span full width");
+  assert.equal(
+    customizeRnTile,
+    undefined,
+    "Maintenance & tools should not duplicate Customize Right now now that mobile & desktop Home both have the Right now Customize heading button"
+  );
   const exploreGridCard = bentoMoreCards.find((card) => card.mode === "hidden_nav_grid");
   assert.equal(exploreGridCard?.explore_style, "bento");
   assert.equal(

@@ -680,7 +680,7 @@ export function openRightNowCustomizerDialog(options = {}) {
     return applyPreferredItemOrder(baseList, effectiveOrder, (entry) => entry.key);
   };
 
-  const renderDialogBody = () => {
+  const renderDialogBody = (prevTabRect = null) => {
     closeActiveDropdown();
     const stored = readBentoPrefs();
     const rightNowPrefs = resolveEffectiveRightNowPrefs(yamlRightNow, stored);
@@ -970,8 +970,12 @@ export function openRightNowCustomizerDialog(options = {}) {
     `;
 
     const segTrack = shadow.getElementById("seg-style");
-    if (segTrack) {
-      syncSegmentedTabIndicator(segTrack, ".seg-btn.active", ".mj-tab-indicator", { animate: false });
+    const activeSegBtn = segTrack?.querySelector(".seg-btn.active");
+    if (segTrack && activeSegBtn) {
+      syncSegmentedTabIndicator(segTrack, activeSegBtn, {
+        animate: Boolean(prevTabRect),
+        fromRect: prevTabRect,
+      });
     }
 
     const styleKey = isExploreMode ? "explore_style" : "right_now_style";
@@ -982,10 +986,14 @@ export function openRightNowCustomizerDialog(options = {}) {
     shadow.querySelectorAll("[data-layout-style]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextStyle = btn.getAttribute("data-layout-style");
-        if (!nextStyle) return;
+        if (!nextStyle || nextStyle === activeStyle) return;
+        const prevBtn = shadow.querySelector("#seg-style .seg-btn.active");
+        const capturedRect = prevBtn
+          ? { left: prevBtn.offsetLeft, width: prevBtn.offsetWidth }
+          : null;
         triggerHaptic("selection");
         writeBentoPrefs({ ...readBentoPrefs(), [styleKey]: nextStyle });
-        renderDialogBody();
+        renderDialogBody(capturedRect);
       });
     });
 
