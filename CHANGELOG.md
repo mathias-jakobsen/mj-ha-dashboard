@@ -4,6 +4,25 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0] - 2026-12-25
+
+### Added
+- **Unified Vehicles view & native vehicle control popup:** Redesigned **Vehicles** into a single responsive view (2/3 Fleet map on the left + 1/3 stacked rich vehicle cards on the right on desktop; stacked vehicle cards above the map on mobile) where tapping any vehicle opens a native `#vehicle-<slug>` control popup with strictly visibility-gated Charging, Climate, Security, and Remote sections.
+- **TV popup seek scrubber, live elapsed time & desktop keyboard navigation:** Added an interactive progress scrubber and `-15s` / `+15s` seek or remote rewind/fast-forward controls to **TV popup**, replaced the deprecated `Menu` remote button with cross-platform `Settings` (launching `com.android.tv.settings` on Android TV / Sony Bravia), added generic `resolveTvPlaybackProgress()` live elapsed playback timers across **MJ TV card** and **TV popup** (including native streaming apps without total duration), and added desktop keyboard navigation (`Arrow` keys, `Enter`, `Backspace`, `Space`) with D-pad press flashes.
+- **Desktop Room Overview filter dropdowns:** Replaced overflowing horizontal filter chip strips inside the narrow desktop Room **Overview** sidebar (**Sensors**, **Devices**, and **Automations**) with a compact 1-line Top-Layer dropdown selector displaying the active filter icon, label, and count while keeping swipeable chips on mobile popups and wide directory views.
+
+### Improved
+- **Unified Native Plus motion system & sliding indicators:** Consolidated shared keyframes, 3-tier press scale tokens (`--mj-press-tile`, `--mj-press-pill`, `--mj-press-icon`), skeleton loaders, image fade-in, and expandable panels into `card_styles.js` and `ui_helpers.js`; added smooth sliding active indicator pills to **MJ Navbar card** and all segmented tab bars (**MJ Music**, **MJ Energy price**, **MJ Room context**, **Media player popup**, and **TV popup**); unified **MJ Music card** filter chips to `getFilterChipCss()`; added tactile command pulses on **MJ Cover**, **MJ Vehicle**, **MJ Quick launcher**, and TV Source launches; added `100ms` popover exit animations; and verified `prefers-reduced-motion` compliance across every card.
+- **Zero-jank popups & faster views:** Added idle pre-warming for non-camera popups (**Weather**, **Energy**, **Blinds**, and **Vehicles**), removed the heavy Windy radar iframe from the compact `#weather` popup while preserving rendered DOM across reopens, added viewport-prioritized lazy trend-graph loading in **MJ Sensors card**, prefetched Weather locations silently, and grouped single-cover floors into a balanced 2-column grid in `#covers` (`medium` dialog width).
+- **Bento Explore, frameless sidebars & full-card hover polish:** Upgraded **More** -> **Explore** with a featured bento Weather card, live subtitles, and deduplicated `Needs attention` / `System status` pills; aligned **Security** desktop `Overview` to frameless styling with 2 cameras per row; extended full-card `<ha-ripple>` hover tint and click-to-open across **MJ TV**, **MJ Media player**, **MJ Vehicle**, and **MJ Cover** cards; and hardened mobile WebView / foldable GPU performance by removing idle blur layers and permanent `will-change` hints.
+- **Smart TV soundbar volume routing:** Added `resolveTvVolumeTarget()` and improved `findSameAreaPassthroughVolumeTarget()` so `universal` TV media players keep their explicit user-configured `volume_set` routing while non-universal TVs prefer native hardware soundbars (such as `sonos`) over `music_assistant` wrappers during TV audio passthrough.
+
+### Fixed
+- **Header stability, Energy tabs & Room light-theme contrast:** Fixed **MJ Navbar card** top-level header height (`56px`) and atomic subview-to-top-level transitions, fixed **MJ Energy price card** Chart/Timeline sliding tab animation via a persistent shell, and restored crisp Light-theme contrast on **MJ Room context card** segmented tabs.
+- **Mini media player flicker, grouping animation & button ripple isolation:** Moved the speaker-grouping drawer into a dedicated portal layer with in-place open/close transitions, cached loaded cover artwork URLs to eliminate cover flicker, and suppressed `.media-pill > ha-ripple` when hovering or pressing inner control buttons.
+- **TV popup visual polish & source icons:** Fixed clipped Play/Pause circular button shadows in **TV popup** and **Media player popup**, balanced `Playing · 4:20` status pill spacing, and prevented active TV app icons (such as Netflix) from leaking onto unrelated sources like `Sonos Beam` (now classified under **Inputs** with `mdi:soundbar`).
+- **Weather popup scroll jump & empty vehicle headings:** Blurred clicked Weather cards before opening more-info dialogs to prevent scroll jumps on close, and visibility-gated empty vehicle sections when unplugged.
+
 ## [v1.6.0-beta10] - 2026-12-25
 
 ### Improved
