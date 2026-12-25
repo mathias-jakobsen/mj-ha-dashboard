@@ -995,7 +995,7 @@ class MjNavTileCard extends HTMLElement {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
-          padding: 2px 0;
+          padding: 0;
           min-width: 0;
         }
         @container (min-width: 440px) {

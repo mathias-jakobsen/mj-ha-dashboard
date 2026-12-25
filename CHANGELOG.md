@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta07] - 2026-12-25
+
+### Fixed
+- **Home Right now top-edge & row-height alignment with Floor area tiles:** Removed the extra `2px` vertical padding on `.frameless-wrapper` in **MJ Quick launcher** (and `.status-pill-strip` in **MJ Navigation tile**) and bound Bento tile heights and gaps directly to Home Assistant's native `--row-height` (`56px`) and `--row-gap` (`8px`) grid tokens so the first **Right now** tiles align pixel-for-pixel with the first floor's area cards.
+
 ## [v1.7.0-beta06] - 2026-12-25
 
 ### Improved

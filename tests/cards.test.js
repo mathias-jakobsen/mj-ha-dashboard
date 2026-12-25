@@ -2633,4 +2633,13 @@ test("Bento 2.2 visual polish: Weather top-hero hierarchy, System stacked rows, 
       customizerSource.includes("getCustomizerBadgeStyle("),
     "Customize Right now & Explore must match Customize Navigation row/badge/button dimensions and semantic colors"
   );
+
+  // 6. Quick launcher frameless wrapper has zero vertical padding and locks Bento heights to HA --row-height / --row-gap tokens.
+  const launcherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8");
+  assert.ok(
+    launcherSource.includes(".frameless-wrapper {\n          padding: 0;") &&
+      launcherSource.includes("min-height: var(--row-height, 56px);") &&
+      launcherSource.includes("calc(var(--row-height, 56px) * 2 + var(--row-gap, 8px))"),
+    "Frameless quick launcher must have zero top padding and match HA Sections row height/gap tokens"
+  );
 });

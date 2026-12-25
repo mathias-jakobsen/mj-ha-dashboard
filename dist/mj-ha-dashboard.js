@@ -10490,7 +10490,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
-          padding: 2px 0;
+          padding: 0;
           min-width: 0;
         }
         @container (min-width: 440px) {
@@ -12637,7 +12637,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           box-shadow: none;
         }
         .frameless-wrapper {
-          padding: 2px 0;
+          padding: 0;
           box-sizing: border-box;
         }
         .launcher-title {
@@ -12749,7 +12749,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
           grid-auto-flow: dense;
-          gap: 8px;
+          gap: var(--row-gap, 8px);
         }
         @container (min-width: 520px) {
           .launcher-grid:not(.sidebar-grid):not(.is-bento) {
@@ -12766,7 +12766,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         /* Smart 2-column dense sidebar grid: compact tiles pair 2-by-2, Bento & text-rich tiles span cleanly */
         .launcher-grid.sidebar-grid {
           grid-template-columns: 1fr;
-          gap: 8px;
+          gap: var(--row-gap, 8px);
         }
         @container (min-width: 300px) {
           .launcher-grid.sidebar-grid {
@@ -12798,7 +12798,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           display: flex;
           align-items: center;
           gap: 10px;
-          min-height: 56px;
+          min-height: var(--row-height, 56px);
           padding: 10px 12px;
           box-sizing: border-box;
           border-radius: var(--ha-card-border-radius, 12px);
@@ -12818,7 +12818,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         ${ce(".launcher-tile",{hoverOpacity:"0.05",pressedOpacity:"0.12"})}
         ${ce(".bento-inline-action",{hoverOpacity:"0.08",pressedOpacity:"0.16"})}
         ${xi(".launcher-tile",".chevron")}
-        ${fo({tileSelector:".launcher-tile",desktopTallMinHeight:"120px",mobileTallMinHeight:"104px"})}
+        ${fo({tileSelector:".launcher-tile",desktopTallMinHeight:"calc(var(--row-height, 56px) * 2 + var(--row-gap, 8px))",mobileTallMinHeight:"104px"})}
         .launcher-tile .chevron {
           color: var(--secondary-text-color);
           opacity: 0.55;
