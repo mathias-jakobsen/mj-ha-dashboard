@@ -1042,7 +1042,14 @@ export function renderBentoTileInnerHtml({
               .join("")}
           </div>
         `
-        : "";
+        : `
+          <div class="bento-weather-hourly" aria-hidden="true">
+            <div class="bento-weather-hour is-skeleton"><span class="bento-skel-bar short"></span><span class="bento-skel-dot"></span><span class="bento-skel-bar"></span></div>
+            <div class="bento-weather-hour is-skeleton"><span class="bento-skel-bar short"></span><span class="bento-skel-dot"></span><span class="bento-skel-bar"></span></div>
+            <div class="bento-weather-hour is-skeleton"><span class="bento-skel-bar short"></span><span class="bento-skel-dot"></span><span class="bento-skel-bar"></span></div>
+            <div class="bento-weather-hour is-skeleton"><span class="bento-skel-bar short"></span><span class="bento-skel-dot"></span><span class="bento-skel-bar"></span></div>
+          </div>
+        `;
     return `
       <div class="bento-top-row">
         <div class="bento-top-left">

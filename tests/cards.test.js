@@ -3045,4 +3045,26 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
       tvHeroHtml.includes('data-bento-action="media_play_pause"'),
     "Single-player 2x2 TV media tile must render native interactive volume slider, soundbar label, mute, power off, and play/pause controls"
   );
+
+  // 2x2 Weather tile renders subtle 4-cell skeleton placeholder instead of an empty bottom gap while hourly forecast loads.
+  const weatherLoadingHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Weather",
+      subtitle: "Cloudy",
+      icon: "mdi:weather-cloudy",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "weather_now",
+        tempText: "9.5 °C",
+        conditionLabel: "Cloudy",
+        metaText: "Feels like 7° · 13.3 km/h · 98%",
+        hourlySlots: [],
+      },
+    },
+    accent: { iconBg: "rgba(3, 169, 244, 0.16)", fg: "#03a9f4" },
+  });
+  assert.ok(
+    weatherLoadingHtml.includes("bento-weather-hour is-skeleton"),
+    "2x2 Weather tile must display 4 skeleton hour cells instead of an empty gap while forecasts load"
+  );
 });

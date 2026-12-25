@@ -419,7 +419,10 @@ export function buildHomeHeaderBadges(hass, options, language) {
       icon: "mdi:heart-pulse",
       color: "red",
       ...buildSystemHealthFilterConfig(options, vehicleDiscovery),
-      tap_action: { type: "navigate", navigationPath: "system" },
+      tap_action: usePopups
+        ? { type: "navigate", navigationPath: "#system-attention" }
+        : { type: "navigate", navigationPath: "system" },
+      hold_action: { type: "navigate", navigationPath: "system" },
     });
   }
 

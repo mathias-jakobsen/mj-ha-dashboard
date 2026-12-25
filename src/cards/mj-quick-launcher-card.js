@@ -3340,7 +3340,14 @@ class MjQuickLauncherCard extends HTMLElement {
         },
         attentionKey: hasUrgentSystemIssue ? "system_attention" : "",
         attentionFingerprint: systemAttentionFingerprint,
-        tapAction: { type: "navigate", navigationPath: "more" },
+        tapAction: {
+          type: "navigate",
+          navigationPath: rawItem.navigation_path || "#system-attention",
+        },
+        holdAction: {
+          type: "navigate",
+          navigationPath: rawItem.hold_navigation_path || "system",
+        },
       };
     }
 

@@ -2490,6 +2490,30 @@ test("Bento 2.1 helpers: weather tile 4h forecast + rain detection, optimistic t
   assert.equal(summary.rainSummary.endsAtTime, "20:00");
   clearWeatherForecastCache();
 
+  // Transient failed/empty WS response must not poison the 10-minute forecast cache.
+  let wsAttempts = 0;
+  const flakyWeatherHass = {
+    states: { "weather.flaky": { state: "cloudy", attributes: { supported_features: 3 } } },
+    async callWS({ service_data }) {
+      wsAttempts += 1;
+      if (wsAttempts <= 2) {
+        throw new Error("socket warming up");
+      }
+      if (service_data?.type === "hourly") {
+        return { response: { "weather.flaky": { forecast: [{ datetime: isoAt(1), condition: "cloudy", temperature: 9 }] } } };
+      }
+      return { response: { "weather.flaky": { forecast: [{ datetime: isoAt(0), temperature: 11, templow: 5 }] } } };
+    },
+  };
+  ensureWeatherForecastsCached(flakyWeatherHass, "weather.flaky", { ttlMs: 600000 });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(resolveWeatherTileForecast(flakyWeatherHass, "weather.flaky", { nowMs: baseMs }).hourlySlots.length, 0);
+  // With a 5s ttlMs override, the 10s retry cooldown is already past -> retries immediately instead of staying stuck for 10m.
+  ensureWeatherForecastsCached(flakyWeatherHass, "weather.flaky", { ttlMs: 5000 });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(wsAttempts, 4, "Empty weather forecast response must allow retry instead of poisoning 10-minute cache");
+  clearWeatherForecastCache();
+
   // 2. Optimistic todo completion removes the checked item immediately from the cache.
   clearTodoItemsCache();
   const todoHass = {

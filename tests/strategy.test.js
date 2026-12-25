@@ -750,6 +750,23 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
       discoveredBadgeIds.has("system"),
     "buildHomeHeaderBadges must discover expanded catalog entries (rain, lights, calendar, system) when UI customization is enabled"
   );
+  const homeAllCards = bentoHome.sections.flatMap((section) => section.cards || []);
+  const systemAttentionPopup = homeAllCards.find(
+    (card) => card.type === "custom:mj-popup-card" && card.hash === "#system-attention"
+  );
+  assert.ok(systemAttentionPopup, "Home view must mount #system-attention popup for direct mobile Needs attention access");
+  const launcherCard = homeAllCards.find((card) => card.type === "custom:mj-quick-launcher-card");
+  const systemLauncherItem = (launcherCard?.items || []).find((item) => item.kind === "system_attention");
+  assert.equal(
+    systemLauncherItem?.navigation_path,
+    "#system-attention",
+    "Home Right now System tile must open #system-attention popup on tap"
+  );
+  assert.equal(
+    systemLauncherItem?.hold_navigation_path,
+    "system",
+    "Home Right now System tile must navigate to full system view on hold"
+  );
 
   // More view includes Explore Customize heading badge, full-width Maintenance customize tiles, and Bento Explore catalog.
   const bentoMore = generateMoreView(resolveStrategyOptions({ language: "en" }), bentoHass);

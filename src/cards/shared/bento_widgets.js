@@ -1020,6 +1020,31 @@ export function getBentoWidgetsCss(options = {}) {
     .bento-weather-hour.is-wet {
       background: rgba(var(--rgb-info-color, 3, 169, 244), 0.13);
     }
+    .bento-weather-hour.is-skeleton {
+      min-height: 46px;
+      gap: 5px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
+    }
+    .bento-skel-bar,
+    .bento-skel-dot {
+      display: block;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.14);
+      animation: bentoLivePulse 1.8s ease-in-out infinite;
+    }
+    .bento-skel-bar {
+      width: 24px;
+      height: 7px;
+    }
+    .bento-skel-bar.short {
+      width: 30px;
+      height: 6px;
+      opacity: 0.7;
+    }
+    .bento-skel-dot {
+      width: 14px;
+      height: 14px;
+    }
     .bento-weather-hour-time {
       font-size: 10px;
       font-weight: 500;
@@ -1107,7 +1132,9 @@ export function getBentoWidgetsCss(options = {}) {
       .bento-icon-flame ha-icon,
       .bento-icon-fan ha-icon,
       .bento-icon-rain ha-icon,
-      .bento-live-dot {
+      .bento-live-dot,
+      .bento-skel-bar,
+      .bento-skel-dot {
         animation: none !important;
       }
     }

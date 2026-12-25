@@ -24,6 +24,7 @@ import {
   buildEnergyPopup,
   buildHouseModePopup,
   buildOverlayFooterSection,
+  buildSystemAttentionPopup,
   buildSystemUnavailablePopup,
   buildSystemUpdatesPopup,
   buildTodoPopup,
@@ -159,6 +160,8 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     items.push({
       kind: "system_attention",
       ...buildSystemHealthFilterConfig(options, vehicleDiscovery),
+      navigation_path: usePopups ? "#system-attention" : "system",
+      hold_navigation_path: "system",
     });
   }
 
@@ -614,6 +617,7 @@ export function generateHomeView(options, hass) {
       buildVehiclePreheatPopup(hass, options, language, vehicles),
       buildHouseModePopup(hass, options, language),
       buildWeatherPopup(hass, options, language),
+      buildSystemAttentionPopup(options, language, liveHealthConfig),
       buildSystemUpdatesPopup(options, language, liveHealthConfig),
       buildSystemUnavailablePopup(options, language, liveHealthConfig),
     ],

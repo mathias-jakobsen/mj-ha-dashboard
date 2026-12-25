@@ -448,7 +448,7 @@ class MjHomeBadgesCard extends HTMLElement {
 
   _primeAsyncCaches(orderedEntries) {
     const hass = this._hass;
-    if (!hass || typeof hass.callWS !== "function") {
+    if (!this.isConnected || !hass || typeof hass.callWS !== "function") {
       return;
     }
     const triggerRefresh = () => {
@@ -1223,7 +1223,8 @@ class MjHomeBadgesCard extends HTMLElement {
           label,
           icon,
           tone,
-          tapAction: entry.tap_action || { type: "navigate", navigationPath: "system" },
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "#system-attention" },
+          holdAction: entry.hold_action || { type: "navigate", navigationPath: "system" },
         },
       ];
     }

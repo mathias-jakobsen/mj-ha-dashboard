@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta16] - 2026-12-25
+
+### Fixed
+- **Empty bottom half on `2x2` Weather Bento tile (`weather.js`, `mj-home-badges-card.js`, `bento_renderers.js`):** Stopped `ensureWeatherForecastsCached()` from caching transient empty/failed WebSocket responses for the full 10-minute TTL (now uses a short `10s` retry backoff and supports `twice_daily` fallback), prevented `mj-home-badges-card` from firing WebSocket forecast calls before DOM mount, and added 4 subtle skeleton forecast cells while forecasts load so `2x2` Weather never renders an empty bottom gap.
+
+### Added
+- **Direct `#system-attention` Home popup (`popups.js`, `home.js`, `badges.js`, `mj-quick-launcher-card.js`):** Tapping **System** in Home **Right now** (or the optional **System** Home header chip) now opens a dedicated native **`#system-attention`** popup showing the live **Needs attention** list immediately on Home — avoiding scrolling past **More -> Explore** on mobile — with a header button (and long-press) to open the full **System** view.
+
 ## [v1.7.0-beta15] - 2026-12-25
 
 ### Improved

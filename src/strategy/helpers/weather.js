@@ -1560,6 +1560,7 @@ export function ensureWeatherForecastsCached(hass, entityId, options = {}) {
   const supportedFeatures = Number(stateObj?.attributes?.supported_features || 0);
   const supportsDaily = supportedFeatures === 0 || (supportedFeatures & 1) !== 0;
   const supportsHourly = supportedFeatures === 0 || (supportedFeatures & 2) !== 0;
+  const supportsTwiceDaily = (supportedFeatures & 4) !== 0;
 
   const fetchOne = async (forecastType) => {
     try {
@@ -1581,18 +1582,26 @@ export function ensureWeatherForecastsCached(hass, entityId, options = {}) {
 
   Promise.all([
     supportsHourly ? fetchOne("hourly") : Promise.resolve([]),
-    supportsDaily ? fetchOne("daily") : Promise.resolve([]),
+    supportsDaily
+      ? fetchOne("daily")
+      : supportsTwiceDaily
+        ? fetchOne("twice_daily")
+        : Promise.resolve([]),
   ])
     .then(([hourly, daily]) => {
+      const hasData = hourly.length > 0 || daily.length > 0;
+      const retryCooldownMs = 10000;
       WEATHER_TILE_FORECAST_CACHE.set(entityId, {
-        fetchedAtMs: Date.now(),
+        // Never poison the 10-minute cache on transient empty/offline WS responses.
+        fetchedAtMs: hasData ? Date.now() : Date.now() - ttlMs + retryCooldownMs,
         hourly,
         daily,
       });
     })
     .catch(() => {
+      const retryCooldownMs = 10000;
       WEATHER_TILE_FORECAST_CACHE.set(entityId, {
-        fetchedAtMs: Date.now(),
+        fetchedAtMs: Date.now() - ttlMs + retryCooldownMs,
         hourly: [],
         daily: [],
       });

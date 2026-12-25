@@ -931,6 +931,41 @@ export function buildWeatherPopup(hass, options, language) {
 }
 
 /**
+ * Builds the #system-attention native popup opened from Home Right now ("System") and the
+ * optional System Home header chip, showing live Needs attention immediately without scrolling
+ * past More -> Explore on mobile, with a header button to open the full System view.
+ */
+export function buildSystemAttentionPopup(options, language, liveHealthConfig = {}) {
+  if (!isPopupsEnabled(options)) {
+    return null;
+  }
+
+  return buildNativeStylePopup(
+    "#system-attention",
+    t("sections.needs_attention", language),
+    "mdi:alert-circle-outline",
+    [
+      {
+        type: "custom:mj-system-health-card",
+        mode: "attention",
+        max_items_per_group: 6,
+        show_heading: false,
+        ...liveHealthConfig,
+        grid_options: { columns: "full" },
+      },
+    ],
+    {
+      widthDesktop: "560px",
+      headerAction: {
+        icon: "mdi:cog-outline",
+        label: t("views.system", language),
+        navigationPath: "system",
+      },
+    }
+  );
+}
+
+/**
  * Builds the #system-updates native popup showing live pending updates (or a compact
  * healthy status card) inside a right-sized dialog instead of an empty full-width view.
  */
