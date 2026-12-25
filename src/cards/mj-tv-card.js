@@ -68,6 +68,8 @@ const TRANSLATIONS = {
     "action.next": "Next",
     "action.rewind": "Rewind",
     "action.fast_forward": "Fast forward",
+    "action.rewind_15": "Rewind 15s",
+    "action.forward_15": "Forward 15s",
     "action.mute": "Mute",
     "action.unmute": "Unmute",
     "action.volume": "Volume",
@@ -101,6 +103,8 @@ const TRANSLATIONS = {
     "action.next": "Næste",
     "action.rewind": "Spol tilbage",
     "action.fast_forward": "Spol frem",
+    "action.rewind_15": "Spol 15s tilbage",
+    "action.forward_15": "Spol 15s frem",
     "action.mute": "Slå lyd fra",
     "action.unmute": "Slå lyd til",
     "action.volume": "Lydstyrke",
@@ -114,6 +118,7 @@ const TRANSLATIONS = {
 };
 
 const FEATURE_PAUSE = 1;
+const FEATURE_SEEK = 2;
 const FEATURE_VOLUME_SET = 4;
 const FEATURE_VOLUME_MUTE = 8;
 const FEATURE_PREVIOUS_TRACK = 16;
@@ -443,6 +448,14 @@ class MjTvCard extends HTMLElement {
     const volumeLevel = Number.isNaN(rawVolume) ? null : Math.max(0, Math.min(1, rawVolume));
     const volumePercent = volumeLevel !== null ? Math.round(volumeLevel * 100) : null;
 
+    const rawDuration = Number(attrs.media_duration);
+    const mediaDuration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
+    const rawPosition = Number(attrs.media_position);
+    const mediaPosition = Number.isFinite(rawPosition) && rawPosition >= 0 ? rawPosition : 0;
+    const canSeek = Boolean(features & FEATURE_SEEK) && mediaDuration > 0;
+    const canRemoteRewind = Boolean(remoteAvailable && remoteCommands.rewind);
+    const canRemoteFastForward = Boolean(remoteAvailable && remoteCommands.fast_forward);
+
     const canTurnOn = Boolean(features & FEATURE_TURN_ON) || remoteAvailable;
     const canTurnOff = Boolean(features & FEATURE_TURN_OFF) || remoteAvailable;
     const canPlay = Boolean(features & FEATURE_PLAY);
@@ -450,11 +463,9 @@ class MjTvCard extends HTMLElement {
     const canPlayPause =
       canPlay || canPause || Boolean(remoteAvailable && remoteCommands.play_pause);
     const canPrev =
-      Boolean(features & FEATURE_PREVIOUS_TRACK) ||
-      Boolean(remoteAvailable && remoteCommands.rewind);
+      canSeek || canRemoteRewind || Boolean(features & FEATURE_PREVIOUS_TRACK);
     const canNext =
-      Boolean(features & FEATURE_NEXT_TRACK) ||
-      Boolean(remoteAvailable && remoteCommands.fast_forward);
+      canSeek || canRemoteFastForward || Boolean(features & FEATURE_NEXT_TRACK);
     const canStop = Boolean(features & FEATURE_STOP);
     const canSelectSource =
       this._config.show_source_picker !== false &&
@@ -506,6 +517,11 @@ class MjTvCard extends HTMLElement {
       canPlayPause,
       canPrev,
       canNext,
+      canSeek,
+      canRemoteRewind,
+      canRemoteFastForward,
+      mediaDuration,
+      mediaPosition,
       canStop,
       canSelectSource,
       features,
@@ -524,6 +540,9 @@ class MjTvCard extends HTMLElement {
       snap.heroIcon,
       snap.remoteEntityId || "",
       snap.remoteAvailable ? "1" : "0",
+      snap.canSeek ? "1" : "0",
+      snap.canRemoteRewind ? "1" : "0",
+      snap.canRemoteFastForward ? "1" : "0",
       snap.volumeEntityId,
       snap.volumeTargetLabel,
       snap.volumePercent ?? "n",
@@ -611,11 +630,18 @@ class MjTvCard extends HTMLElement {
     if (!this._hass) {
       return;
     }
-    if (snap.features & FEATURE_PREVIOUS_TRACK) {
+    if (snap.canSeek && snap.mediaDuration > 0) {
+      const targetPos = Math.max(0, Math.round(snap.mediaPosition - 15));
+      triggerHaptic("light");
+      this._hass.callService("media_player", "media_seek", {
+        entity_id: snap.entityId,
+        seek_position: targetPos,
+      });
+    } else if (snap.canRemoteRewind) {
+      this._sendRemoteCommand(snap, "rewind");
+    } else if (snap.features & FEATURE_PREVIOUS_TRACK) {
       triggerHaptic("light");
       this._hass.callService("media_player", "media_previous_track", { entity_id: snap.entityId });
-    } else {
-      this._sendRemoteCommand(snap, "rewind");
     }
   }
 
@@ -623,11 +649,21 @@ class MjTvCard extends HTMLElement {
     if (!this._hass) {
       return;
     }
-    if (snap.features & FEATURE_NEXT_TRACK) {
+    if (snap.canSeek && snap.mediaDuration > 0) {
+      const targetPos = Math.min(
+        Math.round(snap.mediaDuration),
+        Math.round(snap.mediaPosition + 15)
+      );
+      triggerHaptic("light");
+      this._hass.callService("media_player", "media_seek", {
+        entity_id: snap.entityId,
+        seek_position: targetPos,
+      });
+    } else if (snap.canRemoteFastForward) {
+      this._sendRemoteCommand(snap, "fast_forward");
+    } else if (snap.features & FEATURE_NEXT_TRACK) {
       triggerHaptic("light");
       this._hass.callService("media_player", "media_next_track", { entity_id: snap.entityId });
-    } else {
-      this._sendRemoteCommand(snap, "fast_forward");
     }
   }
 
@@ -813,10 +849,18 @@ class MjTvCard extends HTMLElement {
     const buttons = [];
     if (snap.canPrev) {
       const label = translate(
-        snap.features & FEATURE_PREVIOUS_TRACK ? "action.previous" : "action.rewind",
+        snap.canSeek
+          ? "action.rewind_15"
+          : snap.canRemoteRewind
+            ? "action.rewind"
+            : "action.previous",
         snap.language
       );
-      const icon = snap.features & FEATURE_PREVIOUS_TRACK ? "mdi:skip-previous" : "mdi:rewind";
+      const icon = snap.canSeek
+        ? "mdi:rewind-15"
+        : snap.canRemoteRewind
+          ? "mdi:rewind"
+          : "mdi:skip-previous";
       buttons.push(`
         <button type="button" class="transport-btn" id="btn-prev" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
           <ha-ripple></ha-ripple>
@@ -837,10 +881,18 @@ class MjTvCard extends HTMLElement {
     }
     if (snap.canNext) {
       const label = translate(
-        snap.features & FEATURE_NEXT_TRACK ? "action.next" : "action.fast_forward",
+        snap.canSeek
+          ? "action.forward_15"
+          : snap.canRemoteFastForward
+            ? "action.fast_forward"
+            : "action.next",
         snap.language
       );
-      const icon = snap.features & FEATURE_NEXT_TRACK ? "mdi:skip-next" : "mdi:fast-forward";
+      const icon = snap.canSeek
+        ? "mdi:fast-forward-15"
+        : snap.canRemoteFastForward
+          ? "mdi:fast-forward"
+          : "mdi:skip-next";
       buttons.push(`
         <button type="button" class="transport-btn" id="btn-next" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
           <ha-ripple></ha-ripple>
@@ -1372,6 +1424,7 @@ class MjTvCard extends HTMLElement {
           flex: 0 1 auto;
           min-width: 0;
           max-width: 190px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
         }
         .tv-source-btn > ha-icon:first-of-type {
           color: var(--tv-accent);

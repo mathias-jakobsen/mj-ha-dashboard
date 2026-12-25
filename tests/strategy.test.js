@@ -304,13 +304,13 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(climateViewCard.features_position, roomClimateCard.features_position);
   assert.deepEqual(climateViewCard.grid_options, roomClimateCard.grid_options);
 
-  // Verify weather view & #weather popup wire show_radar into mj-weather-card.
+  // Verify full weather view enables show_radar while compact #weather popup disables heavy radar iframe for jank-free opens.
   const weatherView = generateWeatherView(options, hass);
   const weatherCard = weatherView.sections[0].cards[0];
   assert.equal(weatherCard.type, "custom:mj-weather-card");
   assert.equal(weatherCard.show_radar, true);
   const weatherPopup = buildWeatherPopup(hass, options, "en");
-  assert.equal(weatherPopup?.cards?.[0]?.show_radar, true);
+  assert.equal(weatherPopup?.cards?.[0]?.show_radar, false);
 
   // Verify room view emits mobile top pills (<1024px) + balanced 2 + 1 desktop layout (>=1024px).
   assert.equal(livingRoomView.max_columns, 3);
@@ -548,6 +548,11 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     (s) => s.column_span === 1 && s.cards?.some((c) => c.type === "custom:mj-vehicle-card")
   );
   assert.ok(desktopMapSection, "Vehicles desktop view must include 2/3 map section");
+  const desktopMapCard = desktopMapSection.cards.find((c) => c.type === "map");
+  assert.ok(
+    Number(desktopMapCard?.grid_options?.rows) >= 7,
+    "Vehicles desktop map must set explicit grid_options.rows to match stacked vehicle cards height"
+  );
   assert.ok(desktopCarsSection, "Vehicles desktop view must include 1/3 stacked vehicle cards section");
   const vehiclePopup = vehiclesView.sections
     .flatMap((s) => s.cards || [])

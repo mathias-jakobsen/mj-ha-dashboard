@@ -633,7 +633,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
   }
 
   _syncProgressTicker(snap) {
-    if (snap.isActive && snap.hasProgress && snap.isPlaying) {
+    if (snap.isActive && (snap.hasProgress || snap.hasElapsedOnly) && snap.isPlaying) {
       this._activeProgressMeta = {
         mediaPosition: snap.mediaPosition,
         mediaPositionUpdatedAt: snap.mediaPositionUpdatedAt,
@@ -686,6 +686,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
 
     const remoteInfo = discoverTvRemoteEntity(hass, entityId, this._options.remoteEntity || null);
     const remoteEntityId = remoteInfo.entityId;
+    const remotePlatform = String(remoteInfo.platform || "").toLowerCase();
     const remoteStateObj = remoteEntityId ? hass?.states?.[remoteEntityId] : null;
     const remoteAvailable = Boolean(
       remoteEntityId && remoteStateObj && remoteStateObj.state !== "unavailable"
@@ -766,10 +767,12 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const mediaPosition = Number.isFinite(rawPosition) && rawPosition >= 0 ? rawPosition : 0;
     const mediaPositionUpdatedAt = attrs.media_position_updated_at || null;
     const hasProgress = mediaDuration > 0;
+    const hasElapsedOnly = !hasProgress && mediaPosition > 0;
     const canSeek = Boolean(features & FEATURE_SEEK) && hasProgress;
-    const livePosition = hasProgress
-      ? computeLiveMediaPosition(mediaPosition, mediaPositionUpdatedAt, mediaDuration, isPlaying)
-      : 0;
+    const livePosition =
+      hasProgress || hasElapsedOnly
+        ? computeLiveMediaPosition(mediaPosition, mediaPositionUpdatedAt, mediaDuration, isPlaying)
+        : 0;
 
     const canRemoteRewind = Boolean(remoteAvailable && remoteCommands.rewind);
     const canRemoteFastForward = Boolean(remoteAvailable && remoteCommands.fast_forward);
@@ -799,6 +802,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       heroIconColor,
       heroIconBg,
       remoteEntityId,
+      remotePlatform,
       remoteAvailable,
       remoteCommands,
       sourcesAndApps,
@@ -824,6 +828,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       canRemoteRewind,
       canRemoteFastForward,
       hasProgress,
+      hasElapsedOnly,
       mediaDuration,
       mediaPosition,
       mediaPositionUpdatedAt,
@@ -835,6 +840,17 @@ class MjTvRemoteDialogElement extends HTMLElement {
   _sendRemoteCommand(snap, actionKey) {
     const hass = this._getLiveHass();
     if (!hass || !snap.remoteEntityId || !snap.remoteAvailable) {
+      return;
+    }
+    if (
+      actionKey === "settings" &&
+      (snap.remotePlatform === "androidtv_remote" || snap.remotePlatform === "androidtv")
+    ) {
+      triggerHaptic("light");
+      hass.callService("remote", "turn_on", {
+        entity_id: snap.remoteEntityId,
+        activity: "com.android.tv.settings",
+      });
       return;
     }
     const command = snap.remoteCommands?.[actionKey];
@@ -1335,7 +1351,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       snap.canRemoteRewind ? 1 : 0,
       snap.canRemoteFastForward ? 1 : 0,
       snap.hasProgress ? Math.round(snap.mediaDuration) : 0,
-      snap.hasProgress ? Math.round(snap.mediaPosition) : 0,
+      snap.hasProgress || snap.hasElapsedOnly ? Math.round(snap.mediaPosition) : 0,
       snap.mediaPositionUpdatedAt || "",
       snap.remoteAvailable ? 1 : 0,
       this._activeTab,
@@ -1500,7 +1516,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
               : ""
           }
           <span class="tvp-state-pill ${snap.isActive ? "is-active" : ""}">
-            ${escapeHtml(snap.stateLabel)}
+            ${escapeHtml(snap.stateLabel)}${snap.hasElapsedOnly ? ` · <span id="tvp-pos-elapsed">${formatMediaSeconds(snap.livePosition)}</span>` : ""}
           </span>
         </div>
         ${progressHtml}

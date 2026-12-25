@@ -1627,15 +1627,22 @@ class MjWeatherCard extends HTMLElement {
   connectedCallback() {
     const cardMode = this._config.mode === "compact" ? "compact" : "full";
     const handoffEntityId = consumeWeatherLocationHandoff(cardMode);
-    this._selectedEntityId = handoffEntityId || null;
-    this._selectedHourIndex = 0;
-    this._expandedDayIndex = null;
-    this._expandedAlertIds.clear();
-    this._lastSignature = "";
-    this._wasHourlySkeleton = false;
-    this._wasDailySkeleton = false;
-    this._pendingLocationFade = false;
-    triggerCardMountFade(this);
+    const hasWarmShell = Boolean(
+      this._shellMode === cardMode &&
+        this._lastSignature &&
+        !handoffEntityId
+    );
+    if (!hasWarmShell) {
+      this._selectedEntityId = handoffEntityId || null;
+      this._selectedHourIndex = 0;
+      this._expandedDayIndex = null;
+      this._expandedAlertIds.clear();
+      this._lastSignature = "";
+      this._wasHourlySkeleton = false;
+      this._wasDailySkeleton = false;
+      this._pendingLocationFade = false;
+      triggerCardMountFade(this);
+    }
     document.addEventListener("visibilitychange", this._onVisibilityChange);
     if (this._liveTickTimer === null) {
       this._liveTickTimer = window.setInterval(() => {
@@ -1647,7 +1654,15 @@ class MjWeatherCard extends HTMLElement {
     }
     if (this._hass) {
       this._ensureForecasts();
-      this._render(false);
+      if (!hasWarmShell) {
+        this._render(false);
+      } else {
+        window.requestAnimationFrame(() => {
+          if (this.isConnected && this._hass) {
+            this._render(false);
+          }
+        });
+      }
     }
   }
 

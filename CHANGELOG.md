@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0-beta07] - 2026-12-25
+
+### Improved
+- **Zero-jank Weather popup:** Removed the heavy embedded Windy rain radar iframe from the compact `#weather` popup (keeping full Rain radar on the dedicated **Weather** view) and preserved **MJ Weather card**'s rendered DOM across reopens so the popup opens smoothly every time.
+- **Vehicles desktop map proportions:** Added explicit `grid_options.rows` sizing to the 2/3 Fleet map on **Vehicles** so the map height aligns cleanly with the stacked vehicle cards beside it on desktop while staying compact on mobile.
+- **Unified TV & Media card source chips & transport icons:** Matched **MJ TV card**'s source dropdown chip background with **MJ Media player card**, switched TV card transport buttons to rewind/fast-forward (`-15s`/`+15s` when seeking is supported), and showed live elapsed playback time on TV popups even when native TV apps do not expose total duration.
+- **Climate Explore subtitle:** Replaced abbreviated `avg` / `snit` with full words (`average` / `gennemsnit`) on the **More** -> **Explore** Climate tile.
+
+### Fixed
+- **Android TV / Sony Bravia Settings remote button:** Switched the **TV popup** `Settings` remote button on `androidtv_remote` / `androidtv` platforms to launch `com.android.tv.settings` via `remote.turn_on` so Settings opens reliably on Sony Bravia and Google TV devices where `KEYCODE_SETTINGS` is ignored.
+
 ## [v1.6.0-beta06] - 2026-12-25
 
 ### Added

@@ -1740,4 +1740,17 @@ test("TV popup seek bar, Settings remote button, Energy persistent tabs, Room li
     false,
     "MJ Area card must not allocate hidden backdrop-filter blur layers on every room card"
   );
+  const tvCardSource = fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8");
+  assert.ok(
+    tvCardSource.includes("background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);"),
+    "TV card source dropdown chip must match Media player card background tint"
+  );
+  assert.ok(
+    tvPopupSource.includes('activity: "com.android.tv.settings"'),
+    "TV popup Settings button must launch com.android.tv.settings on Android TV remotes"
+  );
+  assert.ok(
+    navTileSource.includes('"{temp} °C average"') && navTileSource.includes('"{temp} °C gennemsnit"'),
+    "Climate Explore tile must spell out average/gennemsnit in full"
+  );
 });

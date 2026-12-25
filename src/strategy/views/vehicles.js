@@ -446,21 +446,20 @@ export function generateVehiclesView(options, hass) {
       cards: [buildEmptyStateCard(t("vehicles.no_vehicles", language), "mdi:car-off")],
     });
   } else if (hasMap) {
+    const desktopMapRows = Math.min(11, Math.max(7, vehicleCards.length * 4));
     const desktopMapCard = {
       type: "map",
       entities: fleetTrackers,
-      aspect_ratio: "16:11",
       default_zoom: 12,
       hours_to_show: 24,
-      grid_options: { columns: "full" },
+      grid_options: { columns: "full", rows: desktopMapRows },
     };
     const mobileMapCard = {
       type: "map",
       entities: fleetTrackers,
-      aspect_ratio: "16:10",
       default_zoom: 12,
       hours_to_show: 24,
-      grid_options: { columns: "full" },
+      grid_options: { columns: "full", rows: 5 },
     };
 
     // Mobile & tablet (< 1024px): Vehicle cards first, Fleet map directly underneath.
