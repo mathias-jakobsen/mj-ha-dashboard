@@ -286,6 +286,7 @@ export function resolveTvVolumeTarget(hass, tvEntityId, { isActive = true } = {}
   const tvState = hass?.states?.[tvEntityId];
   const tvAttrs = tvState?.attributes || {};
   const tvFeatures = Number(tvAttrs.supported_features || 0);
+  const tvPlatform = String(hass?.entities?.[tvEntityId]?.platform || "").toLowerCase();
   const tvHasNumericVolume = typeof tvAttrs.volume_level === "number" && !Number.isNaN(tvAttrs.volume_level);
   const tvSupportsVolumeSet = (tvFeatures & MEDIA_FEATURE_VOLUME_SET) !== 0;
 
@@ -307,8 +308,13 @@ export function resolveTvVolumeTarget(hass, tvEntityId, { isActive = true } = {}
       String(passthroughAttrs.friendly_name || passthroughTargetId).trim()
     );
 
-    if (passthroughPlatform === "music_assistant" && tvSupportsVolumeSet && tvHasNumericVolume) {
-      // Keep volume_set routed to the TV entity (e.g. Universal Media Player -> native soundbar),
+    if (
+      (tvPlatform === "universal" || passthroughPlatform === "music_assistant") &&
+      tvSupportsVolumeSet &&
+      tvHasNumericVolume
+    ) {
+      // Respect user-configured Universal Media Player volume_set commands (e.g. Sonos, AVR, IR)
+      // and avoid overriding working TV volume with a music_assistant wrapper during TV passthrough,
       // while preserving the helpful soundbar label beneath the slider.
       volumeTargetLabel = friendlyLabel;
     } else {

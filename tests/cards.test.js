@@ -1847,7 +1847,8 @@ test("Native Plus motion system, play/pause shadow, desktop Room filter dropdown
   assert.ok(
     navbarSource.includes("LOADED_ARTWORK_URLS") &&
       navbarSource.includes("mj-navbar-drawer-layer") &&
-      navbarSource.includes("openGroupDrawerInPlace"),
-    "MJ Navbar card must cache loaded artwork and toggle group drawer in-place without rebuilding media pill"
+      navbarSource.includes("openGroupDrawerInPlace") &&
+      navbarSource.includes(".media-pill:has(button:hover, button:active) > ha-ripple"),
+    "MJ Navbar card must cache loaded artwork, toggle group drawer in-place, and suppress pill ripple on inner button presses"
   );
 });

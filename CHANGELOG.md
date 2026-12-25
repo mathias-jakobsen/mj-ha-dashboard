@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0-beta10] - 2026-12-25
+
+### Improved
+- **Respect Universal Media Player custom volume routing:** Updated `resolveTvVolumeTarget()` so a `universal` TV media player that defines its own `volume_set` always keeps its explicit user-configured volume routing (while still showing the same-area soundbar label beneath the slider), and standard non-universal TVs continue to prefer native hardware soundbars over `music_assistant` wrappers.
+
+### Fixed
+- **Mini media player card ripple on inner button taps:** Suppressed `.media-pill > ha-ripple` hover/press overlays when hovering or clicking inner `.media-btn` controls in **MJ Navbar card** so pressing grouping, volume, play/pause, next, or minimize only ripples the pressed button itself.
+
 ## [v1.6.0-beta09] - 2026-12-25
 
 ### Fixed

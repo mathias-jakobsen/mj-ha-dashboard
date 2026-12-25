@@ -3470,6 +3470,9 @@ const NavbarPortalManager = {
           transition: transform 240ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity 180ms ease, border-color 140ms ease, left 180ms ease, width 180ms ease;
         }
         ${getNativeRippleSurfaceCss(".media-pill", { hoverOpacity: "0.04", pressedOpacity: "0.1", includePosition: false })}
+        .media-pill:has(button:hover, button:active) > ha-ripple {
+          opacity: 0;
+        }
         .media-pill.swipe-ready {
           border-color: rgba(76, 175, 80, 0.78);
           box-shadow: 0 6px 20px rgba(76, 175, 80, 0.22);
@@ -5498,6 +5501,10 @@ const NavbarPortalManager = {
             this.isSwipingMedia = false;
             flushDeferredRender(250);
           };
+
+          mediaPillEl?.querySelectorAll(".media-btn").forEach((btn) => {
+            btn.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+          });
 
           mediaPillEl?.addEventListener("animationend", () => {
             mediaPillEl.classList.remove("slide-in-right", "slide-in-left", "pill-expand-in", "pill-appear-in");

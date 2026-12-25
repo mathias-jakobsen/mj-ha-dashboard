@@ -1918,11 +1918,18 @@ test("resolveTvVolumeTarget: prefers native hardware soundbar over music_assista
     findSameAreaPassthroughVolumeTarget(hassWithNative, "media_player.living_tv"),
     "media_player.soundbar_sonos"
   );
+  // Universal Media Player with explicit volume_set keeps its own routing while showing Soundbar label.
+  const universalResolved = resolveTvVolumeTarget(hassWithNative, "media_player.living_tv", { isActive: true });
+  assert.equal(universalResolved.volumeEntityId, "media_player.living_tv");
+  assert.equal(universalResolved.volumeTargetLabel, "Soundbar");
+
+  // Standard (non-universal) TV inherits native hardware soundbar over music_assistant wrapper.
+  hassWithNative.entities["media_player.living_tv"].platform = "braviatv";
   const nativeResolved = resolveTvVolumeTarget(hassWithNative, "media_player.living_tv", { isActive: true });
   assert.equal(nativeResolved.volumeEntityId, "media_player.soundbar_sonos");
   assert.equal(nativeResolved.volumeTargetLabel, "Soundbar");
 
-  // When only MA passthrough is present and TV already supports volume_set (e.g. Universal TV),
+  // When only MA passthrough is present and TV already supports volume_set,
   // keep volume_set routed to the TV entity instead of the failing MA wrapper.
   delete hassWithNative.states["media_player.soundbar_sonos"];
   const fallbackResolved = resolveTvVolumeTarget(hassWithNative, "media_player.living_tv", { isActive: true });
