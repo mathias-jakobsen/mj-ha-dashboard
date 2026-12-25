@@ -1691,3 +1691,53 @@ test("segmented tab indicator, Navbar header height, and Weather hero parity reg
     "Weather popup and full view must share identical hero icon and typography proportions"
   );
 });
+
+test("TV popup seek bar, Settings remote button, Energy persistent tabs, Room light-theme contrast, and More bento/dedupe regressions", () => {
+  const tvPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "tv_remote_popup.js"), "utf8");
+  const energySource = fs.readFileSync(path.join(CARDS_DIR, "mj-energy-price-card.js"), "utf8");
+  const roomContextSource = fs.readFileSync(path.join(CARDS_DIR, "mj-room-context-card.js"), "utf8");
+  const navTileSource = fs.readFileSync(path.join(CARDS_DIR, "mj-nav-tile-card.js"), "utf8");
+  const healthSource = fs.readFileSync(path.join(CARDS_DIR, "mj-system-health-card.js"), "utf8");
+  const popupSource = fs.readFileSync(path.join(CARDS_DIR, "mj-popup-card.js"), "utf8");
+  const areaSource = fs.readFileSync(path.join(CARDS_DIR, "mj-area-card.js"), "utf8");
+
+  assert.ok(
+    tvPopupSource.includes("tvp-seek-slider") && tvPopupSource.includes("media_seek"),
+    "TV popup must render seek slider and dispatch media_seek"
+  );
+  assert.ok(
+    tvPopupSource.includes('data-remote-cmd="settings"') && !tvPopupSource.includes('data-remote-cmd="menu"'),
+    "TV remote tab must expose Settings button instead of deprecated Menu button"
+  );
+  assert.ok(
+    energySource.includes('id="mj-energy-shell"') && energySource.includes('id="energy-view-tabs"'),
+    "Energy price card must keep a persistent header/tabs shell so Chart/Timeline tab animations never get destroyed"
+  );
+  assert.ok(
+    roomContextSource.includes("background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);"),
+    "Room context tabs must use a tinted track background distinct from the card-colored active pill in Light mode"
+  );
+  assert.equal(
+    navTileSource.includes("ha-card.hidden-nav-tile.span-full"),
+    false,
+    "More Explore grid must not stretch odd trailing tiles to full width"
+  );
+  assert.ok(
+    navTileSource.includes("ha-card.hidden-nav-tile.is-featured") &&
+      navTileSource.includes("dedupe_with_attention"),
+    "More Explore grid must support featured bento cards and deduplicated calm system status pills"
+  );
+  assert.ok(
+    healthSource.includes("--ha-font-weight-normal, 400"),
+    "Needs attention heading must match Home Assistant native non-bold heading weight"
+  );
+  assert.ok(
+    popupSource.includes("_scheduleIdlePrewarm") && popupSource.includes("if (parsedPx <= 700) return \"medium\";"),
+    "MJ Popup card must support idle prewarming and map 640px/680px popups to medium width"
+  );
+  assert.equal(
+    areaSource.includes("backdrop-filter:"),
+    false,
+    "MJ Area card must not allocate hidden backdrop-filter blur layers on every room card"
+  );
+});

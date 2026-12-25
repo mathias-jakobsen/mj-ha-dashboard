@@ -21,6 +21,7 @@ import {
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSegmentedTabsCss,
   getSharedKeyframesCss,
 } from "./shared/card_styles.js";
 import { openEnergyThresholdsPopover } from "./shared/energy_thresholds_popup.js";
@@ -2617,88 +2618,96 @@ class MjEnergyPriceCard extends HTMLElement {
       `
       : "";
 
-    this.shadowRoot.innerHTML = `
-      <ha-card>
+    const headerLeftHtml = `
+      ${titleLineHtml}
+      <div class="now-price-line">
+        <span class="now-price">${formatPriceValue(displayCurrentPrice, language, this._hass)}</span>
+        <span class="now-unit">${currencySuffix}</span>
+        <span class="tier-pill" style="background-color: color-mix(in srgb, ${this._tierColorCss(currentTier)} 18%, transparent); color: ${this._tierColorCss(currentTier)};">
+          ${translate(`tier.${currentTier}`, language)}
+        </span>
+      </div>
+    `;
+
+    const thresholdsBtnHtml =
+      controllableThresholds.length > 0
+        ? `
+          <button
+            type="button"
+            class="thresholds-toggle-btn ${this._thresholdsPopover ? "active" : ""}"
+            data-open-thresholds="true"
+            title="${escapeHtml(translate("thresholds.title", language))}"
+            aria-label="${escapeHtml(translate("thresholds.title", language))}"
+            aria-haspopup="dialog"
+            aria-expanded="${this._thresholdsPopover ? "true" : "false"}"
+          >
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:tune-vertical"></ha-icon>
+          </button>
+        `
+        : "";
+
+    const dynamicBodyHtml = `
+      <div class="controls-row">
+        <div class="range-pills">
+          <button type="button" class="pill-btn ${effectiveRange === "today" ? "active" : ""}" data-range="today">
+            <ha-ripple></ha-ripple>
+            <span>${translate("status.today", language)}</span>
+          </button>
+          <button type="button" class="pill-btn ${effectiveRange === "tomorrow" ? "active" : ""} ${!hasTomorrow ? "disabled" : ""}" data-range="tomorrow" ${!hasTomorrow ? "disabled" : ""}>
+            <ha-ripple></ha-ripple>
+            <span>${translate("status.tomorrow", language)}</span>
+          </button>
+          <button type="button" class="pill-btn ${effectiveRange === "both" ? "active" : ""}" data-range="both">
+            <ha-ripple></ha-ripple>
+            <span>${translate("status.both_days", language)}</span>
+          </button>
+        </div>
+        ${
+          !hasTomorrow
+            ? `<span class="pending-note">${translate("status.tomorrow_pending", language)}</span>`
+            : ""
+        }
+      </div>
+
+      ${
+        inspectedSlot || selectedPeriod
+          ? `<div class="inspect-bar" data-inspect-bar>${this._buildInspectBarHtml(inspectedSlot, selectedPeriod)}</div>`
+          : ""
+      }
+
+      <div class="energy-visual-stage ${this._animateNextVisualSwap ? "visual-enter" : ""}">${visualizationHtml}</div>
+      ${kpisHtml}
+      ${plannerHtml}
+      ${breakdownHtml}
+      ${periodsHtml}
+      ${legendHtml}
+    `;
+
+    const hasPersistentShell = Boolean(this.shadowRoot.getElementById("mj-energy-shell"));
+    if (!hasPersistentShell) {
+      this.shadowRoot.innerHTML = `
+      <ha-card id="mj-energy-shell">
         <div class="card-content">
           <div class="header-row">
-            <div class="header-left">
-              ${titleLineHtml}
-              <div class="now-price-line">
-                <span class="now-price">${formatPriceValue(displayCurrentPrice, language, this._hass)}</span>
-                <span class="now-unit">${currencySuffix}</span>
-                <span class="tier-pill" style="background-color: color-mix(in srgb, ${this._tierColorCss(currentTier)} 18%, transparent); color: ${this._tierColorCss(currentTier)};">
-                  ${translate(`tier.${currentTier}`, language)}
-                </span>
-              </div>
-            </div>
+            <div class="header-left" id="energy-header-left"></div>
             <div class="header-actions">
-              <div class="segmented-control" role="tablist">
-                <button type="button" class="seg-btn ${this._viewMode === "chart" ? "active" : ""}" data-view="chart">
+              <div class="segmented-control" id="energy-view-tabs" role="tablist">
+                <button type="button" class="seg-btn" id="energy-seg-chart" data-view="chart" role="tab">
                   <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:chart-bar"></ha-icon>
-                  <span>${translate("view.chart", language)}</span>
+                  <span id="energy-seg-chart-label"></span>
                 </button>
-                <button type="button" class="seg-btn ${this._viewMode === "timeline" ? "active" : ""}" data-view="timeline">
+                <button type="button" class="seg-btn" id="energy-seg-timeline" data-view="timeline" role="tab">
                   <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:view-week-outline"></ha-icon>
-                  <span>${translate("view.timeline", language)}</span>
+                  <span id="energy-seg-timeline-label"></span>
                 </button>
               </div>
-              ${
-                controllableThresholds.length > 0
-                  ? `
-                    <button
-                      type="button"
-                      class="thresholds-toggle-btn ${this._thresholdsPopover ? "active" : ""}"
-                      data-open-thresholds="true"
-                      title="${escapeHtml(translate("thresholds.title", language))}"
-                      aria-label="${escapeHtml(translate("thresholds.title", language))}"
-                      aria-haspopup="dialog"
-                      aria-expanded="${this._thresholdsPopover ? "true" : "false"}"
-                    >
-                      <ha-ripple></ha-ripple>
-                      <ha-icon icon="mdi:tune-vertical"></ha-icon>
-                    </button>
-                  `
-                  : ""
-              }
+              <div class="thresholds-slot" id="energy-thresholds-slot"></div>
             </div>
           </div>
-
-          <div class="controls-row">
-            <div class="range-pills">
-              <button type="button" class="pill-btn ${effectiveRange === "today" ? "active" : ""}" data-range="today">
-                <ha-ripple></ha-ripple>
-                <span>${translate("status.today", language)}</span>
-              </button>
-              <button type="button" class="pill-btn ${effectiveRange === "tomorrow" ? "active" : ""} ${!hasTomorrow ? "disabled" : ""}" data-range="tomorrow" ${!hasTomorrow ? "disabled" : ""}>
-                <ha-ripple></ha-ripple>
-                <span>${translate("status.tomorrow", language)}</span>
-              </button>
-              <button type="button" class="pill-btn ${effectiveRange === "both" ? "active" : ""}" data-range="both">
-                <ha-ripple></ha-ripple>
-                <span>${translate("status.both_days", language)}</span>
-              </button>
-            </div>
-            ${
-              !hasTomorrow
-                ? `<span class="pending-note">${translate("status.tomorrow_pending", language)}</span>`
-                : ""
-            }
-          </div>
-
-          ${
-            inspectedSlot || selectedPeriod
-              ? `<div class="inspect-bar" data-inspect-bar>${this._buildInspectBarHtml(inspectedSlot, selectedPeriod)}</div>`
-              : ""
-          }
-
-          <div class="energy-visual-stage ${this._animateNextVisualSwap ? "visual-enter" : ""}">${visualizationHtml}</div>
-          ${kpisHtml}
-          ${plannerHtml}
-          ${breakdownHtml}
-          ${periodsHtml}
-          ${legendHtml}
+          <div class="energy-dynamic-body" id="energy-dynamic-body"></div>
         </div>
       </ha-card>
       <style>
@@ -2713,6 +2722,15 @@ class MjEnergyPriceCard extends HTMLElement {
         }
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
+        .energy-dynamic-body {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          min-width: 0;
+        }
+        .thresholds-slot:empty {
+          display: none;
+        }
         .energy-visual-stage {
           min-width: 0;
         }
@@ -2817,68 +2835,27 @@ class MjEnergyPriceCard extends HTMLElement {
           border-color: var(--primary-color);
           color: var(--primary-color);
         }
+        ${getSegmentedTabsCss(".segmented-control", ".seg-btn", {
+          accentVar: "var(--primary-color, #03a9f4)",
+        })}
         .segmented-control {
-          position: relative;
           display: inline-flex;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.065);
           padding: 3px;
-          border-radius: 10px;
+          border-radius: 11px;
           gap: 2px;
         }
         .segmented-control .mj-tab-indicator {
-          position: absolute;
           top: 3px;
           bottom: 3px;
-          left: 0;
           border-radius: 8px;
-          background: var(--ha-card-background, var(--card-background-color, #fff));
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
-          pointer-events: none;
-          z-index: 0;
-          opacity: 0;
-          transition:
-            transform 220ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
-            width 220ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
-            opacity 120ms ease;
-        }
-        .segmented-control .mj-tab-indicator.is-ready {
-          opacity: 1;
-        }
-        .segmented-control .mj-tab-indicator.no-anim {
-          transition: none !important;
         }
         .seg-btn {
-          position: relative;
-          z-index: 1;
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          font-family: inherit;
-          font-size: 12px;
-          font-weight: 500;
-          padding: 6px 10px;
+          height: 30px;
+          font-size: 12.5px;
+          padding: 0 11px;
           border-radius: 8px;
-          display: inline-flex;
-          align-items: center;
           gap: 5px;
-          cursor: pointer;
-          transition: color 140ms ease;
-        }
-        .seg-btn ha-icon {
           --mdc-icon-size: 16px;
-        }
-        .seg-btn.active {
-          background: var(--ha-card-background, var(--card-background-color, #fff));
-          color: var(--primary-text-color);
-          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-        }
-        .segmented-control.has-indicator .seg-btn.active {
-          background: transparent;
-          box-shadow: none;
-        }
-        .seg-btn.active > ha-ripple {
-          display: none;
         }
         .controls-row {
           display: flex;
@@ -2898,15 +2875,15 @@ class MjEnergyPriceCard extends HTMLElement {
         .pill-btn,
         .dur-btn {
           appearance: none;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
-          background: transparent;
-          color: var(--secondary-text-color);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
+          background: var(--ha-card-background, var(--card-background-color, transparent));
+          color: var(--primary-text-color);
           font-family: inherit;
-          font-size: 12px;
+          font-size: 13px;
           font-weight: 500;
           line-height: 1;
-          height: 30px;
-          padding: 0 11px;
+          height: 34px;
+          padding: 0 12px;
           border-radius: 999px;
           display: inline-flex;
           align-items: center;
@@ -2914,6 +2891,11 @@ class MjEnergyPriceCard extends HTMLElement {
           cursor: pointer;
           transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
+        }
+        .dur-btn {
+          height: 30px;
+          padding: 0 10px;
+          font-size: 12px;
         }
         .pill-btn span,
         .dur-btn span {
@@ -3515,15 +3497,64 @@ class MjEnergyPriceCard extends HTMLElement {
       </style>
     `;
 
+      this.shadowRoot.querySelectorAll("#energy-view-tabs [data-view]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const nextView = button.getAttribute("data-view");
+          if (!nextView || nextView === this._viewMode) {
+            return;
+          }
+          triggerHaptic("selection");
+          this._animateNextVisualSwap = true;
+          this._animateSegSlide = true;
+          this._viewMode = nextView;
+          this._savePreferences();
+          this._render();
+        });
+      });
+    }
+
+    const headerLeftEl = this.shadowRoot.getElementById("energy-header-left");
+    if (headerLeftEl) {
+      headerLeftEl.innerHTML = headerLeftHtml;
+    }
+    const thresholdsSlotEl = this.shadowRoot.getElementById("energy-thresholds-slot");
+    if (thresholdsSlotEl) {
+      thresholdsSlotEl.innerHTML = thresholdsBtnHtml;
+    }
+    const chartLabelEl = this.shadowRoot.getElementById("energy-seg-chart-label");
+    if (chartLabelEl) {
+      chartLabelEl.textContent = translate("view.chart", language);
+    }
+    const timelineLabelEl = this.shadowRoot.getElementById("energy-seg-timeline-label");
+    if (timelineLabelEl) {
+      timelineLabelEl.textContent = translate("view.timeline", language);
+    }
+    const chartTabBtn = this.shadowRoot.getElementById("energy-seg-chart");
+    const timelineTabBtn = this.shadowRoot.getElementById("energy-seg-timeline");
+    if (chartTabBtn) {
+      const isChartActive = this._viewMode === "chart";
+      chartTabBtn.classList.toggle("active", isChartActive);
+      chartTabBtn.setAttribute("aria-selected", isChartActive ? "true" : "false");
+    }
+    if (timelineTabBtn) {
+      const isTimelineActive = this._viewMode === "timeline";
+      timelineTabBtn.classList.toggle("active", isTimelineActive);
+      timelineTabBtn.setAttribute("aria-selected", isTimelineActive ? "true" : "false");
+    }
+
+    const dynamicBodyEl = this.shadowRoot.getElementById("energy-dynamic-body");
+    if (dynamicBodyEl) {
+      dynamicBodyEl.innerHTML = dynamicBodyHtml;
+    }
+
     this._animateNextVisualSwap = false;
-    const segTrack = this.shadowRoot?.querySelector(".segmented-control");
+    const shouldAnimateSeg = Boolean(this._animateSegSlide);
+    this._animateSegSlide = false;
+    const segTrack = this.shadowRoot.getElementById("energy-view-tabs");
     const activeSegBtn = segTrack?.querySelector(".seg-btn.active");
-    const pendingSegFromRect = this._pendingSegFromRect || null;
-    this._pendingSegFromRect = null;
     if (segTrack && activeSegBtn) {
       syncSegmentedTabIndicator(segTrack, activeSegBtn, {
-        animate: Boolean(pendingSegFromRect),
-        fromRect: pendingSegFromRect,
+        animate: shouldAnimateSeg,
       });
     }
     this._bindEvents();
@@ -3688,25 +3719,6 @@ class MjEnergyPriceCard extends HTMLElement {
     if (!root) {
       return;
     }
-
-    root.querySelectorAll("[data-view]").forEach((button) => {
-      button.addEventListener("click", () => {
-        const nextView = button.getAttribute("data-view");
-        if (nextView && nextView !== this._viewMode) {
-          this._animateNextVisualSwap = true;
-          const prevActive = root.querySelector(".segmented-control .seg-btn.active");
-          if (prevActive && prevActive.offsetWidth > 0) {
-            this._pendingSegFromRect = {
-              left: prevActive.offsetLeft,
-              width: prevActive.offsetWidth,
-            };
-          }
-        }
-        this._viewMode = nextView;
-        this._savePreferences();
-        this._render();
-      });
-    });
 
     root.querySelectorAll("[data-open-thresholds]").forEach((button) => {
       button.addEventListener("click", (clickEvent) => {

@@ -71,6 +71,18 @@ const TRANSLATIONS = {
     "pill.unavailable": "Unavailable",
     "pill.backup": "Backup",
     "pill.repairs": "Repairs",
+    "explore.lights_on_one": "1 on",
+    "explore.lights_on_many": "{count} on",
+    "explore.lights_all_off": "All off",
+    "explore.climate_avg": "{temp} °C avg",
+    "explore.climate_heating": "{count} heating",
+    "explore.security_secure": "All secure",
+    "explore.security_open_one": "1 open",
+    "explore.security_open_many": "{count} open",
+    "explore.security_alert_one": "1 alert",
+    "explore.security_alert_many": "{count} alerts",
+    "explore.calendar_now": "Now: {title}",
+    "explore.weather_warning": "Weather alert",
     "weather.clear-night": "Clear night",
     "weather.cloudy": "Cloudy",
     "weather.exceptional": "Exceptional",
@@ -111,6 +123,18 @@ const TRANSLATIONS = {
     "pill.unavailable": "Utilgængelige",
     "pill.backup": "Backup",
     "pill.repairs": "Reparationer",
+    "explore.lights_on_one": "1 tændt",
+    "explore.lights_on_many": "{count} tændt",
+    "explore.lights_all_off": "Alt slukket",
+    "explore.climate_avg": "{temp} °C snit",
+    "explore.climate_heating": "{count} varmer",
+    "explore.security_secure": "Alt sikret",
+    "explore.security_open_one": "1 åben",
+    "explore.security_open_many": "{count} åbne",
+    "explore.security_alert_one": "1 alarm",
+    "explore.security_alert_many": "{count} alarmer",
+    "explore.calendar_now": "Nu: {title}",
+    "explore.weather_warning": "Vejrvarsel",
     "weather.clear-night": "Klar nat",
     "weather.cloudy": "Overskyet",
     "weather.exceptional": "Usædvanligt",
@@ -526,7 +550,9 @@ class MjNavTileCard extends HTMLElement {
     const isFirstHass = !this._hass && Boolean(hass);
     this._hass = hass;
     const needsLiveUpdate =
-      Boolean(this._config?.live_metric) || this._config?.mode === "system_status_pills";
+      Boolean(this._config?.live_metric) ||
+      this._config?.mode === "system_status_pills" ||
+      this._config?.mode === "hidden_nav_grid";
     if (!needsLiveUpdate || !this.isConnected) {
       return;
     }
@@ -542,7 +568,7 @@ class MjNavTileCard extends HTMLElement {
       if (this.isConnected) {
         this._render(false);
       }
-    }, 250);
+    }, this._config?.mode === "hidden_nav_grid" ? 500 : 250);
   }
 
   _resolvePresentation() {
@@ -617,13 +643,14 @@ class MjNavTileCard extends HTMLElement {
           registerActiveAttention("system_attention", "", this._attentionSourceId);
         }
       } else if (liveMetric === "low_batteries") {
+        const dedupeAttention = Boolean(this._config.dedupe_with_attention);
         if (metrics.lowBatteryCount > 0) {
           subtitle = translate("live.low_short", language, { count: metrics.lowBatteryCount });
           icon = "mdi:battery-alert";
-          color = "red";
-          showBadge = true;
-          badgeColor = "red";
-          badgeCount = metrics.lowBatteryCount;
+          color = dedupeAttention ? "orange" : "red";
+          showBadge = !dedupeAttention;
+          badgeColor = dedupeAttention ? "" : "red";
+          badgeCount = dedupeAttention ? 0 : metrics.lowBatteryCount;
         } else {
           subtitle = translate("live.all_good", language);
           icon = "mdi:battery-check-outline";
@@ -805,6 +832,7 @@ class MjNavTileCard extends HTMLElement {
         };
     this._syncUnavailableExpiryTimer(metrics.soonestUnavailableExpiryMs || 0);
 
+    const dedupeAttention = Boolean(this._config.dedupe_with_attention);
     const pills = [];
     if (this._config.show_updates !== false) {
       const hasUpdates = metrics.pendingUpdatesCount > 0;
@@ -813,7 +841,7 @@ class MjNavTileCard extends HTMLElement {
         label: translate("pill.updates", language),
         icon: "mdi:update",
         navPath: "#system-updates",
-        tone: hasUpdates ? "blue" : "",
+        tone: !dedupeAttention && hasUpdates ? "blue" : "",
       });
     }
     if (this._config.show_unavailable !== false) {
@@ -823,7 +851,7 @@ class MjNavTileCard extends HTMLElement {
         label: translate("pill.unavailable", language),
         icon: hasUnavailable ? "mdi:cloud-off-outline" : "mdi:check-circle-outline",
         navPath: "#system-unavailable",
-        tone: hasUnavailable ? "orange" : "",
+        tone: !dedupeAttention && hasUnavailable ? "orange" : "",
       });
     }
     if (metrics.hasBackupSensor) {
@@ -833,7 +861,7 @@ class MjNavTileCard extends HTMLElement {
         label: translate("pill.backup", language),
         icon: hasBackupError ? "mdi:cloud-alert-outline" : "mdi:cloud-check-outline",
         navPath: "/config/backup",
-        tone: hasBackupError ? "red" : "",
+        tone: !dedupeAttention && hasBackupError ? "red" : "",
       });
     }
     if (this._config.show_repairs !== false) {
@@ -890,7 +918,7 @@ class MjNavTileCard extends HTMLElement {
           overflow: hidden;
           flex: 0 0 auto;
           appearance: none;
-          height: 36px;
+          height: 34px;
           padding: 0 12px;
           border-radius: 999px;
           border: var(--ha-card-border-width, 1px) solid
@@ -1016,6 +1044,9 @@ class MjNavTileCard extends HTMLElement {
         let showBadge = false;
         let badgeColor = "";
         let badgeIcon = "";
+        let featuredValue = "";
+        let featuredAlertLabel = "";
+        let featuredAlertTone = "";
 
         if (entry.live_metric === "weather" && this._hass) {
           const weatherCfg = entry.live_config || {};
@@ -1033,7 +1064,10 @@ class MjNavTileCard extends HTMLElement {
               tempVal != null && !Number.isNaN(Number(tempVal))
                 ? `${Number(tempVal).toFixed(1)} ${tempUnit}`
                 : "";
-            subtitle = [condLabel, tempText].filter(Boolean).join(" · ") || subtitle;
+            featuredValue = tempText;
+            subtitle = entry.featured
+              ? condLabel || subtitle
+              : [condLabel, tempText].filter(Boolean).join(" · ") || subtitle;
             icon = WEATHER_ICON_MAP[cond] || "mdi:weather-partly-cloudy";
             color = cond === "sunny" ? "amber" : cond === "clear-night" ? "purple" : "blue";
 
@@ -1048,7 +1082,95 @@ class MjNavTileCard extends HTMLElement {
                     ? "orange"
                     : "yellow";
               badgeIcon = "mdi:exclamation";
+              featuredAlertLabel = translate("explore.weather_warning", language);
+              featuredAlertTone = badgeColor;
             }
+          }
+        } else if (entry.live_metric === "lights" && this._hass) {
+          const lightIds = Array.isArray(entry.live_config?.entities) ? entry.live_config.entities : [];
+          if (lightIds.length > 0) {
+            const onCount = lightIds.filter((id) => this._hass.states?.[id]?.state === "on").length;
+            subtitle =
+              onCount === 0
+                ? translate("explore.lights_all_off", language)
+                : onCount === 1
+                  ? translate("explore.lights_on_one", language)
+                  : translate("explore.lights_on_many", language, { count: onCount });
+          }
+        } else if (entry.live_metric === "climate" && this._hass) {
+          const climateIds = Array.isArray(entry.live_config?.entities) ? entry.live_config.entities : [];
+          if (climateIds.length > 0) {
+            const temps = [];
+            let heatingCount = 0;
+            for (const id of climateIds) {
+              const st = this._hass.states?.[id];
+              if (!st) continue;
+              const curTemp = Number(st.attributes?.current_temperature);
+              if (Number.isFinite(curTemp)) {
+                temps.push(curTemp);
+              }
+              if (st.attributes?.hvac_action === "heating") {
+                heatingCount += 1;
+              }
+            }
+            const avgText =
+              temps.length > 0
+                ? translate("explore.climate_avg", language, {
+                    temp: (temps.reduce((sum, val) => sum + val, 0) / temps.length).toFixed(1),
+                  })
+                : "";
+            const heatText =
+              heatingCount > 0
+                ? translate("explore.climate_heating", language, { count: heatingCount })
+                : "";
+            const combined = [avgText, heatText].filter(Boolean).join(" · ");
+            if (combined) {
+              subtitle = combined;
+            }
+          }
+        } else if (entry.live_metric === "security" && this._hass) {
+          const lockIds = Array.isArray(entry.live_config?.locks) ? entry.live_config.locks : [];
+          const doorIds = Array.isArray(entry.live_config?.doors_windows)
+            ? entry.live_config.doors_windows
+            : [];
+          const alertIds = Array.isArray(entry.live_config?.alerts) ? entry.live_config.alerts : [];
+          const activeAlerts = alertIds.filter((id) => this._hass.states?.[id]?.state === "on").length;
+          const openCount =
+            doorIds.filter((id) => this._hass.states?.[id]?.state === "on").length +
+            lockIds.filter((id) => this._hass.states?.[id]?.state === "unlocked").length;
+          if (activeAlerts > 0) {
+            subtitle =
+              activeAlerts === 1
+                ? translate("explore.security_alert_one", language)
+                : translate("explore.security_alert_many", language, { count: activeAlerts });
+            color = "red";
+          } else if (openCount > 0) {
+            subtitle =
+              openCount === 1
+                ? translate("explore.security_open_one", language)
+                : translate("explore.security_open_many", language, { count: openCount });
+            color = "orange";
+          } else if (lockIds.length > 0 || doorIds.length > 0 || alertIds.length > 0) {
+            subtitle = translate("explore.security_secure", language);
+          }
+        } else if (entry.live_metric === "calendar" && this._hass) {
+          const calIds = Array.isArray(entry.live_config?.entities) ? entry.live_config.entities : [];
+          let activeTitle = "";
+          let nextTitle = "";
+          for (const id of calIds) {
+            const st = this._hass.states?.[id];
+            if (!st) continue;
+            const msg = String(st.attributes?.message || "").trim();
+            if (st.state === "on" && msg && !activeTitle) {
+              activeTitle = msg;
+            } else if (msg && !nextTitle) {
+              nextTitle = msg;
+            }
+          }
+          if (activeTitle) {
+            subtitle = translate("explore.calendar_now", language, { title: activeTitle });
+          } else if (nextTitle) {
+            subtitle = nextTitle;
           }
         }
         return {
@@ -1059,10 +1181,13 @@ class MjNavTileCard extends HTMLElement {
           showBadge,
           badgeColor,
           badgeIcon,
+          featuredValue,
+          featuredAlertLabel,
+          featuredAlertTone,
         };
       });
 
-    const sig = `hidden_nav_grid|${visibleEntries.map((e) => `${e.id || e.navigation_path}:${e.title}:${e.subtitle}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`).join(",")}`;
+    const sig = `hidden_nav_grid|${visibleEntries.map((e) => `${e.id || e.navigation_path}:${e.featured ? 1 : 0}:${e.title}:${e.subtitle}:${e.featuredValue}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`).join(",")}`;
     if (!force && sig === this._lastSignature) {
       return;
     }
@@ -1077,16 +1202,17 @@ class MjNavTileCard extends HTMLElement {
 
     this.hidden = false;
     this.style.display = "";
-    const isOddCount = visibleEntries.length % 2 === 1;
     this.shadowRoot.innerHTML = `
       <style>
         :host {
           display: block;
+          ${getMotionTokensCss()}
         }
         .hidden-nav-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
+          align-items: start;
         }
         ha-card.hidden-nav-tile {
           height: 56px;
@@ -1100,14 +1226,64 @@ class MjNavTileCard extends HTMLElement {
           transition: background-color 140ms ease, transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
         }
+        ha-card.hidden-nav-tile.is-featured {
+          grid-column: 1 / -1;
+          height: auto;
+          min-height: 74px;
+          padding: 13px 14px;
+          gap: 14px;
+          background:
+            linear-gradient(135deg, var(--featured-tint, rgba(3, 169, 244, 0.1)) 0%, transparent 65%),
+            var(--ha-card-background, var(--card-background-color));
+        }
+        ha-card.hidden-nav-tile.is-featured .icon-circle {
+          width: 44px;
+          height: 44px;
+          --mdc-icon-size: 24px;
+        }
+        ha-card.hidden-nav-tile.is-featured .tile-title {
+          font-size: 15px;
+          font-weight: 600;
+        }
+        .featured-right {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-shrink: 0;
+        }
+        .featured-value {
+          font-size: 20px;
+          font-weight: 600;
+          line-height: 1;
+          color: var(--primary-text-color);
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
+        }
+        .featured-alert-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          height: 22px;
+          padding: 0 8px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 600;
+          line-height: 1;
+          white-space: nowrap;
+          --mdc-icon-size: 13px;
+        }
         @media (max-width: 520px) {
           ha-card.hidden-nav-tile {
             gap: 10px;
             padding: 10px;
           }
-        }
-        ha-card.hidden-nav-tile.span-full {
-          grid-column: 1 / -1;
+          ha-card.hidden-nav-tile.is-featured {
+            padding: 12px;
+            gap: 12px;
+          }
+          .featured-value {
+            font-size: 18px;
+          }
         }
         ${getNativeRippleSurfaceCss("ha-card.hidden-nav-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}
         ${getChevronHoverCss("ha-card.hidden-nav-tile", ".chevron")}
@@ -1173,19 +1349,29 @@ class MjNavTileCard extends HTMLElement {
           --mdc-icon-size: 18px;
           flex-shrink: 0;
         }
+        ${getReducedMotionCss()}
       </style>
       <div class="hidden-nav-grid">
         ${visibleEntries
-          .map((entry, idx) => {
+          .map((entry) => {
             const colorSpec = COLOR_TOKENS[entry.color] || COLOR_TOKENS.primary;
-            const spanFull = isOddCount && idx === visibleEntries.length - 1;
+            const isFeatured = Boolean(entry.featured);
             const badgeToken = COLOR_TOKENS[entry.badgeColor] || COLOR_TOKENS.yellow;
-            const badgeHtml = entry.showBadge
-              ? `<span class="icon-badge" style="background: ${badgeToken.fg}; color: ${badgeToken.onFg || "#ffffff"};"><ha-icon icon="${escapeHtml(entry.badgeIcon || "mdi:exclamation")}"></ha-icon></span>`
-              : "";
+            const badgeHtml =
+              entry.showBadge && !isFeatured
+                ? `<span class="icon-badge" style="background: ${badgeToken.fg}; color: ${badgeToken.onFg || "#ffffff"};"><ha-icon icon="${escapeHtml(entry.badgeIcon || "mdi:exclamation")}"></ha-icon></span>`
+                : "";
+            const featuredAlertHtml =
+              isFeatured && entry.featuredAlertLabel
+                ? `<span class="featured-alert-pill" style="background: ${badgeToken.bg}; color: ${badgeToken.fg};"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${escapeHtml(entry.featuredAlertLabel)}</span></span>`
+                : "";
+            const featuredRightHtml = isFeatured
+              ? `<div class="featured-right">${featuredAlertHtml}${entry.featuredValue ? `<span class="featured-value">${escapeHtml(entry.featuredValue)}</span>` : ""}<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon></div>`
+              : `<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>`;
             return `
               <ha-card
-                class="hidden-nav-tile ${spanFull ? "span-full" : ""}"
+                class="hidden-nav-tile ${isFeatured ? "is-featured" : ""}"
+                style="${isFeatured ? `--featured-tint: ${colorSpec.bg};` : ""}"
                 data-nav-path="${escapeHtml(entry.navigation_path || "")}"
                 role="button"
                 tabindex="0"
@@ -1200,7 +1386,7 @@ class MjNavTileCard extends HTMLElement {
                   <div class="tile-title">${escapeHtml(entry.title || "")}</div>
                   ${entry.subtitle ? `<div class="tile-subtitle">${escapeHtml(entry.subtitle)}</div>` : ""}
                 </div>
-                <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
+                ${featuredRightHtml}
               </ha-card>
             `;
           })

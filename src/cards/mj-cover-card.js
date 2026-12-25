@@ -125,6 +125,7 @@ class MjCoverCard extends HTMLElement {
     }
     this._config = {
       name: "",
+      subtitle_prefix: "",
       my_position_entity: "",
       ...config,
     };
@@ -192,17 +193,19 @@ class MjCoverCard extends HTMLElement {
       attrs.icon ||
       (!isAssumedState && stateObj?.state === "open" ? "mdi:blinds-open" : "mdi:blinds");
 
-    let subtitle = "";
+    const subtitlePrefix = String(cfg.subtitle_prefix || "").trim();
+    let stateSubtitle = "";
     if (!isAssumedState && stateObj) {
       const stateKey = `state.${stateObj.state}`;
       const stateLabel = translate(stateKey, language);
       const position = attrs.current_position;
       if (position !== undefined && position !== null && !Number.isNaN(Number(position))) {
-        subtitle = `${stateLabel} · ${Math.round(Number(position))}%`;
+        stateSubtitle = `${stateLabel} · ${Math.round(Number(position))}%`;
       } else {
-        subtitle = stateLabel;
+        stateSubtitle = stateLabel;
       }
     }
+    const subtitle = [subtitlePrefix, stateSubtitle].filter(Boolean).join(" · ");
 
     const isVisuallyOpen = !isAssumedState && stateObj?.state === "open";
 

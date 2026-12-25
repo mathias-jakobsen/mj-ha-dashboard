@@ -30,7 +30,7 @@ import {
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
 import { buildDeviceCardUnavailableConfig } from "../helpers/system_health.js";
-import { pickCardLocalizationConfig } from "../helpers/localization.js";
+import { localizeAreaName, pickCardLocalizationConfig } from "../helpers/localization.js";
 import {
   anyEntityActiveVisibility,
   orCondition,
@@ -50,6 +50,10 @@ function buildNativeStylePopup(hash, title, icon, contentCards, popupOptions = {
     width_desktop: popupOptions.widthDesktop || "580px",
     cards: contentCards,
   };
+
+  if (popupOptions.prewarm === true) {
+    popupConfig.prewarm = true;
+  }
 
   if (Array.isArray(popupOptions.subButtons) && popupOptions.subButtons.length > 0) {
     popupConfig.sub_buttons = popupOptions.subButtons;
@@ -94,6 +98,7 @@ export function buildEnergyPopup(hass, options, language) {
     [chartCard],
     {
       widthDesktop: "680px",
+      prewarm: true,
       subButtons: [
         {
           name: t("energy.open_full_view", language),
@@ -388,26 +393,75 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
   const { floorSections, unassignedAreaGroups, unassignedEntities } =
     groupEntitiesByFloorAndArea(hass, houseCoverEntities, options);
 
-  const pushAreaCoversGroup = (areaGroup) => {
-    contentCards.push(
-      buildAreaNavigationHeading(areaGroup.area, {
-        headingStyle: "subtitle",
-      })
-    );
-    contentCards.push({
-      type: "grid",
-      columns: 1,
-      columns_md: 2,
-      columns_lg: 2,
-      square: false,
-      cards: areaGroup.entities.map((coverEntityId) =>
-        buildCoverCard(hass, coverEntityId, {
-          useEntityNameOnly: true,
+  const buildSingleAreaCoverCard = (areaGroup) => {
+    const coverEntityId = areaGroup.entities[0];
+    const entityEntry = getEntityRegistryEntry(hass, coverEntityId);
+    const stateObj = hass?.states?.[coverEntityId];
+    const rawCoverLabel = String(
+      entityEntry?.name ||
+        entityEntry?.original_name ||
+        stateObj?.attributes?.friendly_name ||
+        ""
+    ).trim();
+    const areaDisplayName = localizeAreaName(areaGroup.area, options, language);
+    const normalizedArea = String(areaDisplayName || "").trim().toLowerCase();
+    const subtitlePrefix =
+      rawCoverLabel && rawCoverLabel.toLowerCase() !== normalizedArea ? rawCoverLabel : "";
+    return buildCoverCard(hass, coverEntityId, {
+      name: areaDisplayName,
+      subtitlePrefix,
+      useEntityNameOnly: false,
+      options,
+      language,
+    });
+  };
+
+  const pushAreaGroupsCompactly = (areaGroups) => {
+    const singleCoverCards = [];
+    const flushSingleCoverGrid = () => {
+      if (singleCoverCards.length === 0) {
+        return;
+      }
+      const colsDesktop = singleCoverCards.length === 1 ? 1 : 2;
+      contentCards.push({
+        type: "grid",
+        columns: 1,
+        columns_md: colsDesktop,
+        columns_lg: colsDesktop,
+        square: false,
+        cards: singleCoverCards.splice(0, singleCoverCards.length),
+      });
+    };
+
+    for (const areaGroup of areaGroups) {
+      if (areaGroup.entities.length === 1) {
+        singleCoverCards.push(buildSingleAreaCoverCard(areaGroup));
+        continue;
+      }
+      flushSingleCoverGrid();
+      contentCards.push(
+        buildAreaNavigationHeading(areaGroup.area, {
+          headingStyle: "subtitle",
           options,
           language,
         })
-      ),
-    });
+      );
+      contentCards.push({
+        type: "grid",
+        columns: 1,
+        columns_md: 2,
+        columns_lg: 2,
+        square: false,
+        cards: areaGroup.entities.map((coverEntityId) =>
+          buildCoverCard(hass, coverEntityId, {
+            useEntityNameOnly: true,
+            options,
+            language,
+          })
+        ),
+      });
+    }
+    flushSingleCoverGrid();
   };
 
   const hasFloors = floorSections.length > 0;
@@ -417,9 +471,7 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
         headingStyle: "title",
       })
     );
-    for (const areaGroup of floorSection.areaGroups) {
-      pushAreaCoversGroup(areaGroup);
-    }
+    pushAreaGroupsCompactly(floorSection.areaGroups);
   }
 
   if (unassignedAreaGroups.length > 0) {
@@ -430,9 +482,7 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
         })
       );
     }
-    for (const areaGroup of unassignedAreaGroups) {
-      pushAreaCoversGroup(areaGroup);
-    }
+    pushAreaGroupsCompactly(unassignedAreaGroups);
   }
 
   if (unassignedEntities.length > 0) {
@@ -466,6 +516,7 @@ export function buildCoversPopup(hass, options, language, houseCoverEntities) {
     contentCards,
     {
       widthDesktop: "640px",
+      prewarm: true,
       subButtons: [
         {
           name: t("actions.open_all", language),
@@ -861,6 +912,7 @@ export function buildWeatherPopup(hass, options, language) {
     ],
     {
       widthDesktop: "780px",
+      prewarm: true,
       subButtons: [
         {
           name: t("energy.open_full_view", language),

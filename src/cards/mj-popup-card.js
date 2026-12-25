@@ -13,7 +13,11 @@
  * - Lazy child card creation via `window.loadCardHelpers()` with live HA visibility evaluation.
  */
 
-import { getDialogHeaderActionCss } from "./shared/card_styles.js";
+import {
+  getDialogHeaderActionCss,
+  getMotionTokensCss,
+  getReducedMotionCss,
+} from "./shared/card_styles.js";
 import { markAttentionSeenForDestination } from "../strategy/helpers/attention_seen.js";
 import {
   evaluatePausedOrIdlePlayer,
@@ -76,7 +80,8 @@ function resolveNativeDialogWidth(rawWidth) {
   const parsedPx = Number.parseInt(normalized, 10);
   if (!Number.isNaN(parsedPx)) {
     if (parsedPx <= 520) return "small";
-    if (parsedPx >= 640) return "large";
+    if (parsedPx <= 700) return "medium";
+    return "large";
   }
   return "medium";
 }
@@ -256,6 +261,8 @@ class MjPopupCard extends HTMLElement {
     this._emptyStateEl = null;
     this._builtEntries = [];
     this._cardsBuilt = false;
+    this._prewarmHandle = null;
+    this._prewarmDetachTimer = null;
     this._previousBodyOverflow = "";
     this._ownsHistoryEntry = false;
 
@@ -312,6 +319,7 @@ class MjPopupCard extends HTMLElement {
       name: "",
       icon: "",
       width_desktop: "580px",
+      prewarm: false,
       sub_buttons: [],
       cards: [],
       ...(config || {}),
@@ -320,6 +328,7 @@ class MjPopupCard extends HTMLElement {
     this._teardownAll();
     if (this.isConnected) {
       this._syncWithLocationHash({ isInitialSync: true });
+      this._scheduleIdlePrewarm();
     }
   }
 
@@ -330,6 +339,7 @@ class MjPopupCard extends HTMLElement {
     window.addEventListener("mj-open-popup", this._boundDirectOpen);
     window.addEventListener("keydown", this._boundKeyDown);
     this._syncWithLocationHash({ isInitialSync: true });
+    this._scheduleIdlePrewarm();
   }
 
   disconnectedCallback() {
@@ -338,16 +348,79 @@ class MjPopupCard extends HTMLElement {
     window.removeEventListener("location-changed", this._boundHashCheck);
     window.removeEventListener("mj-open-popup", this._boundDirectOpen);
     window.removeEventListener("keydown", this._boundKeyDown);
+    this._cancelIdlePrewarm();
     this._teardownAll();
   }
 
   set hass(hass) {
+    const hadHass = Boolean(this._hass);
     this._hass = hass;
     if (this._activeDialogEl && "hass" in this._activeDialogEl) {
       this._activeDialogEl.hass = hass;
     }
     if (this._isOpen) {
       this._propagateHassAndVisibility();
+    } else if (!hadHass && this.isConnected && this._config?.prewarm) {
+      this._scheduleIdlePrewarm();
+    }
+  }
+
+  _cancelIdlePrewarm() {
+    if (this._prewarmHandle !== null) {
+      if (typeof window.cancelIdleCallback === "function") {
+        try {
+          window.cancelIdleCallback(this._prewarmHandle);
+        } catch {
+          window.clearTimeout(this._prewarmHandle);
+        }
+      } else {
+        window.clearTimeout(this._prewarmHandle);
+      }
+      this._prewarmHandle = null;
+    }
+    if (this._prewarmDetachTimer !== null) {
+      window.clearTimeout(this._prewarmDetachTimer);
+      this._prewarmDetachTimer = null;
+    }
+  }
+
+  _scheduleIdlePrewarm() {
+    if (
+      !this._config?.prewarm ||
+      this._cardsBuilt ||
+      this._isOpen ||
+      !this._hass ||
+      !this.isConnected ||
+      this._prewarmHandle !== null
+    ) {
+      return;
+    }
+    const runPrewarm = async () => {
+      this._prewarmHandle = null;
+      if (!this.isConnected || this._isOpen || this._cardsBuilt || !this._hass) {
+        return;
+      }
+      this._ensureContentContainer();
+      await this._buildChildCards();
+      if (!this.isConnected || this._isOpen || !this._contentWrapper) {
+        return;
+      }
+      this._propagateHassAndVisibility();
+      const parkEl = this.shadowRoot?.getElementById("prewarm-park");
+      if (parkEl && !this._contentWrapper.parentNode) {
+        parkEl.appendChild(this._contentWrapper);
+        this._prewarmDetachTimer = window.setTimeout(() => {
+          this._prewarmDetachTimer = null;
+          if (!this._isOpen && this._contentWrapper?.parentNode === parkEl) {
+            parkEl.removeChild(this._contentWrapper);
+          }
+        }, 1200);
+      }
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      this._prewarmHandle = window.requestIdleCallback(runPrewarm, { timeout: 2200 });
+    } else {
+      this._prewarmHandle = window.setTimeout(runPrewarm, 1100);
     }
   }
 
@@ -371,6 +444,7 @@ class MjPopupCard extends HTMLElement {
           margin: 0;
           padding: 0;
           overflow: visible;
+          ${getMotionTokensCss()}
         }
         ha-adaptive-dialog,
         ha-dialog {
@@ -442,8 +516,10 @@ class MjPopupCard extends HTMLElement {
           font-size: 14px;
           color: var(--secondary-text-color);
         }
+        ${getReducedMotionCss()}
       </style>
       <div id="dialog-mount"></div>
+      <div id="prewarm-park" hidden></div>
     `;
   }
 
@@ -490,6 +566,7 @@ class MjPopupCard extends HTMLElement {
     }
 
     // If a previous dialog is still mounted or closing, cleanly detach our cached content and discard it.
+    this._cancelIdlePrewarm();
     this._destroyActiveDialogOnly();
     this._isOpen = true;
     const isMatchingHash = Boolean(this._config?.hash && window.location.hash === this._config.hash);

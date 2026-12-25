@@ -4,6 +4,24 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0-beta06] - 2026-12-25
+
+### Added
+- **TV popup seek & progress bar:** Added a live interactive progress scrubber (when media duration is available) and `-15s` / `+15s` seek or remote rewind/fast-forward transport controls to **TV popup**, alongside replacing the deprecated `Menu` remote button with a cross-platform `Settings` button (`SETTINGS` on Android TV / Google TV, `Options` on Sony Bravia, `MENU` on webOS, `KEY_MENU` on Samsung).
+- **Unified Vehicles view & native vehicle control popup:** Redesigned **Vehicles** into a single responsive page (2/3 Fleet map on the left + 1/3 stacked rich vehicle cards on the right on desktop; stacked vehicle cards above the map on mobile) where tapping any vehicle opens a native `#vehicle-<slug>` control popup with strictly non-empty, visibility-gated Charging, Climate, Security, and Remote sections.
+
+### Improved
+- **Compact Blinds popup (`#covers`) layout:** Single-cover areas on the same floor now group cleanly into a balanced 2-column grid showing each room name and blind subtitle directly inside the card, and `640px`–`680px` popups now map to Home Assistant's `medium` dialog width instead of ballooning to `large`.
+- **Faster first-load popups:** Added idle pre-warming for heavy non-camera popups (**Weather**, **Energy**, **Blinds**, and **Vehicle** popups) so the very first open animates smoothly without main-thread jank while keeping camera popups strictly on-demand.
+- **Bento Explore & cleaner More maintenance hub:** Upgraded **More** -> **Explore** with a featured bento Weather card and live status subtitles on Lights, Climate, Security, and Calendar tiles without ever stretching an odd trailing tile to full width. Matched `Needs attention` heading weight to Home Assistant's native non-bold headings and eliminated duplicate alert badges between `Needs attention` and the `System status` pills / `Batteries` tile below.
+- **Uniform frameless sidebars & 2-column Security cameras:** Made the **Security** desktop `Overview` sidebar frameless (`card_surface: false`) to match **Home** -> **Right now**, and arranged Security cameras 2 per row on desktop when multiple cameras are present.
+- **Mobile WebView / foldable GPU hardening & design system alignment:** Removed idle `backdrop-filter` blur layers on hidden **MJ Area card** badges, removed permanent `will-change` flags and reduced heavy stacked blur radii in **MJ Navbar card**, debounced foldable resize/sidebar observers, extracted shared `getSeekSliderCss()` into `card_styles.js`, and aligned pill/chip heights (`34px`) across **MJ Energy price**, **MJ Nav tile**, and directory cards.
+
+### Fixed
+- **Energy card Chart/Timeline tab animation:** Refactored **MJ Energy price card** to a persistent header and segmented-tab shell (and prevented `ResizeObserver` in `syncSegmentedTabIndicator()` from cancelling active indicator animations) so switching between **Chart** and **Timeline** glides smoothly every time.
+- **Room page tabs contrast in Light theme:** Removed the white-on-white background override on **MJ Room context card** tabs so the segmented track and sliding active indicator keep crisp contrast in both Light and Dark themes.
+- **Empty vehicle sections when unplugged:** Visibility-gated conditional charging and open-door/window headings so sections like `Charging control` never render empty headings when no entities are visible.
+
 ## [v1.6.0-beta05] - 2026-12-22
 
 ### Improved

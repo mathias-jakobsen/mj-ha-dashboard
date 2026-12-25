@@ -697,6 +697,11 @@ export function buildCoverCard(hass, coverEntityId, cardOptions = {}) {
     if (myPositionButtonId) {
       coverCard.my_position_entity = myPositionButtonId;
     }
+    if (cardOptions.subtitlePrefix) {
+      coverCard.subtitle_prefix = locOptions
+        ? localizeEntityName(coverEntityId, cardOptions.subtitlePrefix, locOptions, locLanguage)
+        : cardOptions.subtitlePrefix;
+    }
     if (cardOptions.name) {
       coverCard.name = locOptions
         ? localizeEntityName(coverEntityId, cardOptions.name, locOptions, locLanguage)

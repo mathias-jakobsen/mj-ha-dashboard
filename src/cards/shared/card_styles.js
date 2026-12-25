@@ -732,6 +732,54 @@ export function getNativeSliderCss({
 }
 
 /**
+ * Shared thin media progress / seek scrubber stylesheet (`.mj-slider-track.mj-seek-slider`),
+ * used consistently across Music card, Media player popup, and TV popup.
+ */
+export function getSeekSliderCss({
+  accentVar = "var(--green-color, var(--success-color, #4caf50))",
+} = {}) {
+  const resolvedAccent = normalizeCssVarExpr(
+    accentVar,
+    "var(--green-color, var(--success-color, #4caf50))"
+  );
+  return `
+    .mj-slider-track.mj-seek-slider {
+      --mj-slider-height: 24px;
+      --mj-slider-radius: 999px;
+      --mj-slider-accent: ${resolvedAccent};
+    }
+    .mj-slider-track.mj-seek-slider .mj-slider-rail {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.22);
+      overflow: visible;
+    }
+    .mj-slider-track.mj-seek-slider .mj-slider-fill {
+      width: var(--slider-pct, 0%);
+      min-width: 0;
+      border-radius: 999px;
+    }
+    .mj-slider-track.mj-seek-slider .mj-slider-thumb {
+      right: auto;
+      left: clamp(7px, var(--slider-pct, 0%), calc(100% - 7px));
+      width: 14px;
+      height: 14px;
+      max-height: none;
+      min-height: 0;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      background: ${resolvedAccent};
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      transition: transform 100ms ease;
+    }
+    .mj-slider-track.mj-seek-slider.dragging .mj-slider-thumb {
+      height: 14px;
+      transform: translate(-50%, -50%) scale(1.22);
+    }
+  `;
+}
+
+/**
  * Canonical native-matched `.mj-slider-track` markup helper guaranteeing `.mj-slider-thumb`
  * always mounts inside `.mj-slider-fill`.
  */
@@ -1058,7 +1106,7 @@ export function getDirectoryToolbarCss() {
       padding: 4px 4px 0;
       color: var(--primary-text-color);
       font-size: var(--ha-heading-card-title-font-size, 16px);
-      font-weight: var(--ha-heading-card-title-font-weight, 500);
+      font-weight: var(--ha-heading-card-title-font-weight, var(--ha-font-weight-normal, 400));
       line-height: 24px;
       --mdc-icon-size: 18px;
     }

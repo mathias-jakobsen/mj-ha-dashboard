@@ -1608,9 +1608,14 @@ const NavbarPortalManager = {
     if (typeof ResizeObserver === "function") {
       if (!this.resizeObserver) {
         this.resizeObserver = new ResizeObserver(() => {
+          const prevLeft = this.panelLeft;
+          const prevWidth = this.panelWidth;
           this.measurePanelBounds();
+          const boundsChanged = this.panelLeft !== prevLeft || this.panelWidth !== prevWidth;
           this.render(false);
-          this.startLayoutTransitionTracking(220);
+          if (boundsChanged) {
+            this.startLayoutTransitionTracking(180);
+          }
         });
       }
       for (const candidate of [panel, sidebar, drawer, toolbar]) {
@@ -1624,7 +1629,7 @@ const NavbarPortalManager = {
     if (typeof MutationObserver === "function" && (haMain || drawer)) {
       if (!this.sidebarMutationObserver) {
         this.sidebarMutationObserver = new MutationObserver(() => {
-          this.startLayoutTransitionTracking(380);
+          this.startLayoutTransitionTracking(260);
         });
       }
       for (const target of [haMain, drawer, sidebar]) {
@@ -1632,7 +1637,7 @@ const NavbarPortalManager = {
           target.__mjNavbarMutObserved = true;
           this.sidebarMutationObserver.observe(target, {
             attributes: true,
-            attributeFilter: ["expanded", "narrow", "open", "type", "class", "style"],
+            attributeFilter: ["expanded", "narrow", "open", "type"],
           });
         }
       }
@@ -3271,9 +3276,9 @@ const NavbarPortalManager = {
           z-index: 6;
           background:
             linear-gradient(135deg, rgba(76, 175, 80, 0.14) 0%, rgba(76, 175, 80, 0.03) 52%, transparent 100%),
-            color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 93%, transparent);
-          -webkit-backdrop-filter: blur(20px);
-          backdrop-filter: blur(20px);
+            color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 95%, transparent);
+          -webkit-backdrop-filter: blur(12px);
+          backdrop-filter: blur(12px);
           border: 1px solid rgba(76, 175, 80, 0.28);
           box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14), 0 1px 4px rgba(0, 0, 0, 0.08);
           cursor: pointer;
@@ -3281,7 +3286,6 @@ const NavbarPortalManager = {
           user-select: none;
           -webkit-user-select: none;
           -webkit-tap-highlight-color: transparent;
-          will-change: transform, opacity;
           transition: transform 240ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity 180ms ease, border-color 140ms ease, left 180ms ease, width 180ms ease;
         }
         ${getNativeRippleSurfaceCss(".media-pill", { hoverOpacity: "0.04", pressedOpacity: "0.1", includePosition: false })}
@@ -3756,9 +3760,9 @@ const NavbarPortalManager = {
           border: 1px solid rgba(76, 175, 80, 0.38);
           background:
             radial-gradient(circle at 30% 30%, rgba(76, 175, 80, 0.26), rgba(76, 175, 80, 0.08) 70%),
-            color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, transparent);
-          -webkit-backdrop-filter: blur(18px);
-          backdrop-filter: blur(18px);
+            color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 95%, transparent);
+          -webkit-backdrop-filter: blur(12px);
+          backdrop-filter: blur(12px);
           color: var(--success-color, var(--green-color, #4caf50));
           box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
           display: inline-flex;
@@ -3856,9 +3860,9 @@ const NavbarPortalManager = {
           gap: 8px;
           padding: 10px 12px;
           border-radius: 18px;
-          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 95%, transparent);
-          -webkit-backdrop-filter: blur(22px);
-          backdrop-filter: blur(22px);
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 96%, transparent);
+          -webkit-backdrop-filter: blur(14px);
+          backdrop-filter: blur(14px);
           border: 1px solid rgba(76, 175, 80, 0.28);
           box-shadow: 0 10px 32px rgba(0, 0, 0, 0.38);
           z-index: 7;
@@ -4019,9 +4023,9 @@ const NavbarPortalManager = {
           display: flex;
           align-items: center;
           justify-content: space-around;
-          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 90%, transparent);
-          -webkit-backdrop-filter: blur(18px);
-          backdrop-filter: blur(18px);
+          background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 93%, transparent);
+          -webkit-backdrop-filter: blur(12px);
+          backdrop-filter: blur(12px);
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
           transition: left 180ms ease, width 180ms ease;
@@ -4075,7 +4079,6 @@ const NavbarPortalManager = {
           pointer-events: none;
           z-index: 0;
           opacity: 0;
-          will-change: transform, width, height;
           transition:
             transform 260ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
             width 260ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),

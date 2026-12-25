@@ -15,6 +15,7 @@
 
 import { resolveVehiclePlugAndChargeState } from "../strategy/helpers/vehicles.js";
 import {
+  HA_FONT_FAMILY,
   getCardEnterCss,
   getChevronHoverCss,
   getMotionTokensCss,
@@ -600,8 +601,10 @@ class MjVehicleCard extends HTMLElement {
     popShadow.innerHTML = `
       <style>
         :host {
-          font-family: var(--ha-font-family-body, Roboto, system-ui, -apple-system, sans-serif);
+          ${getMotionTokensCss()}
+          font-family: ${HA_FONT_FAMILY};
         }
+        ${getReducedMotionCss()}
         .limit-popover {
           width: 256px;
           box-sizing: border-box;

@@ -1067,7 +1067,7 @@ class MjSystemHealthCard extends HTMLElement {
           padding: 4px 4px 0;
           color: var(--primary-text-color);
           font-size: var(--ha-heading-card-title-font-size, 16px);
-          font-weight: var(--ha-heading-card-title-font-weight, 500);
+          font-weight: var(--ha-heading-card-title-font-weight, var(--ha-font-weight-normal, 400));
           line-height: 24px;
           --mdc-icon-size: 18px;
         }

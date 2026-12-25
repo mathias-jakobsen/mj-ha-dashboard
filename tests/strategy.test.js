@@ -18,6 +18,9 @@ const { resolveStrategyOptions } = await import("../src/strategy/config/defaults
 const { generateDashboardConfig } = await import("../src/strategy/views/dashboard.js");
 const { generateHomeView } = await import("../src/strategy/views/home.js");
 const { generateRoomView } = await import("../src/strategy/views/room.js");
+const { generateVehiclesView } = await import("../src/strategy/views/vehicles.js");
+const { buildCoversPopup } = await import("../src/strategy/builders/popups.js");
+const { resolveRemotePlatformCommands } = await import("../src/strategy/helpers/tv_remote.js");
 const {
   generateCalendarView,
   generateClimateView,
@@ -491,4 +494,74 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     securityNoPopupCards.some((card) => card.entity === "binary_sensor.kitchen_door"),
     true
   );
+
+  // Security desktop Overview matches Home Right now (frameless card_surface: false) and shows 2 cameras/row when 2+ cameras exist.
+  hass.entities["camera.front_door"] = { entity_id: "camera.front_door", area_id: "kitchen" };
+  hass.states["camera.front_door"] = { state: "idle", attributes: { friendly_name: "Front door" } };
+  hass.entities["camera.backyard"] = { entity_id: "camera.backyard", area_id: "kitchen" };
+  hass.states["camera.backyard"] = { state: "idle", attributes: { friendly_name: "Backyard" } };
+  const multiCamSecurity = generateSecurityView(options, hass);
+  const secCards = multiCamSecurity.sections.flatMap((section) => section.cards || []);
+  const desktopOverviewCard = secCards.find(
+    (card) => card.type === "custom:mj-quick-launcher-card" && card.layout === "sidebar"
+  );
+  assert.equal(desktopOverviewCard?.card_surface, false, "Security Overview sidebar must be frameless like Home Right now");
+  const camCards = secCards.filter((card) =>
+    card.cards?.some?.((child) => child.type === "picture-entity" && child.entity?.startsWith("camera."))
+  );
+  assert.equal(camCards.length, 2);
+  assert.equal(camCards[0].grid_options?.columns, 12, "Multiple cameras on Security must render 2 per row on desktop");
+
+  // Covers popup packs single-cover areas under a floor into a compact 2-column grid with area titles.
+  hass.floors = {
+    first_floor: { floor_id: "first_floor", name: "First floor", level: 1, icon: "mdi:home-floor-1" },
+  };
+  hass.areas.bedroom = { area_id: "bedroom", name: "Bedroom", floor_id: "first_floor", icon: "mdi:bed" };
+  hass.areas.wardrobe = { area_id: "wardrobe", name: "Wardrobe", floor_id: "first_floor", icon: "mdi:wardrobe" };
+  hass.entities["cover.bedroom_blind"] = { entity_id: "cover.bedroom_blind", area_id: "bedroom", original_name: "Roller blind" };
+  hass.entities["cover.wardrobe_blind"] = { entity_id: "cover.wardrobe_blind", area_id: "wardrobe", original_name: "Roller blind" };
+  hass.states["cover.bedroom_blind"] = { state: "open", attributes: { friendly_name: "Bedroom Roller blind", assumed_state: true } };
+  hass.states["cover.wardrobe_blind"] = { state: "open", attributes: { friendly_name: "Wardrobe Roller blind", assumed_state: true } };
+  const coversPopup = buildCoversPopup(hass, options, "en", ["cover.bedroom_blind", "cover.wardrobe_blind"]);
+  const coverGrids = coversPopup.cards.filter((card) => card.type === "grid");
+  assert.equal(coverGrids.length, 1, "Single-cover areas on the same floor must share one compact 2-column grid");
+  assert.equal(coverGrids[0].cards.length, 2);
+  assert.equal(coverGrids[0].cards[0].name, "Bedroom");
+  assert.equal(coverGrids[0].cards[0].subtitle_prefix, "Roller blind");
+
+  // Vehicles unified view places 2/3 map left + 1/3 stacked vehicles right and attaches native control popups without empty sections.
+  hass.devices["dev_ev_renault"] = { id: "dev_ev_renault", name: "Renault Megane E-Tech", labels: ["vehicle"] };
+  hass.entities["sensor.renault_battery"] = { entity_id: "sensor.renault_battery", device_id: "dev_ev_renault" };
+  hass.entities["device_tracker.renault_location"] = { entity_id: "device_tracker.renault_location", device_id: "dev_ev_renault" };
+  hass.entities["binary_sensor.renault_plug"] = { entity_id: "binary_sensor.renault_plug", device_id: "dev_ev_renault" };
+  hass.entities["sensor.renault_charge_power"] = { entity_id: "sensor.renault_charge_power", device_id: "dev_ev_renault" };
+  hass.states["sensor.renault_battery"] = { state: "72", attributes: { device_class: "battery", unit_of_measurement: "%" } };
+  hass.states["device_tracker.renault_location"] = { state: "home", attributes: { latitude: 55.6, longitude: 12.5 } };
+  hass.states["binary_sensor.renault_plug"] = { state: "off", attributes: { device_class: "plug" } };
+  hass.states["sensor.renault_charge_power"] = { state: "0", attributes: { device_class: "power", unit_of_measurement: "kW" } };
+  const vehiclesView = generateVehiclesView(options, hass);
+  assert.equal(vehiclesView.max_columns, 3);
+  const desktopMapSection = vehiclesView.sections.find(
+    (s) => s.column_span === 2 && s.cards?.some((c) => c.type === "map")
+  );
+  const desktopCarsSection = vehiclesView.sections.find(
+    (s) => s.column_span === 1 && s.cards?.some((c) => c.type === "custom:mj-vehicle-card")
+  );
+  assert.ok(desktopMapSection, "Vehicles desktop view must include 2/3 map section");
+  assert.ok(desktopCarsSection, "Vehicles desktop view must include 1/3 stacked vehicle cards section");
+  const vehiclePopup = vehiclesView.sections
+    .flatMap((s) => s.cards || [])
+    .find((c) => c.type === "custom:mj-popup-card" && c.hash?.startsWith("#vehicle-"));
+  assert.ok(vehiclePopup, "Vehicles view must generate a native #vehicle-<slug> control popup");
+  const chargingHeading = vehiclePopup.cards.find((c) => c.type === "heading" && c.icon === "mdi:ev-station");
+  if (chargingHeading) {
+    assert.ok(
+      Array.isArray(chargingHeading.visibility) && chargingHeading.visibility.length > 0,
+      "Charging heading with only conditional sensors must be visibility-gated so it never renders empty"
+    );
+  }
+
+  // Remote platform mapping uses SETTINGS on Android TV instead of deprecated MENU.
+  assert.equal(resolveRemotePlatformCommands("androidtv_remote").settings, "SETTINGS");
+  assert.equal(resolveRemotePlatformCommands("braviatv").settings, "Options");
 });

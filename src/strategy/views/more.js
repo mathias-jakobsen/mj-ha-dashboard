@@ -24,6 +24,7 @@ import {
   getAllActiveDevices,
   getEntitiesByDomain,
   getHouseAlertEntities,
+  getHouseDoorWindowEntities,
   getHouseLightEntities,
   getSystemMaintenanceCollections,
   hasEnergyView,
@@ -72,21 +73,27 @@ export function generateMoreView(options, hass) {
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
   const hasVehicles = vehicles.length > 0;
 
-  const lightsCount = getHouseLightEntities(hass, options, vehicleEntityIdSet).length;
+  const houseLightEntities = getHouseLightEntities(hass, options, vehicleEntityIdSet);
+  const lightsCount = houseLightEntities.length;
 
+  const houseClimateEntities = getEntitiesByDomain(hass, "climate", options, filterOptions);
   const climateCount =
-    getEntitiesByDomain(hass, "climate", options, filterOptions).length +
+    houseClimateEntities.length +
     getEntitiesByDomain(hass, "cover", options, filterOptions).length +
     getEntitiesByDomain(hass, "fan", options, filterOptions).length +
     getEntitiesByDomain(hass, "humidifier", options, filterOptions).length +
     getEntitiesByDomain(hass, "water_heater", options, filterOptions).length;
 
+  const houseLockEntities = getEntitiesByDomain(hass, "lock", options, filterOptions);
+  const houseAlertEntities = getHouseAlertEntities(hass, options, vehicleEntityIdSet);
+  const houseDoorWindowEntities = getHouseDoorWindowEntities(hass, options, vehicleEntityIdSet);
   const securityCount =
     getEntitiesByDomain(hass, "camera", options, filterOptions).length +
-    getEntitiesByDomain(hass, "lock", options, filterOptions).length +
+    houseLockEntities.length +
     getEntitiesByDomain(hass, "valve", options, filterOptions).length +
-    getHouseAlertEntities(hass, options, vehicleEntityIdSet).length;
+    houseAlertEntities.length;
 
+  const houseCalendarEntities = getEntitiesByDomain(hass, "calendar", options, filterOptions);
   const sensorsCount = getEntitiesByDomain(hass, "sensor", options, filterOptions).length;
   const automationsCount = getEntitiesByDomain(hass, "automation", options).length;
 
@@ -94,62 +101,15 @@ export function generateMoreView(options, hass) {
   const maintenance = getSystemMaintenanceCollections(hass, options, vehicleDiscovery);
   const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
 
-  // 1. Left column (column_span: 1): Dynamic Explore grid that automatically hides whichever
+  // 1. Left column (column_span: 1): Dynamic bento Explore grid that automatically hides whichever
   //    pages are currently pinned to the device's navbar and immediately surfaces unpinned ones.
   const weatherEntityId = resolveWeatherEntity(hass, options);
   const exploreCatalog = [
-    {
-      id: "lights",
-      title: t("views.lights", language),
-      subtitle: t("more.lights_summary", language, { count: lightsCount }),
-      icon: "mdi:lightbulb-group-outline",
-      color: "amber",
-      navigation_path: "lights",
-    },
-    {
-      id: "climate",
-      title: t("views.climate", language),
-      subtitle: t("more.climate_summary", language, { count: climateCount }),
-      icon: "mdi:thermostat",
-      color: "red",
-      navigation_path: "climate",
-    },
-    {
-      id: "security",
-      title: t("views.security", language),
-      subtitle: t("more.security_summary", language, { count: securityCount }),
-      icon: "mdi:shield-home-outline",
-      color: "blue",
-      navigation_path: "security",
-    },
-    {
-      id: "sensors",
-      title: t("views.sensors", language),
-      subtitle: t("more.sensors_summary", language, { count: sensorsCount }),
-      icon: "mdi:chart-box-outline",
-      color: "teal",
-      navigation_path: "sensors",
-    },
-    {
-      id: "calendar",
-      title: t("views.calendar", language),
-      subtitle: t("more.calendar_summary", language),
-      icon: "mdi:calendar-month-outline",
-      color: "purple",
-      navigation_path: "calendar",
-    },
-    {
-      id: "automations",
-      title: t("views.automations", language),
-      subtitle: t("more.automations_summary", language, { count: automationsCount }),
-      icon: "mdi:robot-outline",
-      color: "primary",
-      navigation_path: "automations",
-    },
     ...(weatherEntityId
       ? [
           {
             id: "weather",
+            featured: true,
             title: t("views.weather", language),
             subtitle: t("more.weather_summary", language),
             icon: "mdi:weather-partly-cloudy",
@@ -168,6 +128,66 @@ export function generateMoreView(options, hass) {
           },
         ]
       : []),
+    {
+      id: "lights",
+      title: t("views.lights", language),
+      subtitle: t("more.lights_summary", language, { count: lightsCount }),
+      icon: "mdi:lightbulb-group-outline",
+      color: "amber",
+      navigation_path: "lights",
+      live_metric: "lights",
+      live_config: { entities: houseLightEntities },
+    },
+    {
+      id: "climate",
+      title: t("views.climate", language),
+      subtitle: t("more.climate_summary", language, { count: climateCount }),
+      icon: "mdi:thermostat",
+      color: "red",
+      navigation_path: "climate",
+      live_metric: "climate",
+      live_config: { entities: houseClimateEntities },
+    },
+    {
+      id: "security",
+      title: t("views.security", language),
+      subtitle: t("more.security_summary", language, { count: securityCount }),
+      icon: "mdi:shield-home-outline",
+      color: "blue",
+      navigation_path: "security",
+      live_metric: "security",
+      live_config: {
+        locks: houseLockEntities,
+        doors_windows: houseDoorWindowEntities,
+        alerts: houseAlertEntities,
+      },
+    },
+    {
+      id: "sensors",
+      title: t("views.sensors", language),
+      subtitle: t("more.sensors_summary", language, { count: sensorsCount }),
+      icon: "mdi:chart-box-outline",
+      color: "teal",
+      navigation_path: "sensors",
+    },
+    {
+      id: "calendar",
+      title: t("views.calendar", language),
+      subtitle: t("more.calendar_summary", language),
+      icon: "mdi:calendar-month-outline",
+      color: "purple",
+      navigation_path: "calendar",
+      live_metric: "calendar",
+      live_config: { entities: houseCalendarEntities },
+    },
+    {
+      id: "automations",
+      title: t("views.automations", language),
+      subtitle: t("more.automations_summary", language, { count: automationsCount }),
+      icon: "mdi:robot-outline",
+      color: "primary",
+      navigation_path: "automations",
+    },
     {
       id: "media",
       title: t("views.media", language),
@@ -256,6 +276,7 @@ export function generateMoreView(options, hass) {
     {
       type: "custom:mj-nav-tile-card",
       mode: "system_status_pills",
+      dedupe_with_attention: true,
       show_updates: options?.system?.show_updates !== false,
       show_unavailable: options?.system?.show_unavailable !== false,
       show_repairs: options?.system?.show_repairs !== false,
@@ -276,15 +297,12 @@ export function generateMoreView(options, hass) {
         ? t("system.low_batteries_count", language, { count: maintenance.lowBatteryEntities.length })
         : t("system.all_good", language),
       maintenance.lowBatteryEntities.length > 0 ? "mdi:battery-alert" : "mdi:battery-check-outline",
-      maintenance.lowBatteryEntities.length > 0 ? "red" : "green",
+      maintenance.lowBatteryEntities.length > 0 ? "orange" : "green",
       "system_batteries",
       6,
       {
-        ...(maintenance.lowBatteryEntities.length > 0
-          ? { badgeColor: "red", badgeCount: maintenance.lowBatteryEntities.length }
-          : {}),
         liveMetric: "low_batteries",
-        liveConfig: liveHealthConfig,
+        liveConfig: { ...liveHealthConfig, dedupe_with_attention: true },
       }
     ),
   ];

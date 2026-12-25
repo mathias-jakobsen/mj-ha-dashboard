@@ -30,6 +30,7 @@ import {
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
+  getSeekSliderCss,
   getSharedKeyframesCss,
   renderNativeSliderHtml,
 } from "./card_styles.js";
@@ -51,6 +52,7 @@ import {
 } from "./ui_helpers.js";
 
 const FEATURE_PAUSE = 1;
+const FEATURE_SEEK = 2;
 const FEATURE_VOLUME_SET = 4;
 const FEATURE_VOLUME_MUTE = 8;
 const FEATURE_PREVIOUS_TRACK = 16;
@@ -59,6 +61,7 @@ const FEATURE_TURN_ON = 128;
 const FEATURE_TURN_OFF = 256;
 const FEATURE_VOLUME_STEP = 1024;
 const FEATURE_PLAY = 16384;
+const TV_SEEK_STEP_SECONDS = 15;
 
 const ACTIVE_TV_STATES = new Set(["on", "idle", "playing", "paused", "buffering"]);
 const FAILED_TV_ARTWORK_URLS = new Set();
@@ -95,6 +98,9 @@ const TRANSLATIONS = {
     "action.next": "Next",
     "action.rewind": "Rewind",
     "action.fast_forward": "Fast forward",
+    "action.rewind_15": "Rewind 15s",
+    "action.forward_15": "Forward 15s",
+    "action.seek": "Seek",
     "action.mute": "Mute",
     "action.unmute": "Unmute",
     "action.volume": "Volume",
@@ -107,7 +113,7 @@ const TRANSLATIONS = {
     "remote.ok": "OK",
     "remote.back": "Back",
     "remote.home": "Home",
-    "remote.menu": "Menu",
+    "remote.settings": "Settings",
     "remote.no_entity": "No remote entity linked to this TV",
     "remote.no_entity_hint":
       "Link a remote.* entity via options.media.tv_remotes or remote_entity in card config.",
@@ -145,6 +151,9 @@ const TRANSLATIONS = {
     "action.next": "Næste",
     "action.rewind": "Spol tilbage",
     "action.fast_forward": "Spol frem",
+    "action.rewind_15": "Spol 15s tilbage",
+    "action.forward_15": "Spol 15s frem",
+    "action.seek": "Spol",
     "action.mute": "Slå lyd fra",
     "action.unmute": "Slå lyd til",
     "action.volume": "Lydstyrke",
@@ -157,7 +166,7 @@ const TRANSLATIONS = {
     "remote.ok": "OK",
     "remote.back": "Tilbage",
     "remote.home": "Hjem",
-    "remote.menu": "Menu",
+    "remote.settings": "Indstillinger",
     "remote.no_entity": "Ingen fjernbetjening tilkoblet dette TV",
     "remote.no_entity_hint":
       "Kobl en remote.*-entitet via options.media.tv_remotes eller remote_entity i kortets konfiguration.",
@@ -205,6 +214,37 @@ function resolveArtworkUrl(attrs) {
   return raw;
 }
 
+function formatMediaSeconds(totalSeconds) {
+  const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  }
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+function computeLiveMediaPosition(position, updatedAt, duration, isPlaying) {
+  const basePos = Number(position);
+  const maxDur = Number(duration);
+  if (!Number.isFinite(basePos) || basePos < 0) {
+    return 0;
+  }
+  let computed = basePos;
+  if (isPlaying && updatedAt) {
+    const updatedMs = new Date(updatedAt).getTime();
+    if (!Number.isNaN(updatedMs)) {
+      const elapsedSec = Math.max(0, (Date.now() - updatedMs) / 1000);
+      computed = basePos + elapsedSec;
+    }
+  }
+  if (Number.isFinite(maxDur) && maxDur > 0) {
+    return Math.min(maxDur, Math.max(0, computed));
+  }
+  return Math.max(0, computed);
+}
+
 class MjTvRemoteDialogElement extends HTMLElement {
   constructor() {
     super();
@@ -226,10 +266,13 @@ class MjTvRemoteDialogElement extends HTMLElement {
     this._activeMobileTab = "player";
     this._sourceCategoryFilter = "all";
     this._isDraggingVolume = false;
+    this._isDraggingSeek = false;
     this._hasPendingRender = false;
     this._volumeCommitTimer = null;
     this._closeCleanupTimer = null;
     this._hassPollTimer = null;
+    this._progressInterval = null;
+    this._activeProgressMeta = null;
     this._unsubscribeEventsFn = null;
     this._lastHeaderSig = "";
     this._lastPlayerSig = "";
@@ -472,7 +515,10 @@ class MjTvRemoteDialogElement extends HTMLElement {
     window.removeEventListener("location-changed", this._boundLocationClose);
     window.removeEventListener("keydown", this._boundKeyDown);
     this._isDraggingVolume = false;
+    this._isDraggingSeek = false;
     this._hasPendingRender = false;
+    this._activeProgressMeta = null;
+    this._stopProgressTicker();
     this._headerPowerBtn = null;
     this._popoverHost = null;
 
@@ -503,7 +549,12 @@ class MjTvRemoteDialogElement extends HTMLElement {
         return;
       }
       this._hassPollTimer = window.setInterval(() => {
-        if (this._isOpen && !this._isDraggingVolume && !this._closeActiveDropdown) {
+        if (
+          this._isOpen &&
+          !this._isDraggingVolume &&
+          !this._isDraggingSeek &&
+          !this._closeActiveDropdown
+        ) {
           this._refreshIfChanged();
         }
       }, 900);
@@ -534,7 +585,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
             if (!this._isOpen || subscribeToken !== this._openToken) {
               return;
             }
-            if (this._isDraggingVolume || this._closeActiveDropdown) {
+            if (this._isDraggingVolume || this._isDraggingSeek || this._closeActiveDropdown) {
               this._hasPendingRender = true;
               return;
             }
@@ -559,6 +610,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
   }
 
   _unsubscribeLiveState() {
+    this._stopProgressTicker();
     if (this._hassPollTimer !== null) {
       window.clearInterval(this._hassPollTimer);
       this._hassPollTimer = null;
@@ -570,6 +622,48 @@ class MjTvRemoteDialogElement extends HTMLElement {
         // Ignore unsubscribe failures.
       }
       this._unsubscribeEventsFn = null;
+    }
+  }
+
+  _stopProgressTicker() {
+    if (this._progressInterval !== null) {
+      window.clearInterval(this._progressInterval);
+      this._progressInterval = null;
+    }
+  }
+
+  _syncProgressTicker(snap) {
+    if (snap.isActive && snap.hasProgress && snap.isPlaying) {
+      this._activeProgressMeta = {
+        mediaPosition: snap.mediaPosition,
+        mediaPositionUpdatedAt: snap.mediaPositionUpdatedAt,
+        mediaDuration: snap.mediaDuration,
+      };
+      if (this._progressInterval === null) {
+        this._progressInterval = window.setInterval(() => {
+          if (!this._isOpen || this._isDraggingSeek || !this._activeProgressMeta || !this._contentContainer) {
+            return;
+          }
+          const { mediaPosition, mediaPositionUpdatedAt, mediaDuration } = this._activeProgressMeta;
+          const livePos = computeLiveMediaPosition(mediaPosition, mediaPositionUpdatedAt, mediaDuration, true);
+          const ratio = mediaDuration > 0 ? Math.min(1, Math.max(0, livePos / mediaDuration)) : 0;
+          const pct = Math.round(ratio * 100);
+          const sliderEl = this._contentContainer.querySelector("#tvp-seek-slider");
+          const elapsedEl = this._contentContainer.querySelector("#tvp-pos-elapsed");
+          if (sliderEl) {
+            sliderEl.style.setProperty("--slider-ratio", ratio.toFixed(4));
+            sliderEl.style.setProperty("--slider-pct", `${pct}%`);
+            sliderEl.setAttribute("aria-valuenow", String(Math.round(livePos)));
+            sliderEl.setAttribute("data-value", String(Math.round(livePos)));
+          }
+          if (elapsedEl) {
+            elapsedEl.textContent = formatMediaSeconds(livePos);
+          }
+        }, 1000);
+      }
+    } else {
+      this._activeProgressMeta = null;
+      this._stopProgressTicker();
     }
   }
 
@@ -665,12 +759,24 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const canPause = Boolean(features & FEATURE_PAUSE);
     const canPlayPause =
       canPlay || canPause || Boolean(remoteAvailable && remoteCommands.play_pause);
+
+    const rawDuration = Number(attrs.media_duration);
+    const mediaDuration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
+    const rawPosition = Number(attrs.media_position);
+    const mediaPosition = Number.isFinite(rawPosition) && rawPosition >= 0 ? rawPosition : 0;
+    const mediaPositionUpdatedAt = attrs.media_position_updated_at || null;
+    const hasProgress = mediaDuration > 0;
+    const canSeek = Boolean(features & FEATURE_SEEK) && hasProgress;
+    const livePosition = hasProgress
+      ? computeLiveMediaPosition(mediaPosition, mediaPositionUpdatedAt, mediaDuration, isPlaying)
+      : 0;
+
+    const canRemoteRewind = Boolean(remoteAvailable && remoteCommands.rewind);
+    const canRemoteFastForward = Boolean(remoteAvailable && remoteCommands.fast_forward);
     const canPrev =
-      Boolean(features & FEATURE_PREVIOUS_TRACK) ||
-      Boolean(remoteAvailable && remoteCommands.rewind);
+      canSeek || canRemoteRewind || Boolean(features & FEATURE_PREVIOUS_TRACK);
     const canNext =
-      Boolean(features & FEATURE_NEXT_TRACK) ||
-      Boolean(remoteAvailable && remoteCommands.fast_forward);
+      canSeek || canRemoteFastForward || Boolean(features & FEATURE_NEXT_TRACK);
 
     const stateLabel = translate(`state.${rawState}`, language) || rawState;
 
@@ -714,6 +820,14 @@ class MjTvRemoteDialogElement extends HTMLElement {
       canPlayPause,
       canPrev,
       canNext,
+      canSeek,
+      canRemoteRewind,
+      canRemoteFastForward,
+      hasProgress,
+      mediaDuration,
+      mediaPosition,
+      mediaPositionUpdatedAt,
+      livePosition,
       features,
     };
   }
@@ -1217,9 +1331,17 @@ class MjTvRemoteDialogElement extends HTMLElement {
       snap.canPrev ? 1 : 0,
       snap.canPlayPause ? 1 : 0,
       snap.canNext ? 1 : 0,
+      snap.canSeek ? 1 : 0,
+      snap.canRemoteRewind ? 1 : 0,
+      snap.canRemoteFastForward ? 1 : 0,
+      snap.hasProgress ? Math.round(snap.mediaDuration) : 0,
+      snap.hasProgress ? Math.round(snap.mediaPosition) : 0,
+      snap.mediaPositionUpdatedAt || "",
       snap.remoteAvailable ? 1 : 0,
       this._activeTab,
     ].join("#");
+
+    this._syncProgressTicker(snap);
 
     if (playerSlot && (force || playerSig !== this._lastPlayerSig)) {
       this._lastPlayerSig = playerSig;
@@ -1295,10 +1417,18 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const transportButtons = [];
     if (snap.canPrev) {
       const label = translate(
-        snap.features & FEATURE_PREVIOUS_TRACK ? "action.previous" : "action.rewind",
+        snap.canSeek
+          ? "action.rewind_15"
+          : snap.canRemoteRewind
+            ? "action.rewind"
+            : "action.previous",
         snap.language
       );
-      const icon = snap.features & FEATURE_PREVIOUS_TRACK ? "mdi:skip-previous" : "mdi:rewind";
+      const icon = snap.canSeek
+        ? "mdi:rewind-15"
+        : snap.canRemoteRewind
+          ? "mdi:rewind"
+          : "mdi:skip-previous";
       transportButtons.push(`
         <button type="button" class="tvp-icon-btn" data-transport="prev" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
           <ha-ripple></ha-ripple>
@@ -1318,10 +1448,18 @@ class MjTvRemoteDialogElement extends HTMLElement {
     }
     if (snap.canNext) {
       const label = translate(
-        snap.features & FEATURE_NEXT_TRACK ? "action.next" : "action.fast_forward",
+        snap.canSeek
+          ? "action.forward_15"
+          : snap.canRemoteFastForward
+            ? "action.fast_forward"
+            : "action.next",
         snap.language
       );
-      const icon = snap.features & FEATURE_NEXT_TRACK ? "mdi:skip-next" : "mdi:fast-forward";
+      const icon = snap.canSeek
+        ? "mdi:fast-forward-15"
+        : snap.canRemoteFastForward
+          ? "mdi:fast-forward"
+          : "mdi:skip-next";
       transportButtons.push(`
         <button type="button" class="tvp-icon-btn" data-transport="next" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
           <ha-ripple></ha-ripple>
@@ -1329,6 +1467,27 @@ class MjTvRemoteDialogElement extends HTMLElement {
         </button>
       `);
     }
+
+    const progressHtml =
+      snap.isActive && snap.hasProgress
+        ? `
+          <div class="tvp-progress-wrap">
+            ${renderNativeSliderHtml({
+              id: "tvp-seek-slider",
+              value: Math.round(snap.livePosition),
+              min: 0,
+              max: Math.max(1, Math.round(snap.mediaDuration)),
+              ariaLabel: translate("action.seek", snap.language),
+              isDisabled: !snap.canSeek,
+              extraClass: "mj-seek-slider",
+            })}
+            <div class="tvp-time-row">
+              <span id="tvp-pos-elapsed">${formatMediaSeconds(snap.livePosition)}</span>
+              <span id="tvp-pos-duration">${formatMediaSeconds(snap.mediaDuration)}</span>
+            </div>
+          </div>
+        `
+        : "";
 
     return `
       <div class="tvp-stage">
@@ -1344,6 +1503,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
             ${escapeHtml(snap.stateLabel)}
           </span>
         </div>
+        ${progressHtml}
         ${
           snap.isActive && transportButtons.length > 0
             ? `<div class="tvp-transport-row">${transportButtons.join("")}</div>`
@@ -1424,10 +1584,10 @@ class MjTvRemoteDialogElement extends HTMLElement {
             <ha-icon icon="mdi:home-outline"></ha-icon>
             <span>${escapeHtml(translate("remote.home", snap.language))}</span>
           </button>
-          <button type="button" class="nav-pill-btn" data-remote-cmd="menu">
+          <button type="button" class="nav-pill-btn" data-remote-cmd="settings">
             <ha-ripple></ha-ripple>
-            <ha-icon icon="mdi:menu"></ha-icon>
-            <span>${escapeHtml(translate("remote.menu", snap.language))}</span>
+            <ha-icon icon="mdi:cog-outline"></ha-icon>
+            <span>${escapeHtml(translate("remote.settings", snap.language))}</span>
           </button>
         </div>
       </div>
@@ -1604,6 +1764,44 @@ class MjTvRemoteDialogElement extends HTMLElement {
       this._switchSideTab("remote", { scrollIntoView: true });
     });
 
+    const seekSliderEl = playerSlot.querySelector("#tvp-seek-slider");
+    const elapsedEl = playerSlot.querySelector("#tvp-pos-elapsed");
+    if (seekSliderEl && snap.canSeek && snap.mediaDuration > 0) {
+      const maxSec = Math.max(1, Math.round(snap.mediaDuration));
+      bindAxisLockedSlider(seekSliderEl, {
+        min: 0,
+        max: maxSec,
+        onDragStart: () => {
+          this._isDraggingSeek = true;
+        },
+        onInput: (nextSec) => {
+          if (elapsedEl) {
+            elapsedEl.textContent = formatMediaSeconds(nextSec);
+          }
+        },
+        onCommit: (nextSec) => {
+          const hass = this._getLiveHass();
+          if (elapsedEl) {
+            elapsedEl.textContent = formatMediaSeconds(nextSec);
+          }
+          if (hass) {
+            triggerHaptic("light");
+            hass.callService("media_player", "media_seek", {
+              entity_id: snap.entityId,
+              seek_position: Math.max(0, Math.min(maxSec, Math.round(nextSec))),
+            });
+          }
+        },
+        onDragEnd: () => {
+          this._isDraggingSeek = false;
+          if (this._hasPendingRender) {
+            this._hasPendingRender = false;
+            this._refreshIfChanged();
+          }
+        },
+      });
+    }
+
     playerSlot.querySelectorAll("[data-transport]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const latestSnap = this._collectSnapshot();
@@ -1615,22 +1813,39 @@ class MjTvRemoteDialogElement extends HTMLElement {
         if (kind === "play_pause") {
           this._handlePlayPause(latestSnap);
         } else if (kind === "prev") {
-          if (latestSnap.features & FEATURE_PREVIOUS_TRACK) {
+          if (latestSnap.canSeek && latestSnap.mediaDuration > 0) {
+            const targetPos = Math.max(0, Math.round(latestSnap.livePosition - TV_SEEK_STEP_SECONDS));
+            triggerHaptic("light");
+            hass.callService("media_player", "media_seek", {
+              entity_id: latestSnap.entityId,
+              seek_position: targetPos,
+            });
+          } else if (latestSnap.canRemoteRewind) {
+            this._sendRemoteCommand(latestSnap, "rewind");
+          } else if (latestSnap.features & FEATURE_PREVIOUS_TRACK) {
             triggerHaptic("light");
             hass.callService("media_player", "media_previous_track", {
               entity_id: latestSnap.entityId,
             });
-          } else {
-            this._sendRemoteCommand(latestSnap, "rewind");
           }
         } else if (kind === "next") {
-          if (latestSnap.features & FEATURE_NEXT_TRACK) {
+          if (latestSnap.canSeek && latestSnap.mediaDuration > 0) {
+            const targetPos = Math.min(
+              Math.round(latestSnap.mediaDuration),
+              Math.round(latestSnap.livePosition + TV_SEEK_STEP_SECONDS)
+            );
+            triggerHaptic("light");
+            hass.callService("media_player", "media_seek", {
+              entity_id: latestSnap.entityId,
+              seek_position: targetPos,
+            });
+          } else if (latestSnap.canRemoteFastForward) {
+            this._sendRemoteCommand(latestSnap, "fast_forward");
+          } else if (latestSnap.features & FEATURE_NEXT_TRACK) {
             triggerHaptic("light");
             hass.callService("media_player", "media_next_track", {
               entity_id: latestSnap.entityId,
             });
-          } else {
-            this._sendRemoteCommand(latestSnap, "fast_forward");
           }
         }
       });
@@ -1836,6 +2051,24 @@ class MjTvRemoteDialogElement extends HTMLElement {
           background: rgba(var(--tv-accent-rgb), 0.18);
           color: var(--tv-accent);
         }
+        .tvp-progress-wrap {
+          width: 100%;
+          max-width: 300px;
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          padding-top: 2px;
+        }
+        .tvp-time-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          font-size: 11px;
+          font-weight: 500;
+          color: var(--secondary-text-color);
+          font-variant-numeric: tabular-nums;
+        }
+        ${getSeekSliderCss({ accentVar: "var(--tv-accent)" })}
         .tvp-transport-row {
           display: inline-flex;
           align-items: center;

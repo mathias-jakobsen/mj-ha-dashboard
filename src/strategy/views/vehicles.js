@@ -1,15 +1,14 @@
 /**
- * Refined Vehicles overview and vehicle_<slug> detail subviews (v13):
- * - Overview: Clean custom:mj-vehicle-card per vehicle (battery bar, charge-limit tick, rounded km,
- *   live status pills, 4 capability-aware quick buttons) + full-width Fleet map.
- * - Detail subview:
- *   - Top 2+1 Hero band: Expanded mj-vehicle-card (with inside/outside temp, mileage, all-closed status)
- *     paired directly alongside the live Location Map on Fold/tablet/desktop.
- *   - Charging: Adjustable limits/ports + 24h battery trend-graph + conditional charging telemetry
- *     visible only while plugged in or charging.
- *   - Climate & comfort: Thermostat + symmetric 2-column seat/steering/defrost tiles.
- *   - Security & access: Controls + door/window alerts shown ONLY when open (zero dead "Closed" rows).
- *   - Remote controls: Compact native launcher grid.
+ * Unified Vehicles view (v14) + native vehicle control popups (#vehicle-<slug>) and legacy detail subviews:
+ * - Unified Vehicles view (max_columns: 3):
+ *   - Desktop (>= 1024px): 2/3 Fleet map on the left (column_span: 2) + 1/3 stacked rich
+ *     custom:mj-vehicle-card list on the right (column_span: 1).
+ *   - Mobile & tablet (< 1024px): Stacked rich vehicle cards on top + Fleet map below.
+ *   - Tapping any vehicle opens its native <ha-adaptive-dialog> control popup (#vehicle-<slug>)
+ *     with Charging, Climate & comfort, Security & access, and Remote controls.
+ * - Strict zero-empty-section guarantee: headings and grids are suppressed or visibility-gated
+ *   so sections (such as Charging control when unplugged or Security when all doors are closed)
+ *   NEVER render empty headings.
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
@@ -18,10 +17,16 @@ import {
   buildEntityTileCard,
 } from "../builders/cards.js";
 import { buildSectionHeading } from "../builders/headings.js";
-import { buildNavbarSection } from "../builders/navbar.js";
+import { buildNavbarCard, buildNavbarSection } from "../builders/navbar.js";
+import { buildOverlayFooterSection, isPopupsEnabled } from "../builders/popups.js";
 import { hasEnergyView } from "../helpers/registries.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
-import { orCondition, stateCondition } from "../helpers/visibility.js";
+import {
+  anyEntityActiveVisibility,
+  orCondition,
+  screenCondition,
+  stateCondition,
+} from "../helpers/visibility.js";
 
 function isKnownTelemetryState(hass, entityId) {
   if (!entityId || !hass?.states?.[entityId]) {
@@ -173,70 +178,332 @@ function buildVehicleCardConfig(hass, vehicleRecord, cardOptions = {}) {
 }
 
 /**
- * Generates the polished Vehicles overview view:
- * Clean mj-vehicle-card per vehicle (2 balanced columns for 2 cars, 3 for 3+) + full-width Fleet map.
+ * Builds strictly non-empty, visibility-safe vehicle control sections shared between
+ * the native `#vehicle-<slug>` control popup and legacy `vehicle_<slug>` detail views.
+ */
+function buildVehicleControlSections(hass, options, language, vehicleRecord) {
+  const slots = vehicleRecord.slots || {};
+  const controlSections = [];
+
+  // 1. Charging section (only rendered when always-visible controls exist OR conditional charging sensors are active).
+  const chargingVisibility = buildPluggedOrChargingVisibility(hass, slots);
+  const validChargingSensors = chargingVisibility
+    ? (slots.chargingSensors || []).filter((entityId) => Boolean(hass?.states?.[entityId]))
+    : (slots.chargingSensors || []).filter((entityId) => isKnownTelemetryState(hass, entityId));
+  const mileageEntity = findMileageEntity(slots);
+  const extraBatteryTelemetry = (slots.batterySectionEntities || []).filter(
+    (entityId) => entityId !== mileageEntity && isKnownTelemetryState(hass, entityId)
+  );
+  const nonLimitChargingNumbers = (slots.chargingNumbers || []).filter(
+    (entityId) => entityId !== slots.chargeLimitMax && entityId !== slots.chargeLimitMin
+  );
+
+  const alwaysVisibleChargingCards = [
+    ...nonLimitChargingNumbers.map((entityId) =>
+      buildEntityTileCard(hass, entityId, {
+        useEntityNameOnly: true,
+        inlineControl: false,
+        featuresPosition: "bottom",
+        numericStyle: "slider",
+        gridOptions: { columns: 12 },
+      })
+    ),
+    ...(slots.chargingCoversAndLocks || []).map((entityId) =>
+      buildEntityTileCard(hass, entityId, {
+        useEntityNameOnly: true,
+        compact: true,
+        gridOptions: { columns: 6 },
+      })
+    ),
+    ...extraBatteryTelemetry.map((entityId) =>
+      buildEntityTileCard(hass, entityId, {
+        useEntityNameOnly: true,
+        compact: true,
+        gridOptions: { columns: 6 },
+      })
+    ),
+  ];
+
+  const conditionalChargingCards = validChargingSensors.map((entityId) =>
+    buildEntityTileCard(hass, entityId, {
+      useEntityNameOnly: true,
+      compact: true,
+      gridOptions: { columns: 6 },
+      visibility: chargingVisibility,
+    })
+  );
+
+  if (alwaysVisibleChargingCards.length > 0 || conditionalChargingCards.length > 0) {
+    const sectionVisibility =
+      alwaysVisibleChargingCards.length === 0 ? chargingVisibility : undefined;
+    controlSections.push({
+      id: "charging",
+      title: t("vehicles.charging_control", language),
+      icon: "mdi:ev-station",
+      visibility: sectionVisibility,
+      cards: [...alwaysVisibleChargingCards, ...conditionalChargingCards],
+    });
+  }
+
+  // 2. Climate & comfort section.
+  const nonButtonClimateControls = (slots.climateControls || []).filter(
+    (entityId) => !entityId.startsWith("button.")
+  );
+  if (slots.climate || nonButtonClimateControls.length > 0) {
+    const climateCards = [];
+    if (slots.climate) {
+      climateCards.push(
+        buildEntityTileCard(hass, slots.climate, {
+          useEntityNameOnly: true,
+          featuresPosition: "bottom",
+          gridOptions: { columns: 12 },
+        })
+      );
+    }
+    for (const entityId of nonButtonClimateControls) {
+      const isSelect = entityId.startsWith("select.");
+      const compactName = formatCompactVehicleClimateName(hass, entityId, vehicleRecord.name);
+      climateCards.push(
+        buildEntityTileCard(hass, entityId, {
+          name: compactName,
+          compact: !isSelect,
+          featuresPosition: isSelect ? "bottom" : undefined,
+          gridOptions: { columns: 6 },
+        })
+      );
+    }
+    controlSections.push({
+      id: "climate",
+      title: t("vehicles.climate_and_comfort", language),
+      icon: "mdi:air-conditioner",
+      cards: climateCards,
+    });
+  }
+
+  // 3. Security & access section (never renders an empty heading when all doors/windows are closed).
+  const securityControls = [
+    ...(slots.securityLocks || []).filter((entityId) => entityId !== slots.primaryLock),
+    ...(slots.securityCovers || []),
+  ];
+  const openDoorWindowAlerts = (slots.securityDoorsAndWindows || []).map((entityId) =>
+    buildEntityTileCard(hass, entityId, {
+      useEntityNameOnly: true,
+      compact: true,
+      color: "red",
+      gridOptions: { columns: 6 },
+      visibility: [stateCondition(entityId, "on")],
+    })
+  );
+
+  if (securityControls.length > 0 || openDoorWindowAlerts.length > 0) {
+    const securityVisibility =
+      securityControls.length === 0
+        ? anyEntityActiveVisibility(slots.securityDoorsAndWindows || [], ["on"])
+        : undefined;
+    controlSections.push({
+      id: "security",
+      title: t("vehicles.security_and_access", language),
+      icon: "mdi:car-door",
+      visibility: securityVisibility,
+      cards: [
+        ...securityControls.map((entityId) =>
+          buildEntityTileCard(hass, entityId, {
+            useEntityNameOnly: true,
+            compact: true,
+            gridOptions: { columns: 6 },
+          })
+        ),
+        ...openDoorWindowAlerts,
+      ],
+    });
+  }
+
+  // 4. Remote controls section.
+  if ((slots.remoteButtons || []).length > 0) {
+    controlSections.push({
+      id: "remote",
+      title: t("vehicles.remote_controls", language),
+      icon: "mdi:remote",
+      isFullWidthGrid: true,
+      cards: [
+        {
+          type: "custom:mj-quick-launcher-card",
+          layout: "grid",
+          card_surface: false,
+          excluded_entities: options?.exclusions?.entities || [],
+          items: slots.remoteButtons.map((entityId) => ({
+            entity: entityId,
+            name: resolveShortVehicleEntityName(hass, entityId, vehicleRecord.name),
+            color: "primary",
+          })),
+          grid_options: { columns: 12 },
+        },
+      ],
+    });
+  }
+
+  return controlSections;
+}
+
+/**
+ * Builds a native `#vehicle-<slug>` control popup (`custom:mj-popup-card`) displaying the
+ * vehicle's live status card + strictly non-empty control sections.
+ */
+function buildVehicleControlPopup(hass, options, language, vehicleRecord) {
+  const controlSections = buildVehicleControlSections(hass, options, language, vehicleRecord);
+  const popupCards = [
+    buildVehicleCardConfig(hass, vehicleRecord, { showDetails: true }),
+  ];
+
+  for (const section of controlSections) {
+    popupCards.push(
+      buildSectionHeading(section.title, section.icon, {
+        headingStyle: "subtitle",
+        visibility: section.visibility,
+      })
+    );
+    if (section.isFullWidthGrid) {
+      popupCards.push(...section.cards);
+    } else {
+      const fullWidthCards = section.cards.filter(
+        (card) => card?.grid_options?.columns === 12 || card?.grid_options?.columns === "full"
+      );
+      const compactCards = section.cards.filter(
+        (card) => card?.grid_options?.columns !== 12 && card?.grid_options?.columns !== "full"
+      );
+      if (fullWidthCards.length > 0) {
+        popupCards.push(...fullWidthCards);
+      }
+      if (compactCards.length > 0) {
+        popupCards.push({
+          type: "grid",
+          columns: 1,
+          columns_md: compactCards.length === 1 ? 1 : 2,
+          columns_lg: compactCards.length === 1 ? 1 : 2,
+          square: false,
+          ...(section.visibility ? { visibility: section.visibility } : {}),
+          cards: compactCards,
+        });
+      }
+    }
+  }
+
+  return {
+    type: "custom:mj-popup-card",
+    hash: `#vehicle-${vehicleRecord.slug}`,
+    name: vehicleRecord.name,
+    icon: vehicleRecord.icon || "mdi:car-electric",
+    width_desktop: "680px",
+    prewarm: true,
+    cards: popupCards,
+  };
+}
+
+/**
+ * Generates the unified Vehicles view:
+ * - Desktop (>= 1024px): 2/3 Fleet map on the left + 1/3 stacked rich vehicle cards on the right.
+ * - Mobile & tablet (< 1024px): Stacked rich vehicle cards on top + Fleet map below.
+ * - Tapping a vehicle opens its native `#vehicle-<slug>` control popup (or detail subview when popups disabled).
  */
 export function generateVehiclesView(options, hass) {
   const language = resolveLanguage(options, hass);
   const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
   const hasVehicles = vehicles.length > 0;
+  const usePopups = isPopupsEnabled(options);
 
-  const sections = [];
   const fleetTrackers = [];
+  const vehicleCards = [];
+  const vehiclePopups = [];
 
   for (const vehicleRecord of vehicles) {
-    const slots = vehicleRecord.slots;
+    const slots = vehicleRecord.slots || {};
     if (slots.location && hass?.states?.[slots.location]) {
       fleetTrackers.push(slots.location);
     }
 
-    sections.push({
-      type: "grid",
-      cards: [
-        buildVehicleCardConfig(hass, vehicleRecord, {
-          navigationPath: `vehicle_${vehicleRecord.slug}`,
-          showDetails: false,
-        }),
-      ],
-    });
+    vehicleCards.push(
+      buildVehicleCardConfig(hass, vehicleRecord, {
+        navigationPath: usePopups
+          ? `#vehicle-${vehicleRecord.slug}`
+          : `vehicle_${vehicleRecord.slug}`,
+        showDetails: true,
+      })
+    );
+
+    if (usePopups) {
+      vehiclePopups.push(buildVehicleControlPopup(hass, options, language, vehicleRecord));
+    }
   }
 
-  const overviewMaxColumns = vehicles.length <= 1 ? 1 : vehicles.length === 2 ? 2 : 3;
+  const sections = [];
+  const hasMap = fleetTrackers.length > 0;
 
-  if (fleetTrackers.length > 0) {
+  if (vehicleCards.length === 0) {
     sections.push({
       type: "grid",
-      column_span: overviewMaxColumns,
-      cards: [
-        buildSectionHeading(t("vehicles.fleet_map", language), "mdi:map-marker-radius"),
-        {
-          type: "map",
-          entities: fleetTrackers,
-          aspect_ratio: "16:9",
-          default_zoom: 12,
-          hours_to_show: 24,
-          grid_options: { columns: "full" },
-        },
-      ],
-    });
-  }
-
-  if (sections.length === 0) {
-    sections.push({
-      type: "grid",
+      column_span: 3,
       cards: [buildEmptyStateCard(t("vehicles.no_vehicles", language), "mdi:car-off")],
     });
+  } else if (hasMap) {
+    const desktopMapCard = {
+      type: "map",
+      entities: fleetTrackers,
+      aspect_ratio: "16:11",
+      default_zoom: 12,
+      hours_to_show: 24,
+      grid_options: { columns: "full" },
+    };
+    const mobileMapCard = {
+      type: "map",
+      entities: fleetTrackers,
+      aspect_ratio: "16:10",
+      default_zoom: 12,
+      hours_to_show: 24,
+      grid_options: { columns: "full" },
+    };
+
+    // Mobile & tablet (< 1024px): Vehicle cards first, Fleet map directly underneath.
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      visibility: [screenCondition("(max-width: 1023px)")],
+      cards: [...vehicleCards, mobileMapCard],
+    });
+
+    // Desktop (>= 1024px): 2/3 Fleet map on the left + 1/3 stacked rich vehicle cards on the right.
+    sections.push({
+      type: "grid",
+      column_span: 2,
+      visibility: [screenCondition("(min-width: 1024px)")],
+      cards: [desktopMapCard],
+    });
+    sections.push({
+      type: "grid",
+      column_span: 1,
+      visibility: [screenCondition("(min-width: 1024px)")],
+      cards: vehicleCards,
+    });
+  } else {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: vehicleCards.map((card) => ({
+        ...card,
+        grid_options: { columns: vehicleCards.length === 1 ? "full" : 18 },
+      })),
+    });
   }
 
-  const navbarSection = buildNavbarSection(
-    options,
-    language,
-    { hasEnergy, hasVehicles },
-    overviewMaxColumns
+  const overlayFooter = buildOverlayFooterSection(
+    [
+      buildNavbarCard(options, language, { hasEnergy, hasVehicles }),
+      ...vehiclePopups,
+    ],
+    3
   );
-  if (navbarSection) {
-    sections.push(navbarSection);
+  if (overlayFooter) {
+    sections.push(overlayFooter);
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
@@ -247,15 +514,15 @@ export function generateVehiclesView(options, hass) {
     icon: "mdi:car-electric",
     ...(useNavbar ? { subview: true } : {}),
     type: "sections",
-    max_columns: overviewMaxColumns,
+    max_columns: 3,
     sections,
   };
 }
 
 /**
- * Generates a razor-sharp individual vehicle detail subview (vehicle_<slug>, subview: true):
- * - Top Row: Hero mj-vehicle-card (2 cols, with live telemetry chips) + Live Map (1 col).
- * - Focused Charging, 2-column Climate, Open-only Door/Window Security, and compact Remote grid.
+ * Generates an individual vehicle detail subview (vehicle_<slug>, subview: true) for
+ * installations with popups disabled or direct deep links, using the same zero-empty-section
+ * builder as the native vehicle control popup.
  */
 export function generateVehicleDetailView(options, hass, vehicleSlug) {
   const language = resolveLanguage(options, hass);
@@ -281,10 +548,9 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
     };
   }
 
-  const slots = vehicleRecord.slots;
+  const slots = vehicleRecord.slots || {};
   const sections = [];
 
-  // 1. Balanced 1+1 Hero band: Expanded mj-vehicle-card alongside Live Location Map (no empty void on Fold/desktop).
   const hasMap = Boolean(slots.location && hass?.states?.[slots.location]);
   sections.push({
     type: "grid",
@@ -309,142 +575,14 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
     });
   }
 
-  // 2. Charging section (limits, ports, conditional active charging telemetry; no duplicate Hero badges/battery).
-  const chargingVisibility = buildPluggedOrChargingVisibility(hass, slots);
-  const validChargingSensors = chargingVisibility
-    ? (slots.chargingSensors || []).filter((entityId) => Boolean(hass?.states?.[entityId]))
-    : (slots.chargingSensors || []).filter((entityId) => isKnownTelemetryState(hass, entityId));
-  const mileageEntity = findMileageEntity(slots);
-  const extraBatteryTelemetry = (slots.batterySectionEntities || []).filter(
-    (entityId) => entityId !== mileageEntity && isKnownTelemetryState(hass, entityId)
-  );
-
-  const nonLimitChargingNumbers = (slots.chargingNumbers || []).filter(
-    (entityId) => entityId !== slots.chargeLimitMax && entityId !== slots.chargeLimitMin
-  );
-
-  const chargingCards = [
-    buildSectionHeading(t("vehicles.charging_control", language), "mdi:ev-station"),
-    ...nonLimitChargingNumbers.map((entityId) =>
-      buildEntityTileCard(hass, entityId, {
-        useEntityNameOnly: true,
-        inlineControl: false,
-        featuresPosition: "bottom",
-        numericStyle: "slider",
-        gridOptions: { columns: 12 },
-      })
-    ),
-    ...slots.chargingCoversAndLocks.map((entityId) =>
-      buildEntityTileCard(hass, entityId, {
-        useEntityNameOnly: true,
-        compact: true,
-        gridOptions: { columns: 6 },
-      })
-    ),
-    ...validChargingSensors.map((entityId) =>
-      buildEntityTileCard(hass, entityId, {
-        useEntityNameOnly: true,
-        compact: true,
-        gridOptions: { columns: 6 },
-        visibility: chargingVisibility,
-      })
-    ),
-    ...extraBatteryTelemetry.map((entityId) =>
-      buildEntityTileCard(hass, entityId, {
-        useEntityNameOnly: true,
-        compact: true,
-        gridOptions: { columns: 6 },
-      })
-    ),
-  ];
-
-  if (chargingCards.length > 1) {
-    sections.push({ type: "grid", cards: chargingCards });
-  }
-
-  // 3. Climate & comfort section (thermostat + clean 2-col seat/steering/defrost; temp/HVAC already in Hero).
-  const nonButtonClimateControls = (slots.climateControls || []).filter(
-    (entityId) => !entityId.startsWith("button.")
-  );
-
-  if (slots.climate || nonButtonClimateControls.length > 0) {
-    const climateCards = [
-      buildSectionHeading(t("vehicles.climate_and_comfort", language), "mdi:air-conditioner"),
-    ];
-    if (slots.climate) {
-      climateCards.push(
-        buildEntityTileCard(hass, slots.climate, {
-          useEntityNameOnly: true,
-          featuresPosition: "bottom",
-          gridOptions: { columns: 6 },
-        })
-      );
-    }
-    for (const entityId of nonButtonClimateControls) {
-      const isSelect = entityId.startsWith("select.");
-      const compactName = formatCompactVehicleClimateName(hass, entityId, vehicleRecord.name);
-      climateCards.push(
-        buildEntityTileCard(hass, entityId, {
-          name: compactName,
-          compact: !isSelect,
-          featuresPosition: isSelect ? "bottom" : undefined,
-          gridOptions: { columns: 6 },
-        })
-      );
-    }
-    sections.push({ type: "grid", cards: climateCards });
-  }
-
-  // 4. Security & access section (controls + doors/windows shown ONLY when open in red).
-  const securityControls = [
-    ...slots.securityLocks.filter((entityId) => entityId !== slots.primaryLock),
-    ...slots.securityCovers,
-  ];
-  const openDoorWindowAlerts = (slots.securityDoorsAndWindows || []).map((entityId) =>
-    buildEntityTileCard(hass, entityId, {
-      useEntityNameOnly: true,
-      compact: true,
-      color: "red",
-      gridOptions: { columns: 6 },
-      visibility: [stateCondition(entityId, "on")],
-    })
-  );
-
-  if (securityControls.length > 0 || openDoorWindowAlerts.length > 0) {
+  const controlSections = buildVehicleControlSections(hass, options, language, vehicleRecord);
+  for (const section of controlSections) {
     sections.push({
       type: "grid",
+      ...(section.visibility ? { visibility: section.visibility } : {}),
       cards: [
-        buildSectionHeading(t("vehicles.security_and_access", language), "mdi:car-door"),
-        ...securityControls.map((entityId) =>
-          buildEntityTileCard(hass, entityId, {
-            useEntityNameOnly: true,
-            compact: true,
-            gridOptions: { columns: 6 },
-          })
-        ),
-        ...openDoorWindowAlerts,
-      ],
-    });
-  }
-
-  // 5. Compact Remote controls grid (map is already up in the Hero band).
-  if (slots.remoteButtons.length > 0) {
-    sections.push({
-      type: "grid",
-      cards: [
-        buildSectionHeading(t("vehicles.remote_controls", language), "mdi:remote"),
-        {
-          type: "custom:mj-quick-launcher-card",
-          layout: "grid",
-          card_surface: false,
-          excluded_entities: options?.exclusions?.entities || [],
-          items: slots.remoteButtons.map((entityId) => ({
-            entity: entityId,
-            name: resolveShortVehicleEntityName(hass, entityId, vehicleRecord.name),
-            color: "primary",
-          })),
-          grid_options: { columns: 12 },
-        },
+        buildSectionHeading(section.title, section.icon),
+        ...section.cards,
       ],
     });
   }

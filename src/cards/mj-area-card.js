@@ -978,8 +978,7 @@ class MjAreaCard extends HTMLElement {
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.25)));
-          -webkit-backdrop-filter: blur(8px);
-          backdrop-filter: blur(8px);
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
           pointer-events: none;
           opacity: 0;
           transform: scale(0.92);

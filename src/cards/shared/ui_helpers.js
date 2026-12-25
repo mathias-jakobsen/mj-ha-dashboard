@@ -1644,6 +1644,9 @@ export function syncSegmentedTabIndicator(
         return;
       }
       const liveIndicator = trackElement.querySelector(":scope > .mj-tab-indicator");
+      if (liveIndicator?.__mjTabAnim) {
+        return;
+      }
       const lastRect = liveIndicator?.__mjLastRect;
       const nextLeft = currentActive.offsetLeft;
       const nextWidth = currentActive.offsetWidth;

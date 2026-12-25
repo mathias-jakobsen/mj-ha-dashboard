@@ -811,11 +811,14 @@ class MjRoomContextCard extends HTMLElement {
         })}
         .context-tabs {
           grid-template-columns: repeat(var(--tab-count, 2), minmax(0, 1fr));
-          background: var(--ha-card-background, var(--card-background-color));
-          border: var(--ha-card-border-width, 1px) solid
-            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          border-radius: var(--ha-card-border-radius, 12px);
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+          border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+          border-radius: var(--ha-card-border-radius, 14px);
           padding: 4px;
+        }
+        .context-tabs .mj-tab-indicator {
+          background: var(--ha-card-background, var(--card-background-color));
+          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
         }
         .context-tab {
           height: 36px;
@@ -824,9 +827,7 @@ class MjRoomContextCard extends HTMLElement {
           font-size: 13px;
         }
         .context-tab.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
           color: var(--primary-text-color);
-          box-shadow: none;
         }
         .tab-dot {
           width: 6px;
