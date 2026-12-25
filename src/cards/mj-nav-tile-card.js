@@ -1010,7 +1010,7 @@ class MjNavTileCard extends HTMLElement {
           box-sizing: border-box;
           appearance: none;
           height: 36px;
-          padding: 0 11px;
+          padding: 0 12px 0 10px;
           border-radius: 999px;
           border: var(--ha-card-border-width, 1px) solid
             var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
@@ -1019,7 +1019,7 @@ class MjNavTileCard extends HTMLElement {
           font-family: inherit;
           font-size: 13px;
           font-weight: 500;
-          line-height: 1;
+          line-height: normal;
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -1032,6 +1032,9 @@ class MjNavTileCard extends HTMLElement {
           transition: transform 100ms ease, border-color 140ms ease, background-color 140ms ease;
         }
         .status-pill > span:not(.pill-dot) {
+          display: inline-block;
+          line-height: 1.2;
+          transform: translateY(0.5px);
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
@@ -1046,6 +1049,9 @@ class MjNavTileCard extends HTMLElement {
           outline-offset: 2px;
         }
         .status-pill ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           color: var(--secondary-text-color);
           flex-shrink: 0;
         }
@@ -1970,12 +1976,13 @@ class MjNavTileCard extends HTMLElement {
           flex-direction: column;
           min-width: 0;
           flex: 1;
+          gap: 2px;
         }
         .tile-title,
         .grid-title {
           font-size: 14px;
           font-weight: 500;
-          line-height: 1.3;
+          line-height: 1.22;
           color: var(--primary-text-color);
           white-space: nowrap;
           overflow: hidden;
@@ -1985,12 +1992,11 @@ class MjNavTileCard extends HTMLElement {
         .grid-subtitle {
           font-size: 12px;
           font-weight: 400;
-          line-height: 1.3;
+          line-height: 1.22;
           color: var(--secondary-text-color);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          margin-top: 1px;
         }
         .chevron {
           color: var(--secondary-text-color);

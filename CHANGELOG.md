@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta09] - 2026-12-25
+
+### Improved
+- **Optical pill & chip alignment across all Bento tiles and status strips:** Upgraded `.bento-pill-tag` and `.bento-mini-chip` to `24px` height with `14px` icons, added `box-sizing: border-box`, explicit `<ha-icon>` flex centering, optical asymmetric horizontal padding on leading-icon pills, and vertical text optical centering across all Bento badges, inline action pills (`All off`, `Stop`, `Lock`, `Preheat`, `Start fan`), Maintenance status pills, and quick scene pills.
+- **Side-by-side 1x2 & 2x2 vertical balance:** Grouped **Lights** KPI and brightness hairline into `.bento-bottom-stack` so `1x2` **Lights** aligns evenly beside `1x2` **Climate**, vertically centered multi-row lists (**Calendar**, **To-do**, **System**, **Heating**) so 1–3 rows stay evenly balanced, centered `.bento-weather-hour` cells for mixed dry/wet forecasts, and scaled compact KPIs cleanly under `380px` containers.
+- **Consistent 2x2 headers, chevrons & typography:** Added top-left title labels to `2x2` **Climate** (steady state) and **Sensors**, grouped `2x1` **Weather** right-side temperature and chevron cleanly, preserved navigation chevrons alongside inline buttons on tall **Vehicles**, **Preheat**, **Indoor air**, and **Appliances** tiles, extracted `.bento-title-with-bars` for non-shrinking **Media** sound bars, and unified single-row title/subtitle line-heights between Home and Explore.
+
 ## [v1.7.0-beta08] - 2026-12-25
 
 ### Fixed

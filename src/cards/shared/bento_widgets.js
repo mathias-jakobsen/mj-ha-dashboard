@@ -170,23 +170,60 @@ export function getBentoWidgetsCss(options = {}) {
       align-items: center;
       justify-content: center;
       gap: 5px;
-      height: 22px;
-      padding: 0 8px;
+      height: 24px;
+      padding: 0 9px;
+      box-sizing: border-box;
       border-radius: 999px;
       font-size: 11px;
       font-weight: 600;
-      line-height: 1;
+      line-height: normal;
       white-space: nowrap;
       flex-shrink: 0;
       font-variant-numeric: tabular-nums;
-      --mdc-icon-size: 13px;
+      --mdc-icon-size: 14px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
       color: var(--secondary-text-color);
     }
-    .bento-pill-tag > span:not(.bento-live-dot) {
+    .bento-pill-tag:has(> ha-icon:first-child),
+    .bento-pill-tag:has(> .bento-live-dot:first-child) {
+      padding: 0 9px 0 7px;
+    }
+    .bento-pill-tag > ha-icon {
       display: inline-flex;
       align-items: center;
-      line-height: 1;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .bento-pill-tag > span:not(.bento-live-dot) {
+      display: inline-block;
+      line-height: 1.2;
+      transform: translateY(0.5px);
+    }
+
+    /* Grouped bottom stack (e.g. Lights KPI + brightness bar aligned with adjacent 1x2 tiles) */
+    .bento-bottom-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    /* Media title paired with non-shrinking sound indicator bars */
+    .bento-title-with-bars {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .bento-title-with-bars > .mj-sound-bars {
+      flex-shrink: 0;
+    }
+    .bento-title-with-bars > span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
     }
 
     /* Inline action buttons inside Bento tiles (e.g. Play/Pause, Next, Turn off all) */
@@ -199,6 +236,7 @@ export function getBentoWidgetsCss(options = {}) {
     .bento-inline-action {
       position: relative;
       overflow: hidden;
+      box-sizing: border-box;
       appearance: none;
       border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.18);
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.11);
@@ -212,17 +250,31 @@ export function getBentoWidgetsCss(options = {}) {
       -webkit-tap-highlight-color: transparent;
       transition: transform 90ms ease, background-color 140ms ease, border-color 140ms ease;
     }
+    .bento-inline-action > ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
     .bento-inline-action.variant-pill {
       height: 28px;
-      padding: 0 11px;
+      padding: 0 12px;
       border-radius: 999px;
       font-size: 11.5px;
       font-weight: 600;
-      line-height: 1;
+      line-height: normal;
       white-space: nowrap;
       --mdc-icon-size: 15px;
       align-self: center;
       flex-shrink: 0;
+    }
+    .bento-inline-action.variant-pill:has(> ha-icon) {
+      padding: 0 12px 0 9px;
+    }
+    .bento-inline-action.variant-pill > span {
+      display: inline-block;
+      line-height: 1.2;
+      transform: translateY(0.5px);
     }
     .bento-inline-action.variant-icon {
       width: 34px;
@@ -361,6 +413,8 @@ export function getBentoWidgetsCss(options = {}) {
     .bento-agenda-list {
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
       gap: 5px;
       width: 100%;
       min-width: 0;
@@ -583,28 +637,43 @@ export function getBentoWidgetsCss(options = {}) {
     .bento-mini-chip {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 4px;
-      height: 22px;
-      padding: 0 8px;
+      height: 24px;
+      padding: 0 9px;
+      box-sizing: border-box;
       border-radius: 999px;
       font-size: 11px;
       font-weight: 500;
-      line-height: 1;
+      line-height: normal;
       white-space: nowrap;
       max-width: 100%;
       min-width: 0;
       flex-shrink: 1;
       overflow: hidden;
       text-overflow: ellipsis;
-      --mdc-icon-size: 13px;
+      --mdc-icon-size: 14px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
       color: var(--primary-text-color);
       font-variant-numeric: tabular-nums;
     }
+    .bento-mini-chip:has(> ha-icon:first-child),
+    .bento-mini-chip:has(> .bento-live-dot:first-child) {
+      padding: 0 9px 0 7px;
+    }
+    .bento-mini-chip > ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
     .bento-mini-chip.is-overflow {
       flex-shrink: 0;
     }
-    .bento-mini-chip > span {
+    .bento-mini-chip > span:not(.bento-live-dot) {
+      display: block;
+      line-height: 1.2;
+      transform: translateY(0.5px);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -615,6 +684,8 @@ export function getBentoWidgetsCss(options = {}) {
     .bento-status-rows {
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
       gap: 5px;
       width: 100%;
       min-width: 0;
@@ -761,6 +832,8 @@ export function getBentoWidgetsCss(options = {}) {
     .bento-todo-list {
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
       gap: 3px;
       width: 100%;
       min-width: 0;
@@ -784,6 +857,11 @@ export function getBentoWidgetsCss(options = {}) {
       color: var(--secondary-text-color);
       flex-shrink: 0;
       --mdc-icon-size: 16px;
+    }
+    .bento-todo-check ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
     .bento-todo-check:hover {
       background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
@@ -824,6 +902,7 @@ export function getBentoWidgetsCss(options = {}) {
       display: flex;
       flex-direction: column;
       align-items: center;
+      justify-content: center;
       gap: 2px;
       padding: 5px 2px;
       border-radius: 9px;
@@ -863,6 +942,14 @@ export function getBentoWidgetsCss(options = {}) {
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
+    @container (max-width: 380px) {
+      .bento-kpi.compact {
+        font-size: 15.5px;
+      }
+      .bento-top-left {
+        gap: 8px;
+      }
+    }
     @container (max-width: 340px) {
       .bento-weather-hourly {
         gap: 3px;
@@ -876,6 +963,8 @@ export function getBentoWidgetsCss(options = {}) {
     .bento-room-rows {
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
       gap: 4px;
       width: 100%;
       min-width: 0;

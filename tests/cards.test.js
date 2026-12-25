@@ -2666,4 +2666,54 @@ test("Bento 2.2 visual polish: Weather top-hero hierarchy, System stacked rows, 
     1,
     "Indoor climate 1x2 must display humidity once (in the top-right pill) without duplicating it in the subtitle"
   );
+
+  // 8. Bento 2.3 alignment audit: 24px optically-centered pills, Lights bottom stack, centered Weather hour cells, and Climate/Sensors 2x2 titles.
+  assert.ok(
+    widgetsCss.includes("height: 24px;") &&
+      widgetsCss.includes("padding: 0 9px 0 7px;") &&
+      widgetsCss.includes(".bento-bottom-stack") &&
+      widgetsCss.includes(".bento-title-with-bars"),
+    "Bento widgets CSS must use 24px optically padded pills, bottom-stack grouping, and media title bar class"
+  );
+  const lights1x2Html = renderBentoTileInnerHtml({
+    item: {
+      name: "Lights",
+      subtitle: "5 on",
+      icon: "mdi:lightbulb-group-outline",
+      bentoSize: "1x2",
+      bentoWidget: {
+        type: "active_lights",
+        kpiText: "5 on",
+        avgBrightnessPercent: 80,
+        roomsPreview: "Kitchen",
+        canTurnOff: true,
+      },
+    },
+    accent,
+  });
+  assert.ok(
+    lights1x2Html.includes("bento-bottom-stack"),
+    "Lights 1x2 must group KPI and brightness bar inside bento-bottom-stack to align with adjacent 1x2 tiles"
+  );
+  const sensors2x2Html = renderBentoTileInnerHtml({
+    item: {
+      name: "Sensors",
+      subtitle: "21.4 °C · 52%",
+      icon: "mdi:chart-box-outline",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "explore_sensors",
+        kpiText: "21.4 °C · 52%",
+        rangeText: "19.8–22.4 °C",
+        countBadge: "120 sensors",
+      },
+    },
+    accent,
+    showChevron: true,
+  });
+  assert.ok(
+    sensors2x2Html.includes('<span class="bento-label">Sensors</span>') &&
+      sensors2x2Html.includes('<span class="bento-pill-tag"><span>120 sensors</span></span>'),
+    "Sensors 2x2 must display top-left title label and wrap pill text in span for optical centering"
+  );
 });

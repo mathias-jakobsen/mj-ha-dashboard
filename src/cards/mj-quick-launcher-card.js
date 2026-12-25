@@ -4450,8 +4450,16 @@ class MjQuickLauncherCard extends HTMLElement {
           animation: mjCommandPulse 420ms var(--mj-ease-standard, ease);
         }
         .launcher-pill ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           --mdc-icon-size: 18px;
           flex-shrink: 0;
+        }
+        .launcher-pill .pill-label {
+          display: inline-block;
+          line-height: 1.2;
+          transform: translateY(0.5px);
         }
 
         /* Responsive native launcher grid */
@@ -4583,7 +4591,7 @@ class MjQuickLauncherCard extends HTMLElement {
         .grid-title {
           font-size: 14px;
           font-weight: 500;
-          line-height: 1.2;
+          line-height: 1.22;
           color: var(--primary-text-color);
           white-space: nowrap;
           overflow: hidden;
@@ -4592,7 +4600,7 @@ class MjQuickLauncherCard extends HTMLElement {
         .grid-subtitle {
           font-size: 12px;
           font-weight: 400;
-          line-height: 1.25;
+          line-height: 1.22;
           color: var(--secondary-text-color);
           white-space: nowrap;
           overflow: hidden;

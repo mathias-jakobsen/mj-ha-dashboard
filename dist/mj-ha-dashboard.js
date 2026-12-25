@@ -8766,23 +8766,60 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
       align-items: center;
       justify-content: center;
       gap: 5px;
-      height: 22px;
-      padding: 0 8px;
+      height: 24px;
+      padding: 0 9px;
+      box-sizing: border-box;
       border-radius: 999px;
       font-size: 11px;
       font-weight: 600;
-      line-height: 1;
+      line-height: normal;
       white-space: nowrap;
       flex-shrink: 0;
       font-variant-numeric: tabular-nums;
-      --mdc-icon-size: 13px;
+      --mdc-icon-size: 14px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
       color: var(--secondary-text-color);
     }
-    .bento-pill-tag > span:not(.bento-live-dot) {
+    .bento-pill-tag:has(> ha-icon:first-child),
+    .bento-pill-tag:has(> .bento-live-dot:first-child) {
+      padding: 0 9px 0 7px;
+    }
+    .bento-pill-tag > ha-icon {
       display: inline-flex;
       align-items: center;
-      line-height: 1;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .bento-pill-tag > span:not(.bento-live-dot) {
+      display: inline-block;
+      line-height: 1.2;
+      transform: translateY(0.5px);
+    }
+
+    /* Grouped bottom stack (e.g. Lights KPI + brightness bar aligned with adjacent 1x2 tiles) */
+    .bento-bottom-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    /* Media title paired with non-shrinking sound indicator bars */
+    .bento-title-with-bars {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .bento-title-with-bars > .mj-sound-bars {
+      flex-shrink: 0;
+    }
+    .bento-title-with-bars > span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
     }
 
     /* Inline action buttons inside Bento tiles (e.g. Play/Pause, Next, Turn off all) */
@@ -8795,6 +8832,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
     .bento-inline-action {
       position: relative;
       overflow: hidden;
+      box-sizing: border-box;
       appearance: none;
       border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.18);
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.11);
@@ -8808,17 +8846,31 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
       -webkit-tap-highlight-color: transparent;
       transition: transform 90ms ease, background-color 140ms ease, border-color 140ms ease;
     }
+    .bento-inline-action > ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
     .bento-inline-action.variant-pill {
       height: 28px;
-      padding: 0 11px;
+      padding: 0 12px;
       border-radius: 999px;
       font-size: 11.5px;
       font-weight: 600;
-      line-height: 1;
+      line-height: normal;
       white-space: nowrap;
       --mdc-icon-size: 15px;
       align-self: center;
       flex-shrink: 0;
+    }
+    .bento-inline-action.variant-pill:has(> ha-icon) {
+      padding: 0 12px 0 9px;
+    }
+    .bento-inline-action.variant-pill > span {
+      display: inline-block;
+      line-height: 1.2;
+      transform: translateY(0.5px);
     }
     .bento-inline-action.variant-icon {
       width: 34px;
@@ -8957,6 +9009,8 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
     .bento-agenda-list {
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
       gap: 5px;
       width: 100%;
       min-width: 0;
@@ -9179,28 +9233,43 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
     .bento-mini-chip {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 4px;
-      height: 22px;
-      padding: 0 8px;
+      height: 24px;
+      padding: 0 9px;
+      box-sizing: border-box;
       border-radius: 999px;
       font-size: 11px;
       font-weight: 500;
-      line-height: 1;
+      line-height: normal;
       white-space: nowrap;
       max-width: 100%;
       min-width: 0;
       flex-shrink: 1;
       overflow: hidden;
       text-overflow: ellipsis;
-      --mdc-icon-size: 13px;
+      --mdc-icon-size: 14px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
       color: var(--primary-text-color);
       font-variant-numeric: tabular-nums;
     }
+    .bento-mini-chip:has(> ha-icon:first-child),
+    .bento-mini-chip:has(> .bento-live-dot:first-child) {
+      padding: 0 9px 0 7px;
+    }
+    .bento-mini-chip > ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
     .bento-mini-chip.is-overflow {
       flex-shrink: 0;
     }
-    .bento-mini-chip > span {
+    .bento-mini-chip > span:not(.bento-live-dot) {
+      display: block;
+      line-height: 1.2;
+      transform: translateY(0.5px);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -9211,6 +9280,8 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
     .bento-status-rows {
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
       gap: 5px;
       width: 100%;
       min-width: 0;
@@ -9357,6 +9428,8 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
     .bento-todo-list {
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
       gap: 3px;
       width: 100%;
       min-width: 0;
@@ -9380,6 +9453,11 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
       color: var(--secondary-text-color);
       flex-shrink: 0;
       --mdc-icon-size: 16px;
+    }
+    .bento-todo-check ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
     .bento-todo-check:hover {
       background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
@@ -9420,6 +9498,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
       display: flex;
       flex-direction: column;
       align-items: center;
+      justify-content: center;
       gap: 2px;
       padding: 5px 2px;
       border-radius: 9px;
@@ -9459,6 +9538,14 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
+    @container (max-width: 380px) {
+      .bento-kpi.compact {
+        font-size: 15.5px;
+      }
+      .bento-top-left {
+        gap: 8px;
+      }
+    }
     @container (max-width: 340px) {
       .bento-weather-hourly {
         gap: 3px;
@@ -9472,6 +9559,8 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
     .bento-room-rows {
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
       gap: 4px;
       width: 100%;
       min-width: 0;
@@ -9597,13 +9686,13 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           ${bt({icon:"mdi:lightbulb-off-outline",label:t.allOff||"All off",actionName:a,actionTarget:o,ariaLabel:t.allOff||"All off",variant:"pill"})}
           ${p}
         </div>
-      `;if(r?.type==="active_media"){let v=r.pictureUrl?`<img src="${f(r.pictureUrl)}" alt="" loading="lazy" />`:`<ha-icon icon="${f(r.isTv?"mdi:television":"mdi:music-note")}"></ha-icon>`,_=r.isPlaying?Mn({isPaused:!1}):"",y=r.extraCount>0?`<span class="bento-pill-tag">+${r.extraCount}</span>`:"";return`
+      `;if(r?.type==="active_media"){let v=r.pictureUrl?`<img src="${f(r.pictureUrl)}" alt="" loading="lazy" />`:`<ha-icon icon="${f(r.isTv?"mdi:television":"mdi:music-note")}"></ha-icon>`,_=r.isPlaying?Mn({isPaused:!1}):"",y=r.extraCount>0?`<span class="bento-pill-tag"><span>+${r.extraCount}</span></span>`:"";return`
         <div class="bento-2x1-row">
           <span class="bento-media-art compact">${v}</span>
           <span class="tile-text" style="flex:1 1 auto;">
-            <span class="grid-title" style="display:flex;align-items:center;gap:5px;">
+            <span class="grid-title bento-title-with-bars">
               ${_}
-              <span style="overflow:hidden;text-overflow:ellipsis;">${f(r.mediaTitle)}</span>
+              <span>${f(r.mediaTitle)}</span>
             </span>
             <span class="grid-subtitle">${f([r.mediaArtist,r.playerName].filter(Boolean).join(" \xB7 ")||i.name)}</span>
           </span>
@@ -9632,9 +9721,11 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
             <span class="grid-title">${f(i.name)}</span>
             <span class="grid-subtitle">${f(r.conditionLabel||i.subtitle)}</span>
           </span>
-          ${v}
-          ${r.tempText?`<span class="bento-kpi compact">${f(r.tempText)}</span>`:""}
-          ${p}
+          <div class="bento-actions-row">
+            ${v}
+            ${r.tempText?`<span class="bento-kpi compact">${f(r.tempText)}</span>`:""}
+            ${p}
+          </div>
         </div>
       `}if(r?.type==="covers"&&r.canControl)return`
         <div class="bento-2x1-row">
@@ -9708,7 +9799,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
             <span class="grid-title">${f(i.name)}</span>
             <span class="grid-subtitle">${f(v)}</span>
           </span>
-          ${r.countBadge?`<span class="bento-pill-tag">${f(r.countBadge)}</span>`:""}
+          ${r.countBadge?`<span class="bento-pill-tag"><span>${f(r.countBadge)}</span></span>`:""}
           ${p}
         </div>
       `}return Bd({icon:i.icon,iconBg:c,iconFg:u,iconExtraClass:b,title:i.name,subtitle:i.subtitle,rightHtml:p})}if(d&&r?.type==="active_lights"){let v=r.canTurnOff?bt({icon:"mdi:lightbulb-off-outline",label:t.allOff||"All off",actionName:a,actionTarget:o,ariaLabel:t.allOff||"All off",variant:"pill"}):p,_=r.avgBrightnessPercent>0?`<div class="bento-brightness-track"><div class="bento-brightness-fill" style="width:${Math.max(8,Math.min(100,r.avgBrightnessPercent))}%;"></div></div>`:"",y=l&&Array.isArray(r.roomChips)&&r.roomChips.length>0?Zs(r.roomChips,4):`<span class="bento-sub">${f(n?r.roomsPreview?`${i.name} \xB7 ${r.roomsPreview}`:i.name:r.roomsPreview||i.name)}</span>`;return`
@@ -9718,31 +9809,33 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         </span>
         ${v}
       </div>
-      <div class="bento-metric-block">
-        <span class="bento-kpi">${f(r.kpiText||i.subtitle||i.name)}</span>
-        ${y}
+      <div class="bento-bottom-stack">
+        <div class="bento-metric-block">
+          <span class="bento-kpi">${f(r.kpiText||i.subtitle||i.name)}</span>
+          ${y}
+        </div>
+        ${_}
       </div>
-      ${_}
     `}if(d&&r?.type==="active_media"){if(!l){let k=r.pictureUrl?`<img src="${f(r.pictureUrl)}" alt="" loading="lazy" />`:`<ha-icon icon="${f(r.isTv?"mdi:television":"mdi:music-note")}"></ha-icon>`,x=r.extraCount>0?` \xB7 +${r.extraCount}`:"",T=r.isPlaying?Mn({isPaused:!1}):"";return`
         <div class="bento-top-row">
           <span class="bento-media-art compact">${k}</span>
           ${r.entityId?bt({icon:r.isPlaying?"mdi:pause":"mdi:play",actionName:"media_play_pause",actionTarget:r.entityId,ariaLabel:r.isPlaying?t.pause||"Pause":t.play||"Play",variant:"icon",isPrimary:!0}):p}
         </div>
         <div class="bento-metric-block">
-          <span class="bento-label" style="display:flex;align-items:center;gap:5px;">
+          <span class="bento-label bento-title-with-bars">
             ${T}
-            <span style="overflow:hidden;text-overflow:ellipsis;">${f(r.mediaTitle)}</span>
+            <span>${f(r.mediaTitle)}</span>
           </span>
           <span class="bento-sub">${f(`${r.playerName}${x}`)}</span>
         </div>
-      `}let v=Array.isArray(r.players)?r.players:[];if(v.length>=2)return`<div class="bento-media-deck">${v.map((x,T)=>{let C=x.pictureUrl?`<img src="${f(x.pictureUrl)}" alt="" loading="lazy" />`:`<ha-icon icon="${f(x.isTv?"mdi:television":"mdi:music-note")}"></ha-icon>`,R=[x.mediaArtist,x.playerName].filter(Boolean).join(" \xB7 "),A=x.isPlaying?Mn({isPaused:!1}):"",I=T===0&&r.extraDeckCount>0?`<span class="bento-pill-tag">+${r.extraDeckCount}</span>`:"";return`
+      `}let v=Array.isArray(r.players)?r.players:[];if(v.length>=2)return`<div class="bento-media-deck">${v.map((x,T)=>{let C=x.pictureUrl?`<img src="${f(x.pictureUrl)}" alt="" loading="lazy" />`:`<ha-icon icon="${f(x.isTv?"mdi:television":"mdi:music-note")}"></ha-icon>`,R=[x.mediaArtist,x.playerName].filter(Boolean).join(" \xB7 "),A=x.isPlaying?Mn({isPaused:!1}):"",I=T===0&&r.extraDeckCount>0?`<span class="bento-pill-tag"><span>+${r.extraDeckCount}</span></span>`:"";return`
             <div class="bento-media-row">
               <span class="bento-media-art mini">${C}</span>
               <div class="bento-media-row-meta">
                 <div class="bento-top-row">
-                  <span class="bento-label" style="display:flex;align-items:center;gap:5px;">
+                  <span class="bento-label bento-title-with-bars">
                     ${A}
-                    <span style="overflow:hidden;text-overflow:ellipsis;">${f(x.mediaTitle)}</span>
+                    <span>${f(x.mediaTitle)}</span>
                   </span>
                   ${I}
                 </div>
@@ -9754,9 +9847,9 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
       <div class="bento-media-stage">
         <span class="bento-media-art">${_}</span>
         <div class="bento-media-meta">
-          <span class="bento-label" style="display:flex;align-items:center;gap:5px;">
+          <span class="bento-label bento-title-with-bars">
             ${w}
-            <span style="overflow:hidden;text-overflow:ellipsis;">${f(r.mediaTitle)}</span>
+            <span>${f(r.mediaTitle)}</span>
           </span>
           <span class="bento-sub">${f(y||i.name)}</span>
         </div>
@@ -9781,7 +9874,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         ${p}
       </div>
       ${v}
-    `}if(d&&r?.type==="calendar"){let v=l&&r.extraTodayLabel?`<span class="bento-pill-tag">${f(r.extraTodayLabel)}</span>`:"",_=l&&r.todoBadge?`<span class="bento-pill-tag"><ha-icon icon="mdi:checkbox-marked-outline"></ha-icon><span>${f(r.todoBadge)}</span></span>`:"";return`
+    `}if(d&&r?.type==="calendar"){let v=l&&r.extraTodayLabel?`<span class="bento-pill-tag"><span>${f(r.extraTodayLabel)}</span></span>`:"",_=l&&r.todoBadge?`<span class="bento-pill-tag"><ha-icon icon="mdi:checkbox-marked-outline"></ha-icon><span>${f(r.todoBadge)}</span></span>`:"";return`
       <div class="bento-top-row">
         <div class="bento-top-left">
           <span class="tile-icon-badge" style="background: ${c}; color: ${u};">
@@ -9863,9 +9956,12 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         </div>
       `}return`
       <div class="bento-top-row">
-        <span class="tile-icon-badge ${b}" style="background: ${c}; color: ${u};">
-          <ha-icon icon="${f(i.icon)}"></ha-icon>
-        </span>
+        <div class="bento-top-left">
+          <span class="tile-icon-badge ${b}" style="background: ${c}; color: ${u};">
+            <ha-icon icon="${f(i.icon)}"></ha-icon>
+          </span>
+          ${l?`<span class="bento-label">${f(i.name)}</span>`:""}
+        </div>
         <div class="bento-actions-row">
           ${r.humidityBadge?`<span class="bento-pill-tag"><ha-icon icon="mdi:water-percent"></ha-icon><span>${f(r.humidityBadge)}</span></span>`:""}
           ${p}
@@ -9906,7 +10002,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         <span class="bento-kpi compact">${f(i.subtitle||i.name)}</span>
         ${l&&Array.isArray(r.chips)&&r.chips.length>0?Zs(r.chips,3):`<span class="bento-sub">${f(r.detailText||i.name)}</span>`}
       </div>
-    `;if(d&&r?.type==="weather_now"){let v=r.alertLabel?`<span class="bento-mini-chip tone-${f(r.alertTone||"amber")}"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${f(r.alertLabel)}</span></span>`:"",_=!v&&r.rangeText?`<span class="bento-pill-tag">${f(r.rangeText)}</span>`:"";if(!l)return`
+    `;if(d&&r?.type==="weather_now"){let v=r.alertLabel?`<span class="bento-mini-chip tone-${f(r.alertTone||"amber")}"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${f(r.alertLabel)}</span></span>`:"",_=!v&&r.rangeText?`<span class="bento-pill-tag"><span>${f(r.rangeText)}</span></span>`:"";if(!l)return`
         <div class="bento-top-row">
           <span class="tile-icon-badge" style="background: ${c}; color: ${u};">
             <ha-icon icon="${f(i.icon)}"></ha-icon>
@@ -9984,7 +10080,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           </div>
         </div>
         <div class="bento-actions-row">
-          ${r.intensityBadge?`<span class="bento-mini-chip tone-blue">${f(r.intensityBadge)}</span>`:""}
+          ${r.intensityBadge?`<span class="bento-mini-chip tone-blue"><span>${f(r.intensityBadge)}</span></span>`:""}
           ${p}
         </div>
       </div>
@@ -10018,12 +10114,12 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           <span class="bento-label">${f(i.name)}</span>
         </div>
         <div class="bento-actions-row">
-          ${r.countBadge?`<span class="bento-pill-tag">${f(r.countBadge)}</span>`:""}
+          ${r.countBadge?`<span class="bento-pill-tag"><span>${f(r.countBadge)}</span></span>`:""}
           ${p}
         </div>
       </div>
       ${y}
-    `}if(d&&r?.type==="vehicle_active"){let v=r.lockEntityId?bt({icon:"mdi:lock",label:t.lock||"Lock",actionName:"vehicle_lock",actionTarget:r.lockEntityId,ariaLabel:t.lock||"Lock",variant:"pill"}):p;return`
+    `}if(d&&r?.type==="vehicle_active"){let v=r.lockEntityId?bt({icon:"mdi:lock",label:t.lock||"Lock",actionName:"vehicle_lock",actionTarget:r.lockEntityId,ariaLabel:t.lock||"Lock",variant:"pill"}):"";return`
       <div class="bento-top-row">
         <div class="bento-top-left">
           <span class="tile-icon-badge" style="background: ${c}; color: ${u};">
@@ -10034,7 +10130,10 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
             <span class="bento-sub">${f(i.subtitle)}</span>
           </div>
         </div>
-        ${v}
+        <div class="bento-actions-row">
+          ${v}
+          ${p}
+        </div>
       </div>
       ${r.batteryPercent!==null&&r.batteryPercent!==void 0?jd({percent:r.batteryPercent,targetPercent:r.targetPercent,isCharging:r.isCharging,fillColor:u,rightText:l?r.rightText:""}):""}
     `}if(d&&r?.type==="vehicle_preheat")return`
@@ -10042,7 +10141,10 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         <span class="tile-icon-badge" style="background: ${c}; color: ${u};">
           <ha-icon icon="${f(i.icon)}"></ha-icon>
         </span>
-        ${r.preheatSlug?bt({icon:"mdi:car-defrost-front",label:t.preheat||"Preheat",actionName:"vehicle_preheat",actionTarget:r.preheatSlug,ariaLabel:t.preheat||"Preheat",variant:"pill"}):""}
+        <div class="bento-actions-row">
+          ${r.preheatSlug?bt({icon:"mdi:car-defrost-front",label:t.preheat||"Preheat",actionName:"vehicle_preheat",actionTarget:r.preheatSlug,ariaLabel:t.preheat||"Preheat",variant:"pill"}):""}
+          ${p}
+        </div>
       </div>
       <div class="bento-metric-block">
         <span class="bento-label">${f(i.name)}</span>
@@ -10053,7 +10155,10 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         <span class="tile-icon-badge" style="background: ${c}; color: ${u};">
           <ha-icon icon="${f(i.icon)}"></ha-icon>
         </span>
-        ${r.fanEntityId?bt({icon:"mdi:fan",label:t.startFan||"Start fan",actionName:"fan_start",actionTarget:r.fanEntityId,ariaLabel:t.startFan||"Start fan",variant:"pill"}):""}
+        <div class="bento-actions-row">
+          ${r.fanEntityId?bt({icon:"mdi:fan",label:t.startFan||"Start fan",actionName:"fan_start",actionTarget:r.fanEntityId,ariaLabel:t.startFan||"Start fan",variant:"pill"}):""}
+          ${p}
+        </div>
       </div>
       <div class="bento-metric-block">
         <span class="bento-kpi compact">${f(i.subtitle)}</span>
@@ -10064,7 +10169,10 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         <span class="tile-icon-badge ${b}" style="background: ${c}; color: ${u};">
           <ha-icon icon="${f(i.icon)}"></ha-icon>
         </span>
-        ${r.stopEntityId?bt({icon:r.stopIcon||"mdi:stop",label:r.stopLabel||t.stop||"Stop",actionName:"appliance_stop",actionTarget:r.stopEntityId,ariaLabel:r.stopLabel||t.stop||"Stop",variant:"pill"}):""}
+        <div class="bento-actions-row">
+          ${r.stopEntityId?bt({icon:r.stopIcon||"mdi:stop",label:r.stopLabel||t.stop||"Stop",actionName:"appliance_stop",actionTarget:r.stopEntityId,ariaLabel:r.stopLabel||t.stop||"Stop",variant:"pill"}):""}
+          ${p}
+        </div>
       </div>
       <div class="bento-metric-block">
         <span class="bento-label">${f(i.name)}</span>
@@ -10082,18 +10190,21 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           </div>
         </div>
         <div class="bento-actions-row">
-          ${!v&&r.badgeText?`<span class="bento-mini-chip tone-${f(r.badgeTone||"orange")}">${f(r.badgeText)}</span>`:""}
+          ${!v&&r.badgeText?`<span class="bento-mini-chip tone-${f(r.badgeTone||"orange")}"><span>${f(r.badgeText)}</span></span>`:""}
           ${p}
         </div>
       </div>
       ${v?Ug(r.issueRows,l?3:2):_?Zs(r.chips,l?4:2):r.detailLine?`<span class="bento-sub">${f(r.detailLine)}</span>`:""}
     `}return d&&r?.type==="explore_sensors"?`
       <div class="bento-top-row">
-        <span class="tile-icon-badge" style="background: ${c}; color: ${u};">
-          <ha-icon icon="${f(i.icon)}"></ha-icon>
-        </span>
+        <div class="bento-top-left">
+          <span class="tile-icon-badge" style="background: ${c}; color: ${u};">
+            <ha-icon icon="${f(i.icon)}"></ha-icon>
+          </span>
+          ${l?`<span class="bento-label">${f(i.name)}</span>`:""}
+        </div>
         <div class="bento-actions-row">
-          ${r.countBadge?`<span class="bento-pill-tag">${f(r.countBadge)}</span>`:""}
+          ${r.countBadge?`<span class="bento-pill-tag"><span>${f(r.countBadge)}</span></span>`:""}
           ${p}
         </div>
       </div>
@@ -10505,7 +10616,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           box-sizing: border-box;
           appearance: none;
           height: 36px;
-          padding: 0 11px;
+          padding: 0 12px 0 10px;
           border-radius: 999px;
           border: var(--ha-card-border-width, 1px) solid
             var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
@@ -10514,7 +10625,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           font-family: inherit;
           font-size: 13px;
           font-weight: 500;
-          line-height: 1;
+          line-height: normal;
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -10527,6 +10638,9 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           transition: transform 100ms ease, border-color 140ms ease, background-color 140ms ease;
         }
         .status-pill > span:not(.pill-dot) {
+          display: inline-block;
+          line-height: 1.2;
+          transform: translateY(0.5px);
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
@@ -10541,6 +10655,9 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           outline-offset: 2px;
         }
         .status-pill ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           color: var(--secondary-text-color);
           flex-shrink: 0;
         }
@@ -10728,12 +10845,13 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           flex-direction: column;
           min-width: 0;
           flex: 1;
+          gap: 2px;
         }
         .tile-title,
         .grid-title {
           font-size: 14px;
           font-weight: 500;
-          line-height: 1.3;
+          line-height: 1.22;
           color: var(--primary-text-color);
           white-space: nowrap;
           overflow: hidden;
@@ -10743,12 +10861,11 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .grid-subtitle {
           font-size: 12px;
           font-weight: 400;
-          line-height: 1.3;
+          line-height: 1.22;
           color: var(--secondary-text-color);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          margin-top: 1px;
         }
         .chevron {
           color: var(--secondary-text-color);
@@ -12740,8 +12857,16 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
           animation: mjCommandPulse 420ms var(--mj-ease-standard, ease);
         }
         .launcher-pill ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           --mdc-icon-size: 18px;
           flex-shrink: 0;
+        }
+        .launcher-pill .pill-label {
+          display: inline-block;
+          line-height: 1.2;
+          transform: translateY(0.5px);
         }
 
         /* Responsive native launcher grid */
@@ -12869,7 +12994,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .grid-title {
           font-size: 14px;
           font-weight: 500;
-          line-height: 1.2;
+          line-height: 1.22;
           color: var(--primary-text-color);
           white-space: nowrap;
           overflow: hidden;
@@ -12878,7 +13003,7 @@ var Wi="var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto,
         .grid-subtitle {
           font-size: 12px;
           font-weight: 400;
-          line-height: 1.25;
+          line-height: 1.22;
           color: var(--secondary-text-color);
           white-space: nowrap;
           overflow: hidden;
