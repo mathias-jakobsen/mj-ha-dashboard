@@ -1754,3 +1754,84 @@ test("TV popup seek bar, Settings remote button, Energy persistent tabs, Room li
     "Climate Explore tile must spell out average/gennemsnit in full"
   );
 });
+
+test("Native Plus motion system, play/pause shadow, desktop Room filter dropdowns, and TV live elapsed time regressions", () => {
+  const cardStylesSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "card_styles.js"), "utf8");
+  const mediaPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "media_player_popup.js"), "utf8");
+  const musicSource = fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8");
+  const tvPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "tv_remote_popup.js"), "utf8");
+  const tvCardSource = fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8");
+  const roomContextSource = fs.readFileSync(path.join(CARDS_DIR, "mj-room-context-card.js"), "utf8");
+  const devicesSource = fs.readFileSync(path.join(CARDS_DIR, "mj-devices-card.js"), "utf8");
+  const automationsSource = fs.readFileSync(path.join(CARDS_DIR, "mj-automations-card.js"), "utf8");
+  const coverSource = fs.readFileSync(path.join(CARDS_DIR, "mj-cover-card.js"), "utf8");
+  const vehicleSource = fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8");
+  const launcherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8");
+  const thresholdsSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "energy_thresholds_popup.js"), "utf8");
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+
+  // 1. Play/pause shadow must never be clipped by overflow: hidden on media dialog stage.
+  assert.ok(
+    cardStylesSource.includes("--mj-press-tile: 0.985;") &&
+      cardStylesSource.includes("--mj-press-pill: 0.96;") &&
+      cardStylesSource.includes("--mj-press-icon: 0.92;"),
+    "Shared motion tokens must define 3-tier press scale variables"
+  );
+  assert.ok(
+    cardStylesSource.includes("overflow: visible;") && cardStylesSource.includes("padding: 8px 4px 16px;"),
+    "Media dialog stage must use overflow: visible and bottom breathing room so Play/Pause shadow is not clipped"
+  );
+
+  // 2. Consolidated shared keyframes — no duplicate local spin/indeterminate/heart/popover keyframes.
+  assert.equal(mediaPopupSource.includes("@keyframes mpSpin"), false);
+  assert.equal(mediaPopupSource.includes("@keyframes mpHeartPop"), false);
+  assert.equal(mediaPopupSource.includes("@keyframes mpIndeterminate"), false);
+  assert.equal(musicSource.includes("@keyframes mjSpin"), false);
+  assert.equal(musicSource.includes("@keyframes mjHeartPop"), false);
+  assert.equal(musicSource.includes("@keyframes mjLibItemEnter"), false);
+  assert.equal(navbarSource.includes("@keyframes mjSpin"), false);
+  assert.equal(navbarSource.includes("@keyframes mjIndeterminate"), false);
+  assert.equal(thresholdsSource.includes("@keyframes mjThresholdsPopIn"), false);
+  assert.equal(vehicleSource.includes("@keyframes mjPopIn"), false);
+  assert.equal(launcherSource.includes("@keyframes mjLauncherTileEnter"), false);
+
+  // 3. Music card filter chips unified with shared getFilterChipCss().
+  assert.ok(
+    musicSource.includes("getFilterChipCss({") && musicSource.includes(".filter-chip:active"),
+    "MJ Music card must use shared getFilterChipCss() for Library filter chips"
+  );
+
+  // 4. TV popup animations, keyboard navigation, and live elapsed time on both TV card and TV popup.
+  assert.ok(
+    tvPopupSource.includes("resolveTvPlaybackProgress") &&
+      tvPopupSource.includes("is-launching") &&
+      tvPopupSource.includes("is-key-pressed") &&
+      tvPopupSource.includes("ArrowUp"),
+    "TV popup must include live playback progress resolution, source launch pulse, D-pad press feedback, and keyboard navigation"
+  );
+  assert.ok(
+    tvCardSource.includes("resolveTvPlaybackProgress") && tvCardSource.includes("tv-card-elapsed"),
+    "MJ TV card must resolve and tick live elapsed playback time"
+  );
+
+  // 5. Desktop Room Overview sidebar uses Top-Layer filter dropdowns across Sensors, Devices, and Automations.
+  assert.ok(
+    roomContextSource.includes("sensor-filter-dropdown") &&
+      roomContextSource.includes('compact_filter_dropdown: this._config.layout === "tabs"'),
+    "Room context card must render compact desktop filter dropdown for Sensors and pass compact_filter_dropdown to Devices & Automations"
+  );
+  assert.ok(
+    devicesSource.includes("compact_filter_dropdown") && devicesSource.includes("openTopLayerDropdownMenu"),
+    "MJ Devices card must support compact_filter_dropdown via Top-Layer dropdown menu"
+  );
+  assert.ok(
+    automationsSource.includes("compact_filter_dropdown") && automationsSource.includes("openTopLayerDropdownMenu"),
+    "MJ Automations card must support compact_filter_dropdown via Top-Layer dropdown menu"
+  );
+
+  // 6. Tactile command pulse feedback & smooth popover exits.
+  assert.ok(coverSource.includes("mjCommandPulse") && coverSource.includes("is-sent"));
+  assert.ok(vehicleSource.includes("mjCommandPulse") && vehicleSource.includes("mjPopoverOut"));
+  assert.ok(launcherSource.includes("mjCommandPulse") && launcherSource.includes("is-action-sent"));
+  assert.ok(thresholdsSource.includes("mjPopoverIn") && thresholdsSource.includes("mjPopoverOut"));
+});

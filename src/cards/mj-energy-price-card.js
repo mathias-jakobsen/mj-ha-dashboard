@@ -1901,6 +1901,11 @@ class MjEnergyPriceCard extends HTMLElement {
     const inspectBar = root.querySelector("[data-inspect-bar]");
     if (inspectBar) {
       inspectBar.innerHTML = this._buildInspectBarHtml(activeSlot, null);
+      if (lock) {
+        inspectBar.classList.remove("is-updated");
+        void inspectBar.offsetWidth;
+        inspectBar.classList.add("is-updated");
+      }
       const resetButton = inspectBar.querySelector("[data-reset-now]");
       if (resetButton) {
         resetButton.addEventListener("click", () => {
@@ -2935,6 +2940,9 @@ class MjEnergyPriceCard extends HTMLElement {
           font-size: 13px;
           line-height: 1.25;
         }
+        .inspect-bar.is-updated {
+          animation: mjFadeIn 150ms var(--mj-ease-decelerate, ease-out);
+        }
         .inspect-main {
           display: flex;
           align-items: center;
@@ -3076,7 +3084,9 @@ class MjEnergyPriceCard extends HTMLElement {
           outline: none;
         }
         .price-bar {
-          transition: opacity 0.15s ease, filter 0.15s ease;
+          transition:
+            opacity 160ms var(--mj-ease-standard, ease),
+            filter 160ms var(--mj-ease-standard, ease);
         }
         @media (hover: hover) and (pointer: fine) {
           .bar-group:hover .price-bar:not(.is-selected) {

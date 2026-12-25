@@ -20,6 +20,7 @@ import {
   collectTvSourcesAndApps,
   discoverTvRemoteEntity,
   resolveRemotePlatformCommands,
+  resolveTvPlaybackProgress,
   resolveTvSourceBrandPresentation,
 } from "../../strategy/helpers/tv_remote.js";
 import {
@@ -304,8 +305,61 @@ class MjTvRemoteDialogElement extends HTMLElement {
       if (keyEvent.key === "Escape") {
         keyEvent.preventDefault();
         this.close();
+        return;
+      }
+      const activeTag = String(
+        (keyEvent.composedPath?.()?.[0] || keyEvent.target)?.tagName || ""
+      ).toLowerCase();
+      if (["input", "textarea", "select"].includes(activeTag)) {
+        return;
+      }
+      const keyMap = {
+        ArrowUp: "up",
+        ArrowDown: "down",
+        ArrowLeft: "left",
+        ArrowRight: "right",
+        Backspace: "back",
+      };
+      const mappedCmd = keyMap[keyEvent.key];
+      if (mappedCmd) {
+        const snap = this._collectSnapshot();
+        if (snap.remoteAvailable) {
+          keyEvent.preventDefault();
+          this._flashRemoteButton(mappedCmd);
+          this._sendRemoteCommand(snap, mappedCmd);
+        }
+        return;
+      }
+      if (keyEvent.key === " " && activeTag !== "button") {
+        const snap = this._collectSnapshot();
+        if (snap.isActive && snap.canPlayPause) {
+          keyEvent.preventDefault();
+          this._handlePlayPause(snap);
+        }
+        return;
+      }
+      if (keyEvent.key === "Enter" && activeTag !== "button") {
+        const snap = this._collectSnapshot();
+        if (snap.remoteAvailable) {
+          keyEvent.preventDefault();
+          this._flashRemoteButton("select");
+          this._sendRemoteCommand(snap, "select");
+        }
       }
     };
+  }
+
+  _flashRemoteButton(actionKey) {
+    const btn = this._contentContainer?.querySelector(`[data-remote-cmd="${actionKey}"]`);
+    if (!btn) {
+      return;
+    }
+    btn.classList.remove("is-key-pressed");
+    void btn.offsetWidth;
+    btn.classList.add("is-key-pressed");
+    window.setTimeout(() => {
+      btn.classList?.remove("is-key-pressed");
+    }, 180);
   }
 
   _getLiveHass() {
@@ -761,13 +815,13 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const canPlayPause =
       canPlay || canPause || Boolean(remoteAvailable && remoteCommands.play_pause);
 
-    const rawDuration = Number(attrs.media_duration);
-    const mediaDuration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
-    const rawPosition = Number(attrs.media_position);
-    const mediaPosition = Number.isFinite(rawPosition) && rawPosition >= 0 ? rawPosition : 0;
-    const mediaPositionUpdatedAt = attrs.media_position_updated_at || null;
-    const hasProgress = mediaDuration > 0;
-    const hasElapsedOnly = !hasProgress && mediaPosition > 0;
+    const {
+      mediaPosition,
+      mediaDuration,
+      mediaPositionUpdatedAt,
+      hasProgress,
+      hasElapsedOnly,
+    } = resolveTvPlaybackProgress(hass, entityId);
     const canSeek = Boolean(features & FEATURE_SEEK) && hasProgress;
     const livePosition =
       hasProgress || hasElapsedOnly
@@ -1396,15 +1450,17 @@ class MjTvRemoteDialogElement extends HTMLElement {
     if (panelEl && snap.hasSidePanel && (force || panelSig !== this._lastPanelSig)) {
       const prevTab = this._lastRenderedTab;
       this._lastRenderedTab = this._activeTab;
+      const shouldAnimateSources = Boolean(force || prevTab !== this._activeTab || this._animateSourcesFilter);
+      this._animateSourcesFilter = false;
       const prevScrollTop = panelEl.querySelector("#tvp-sources-list")?.scrollTop || 0;
       this._lastPanelSig = panelSig;
       if (this._activeTab === "remote") {
         panelEl.innerHTML = this._renderRemoteTabHtml(snap);
         this._bindRemoteTabEvents(panelEl, snap);
       } else {
-        panelEl.innerHTML = this._renderSourcesTabHtml(snap);
+        panelEl.innerHTML = this._renderSourcesTabHtml(snap, { animateItems: shouldAnimateSources });
         const listEl = panelEl.querySelector("#tvp-sources-list");
-        if (listEl && prevScrollTop > 0) {
+        if (listEl && prevScrollTop > 0 && !shouldAnimateSources) {
           listEl.scrollTop = prevScrollTop;
         }
         this._bindSourcesTabEvents(panelEl, snap);
@@ -1610,7 +1666,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     `;
   }
 
-  _renderSourcesTabHtml(snap) {
+  _renderSourcesTabHtml(snap, { animateItems = false } = {}) {
     const allItems = snap.sourcesAndApps;
     if (allItems.length === 0) {
       return `
@@ -1660,7 +1716,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
         ${filterRowHtml}
         <div class="sources-list" id="tvp-sources-list">
           ${filteredItems
-            .map((item) => {
+            .map((item, itemIdx) => {
               const iconStyle =
                 !item.isActive && (item.iconBg || item.iconColor)
                   ? `style="${item.iconBg ? `background:${item.iconBg};` : ""}${item.iconColor ? `color:${item.iconColor};` : ""}"`
@@ -1668,16 +1724,22 @@ class MjTvRemoteDialogElement extends HTMLElement {
               const iconInner = item.customSvg
                 ? item.customSvg
                 : `<ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>`;
-              const tileRippleStyle = item.iconColor
-                ? `style="--mj-ripple-color:${item.iconColor};"`
-                : "";
+              const staggerIdx = Math.min(itemIdx, 7);
+              const tileStyleParts = [];
+              if (item.iconColor) {
+                tileStyleParts.push(`--mj-ripple-color:${item.iconColor};`);
+              }
+              if (animateItems) {
+                tileStyleParts.push(`--stagger-idx:${staggerIdx};`);
+              }
+              const tileInlineStyle = tileStyleParts.length > 0 ? `style="${tileStyleParts.join("")}"` : "";
               return `
                 <button
                   type="button"
-                  class="source-tile ${item.isActive ? "is-active" : ""}"
+                  class="source-tile ${item.isActive ? "is-active" : ""} ${animateItems ? "animate-in" : ""}"
                   data-source-value="${escapeHtml(item.value)}"
                   title="${escapeHtml(item.label)}"
-                  ${tileRippleStyle}
+                  ${tileInlineStyle}
                 >
                   <ha-ripple></ha-ripple>
                   <span class="source-tile-icon" ${iconStyle}>${iconInner}</span>
@@ -1889,6 +1951,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
         if (nextFilter && nextFilter !== this._sourceCategoryFilter) {
           triggerHaptic("selection");
           this._sourceCategoryFilter = nextFilter;
+          this._animateSourcesFilter = true;
           this._lastPanelSig = "";
           this._updateContent(this._collectSnapshot(), false);
         }
@@ -1901,6 +1964,12 @@ class MjTvRemoteDialogElement extends HTMLElement {
         const latestSnap = this._collectSnapshot();
         const chosen = latestSnap.sourcesAndApps.find((item) => item.value === val);
         if (chosen) {
+          tileBtn.classList.remove("is-launching");
+          void tileBtn.offsetWidth;
+          tileBtn.classList.add("is-launching");
+          window.setTimeout(() => {
+            tileBtn.classList?.remove("is-launching");
+          }, 520);
           this._activateSourceOrApp(latestSnap, chosen);
         }
       });
@@ -2193,10 +2262,14 @@ class MjTvRemoteDialogElement extends HTMLElement {
         .dpad-down { bottom: 7px; left: 50%; transform: translateX(-50%); }
         .dpad-left { left: 7px; top: 50%; transform: translateY(-50%); }
         .dpad-right { right: 7px; top: 50%; transform: translateY(-50%); }
-        .dpad-up:active { transform: translateX(-50%) scale(0.92); color: var(--tv-accent); }
-        .dpad-down:active { transform: translateX(-50%) scale(0.92); color: var(--tv-accent); }
-        .dpad-left:active { transform: translateY(-50%) scale(0.92); color: var(--tv-accent); }
-        .dpad-right:active { transform: translateY(-50%) scale(0.92); color: var(--tv-accent); }
+        .dpad-up:active,
+        .dpad-up.is-key-pressed { transform: translateX(-50%) scale(var(--mj-press-icon, 0.92)); color: var(--tv-accent); background: rgba(var(--tv-accent-rgb), 0.14); }
+        .dpad-down:active,
+        .dpad-down.is-key-pressed { transform: translateX(-50%) scale(var(--mj-press-icon, 0.92)); color: var(--tv-accent); background: rgba(var(--tv-accent-rgb), 0.14); }
+        .dpad-left:active,
+        .dpad-left.is-key-pressed { transform: translateY(-50%) scale(var(--mj-press-icon, 0.92)); color: var(--tv-accent); background: rgba(var(--tv-accent-rgb), 0.14); }
+        .dpad-right:active,
+        .dpad-right.is-key-pressed { transform: translateY(-50%) scale(var(--mj-press-icon, 0.92)); color: var(--tv-accent); background: rgba(var(--tv-accent-rgb), 0.14); }
         .dpad-ok {
           position: relative;
           overflow: hidden;
@@ -2223,8 +2296,10 @@ class MjTvRemoteDialogElement extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           transition: transform 90ms ease;
         }
-        .dpad-ok:active {
-          transform: scale(0.93);
+        .dpad-ok:active,
+        .dpad-ok.is-key-pressed {
+          transform: scale(var(--mj-press-icon, 0.92));
+          background: rgba(var(--tv-accent-rgb), 0.16);
         }
         .nav-btn-row {
           display: flex;
@@ -2322,8 +2397,17 @@ class MjTvRemoteDialogElement extends HTMLElement {
           pressedOpacity: "0.14",
           includePosition: false,
         })}
+        .source-tile.animate-in {
+          animation: mjItemEnter var(--mj-dur-enter, 220ms) var(--mj-ease-decelerate, ease-out) backwards;
+          animation-delay: calc(var(--stagger-idx, 0) * 18ms);
+        }
+        .source-tile.is-launching {
+          --mj-pulse-rgb: var(--tv-accent-rgb);
+          border-color: rgba(var(--tv-accent-rgb), 0.55);
+          animation: mjCommandPulse 480ms var(--mj-ease-standard, ease-out);
+        }
         .source-tile:active {
-          transform: scale(0.98);
+          transform: scale(var(--mj-press-tile, 0.985));
         }
         .source-tile.is-active {
           background: rgba(var(--tv-accent-rgb), 0.13);

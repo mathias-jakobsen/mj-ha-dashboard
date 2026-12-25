@@ -3476,9 +3476,6 @@ const NavbarPortalManager = {
           box-sizing: border-box;
           animation: mjSpin 720ms linear infinite;
         }
-        @keyframes mjSpin {
-          to { transform: rotate(360deg); }
-        }
         .media-pill.slide-in-right {
           animation: mjSlideInRight 240ms cubic-bezier(0.18, 0.9, 0.25, 1);
         }
@@ -3576,11 +3573,7 @@ const NavbarPortalManager = {
           width: 38%;
           background: var(--green-color, var(--success-color, #4caf50));
           border-radius: 2px;
-          animation: mjIndeterminate 1.2s ease-in-out infinite;
-        }
-        @keyframes mjIndeterminate {
-          0% { transform: translateX(-100%); }
-          100% { transform: translateX(360%); }
+          animation: mjIndeterminateBar 1.2s ease-in-out infinite;
         }
         .media-pill.media-mobile-docked {
           bottom: max(96px, calc(86px + env(safe-area-inset-bottom, 0px)));

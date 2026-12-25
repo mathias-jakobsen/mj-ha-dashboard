@@ -36,6 +36,9 @@ export function getMotionTokensCss() {
     --mj-dur-fast: 120ms;
     --mj-dur-base: 180ms;
     --mj-dur-enter: 220ms;
+    --mj-press-tile: 0.985;
+    --mj-press-pill: 0.96;
+    --mj-press-icon: 0.92;
     font-family: ${HA_FONT_FAMILY};
   `;
 }
@@ -143,6 +146,47 @@ export function getSharedKeyframesCss() {
       to {
         opacity: 1;
         transform: scale(1);
+      }
+    }
+    @keyframes mjItemEnter {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    @keyframes mjPopoverIn {
+      from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.96);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+    @keyframes mjPopoverOut {
+      from {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+      to {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.96);
+      }
+    }
+    @keyframes mjCommandPulse {
+      0% {
+        box-shadow: 0 0 0 0 rgba(var(--mj-pulse-rgb, var(--rgb-primary-color, 3, 169, 244)), 0.42);
+      }
+      70% {
+        box-shadow: 0 0 0 7px rgba(var(--mj-pulse-rgb, var(--rgb-primary-color, 3, 169, 244)), 0);
+      }
+      100% {
+        box-shadow: 0 0 0 0 rgba(var(--mj-pulse-rgb, var(--rgb-primary-color, 3, 169, 244)), 0);
       }
     }
   `;
@@ -1217,8 +1261,8 @@ export function getMediaDialogLayoutCss({
       text-align: center;
       gap: 14px;
       flex: 1 1 auto;
-      padding: 12px 8px 6px;
-      overflow: hidden;
+      padding: 12px 8px 18px;
+      overflow: visible;
       border-radius: 16px;
     }
     .${prefix}-mobile-tabs {
@@ -1352,7 +1396,7 @@ export function getMediaDialogLayoutCss({
       }
       .${prefix}-layout.has-side .${prefix}-stage {
         flex: 0 1 auto;
-        padding: 8px 4px 0;
+        padding: 8px 4px 16px;
       }
       .${prefix}-layout.has-side .${prefix}-art {
         width: 192px;

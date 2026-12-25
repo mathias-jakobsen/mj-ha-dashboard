@@ -33,6 +33,7 @@ import {
 } from "./shared/music_playback.js";
 import {
   getCardEnterCss,
+  getFilterChipCss,
   getImageFadeCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
@@ -1960,11 +1961,7 @@ class MjMusicCard extends HTMLElement {
           width: 38%;
           background: #4caf50;
           border-radius: 2px;
-          animation: mjShimmer 1.15s ease-in-out infinite;
-        }
-        @keyframes mjShimmer {
-          0% { transform: translateX(-100%); }
-          100% { transform: translateX(360%); }
+          animation: mjIndeterminateBar 1.15s ease-in-out infinite;
         }
         .mj-spin {
           width: 18px;
@@ -1983,9 +1980,6 @@ class MjMusicCard extends HTMLElement {
           border-top-color: #4caf50;
           box-sizing: border-box;
           animation: mjSpin 720ms linear infinite;
-        }
-        @keyframes mjSpin {
-          to { transform: rotate(360deg); }
         }
         .hero-top {
           display: flex;
@@ -2201,11 +2195,6 @@ class MjMusicCard extends HTMLElement {
         .ctrl-btn.fav-pop ha-icon {
           animation: mjHeartPop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
         }
-        @keyframes mjHeartPop {
-          0% { transform: scale(0.75); }
-          50% { transform: scale(1.28); }
-          100% { transform: scale(1); }
-        }
         .btn-count-dot {
           position: absolute;
           top: -2px;
@@ -2328,7 +2317,6 @@ class MjMusicCard extends HTMLElement {
         }
         ${getNativeRippleSurfaceCss(".room-chip", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         ${getNativeRippleSurfaceCss(".tab-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
-        ${getNativeRippleSurfaceCss(".filter-chip", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .tab-btn.active {
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
@@ -2356,44 +2344,12 @@ class MjMusicCard extends HTMLElement {
         .filter-row::-webkit-scrollbar {
           display: none;
         }
-        .filter-chip {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
-          background: transparent;
-          color: var(--secondary-text-color);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 5px;
-          height: 30px;
-          box-sizing: border-box;
-          padding: 0 12px;
-          border-radius: 999px;
-          font-family: inherit;
-          font-size: 12px;
-          font-weight: 500;
-          line-height: normal;
-          white-space: nowrap;
-          cursor: pointer;
-          flex-shrink: 0;
-          --mdc-icon-size: 15px;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .filter-chip span {
-          display: inline-block;
-          line-height: normal;
-        }
-        .filter-chip ha-icon {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-        }
-        .filter-chip.active {
-          background: rgba(76, 175, 80, 0.18);
-          border-color: rgba(76, 175, 80, 0.45);
-          color: #4caf50;
-          font-weight: 600;
+        ${getFilterChipCss({
+          accentVar: "var(--green-color, var(--success-color, #4caf50))",
+          accentRgbVar: "var(--rgb-green-color, 76, 175, 80)",
+        })}
+        .filter-chip:active {
+          transform: scale(var(--mj-press-pill, 0.96));
         }
         .search-bar {
           display: flex;
@@ -2589,20 +2545,6 @@ class MjMusicCard extends HTMLElement {
           padding-left: 8px;
           border-left: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
         }
-        @keyframes mjSkeletonPulse {
-          0% { background-position: 180% 0; }
-          100% { background-position: -80% 0; }
-        }
-        @keyframes mjLibItemEnter {
-          from {
-            opacity: 0;
-            transform: translateY(6px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
         #lib-body-slot {
           min-height: 360px;
         }
@@ -2659,7 +2601,7 @@ class MjMusicCard extends HTMLElement {
         }
         .lib-tile.animate-in,
         .result-row.animate-in {
-          animation: mjLibItemEnter 220ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+          animation: mjItemEnter var(--mj-dur-enter, 220ms) var(--mj-ease-decelerate, ease-out) backwards;
           animation-delay: calc(var(--stagger-idx, 0) * 18ms);
         }
         .lib-tile.is-loading {
@@ -4347,7 +4289,7 @@ class MjMusicCard extends HTMLElement {
             const typeBadge = translate(`badge.${item.mediaType}`, language);
             const fallbackIcon = resolveMediaTypeIcon(item.mediaType);
             const isItemLoading = Boolean(pendingUri && pendingUri === item.uri);
-            const staggerIdx = Math.min(idx, 10);
+            const staggerIdx = Math.min(idx, 7);
             return `
               <div class="result-row animate-in ${isItemLoading ? "is-loading" : ""}" data-item-uri="${escapeHtml(item.uri || "")}" style="--stagger-idx:${staggerIdx};">
                 <ha-ripple></ha-ripple>
@@ -4444,7 +4386,7 @@ class MjMusicCard extends HTMLElement {
             .map((item, idx) => {
               const fallbackIcon = resolveMediaTypeIcon(item.mediaType);
               const isItemLoading = Boolean(pendingUri && pendingUri === item.uri);
-              const staggerIdx = Math.min(idx, 10);
+              const staggerIdx = Math.min(idx, 7);
               return `
                 <div class="result-row animate-in ${isItemLoading ? "is-loading" : ""}" data-item-uri="${escapeHtml(item.uri || "")}" style="--stagger-idx:${staggerIdx};">
                   <ha-ripple></ha-ripple>
@@ -4483,7 +4425,7 @@ class MjMusicCard extends HTMLElement {
             .map((item, idx) => {
               const fallbackIcon = resolveMediaTypeIcon(item.mediaType);
               const isItemLoading = Boolean(pendingUri && pendingUri === item.uri);
-              const staggerIdx = Math.min(idx, 10);
+              const staggerIdx = Math.min(idx, 7);
               return `
                 <div class="lib-tile animate-in ${isItemLoading ? "is-loading" : ""}" data-lib-idx="${idx}" data-item-uri="${escapeHtml(item.uri || "")}" style="--stagger-idx:${staggerIdx};">
                   <ha-ripple></ha-ripple>

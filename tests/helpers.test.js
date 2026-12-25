@@ -1750,3 +1750,82 @@ test("music_playback: detects external playback sources and missing-queue errors
     false
   );
 });
+
+test("resolveTvPlaybackProgress: resolves direct, active_child, and companion playback_state sensor (including duplicated area prefix)", async () => {
+  const { resolveTvPlaybackProgress } = await import("../src/strategy/helpers/tv_remote.js");
+
+  // 1. Direct media_player attributes win first.
+  const directHass = {
+    states: {
+      "media_player.bedroom_tv": {
+        state: "playing",
+        attributes: {
+          media_position: 120,
+          media_duration: 600,
+          media_position_updated_at: "2026-12-25T10:00:00Z",
+        },
+      },
+    },
+  };
+  const directProgress = resolveTvPlaybackProgress(directHass, "media_player.bedroom_tv");
+  assert.equal(directProgress.hasProgress, true);
+  assert.equal(directProgress.hasElapsedOnly, false);
+  assert.equal(directProgress.mediaPosition, 120);
+  assert.equal(directProgress.mediaDuration, 600);
+
+  // 2. Universal player delegates to active_child when available.
+  const childHass = {
+    states: {
+      "media_player.family_tv": {
+        state: "playing",
+        attributes: { active_child: "media_player.family_tv_cast" },
+      },
+      "media_player.family_tv_cast": {
+        state: "playing",
+        attributes: {
+          media_position: 45,
+          media_duration: 1800,
+          media_position_updated_at: "2026-12-25T10:05:00Z",
+        },
+      },
+    },
+  };
+  const childProgress = resolveTvPlaybackProgress(childHass, "media_player.family_tv");
+  assert.equal(childProgress.hasProgress, true);
+  assert.equal(childProgress.mediaPosition, 45);
+  assert.equal(childProgress.mediaDuration, 1800);
+
+  // 3. Native TV app with duplicated area prefix resolves companion sensor.*_playback_state.
+  const companionHass = {
+    states: {
+      "media_player.den_den_tv": {
+        state: "playing",
+        attributes: { active_child: "media_player.den_tv_android" },
+      },
+      "media_player.den_tv_android": {
+        state: "playing",
+        attributes: {},
+      },
+      "sensor.den_tv_playback_state": {
+        state: "playing",
+        last_updated: "2026-12-25T10:10:00Z",
+        attributes: {
+          media_position: 842,
+          media_position_updated_at: "2026-12-25T10:10:00Z",
+        },
+      },
+    },
+  };
+  const companionProgress = resolveTvPlaybackProgress(companionHass, "media_player.den_den_tv");
+  assert.equal(companionProgress.hasProgress, false);
+  assert.equal(companionProgress.hasElapsedOnly, true);
+  assert.equal(companionProgress.mediaPosition, 842);
+  assert.equal(companionProgress.mediaDuration, 0);
+
+  // 4. Returns empty fallback cleanly when no position is available.
+  const emptyProgress = resolveTvPlaybackProgress({ states: {} }, "media_player.missing_tv");
+  assert.equal(emptyProgress.hasProgress, false);
+  assert.equal(emptyProgress.hasElapsedOnly, false);
+  assert.equal(emptyProgress.mediaPosition, 0);
+  assert.equal(emptyProgress.mediaDuration, 0);
+});

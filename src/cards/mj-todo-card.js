@@ -93,6 +93,7 @@ class MjTodoCard extends HTMLElement {
     this._mountSeq = 0;
     this._shellMounted = false;
     this._lastHeaderSig = "";
+    this._lastSelectedCount = null;
     this._closeMenuFn = null;
   }
 
@@ -252,6 +253,9 @@ class MjTodoCard extends HTMLElement {
         .todo-content-enter {
           animation: mjFadeIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
         }
+        .mj-pill-count.is-bump {
+          animation: mjDotEnter 200ms var(--mj-ease-decelerate, cubic-bezier(0.2, 0, 0, 1));
+        }
         .switcher-bar {
           display: flex;
           align-items: center;
@@ -320,8 +324,16 @@ class MjTodoCard extends HTMLElement {
           activeStateObj?.attributes?.friendly_name ||
           selectedEntityId.replace(/^todo\./, "").replace(/_/g, " ");
         const rawCount = Number(activeStateObj?.state);
+        const didCountChange =
+          Number.isFinite(rawCount) &&
+          this._lastSelectedCount !== null &&
+          this._lastSelectedCount.entityId === selectedEntityId &&
+          this._lastSelectedCount.count !== rawCount;
+        this._lastSelectedCount = Number.isFinite(rawCount)
+          ? { entityId: selectedEntityId, count: rawCount }
+          : null;
         const countBadgeHtml = Number.isFinite(rawCount)
-          ? `<span class="mj-pill-count">${rawCount}</span>`
+          ? `<span class="mj-pill-count ${didCountChange ? "is-bump" : ""}">${rawCount}</span>`
           : "";
 
         switcherBar.hidden = false;

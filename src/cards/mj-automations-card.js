@@ -10,6 +10,7 @@
 import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
 import {
   getCardEnterCss,
+  getDropdownTriggerCss,
   getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
@@ -24,6 +25,7 @@ import {
 import {
   attachStripOverflowFade,
   escapeHtml,
+  openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
   triggerCardMountFade,
@@ -163,6 +165,10 @@ class MjAutomationsCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._closeFilterDropdown) {
+      this._closeFilterDropdown();
+      this._closeFilterDropdown = null;
+    }
     if (this._stripOverflowCleanup) {
       this._stripOverflowCleanup();
       this._stripOverflowCleanup = null;
@@ -594,20 +600,23 @@ class MjAutomationsCard extends HTMLElement {
     const hideEmpty = Boolean(this._config.hide_empty_filters);
     const filterChips = [
       ...(!this._config.area_id
-        ? [{ key: "by_area", label: translate("filter.by_area", language), count: allRecords.length, tone: "" }]
+        ? [{ key: "by_area", label: translate("filter.by_area", language), count: allRecords.length, tone: "", icon: "mdi:home-group" }]
         : []),
-      { key: "recent", label: translate("filter.recent", language), count: allRecords.length, tone: "" },
+      { key: "recent", label: translate("filter.recent", language), count: allRecords.length, tone: "", icon: "mdi:history" },
       {
         key: "running",
         label: translate("filter.running", language),
         count: totalRunningInstances,
         tone: totalRunningInstances > 0 ? "running-active" : "",
+        icon: "mdi:play-circle-outline",
       },
       ...(!hideEmpty || disabledCount > 0 || this._activeFilter === "disabled"
-        ? [{ key: "disabled", label: translate("filter.disabled", language), count: disabledCount, tone: "" }]
+        ? [{ key: "disabled", label: translate("filter.disabled", language), count: disabledCount, tone: "", icon: "mdi:pause-circle-outline" }]
         : []),
     ];
     const hasMeaningfulFilterChips = filterChips.length > 1;
+    const useCompactDropdown = Boolean(this._config.compact_filter_dropdown) && hasMeaningfulFilterChips;
+    const activeAutoFilterChip = filterChips.find((chip) => chip.key === this._activeFilter) || filterChips[0];
     const shouldShowToolbar =
       this._config.show_filters !== false &&
       (hasMeaningfulFilterChips || !hideEmpty || allRecords.length > 4);
@@ -637,8 +646,20 @@ class MjAutomationsCard extends HTMLElement {
         .toolbar-row {
           display: flex;
           align-items: center;
+          justify-content: space-between;
           gap: 8px;
           min-width: 0;
+        }
+        ${getDropdownTriggerCss(".filter-dropdown-btn", {
+          height: "34px",
+          fontSize: "13px",
+          fontWeight: "500",
+        })}
+        .filter-dropdown-btn:active {
+          transform: scale(var(--mj-press-pill, 0.96));
+        }
+        .filter-dropdown-btn > ha-icon:first-of-type {
+          color: var(--primary-color, #03a9f4);
         }
         .filter-strip {
           display: flex;
@@ -902,23 +923,43 @@ class MjAutomationsCard extends HTMLElement {
             ? `
               <div class="toolbar-group">
               <div class="toolbar-row">
-                <div class="filter-strip">
-                  ${
-                    hasMeaningfulFilterChips
-                      ? filterChips
-                          .map((chip) =>
-                            renderFilterChipHtml({
-                              label: chip.label,
-                              count: chip.count,
-                              isActive: this._activeFilter === chip.key,
-                              extraClass: chip.tone,
-                              attrs: `data-filter="${chip.key}"`,
-                            })
-                          )
-                          .join("")
-                      : ""
-                  }
-                </div>
+                ${
+                  useCompactDropdown
+                    ? `
+                      <button
+                        type="button"
+                        class="mj-dropdown-trigger filter-dropdown-btn"
+                        id="auto-filter-dropdown"
+                        aria-haspopup="listbox"
+                        aria-expanded="false"
+                      >
+                        <ha-ripple></ha-ripple>
+                        <ha-icon icon="${escapeHtml(activeAutoFilterChip.icon)}"></ha-icon>
+                        <span class="mj-dropdown-label">${escapeHtml(activeAutoFilterChip.label)}</span>
+                        <span class="mj-pill-count">${activeAutoFilterChip.count}</span>
+                        <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
+                      </button>
+                    `
+                    : `
+                      <div class="filter-strip">
+                        ${
+                          hasMeaningfulFilterChips
+                            ? filterChips
+                                .map((chip) =>
+                                  renderFilterChipHtml({
+                                    label: chip.label,
+                                    count: chip.count,
+                                    isActive: this._activeFilter === chip.key,
+                                    extraClass: chip.tone,
+                                    attrs: `data-filter="${chip.key}"`,
+                                  })
+                                )
+                                .join("")
+                            : ""
+                        }
+                      </div>
+                    `
+                }
                 <button
                   type="button"
                   class="search-toggle ${this._searchOpen || this._searchQuery ? "active" : ""}"
@@ -977,6 +1018,47 @@ class MjAutomationsCard extends HTMLElement {
           filterStrip.scrollLeft = previousScrollLeft;
         });
       }
+    }
+
+    const autoDropdownBtn = this.shadowRoot.getElementById("auto-filter-dropdown");
+    if (autoDropdownBtn) {
+      autoDropdownBtn.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
+        if (typeof this._closeFilterDropdown === "function") {
+          const closeFn = this._closeFilterDropdown;
+          this._closeFilterDropdown = null;
+          closeFn();
+          return;
+        }
+        triggerHaptic("selection");
+        this._closeFilterDropdown = openTopLayerDropdownMenu({
+          hostElement: this,
+          triggerElement: autoDropdownBtn,
+          align: "left",
+          items: filterChips.map((chip) => ({
+            value: chip.key,
+            label: chip.label,
+            icon: chip.icon,
+            badge: String(chip.count),
+          })),
+          selectedValue: this._activeFilter,
+          ariaLabel: translate("card.name", language),
+          onSelect: (chosenKey) => {
+            if (!chosenKey || chosenKey === this._activeFilter) {
+              return;
+            }
+            triggerHaptic("selection");
+            this._animateNextResults = true;
+            this._activeFilter = chosenKey;
+            this._writeStorage(FILTER_STORAGE_KEY, chosenKey);
+            this._lastRenderSignature = "";
+            this._render();
+          },
+          onClose: () => {
+            this._closeFilterDropdown = null;
+          },
+        });
+      });
     }
 
     this.shadowRoot.querySelectorAll(".filter-chip").forEach((chipEl) => {

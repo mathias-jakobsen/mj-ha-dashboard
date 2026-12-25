@@ -441,15 +441,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           height: 100%;
           border-radius: 999px;
           background: var(--green-color, #4caf50);
-          animation: mpIndeterminate 1.1s ease-in-out infinite;
-        }
-        @keyframes mpIndeterminate {
-          0% {
-            transform: translateX(-100%);
-          }
-          100% {
-            transform: translateX(340%);
-          }
+          animation: mjIndeterminateBar 1.1s ease-in-out infinite;
         }
         .mp-spin {
           width: 24px;
@@ -457,7 +449,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           border-radius: 50%;
           border: 2.5px solid rgba(255, 255, 255, 0.35);
           border-top-color: #ffffff;
-          animation: mpSpin 720ms linear infinite;
+          animation: mjSpin 720ms linear infinite;
           box-sizing: border-box;
         }
         .mp-stage-power {
@@ -475,12 +467,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           color: #e91e63;
         }
         .mp-icon-btn.fav-pop ha-icon {
-          animation: mpHeartPop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
-        }
-        @keyframes mpHeartPop {
-          0% { transform: scale(0.75); }
-          50% { transform: scale(1.28); }
-          100% { transform: scale(1); }
+          animation: mjHeartPop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
         }
         .mp-art {
           width: min(216px, 52vw);
@@ -1115,13 +1102,8 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           border-radius: 50%;
           border: 2px solid rgba(76, 175, 80, 0.3);
           border-top-color: var(--green-color, #4caf50);
-          animation: mpSpin 700ms linear infinite;
+          animation: mjSpin 720ms linear infinite;
           box-sizing: border-box;
-        }
-        @keyframes mpSpin {
-          to {
-            transform: rotate(360deg);
-          }
         }
         ${getReducedMotionCss()}
       </style>

@@ -19,6 +19,7 @@ import {
   collectTvSourcesAndApps,
   discoverTvRemoteEntity,
   resolveRemotePlatformCommands,
+  resolveTvPlaybackProgress,
   resolveTvSourceBrandPresentation,
 } from "../strategy/helpers/tv_remote.js";
 import {
@@ -166,6 +167,35 @@ function normalizeComparableText(rawText) {
     .replace(/[^a-z0-9æøå]+/g, "");
 }
 
+function formatTvElapsedSeconds(totalSeconds) {
+  const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  }
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+function computeLiveTvPosition(position, updatedAt, duration, isPlaying) {
+  const basePos = Number(position);
+  if (!Number.isFinite(basePos) || basePos < 0) {
+    return 0;
+  }
+  let computed = basePos;
+  if (isPlaying && updatedAt) {
+    const updatedMs = new Date(updatedAt).getTime();
+    if (!Number.isNaN(updatedMs)) {
+      computed = basePos + Math.max(0, (Date.now() - updatedMs) / 1000);
+    }
+  }
+  if (Number.isFinite(duration) && duration > 0) {
+    return Math.min(duration, Math.max(0, computed));
+  }
+  return Math.max(0, computed);
+}
+
 class MjTvCard extends HTMLElement {
   constructor() {
     super();
@@ -178,6 +208,8 @@ class MjTvCard extends HTMLElement {
     this._hasPendingRender = false;
     this._volumeCommitTimer = null;
     this._hassThrottleTimer = null;
+    this._progressInterval = null;
+    this._activeProgressMeta = null;
     this._closeDropdownMenu = null;
   }
 
@@ -267,6 +299,7 @@ class MjTvCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._stopProgressTicker();
     this._closeSourceMenu();
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
@@ -448,11 +481,18 @@ class MjTvCard extends HTMLElement {
     const volumeLevel = Number.isNaN(rawVolume) ? null : Math.max(0, Math.min(1, rawVolume));
     const volumePercent = volumeLevel !== null ? Math.round(volumeLevel * 100) : null;
 
-    const rawDuration = Number(attrs.media_duration);
-    const mediaDuration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
-    const rawPosition = Number(attrs.media_position);
-    const mediaPosition = Number.isFinite(rawPosition) && rawPosition >= 0 ? rawPosition : 0;
-    const canSeek = Boolean(features & FEATURE_SEEK) && mediaDuration > 0;
+    const {
+      mediaPosition,
+      mediaDuration,
+      mediaPositionUpdatedAt,
+      hasProgress,
+      hasElapsedOnly,
+    } = resolveTvPlaybackProgress(hass, entityId);
+    const canSeek = Boolean(features & FEATURE_SEEK) && hasProgress;
+    const livePosition =
+      hasProgress || hasElapsedOnly
+        ? computeLiveTvPosition(mediaPosition, mediaPositionUpdatedAt, mediaDuration, isPlaying)
+        : 0;
     const canRemoteRewind = Boolean(remoteAvailable && remoteCommands.rewind);
     const canRemoteFastForward = Boolean(remoteAvailable && remoteCommands.fast_forward);
 
@@ -520,8 +560,12 @@ class MjTvCard extends HTMLElement {
       canSeek,
       canRemoteRewind,
       canRemoteFastForward,
+      hasProgress,
+      hasElapsedOnly,
       mediaDuration,
       mediaPosition,
+      mediaPositionUpdatedAt,
+      livePosition,
       canStop,
       canSelectSource,
       features,
@@ -543,6 +587,9 @@ class MjTvCard extends HTMLElement {
       snap.canSeek ? "1" : "0",
       snap.canRemoteRewind ? "1" : "0",
       snap.canRemoteFastForward ? "1" : "0",
+      snap.hasProgress ? Math.round(snap.mediaDuration) : 0,
+      snap.hasProgress || snap.hasElapsedOnly ? Math.round(snap.mediaPosition) : 0,
+      snap.mediaPositionUpdatedAt || "",
       snap.volumeEntityId,
       snap.volumeTargetLabel,
       snap.volumePercent ?? "n",
@@ -552,8 +599,46 @@ class MjTvCard extends HTMLElement {
     ].join("#");
   }
 
+  _stopProgressTicker() {
+    if (this._progressInterval !== null) {
+      window.clearInterval(this._progressInterval);
+      this._progressInterval = null;
+    }
+  }
+
+  _syncProgressTicker(snap) {
+    if (snap.isActive && (snap.hasProgress || snap.hasElapsedOnly) && snap.isPlaying) {
+      this._activeProgressMeta = {
+        mediaPosition: snap.mediaPosition,
+        mediaPositionUpdatedAt: snap.mediaPositionUpdatedAt,
+        mediaDuration: snap.mediaDuration,
+        hasProgress: snap.hasProgress,
+      };
+      if (this._progressInterval === null) {
+        this._progressInterval = window.setInterval(() => {
+          if (!this.isConnected || !this._activeProgressMeta) {
+            return;
+          }
+          const { mediaPosition, mediaPositionUpdatedAt, mediaDuration, hasProgress } =
+            this._activeProgressMeta;
+          const livePos = computeLiveTvPosition(mediaPosition, mediaPositionUpdatedAt, mediaDuration, true);
+          const elapsedEl = this.shadowRoot?.getElementById("tv-card-elapsed");
+          if (elapsedEl) {
+            elapsedEl.textContent = hasProgress
+              ? `${formatTvElapsedSeconds(livePos)} / ${formatTvElapsedSeconds(mediaDuration)}`
+              : formatTvElapsedSeconds(livePos);
+          }
+        }, 1000);
+      }
+    } else {
+      this._activeProgressMeta = null;
+      this._stopProgressTicker();
+    }
+  }
+
   _evaluateAndRender(force = false) {
     const snap = this._collectSnapshot();
+    this._syncProgressTicker(snap);
     const nextSignature = this._computeSignature(snap);
     if (!force && nextSignature === this._lastRenderSignature) {
       return;
@@ -1000,7 +1085,13 @@ class MjTvCard extends HTMLElement {
               <span class="header-text">
                 <span class="title-line">
                   <span class="tv-name">${escapeHtml(snap.name)}</span>
-                  <span class="status-pill"><span>${escapeHtml(snap.stateLabel)}</span></span>
+                  <span class="status-pill"><span>${escapeHtml(snap.stateLabel)}${
+                    snap.hasProgress
+                      ? ` · <span id="tv-card-elapsed">${formatTvElapsedSeconds(snap.livePosition)} / ${formatTvElapsedSeconds(snap.mediaDuration)}</span>`
+                      : snap.hasElapsedOnly
+                        ? ` · <span id="tv-card-elapsed">${formatTvElapsedSeconds(snap.livePosition)}</span>`
+                        : ""
+                  }</span></span>
                 </span>
                 ${
                   snap.secondaryLine

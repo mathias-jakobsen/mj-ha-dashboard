@@ -604,6 +604,7 @@ class MjVehicleCard extends HTMLElement {
           ${getMotionTokensCss()}
           font-family: ${HA_FONT_FAMILY};
         }
+        ${getSharedKeyframesCss()}
         ${getReducedMotionCss()}
         .limit-popover {
           width: 256px;
@@ -617,11 +618,11 @@ class MjVehicleCard extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 10px;
-          animation: mjPopIn 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
+          animation: mjPopoverIn 150ms var(--mj-ease-decelerate, cubic-bezier(0.2, 0.9, 0.3, 1));
         }
-        @keyframes mjPopIn {
-          from { opacity: 0; transform: translateY(-4px) scale(0.97); }
-          to { opacity: 1; transform: translateY(0) scale(1); }
+        .limit-popover.is-closing {
+          pointer-events: none;
+          animation: mjPopoverOut 100ms cubic-bezier(0.4, 0, 1, 1) forwards;
         }
         .pop-presets {
           display: grid;
@@ -817,14 +818,26 @@ class MjVehicleCard extends HTMLElement {
       window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("location-changed", cleanupPopover);
       window.removeEventListener("hashchange", cleanupPopover);
-      try {
-        popoverEl.hidePopover?.();
-      } catch {
-        // Ignore
-      }
-      popoverEl.remove();
       this._closeLimitMenu = null;
       this._openLimitEntityId = null;
+      const finishTeardown = () => {
+        try {
+          popoverEl.hidePopover?.();
+        } catch {
+          // Ignore
+        }
+        popoverEl.remove();
+      };
+      const panelNode = popShadow.querySelector(".limit-popover");
+      const reduceMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (panelNode && !reduceMotion) {
+        panelNode.classList.add("is-closing");
+        window.setTimeout(finishTeardown, 105);
+      } else {
+        finishTeardown();
+      }
     };
 
     window.addEventListener("pointerdown", handleOutsidePointerDown, true);
@@ -1861,7 +1874,14 @@ class MjVehicleCard extends HTMLElement {
         }
         ${getNativeRippleSurfaceCss(".action-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         .action-btn:active {
-          transform: scale(0.96);
+          transform: scale(var(--mj-press-pill, 0.96));
+        }
+        .action-btn.is-sending {
+          --mj-pulse-rgb: var(--rgb-primary-color, 3, 169, 244);
+          animation: mjCommandPulse 900ms var(--mj-ease-standard, ease-out) 2;
+        }
+        .action-btn.is-sending ha-icon {
+          animation: mjDotEnter 220ms var(--mj-ease-decelerate, ease-out);
         }
         .action-btn.tone-orange.active {
           background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.18);
@@ -2243,6 +2263,12 @@ class MjVehicleCard extends HTMLElement {
         }
         if (typeof actionItem.run === "function") {
           triggerHaptic("light");
+          btnElement.classList.remove("is-sending");
+          void btnElement.offsetWidth;
+          btnElement.classList.add("is-sending");
+          window.setTimeout(() => {
+            btnElement.classList?.remove("is-sending");
+          }, 1600);
           actionItem.run();
         }
       });

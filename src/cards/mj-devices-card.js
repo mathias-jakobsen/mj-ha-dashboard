@@ -21,6 +21,7 @@ import {
 import {
   getCardEnterCss,
   getChevronHoverCss,
+  getDropdownTriggerCss,
   getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
@@ -36,6 +37,7 @@ import {
   attachStripOverflowFade,
   escapeHtml,
   navigateToDashboardPath,
+  openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
   triggerCardMountFade,
@@ -158,6 +160,10 @@ class MjDevicesCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._closeFilterDropdown) {
+      this._closeFilterDropdown();
+      this._closeFilterDropdown = null;
+    }
     if (this._stripOverflowCleanup) {
       this._stripOverflowCleanup();
       this._stripOverflowCleanup = null;
@@ -860,43 +866,78 @@ class MjDevicesCard extends HTMLElement {
     const titleText = this._config.title || "";
     const bodyHtml = this._buildResultsHtml(allRecords, language);
 
+    const deviceFilterItems = [
+      ...(hasSubFilters || !this._config.area_id
+        ? [{ key: "all", label: translate("filter.all", language), count: allRecords.length, icon: "mdi:devices" }]
+        : []),
+      ...(batteryCount > 0
+        ? [{ key: "battery", label: translate("filter.battery", language), count: batteryCount, icon: "mdi:battery-50" }]
+        : []),
+      ...(attentionCount > 0
+        ? [{ key: "attention", label: translate("filter.attention", language), count: attentionCount, icon: "mdi:alert-circle-outline" }]
+        : []),
+    ];
+    const useCompactDropdown = Boolean(this._config.compact_filter_dropdown) && deviceFilterItems.length > 1;
+    const activeDeviceFilterItem =
+      deviceFilterItems.find((item) => item.key === this._activeFilter) || deviceFilterItems[0];
+
     const filterBarHtml = showFilters
       ? `
         <div class="toolbar-group">
         <div class="toolbar-row">
-          <div class="filter-bar" role="tablist">
-            ${
-              hasSubFilters || !this._config.area_id
-                ? renderFilterChipHtml({
-                    label: translate("filter.all", language),
-                    count: allRecords.length,
-                    isActive: this._activeFilter === "all",
-                    attrs: `data-filter="all"`,
-                  })
-                : ""
-            }
-            ${
-              batteryCount > 0
-                ? renderFilterChipHtml({
-                    label: translate("filter.battery", language),
-                    count: batteryCount,
-                    isActive: this._activeFilter === "battery",
-                    attrs: `data-filter="battery"`,
-                  })
-                : ""
-            }
-            ${
-              attentionCount > 0
-                ? renderFilterChipHtml({
-                    label: translate("filter.attention", language),
-                    count: attentionCount,
-                    isActive: this._activeFilter === "attention",
-                    attrs: `data-filter="attention"`,
-                    countClass: "chip-alert",
-                  })
-                : ""
-            }
-          </div>
+          ${
+            useCompactDropdown
+              ? `
+                <button
+                  type="button"
+                  class="mj-dropdown-trigger filter-dropdown-btn"
+                  id="device-filter-dropdown"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                >
+                  <ha-ripple></ha-ripple>
+                  <ha-icon icon="${escapeHtml(activeDeviceFilterItem.icon)}"></ha-icon>
+                  <span class="mj-dropdown-label">${escapeHtml(activeDeviceFilterItem.label)}</span>
+                  <span class="mj-pill-count">${activeDeviceFilterItem.count}</span>
+                  <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
+                </button>
+              `
+              : `
+                <div class="filter-bar" role="tablist">
+                  ${
+                    hasSubFilters || !this._config.area_id
+                      ? renderFilterChipHtml({
+                          label: translate("filter.all", language),
+                          count: allRecords.length,
+                          isActive: this._activeFilter === "all",
+                          attrs: `data-filter="all"`,
+                        })
+                      : ""
+                  }
+                  ${
+                    batteryCount > 0
+                      ? renderFilterChipHtml({
+                          label: translate("filter.battery", language),
+                          count: batteryCount,
+                          isActive: this._activeFilter === "battery",
+                          attrs: `data-filter="battery"`,
+                        })
+                      : ""
+                  }
+                  ${
+                    attentionCount > 0
+                      ? renderFilterChipHtml({
+                          label: translate("filter.attention", language),
+                          count: attentionCount,
+                          isActive: this._activeFilter === "attention",
+                          attrs: `data-filter="attention"`,
+                          countClass: "chip-alert",
+                        })
+                      : ""
+                  }
+                </div>
+              `
+          }
           <button
             type="button"
             class="search-toggle ${this._searchOpen || this._searchQuery ? "active" : ""}"
@@ -968,6 +1009,17 @@ class MjDevicesCard extends HTMLElement {
           align-items: center;
           justify-content: space-between;
           gap: 8px;
+        }
+        ${getDropdownTriggerCss(".filter-dropdown-btn", {
+          height: "34px",
+          fontSize: "13px",
+          fontWeight: "500",
+        })}
+        .filter-dropdown-btn:active {
+          transform: scale(var(--mj-press-pill, 0.96));
+        }
+        .filter-dropdown-btn > ha-icon:first-of-type {
+          color: var(--primary-color, #03a9f4);
         }
         .filter-bar {
           display: flex;
@@ -1243,6 +1295,47 @@ class MjDevicesCard extends HTMLElement {
         this._render();
       });
     });
+
+    const deviceDropdownBtn = this.shadowRoot.getElementById("device-filter-dropdown");
+    if (deviceDropdownBtn) {
+      deviceDropdownBtn.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
+        if (typeof this._closeFilterDropdown === "function") {
+          const closeFn = this._closeFilterDropdown;
+          this._closeFilterDropdown = null;
+          closeFn();
+          return;
+        }
+        triggerHaptic("selection");
+        this._closeFilterDropdown = openTopLayerDropdownMenu({
+          hostElement: this,
+          triggerElement: deviceDropdownBtn,
+          align: "left",
+          items: deviceFilterItems.map((item) => ({
+            value: item.key,
+            label: item.label,
+            icon: item.icon,
+            badge: String(item.count),
+          })),
+          selectedValue: this._activeFilter,
+          ariaLabel: translate("card.name", language),
+          onSelect: (chosenKey) => {
+            if (!chosenKey || chosenKey === this._activeFilter) {
+              return;
+            }
+            triggerHaptic("selection");
+            this._animateNextResults = true;
+            this._activeFilter = chosenKey;
+            this._saveFilter(chosenKey);
+            this._lastRenderSignature = "";
+            this._render();
+          },
+          onClose: () => {
+            this._closeFilterDropdown = null;
+          },
+        });
+      });
+    }
 
     const syncSearchOpenState = (shouldFocus = false) => {
       const expandableEl = this.shadowRoot?.getElementById("search-expandable");

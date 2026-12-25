@@ -366,7 +366,13 @@ class MjCoverCard extends HTMLElement {
           flex-shrink: 0;
         }
         .ctrl-btn:active {
-          transform: scale(0.95);
+          transform: scale(var(--mj-press-pill, 0.96));
+        }
+        .ctrl-btn.is-sent {
+          --mj-pulse-rgb: var(--rgb-info-color, 3, 169, 244);
+          background: rgba(var(--rgb-info-color, 3, 169, 244), 0.18);
+          color: var(--info-color, var(--primary-color, #03a9f4));
+          animation: mjCommandPulse 450ms var(--mj-ease-standard, ease-out);
         }
         @container (max-width: 309px) {
           .ctrl-label {
@@ -439,6 +445,12 @@ class MjCoverCard extends HTMLElement {
         }
         const actionType = btnElement.getAttribute("data-cover-action");
         triggerHaptic("light");
+        btnElement.classList.remove("is-sent");
+        void btnElement.offsetWidth;
+        btnElement.classList.add("is-sent");
+        window.setTimeout(() => {
+          btnElement.classList?.remove("is-sent");
+        }, 480);
         if (actionType === "open") {
           this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
         } else if (actionType === "close") {

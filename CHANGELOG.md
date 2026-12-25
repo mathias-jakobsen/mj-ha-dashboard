@@ -4,6 +4,19 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0-beta08] - 2026-12-25
+
+### Added
+- **Desktop Room Overview filter dropdowns:** Replaced overflowing horizontal filter chip strips inside the narrow desktop Room **Overview** sidebar (**Sensors**, **Devices**, and **Automations** tabs) with a compact 1-line Top-Layer dropdown selector displaying the active filter icon, label, and live count while preserving swipeable chip strips on mobile popups and full directory views.
+- **Live TV elapsed time for native streaming apps:** Added generic `resolveTvPlaybackProgress()` resolution across `media_player`, `active_child`, and companion `sensor.<object_id>_playback_state` entities so **MJ TV card** and **TV popup** tick live elapsed playback time (such as Netflix or TV 2 Play via ADB MediaSession) even when total media duration is unavailable.
+- **Desktop TV popup keyboard navigation:** Added keyboard support (`Arrow` keys for D-pad, `Enter` for OK, `Backspace` for Back, `Space` for Play/Pause) alongside subtle green D-pad press flashes when **TV popup** is open on desktop.
+
+### Improved
+- **Unified Native Plus motion language:** Consolidated duplicate local `@keyframes` across **MJ Music card**, **MJ Navbar card**, **Media player popup**, **MJ Vehicle card**, **MJ Quick launcher card**, and **Energy thresholds popover** into shared Material 3 primitives (`getSharedKeyframesCss()` and 3-tier `--mj-press-tile` / `--mj-press-pill` / `--mj-press-icon` tokens), unified **MJ Music card** filter chips to `getFilterChipCss()`, capped list-item stagger to 7 items across Music and TV Sources, added tactile command pulses on **MJ Cover**, **MJ Vehicle**, **MJ Quick launcher**, and TV Source launches, added smooth `100ms` popover exit animations, and refined **MJ Area**, **MJ To-do**, **MJ Weather**, and **MJ Energy price** micro-transitions (all respecting `prefers-reduced-motion`).
+
+### Fixed
+- **Clipped Play/Pause button shadow in TV and Media popups:** Changed `.tvp-stage` and `.mp-stage` in shared `getMediaDialogLayoutCss()` to `overflow: visible` with proper bottom padding so the circular Play/Pause button shadow is no longer sliced off at the bottom.
+
 ## [v1.6.0-beta07] - 2026-12-25
 
 ### Improved

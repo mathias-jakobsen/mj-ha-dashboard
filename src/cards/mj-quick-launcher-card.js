@@ -2799,7 +2799,19 @@ class MjQuickLauncherCard extends HTMLElement {
     return `${language}#${this._config.layout}#${this._config.card_surface ? 1 : 0}#${stateDigest}`;
   }
 
-  _runAction(actionSpec, hapticType = "light") {
+  _pulseActionButton(buttonElement) {
+    if (!buttonElement || !buttonElement.classList) {
+      return;
+    }
+    buttonElement.classList.remove("is-action-sent");
+    void buttonElement.offsetWidth;
+    buttonElement.classList.add("is-action-sent");
+    window.setTimeout(() => {
+      buttonElement.classList?.remove("is-action-sent");
+    }, 450);
+  }
+
+  _runAction(actionSpec, hapticType = "light", buttonElement = null) {
     if (!actionSpec) {
       return;
     }
@@ -2840,6 +2852,7 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     if (actionSpec.type === "pause_all_media") {
+      this._pulseActionButton(buttonElement);
       const entityIds = actionSpec.entityIds || [];
       const tvIds = [];
       const speakerIds = [];
@@ -2877,6 +2890,7 @@ class MjQuickLauncherCard extends HTMLElement {
       }
       const [serviceDomain, serviceName] = String(actionSpec.performAction).split(".");
       if (serviceDomain && serviceName) {
+        this._pulseActionButton(buttonElement);
         this._hass.callService(serviceDomain, serviceName, {
           ...(actionSpec.target ? actionSpec.target : {}),
           ...(actionSpec.data ? actionSpec.data : {}),
@@ -2889,6 +2903,7 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     if (actionSpec.type === "entity_default" && actionSpec.entityId) {
+      this._pulseActionButton(buttonElement);
       const domain = actionSpec.domain;
       const language = resolveLanguage(this._config, this._hass);
       const displayLabel =
@@ -2943,7 +2958,7 @@ class MjQuickLauncherCard extends HTMLElement {
           if (targetItem.attentionKey && targetItem.attentionFingerprint) {
             markAttentionSeen(targetItem.attentionKey, targetItem.attentionFingerprint);
           }
-          this._runAction(targetItem.holdAction, "medium");
+          this._runAction(targetItem.holdAction, "medium", buttonElement);
         }, 520);
       });
 
@@ -2978,7 +2993,7 @@ class MjQuickLauncherCard extends HTMLElement {
         if (targetItem.attentionKey && targetItem.attentionFingerprint) {
           markAttentionSeen(targetItem.attentionKey, targetItem.attentionFingerprint);
         }
-        this._runAction(targetItem.tapAction, "light");
+        this._runAction(targetItem.tapAction, "light", buttonElement);
       });
     });
   }
@@ -3223,7 +3238,11 @@ class MjQuickLauncherCard extends HTMLElement {
           outline-offset: 2px;
         }
         .launcher-pill:active {
-          transform: scale(0.96);
+          transform: scale(var(--mj-press-pill, 0.96));
+        }
+        .launcher-pill.is-action-sent,
+        .launcher-tile.is-action-sent {
+          animation: mjCommandPulse 420ms var(--mj-ease-standard, ease);
         }
         .launcher-pill ha-icon {
           --mdc-icon-size: 18px;
@@ -3297,20 +3316,10 @@ class MjQuickLauncherCard extends HTMLElement {
           outline-offset: 2px;
         }
         .launcher-tile:active {
-          transform: scale(0.97);
+          transform: scale(var(--mj-press-tile, 0.985));
         }
         .tile-enter {
-          animation: mjLauncherTileEnter 220ms cubic-bezier(0.2, 0, 0, 1) backwards;
-        }
-        @keyframes mjLauncherTileEnter {
-          from {
-            opacity: 0;
-            transform: scale(0.95);
-          }
-          to {
-            opacity: 1;
-            transform: scale(1);
-          }
+          animation: mjItemEnter 220ms var(--mj-ease-decelerate, cubic-bezier(0.2, 0, 0, 1)) backwards;
         }
         .tile-attention .tile-icon-badge {
           position: relative;

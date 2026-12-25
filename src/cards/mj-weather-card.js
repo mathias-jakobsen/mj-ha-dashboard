@@ -4196,7 +4196,7 @@ class MjWeatherCard extends HTMLElement {
           color: var(--secondary-text-color);
           opacity: 0.55;
           --mdc-icon-size: 16px;
-          transition: transform 160ms ease;
+          transition: transform var(--mj-dur-base, 180ms) var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1));
         }
         .daily-item.expanded .daily-chevron {
           transform: rotate(180deg);
@@ -4206,7 +4206,9 @@ class MjWeatherCard extends HTMLElement {
           display: grid;
           grid-template-rows: 0fr;
           opacity: 0;
-          transition: grid-template-rows 190ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 160ms ease;
+          transition:
+            grid-template-rows var(--mj-dur-base, 180ms) var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+            opacity 160ms var(--mj-ease-standard, ease);
         }
         .daily-item.expanded .daily-details-wrap {
           grid-template-rows: 1fr;

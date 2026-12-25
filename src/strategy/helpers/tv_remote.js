@@ -535,6 +535,97 @@ function normalizeComparable(rawText) {
 }
 
 /**
+ * Resolves TV playback progress (`mediaPosition`, `mediaDuration`, `mediaPositionUpdatedAt`)
+ * generically across direct TV players, Universal Media Player `active_child`, and optional
+ * companion `sensor.<object_id>_playback_state` sensors without hardcoded entity IDs.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} mediaEntityId - TV media_player entity ID.
+ * @returns {{ mediaPosition: number, mediaDuration: number, mediaPositionUpdatedAt: string|null, hasProgress: boolean, hasElapsedOnly: boolean }}
+ */
+export function resolveTvPlaybackProgress(hass, mediaEntityId) {
+  const states = hass?.states || {};
+  const primaryAttrs = states[mediaEntityId]?.attributes || {};
+  const activeChildId = String(primaryAttrs.active_child || "").trim();
+  const childAttrs = activeChildId && states[activeChildId] ? states[activeChildId].attributes || {} : {};
+
+  const objectId = String(mediaEntityId || "").replace(/^media_player\./, "");
+  const siblingCandidates = [];
+  if (objectId) {
+    siblingCandidates.push(`sensor.${objectId}_playback_state`);
+    // Handle universal entities whose object_id has duplicated area prefix (e.g. living_room_living_room_tv).
+    const parts = objectId.split("_");
+    for (let splitIndex = 1; splitIndex <= Math.floor(parts.length / 2); splitIndex += 1) {
+      const prefix = parts.slice(0, splitIndex).join("_");
+      const rest = parts.slice(splitIndex).join("_");
+      if (rest.startsWith(`${prefix}_`)) {
+        siblingCandidates.push(`sensor.${rest}_playback_state`);
+      }
+    }
+  }
+  let siblingAttrs = {};
+  for (const candidateId of siblingCandidates) {
+    if (states[candidateId]?.attributes) {
+      siblingAttrs = states[candidateId].attributes;
+      break;
+    }
+  }
+
+  const pickPositiveNumber = (...candidates) => {
+    for (const raw of candidates) {
+      if (raw === null || raw === undefined || raw === "" || raw === "None" || raw === "none") {
+        continue;
+      }
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return parsed;
+      }
+    }
+    return 0;
+  };
+  const pickNonNegativeNumber = (...candidates) => {
+    for (const raw of candidates) {
+      if (raw === null || raw === undefined || raw === "" || raw === "None" || raw === "none") {
+        continue;
+      }
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        return parsed;
+      }
+    }
+    return -1;
+  };
+
+  const mediaDuration = pickPositiveNumber(
+    primaryAttrs.media_duration,
+    childAttrs.media_duration,
+    siblingAttrs.media_duration
+  );
+  const resolvedPos = pickNonNegativeNumber(
+    primaryAttrs.media_position,
+    childAttrs.media_position,
+    siblingAttrs.media_position
+  );
+  const mediaPosition = resolvedPos >= 0 ? resolvedPos : 0;
+  const mediaPositionUpdatedAt =
+    primaryAttrs.media_position_updated_at ||
+    childAttrs.media_position_updated_at ||
+    siblingAttrs.media_position_updated_at ||
+    null;
+
+  const hasProgress = mediaDuration > 0;
+  const hasElapsedOnly = !hasProgress && resolvedPos > 0;
+
+  return {
+    mediaPosition,
+    mediaDuration,
+    mediaPositionUpdatedAt,
+    hasProgress,
+    hasElapsedOnly,
+  };
+}
+
+/**
  * Collects, deduplicates, and categorizes all selectable sources (`media_player.source_list`)
  * and remote activities (`remote.activity_list`) for a TV, returning clean display labels,
  * brand icons/SVGs/colors, categories (`"input"` | `"app"`), active state, and launch metadata.

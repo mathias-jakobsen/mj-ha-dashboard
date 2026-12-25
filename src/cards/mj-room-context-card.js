@@ -22,6 +22,7 @@ import {
 } from "../strategy/helpers/system_health.js";
 import {
   getCardEnterCss,
+  getDropdownTriggerCss,
   getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
@@ -40,6 +41,7 @@ import {
   getDeviceHierarchy,
   loadSharedCardHelpers,
   openMoreInfo,
+  openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   syncSegmentedTabIndicator,
   triggerCardMountFade,
@@ -352,6 +354,7 @@ class MjRoomContextCard extends HTMLElement {
     this._sensorSearchOpen = false;
     this._sensorSearchQuery = "";
     this._sensorFilterStripCleanup = null;
+    this._closeSensorFilterDropdown = null;
 
     this._boundPopState = (popEvent) => {
       if (!this._popupOpenTab || !this._hasHistoryEntry) {
@@ -390,6 +393,10 @@ class MjRoomContextCard extends HTMLElement {
     if (this._sensorFilterStripCleanup) {
       this._sensorFilterStripCleanup();
       this._sensorFilterStripCleanup = null;
+    }
+    if (typeof this._closeSensorFilterDropdown === "function") {
+      this._closeSensorFilterDropdown();
+      this._closeSensorFilterDropdown = null;
     }
     this._unmountCameras();
     this._closePopup({ popHistory: false, animate: false });
@@ -915,8 +922,20 @@ class MjRoomContextCard extends HTMLElement {
         .sensor-toolbar-row {
           display: flex;
           align-items: center;
+          justify-content: space-between;
           gap: 8px;
           min-width: 0;
+        }
+        ${getDropdownTriggerCss(".sensor-filter-dropdown", {
+          height: "34px",
+          fontSize: "13px",
+          fontWeight: "500",
+        })}
+        .sensor-filter-dropdown:active {
+          transform: scale(var(--mj-press-pill, 0.96));
+        }
+        .sensor-filter-dropdown > ha-icon:first-of-type {
+          color: var(--primary-color, #03a9f4);
         }
         .sensor-filter-bar {
           flex: 1 1 auto;
@@ -1182,6 +1201,7 @@ class MjRoomContextCard extends HTMLElement {
       area_id: this._config.area_id,
       embedded: false,
       compact: false,
+      compact_filter_dropdown: this._config.layout === "tabs",
       show_filters: true,
       show_manufacturer: true,
       low_battery_threshold: Number(this._config.low_battery_threshold ?? 20),
@@ -1204,6 +1224,7 @@ class MjRoomContextCard extends HTMLElement {
     return {
       area_id: this._config.area_id,
       embedded: false,
+      compact_filter_dropdown: this._config.layout === "tabs",
       show_filters: true,
       hide_empty_filters: true,
       excluded_entities: this._config.excluded_entities || [],
@@ -1553,17 +1574,46 @@ class MjRoomContextCard extends HTMLElement {
         this._sensorFilterStripCleanup();
         this._sensorFilterStripCleanup = null;
       }
+      const SENSOR_FILTER_ICONS = {
+        all: "mdi:filter-variant",
+        temperature: "mdi:thermometer",
+        humidity: "mdi:water-percent",
+        illuminance: "mdi:brightness-6",
+        air_quality: "mdi:air-filter",
+        power_energy: "mdi:flash",
+        binary: "mdi:radiobox-marked",
+        other: "mdi:chart-line",
+      };
       const chipList = [
-        { key: "all", label: translate("filter.all", language), count: specs.length },
+        { key: "all", label: translate("filter.all", language), count: specs.length, icon: SENSOR_FILTER_ICONS.all },
         ...presentCategories.map((catKey) => ({
           key: catKey,
           label: translate(`filter.${catKey}`, language),
           count: countsByCategory.get(catKey) || 0,
+          icon: SENSOR_FILTER_ICONS[catKey] || "mdi:chart-line",
         })),
       ];
-      const chipsHtml =
-        chipList.length > 1
-          ? chipList
+      const useCompactDropdown = !isPopup && this._config.layout === "tabs" && chipList.length > 1;
+      const activeChip = chipList.find((chip) => chip.key === state.filter) || chipList[0];
+
+      const chipsHtml = useCompactDropdown
+        ? `
+          <button
+            type="button"
+            class="mj-dropdown-trigger sensor-filter-dropdown"
+            data-sensor-filter-dropdown="1"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+          >
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="${escapeHtml(activeChip.icon)}"></ha-icon>
+            <span class="mj-dropdown-label">${escapeHtml(activeChip.label)}</span>
+            <span class="mj-pill-count">${activeChip.count}</span>
+            <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
+          </button>
+        `
+        : chipList.length > 1
+          ? `<div class="sensor-filter-bar" role="tablist">${chipList
               .map((chip) =>
                 renderFilterChipHtml({
                   label: chip.label,
@@ -1572,19 +1622,17 @@ class MjRoomContextCard extends HTMLElement {
                   attrs: `data-sensor-filter="${escapeHtml(chip.key)}"`,
                 })
               )
-              .join("")
-          : renderFilterChipHtml({
+              .join("")}</div>`
+          : `<div class="sensor-filter-bar" role="tablist">${renderFilterChipHtml({
               label: chipList[0].label,
               count: chipList[0].count,
               isActive: true,
               attrs: `data-sensor-filter="all"`,
-            });
+            })}</div>`;
 
       toolbarHost.innerHTML = `
         <div class="sensor-toolbar-row">
-          <div class="sensor-filter-bar" role="tablist">
-            ${chipsHtml}
-          </div>
+          ${chipsHtml}
           <button
             type="button"
             class="sensor-search-toggle ${state.searchOpen || state.searchQuery ? "active" : ""}"
@@ -1648,6 +1696,48 @@ class MjRoomContextCard extends HTMLElement {
           clearBtn.tabIndex = state.searchOpen ? 0 : -1;
         }
       };
+
+      const dropdownBtn = toolbarHost.querySelector("[data-sensor-filter-dropdown]");
+      if (dropdownBtn) {
+        dropdownBtn.addEventListener("click", (clickEvent) => {
+          clickEvent.stopPropagation();
+          if (typeof this._closeSensorFilterDropdown === "function") {
+            const closeFn = this._closeSensorFilterDropdown;
+            this._closeSensorFilterDropdown = null;
+            closeFn();
+            return;
+          }
+          triggerHaptic("selection");
+          this._closeSensorFilterDropdown = openTopLayerDropdownMenu({
+            hostElement: this,
+            triggerElement: dropdownBtn,
+            align: "left",
+            items: chipList.map((chip) => ({
+              value: chip.key,
+              label: chip.label,
+              icon: chip.icon,
+              badge: String(chip.count),
+            })),
+            selectedValue: state.filter,
+            ariaLabel: translate("tab.sensors", language),
+            onSelect: (chosenKey) => {
+              if (!chosenKey || chosenKey === state.filter) {
+                return;
+              }
+              triggerHaptic("selection");
+              state.filter = chosenKey;
+              renderToolbar(false);
+              renderGrid();
+              gridHost.classList.remove("sensor-grid-fade");
+              void gridHost.offsetWidth;
+              gridHost.classList.add("sensor-grid-fade");
+            },
+            onClose: () => {
+              this._closeSensorFilterDropdown = null;
+            },
+          });
+        });
+      }
 
       toolbarHost.querySelectorAll("[data-sensor-filter]").forEach((btn) => {
         btn.addEventListener("click", () => {

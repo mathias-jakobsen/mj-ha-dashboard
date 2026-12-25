@@ -943,7 +943,7 @@ class MjAreaCard extends HTMLElement {
           touch-action: pan-y;
           user-select: none;
           -webkit-user-select: none;
-          transition: background 220ms ease, border-color 220ms ease;
+          transition: background 220ms var(--mj-ease-standard, ease), border-color 220ms var(--mj-ease-standard, ease), transform 100ms ease;
           -webkit-tap-highlight-color: transparent;
         }
         ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
@@ -1055,7 +1055,7 @@ class MjAreaCard extends HTMLElement {
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.09);
           color: var(--secondary-text-color);
           --mdc-icon-size: 20px;
-          transition: background-color 200ms ease, color 200ms ease;
+          transition: background-color 200ms var(--mj-ease-standard, ease), color 200ms var(--mj-ease-standard, ease);
         }
         .action-circle {
           position: relative;
@@ -1072,7 +1072,7 @@ class MjAreaCard extends HTMLElement {
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.09);
           color: var(--secondary-text-color);
           --mdc-icon-size: 18px;
-          transition: background-color 180ms ease, color 180ms ease, transform 100ms ease;
+          transition: background-color 180ms var(--mj-ease-standard, ease), color 180ms var(--mj-ease-standard, ease), transform 100ms ease;
         }
         .light-count-dot {
           position: absolute;
@@ -1092,7 +1092,7 @@ class MjAreaCard extends HTMLElement {
           box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
         }
         .action-circle:active {
-          transform: scale(0.92);
+          transform: scale(var(--mj-press-icon, 0.92));
         }
         .bottom-block {
           position: relative;

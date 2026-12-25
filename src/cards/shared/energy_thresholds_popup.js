@@ -16,6 +16,7 @@ import {
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
   renderNativeSliderHtml,
 } from "./card_styles.js";
 import {
@@ -309,6 +310,7 @@ export function openEnergyThresholdsPopover({
         ${getMotionTokensCss()}
         font-family: var(--ha-font-family-body, Roboto, system-ui, -apple-system, sans-serif);
       }
+      ${getSharedKeyframesCss()}
       .etp-popover {
         width: ${popWidth}px;
         box-sizing: border-box;
@@ -323,18 +325,13 @@ export function openEnergyThresholdsPopover({
         display: flex;
         flex-direction: column;
         gap: 11px;
+        --mj-popover-offset: ${fitsBelow ? "-5px" : "5px"};
         transform-origin: ${fitsBelow ? "top" : "bottom"} right;
-        animation: mjThresholdsPopIn 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
+        animation: mjPopoverIn 140ms var(--mj-ease-decelerate, cubic-bezier(0.2, 0.9, 0.3, 1));
       }
-      @keyframes mjThresholdsPopIn {
-        from {
-          opacity: 0;
-          transform: translateY(${fitsBelow ? "-5px" : "5px"}) scale(0.96);
-        }
-        to {
-          opacity: 1;
-          transform: translateY(0) scale(1);
-        }
+      .etp-popover.is-closing {
+        pointer-events: none;
+        animation: mjPopoverOut 100ms var(--mj-ease-accelerate, ease-in) forwards;
       }
       .etp-head {
         display: flex;
@@ -415,7 +412,7 @@ export function openEnergyThresholdsPopover({
         -webkit-tap-highlight-color: transparent;
       }
       .etp-step-btn:active {
-        transform: scale(0.92);
+        transform: scale(var(--mj-press-icon, 0.92));
       }
       ${getNativeRippleSurfaceCss(".etp-step-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
       ${getNativeSliderCss({
@@ -598,7 +595,9 @@ export function openEnergyThresholdsPopover({
     }
   };
 
-  const close = () => {
+  const handleImmediateClose = () => close(true);
+
+  const close = (immediate = false) => {
     if (isClosed) {
       return;
     }
@@ -606,17 +605,31 @@ export function openEnergyThresholdsPopover({
     syncTriggerOpenClass(false);
     window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
     window.removeEventListener("keydown", handleKeyDown, true);
-    window.removeEventListener("resize", close);
-    window.removeEventListener("location-changed", close);
-    window.removeEventListener("hashchange", close);
-    if (supportsPopoverApi) {
-      try {
-        popoverElement.hidePopover();
-      } catch {
-        // Ignore hide errors.
+    window.removeEventListener("resize", handleImmediateClose);
+    window.removeEventListener("location-changed", handleImmediateClose);
+    window.removeEventListener("hashchange", handleImmediateClose);
+
+    const finalizeRemoval = () => {
+      if (supportsPopoverApi) {
+        try {
+          popoverElement.hidePopover();
+        } catch {
+          // Ignore hide errors.
+        }
       }
+      popoverElement.remove();
+    };
+
+    const popCard = popShadow.querySelector(".etp-popover");
+    const reducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!immediate && popCard && !reducedMotion) {
+      popCard.classList.add("is-closing");
+      window.setTimeout(finalizeRemoval, 105);
+    } else {
+      finalizeRemoval();
     }
-    popoverElement.remove();
     if (typeof onClose === "function") {
       onClose();
     }
@@ -643,9 +656,9 @@ export function openEnergyThresholdsPopover({
 
   window.addEventListener("pointerdown", handleOutsidePointerDown, true);
   window.addEventListener("keydown", handleKeyDown, true);
-  window.addEventListener("resize", close);
-  window.addEventListener("location-changed", close);
-  window.addEventListener("hashchange", close);
+  window.addEventListener("resize", handleImmediateClose);
+  window.addEventListener("location-changed", handleImmediateClose);
+  window.addEventListener("hashchange", handleImmediateClose);
 
   return { close, syncHass };
 }
