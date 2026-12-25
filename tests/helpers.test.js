@@ -2304,6 +2304,29 @@ test("bento_widgets & right_now_customizer: balances unpaired 1x2 tiles and merg
   const exploreOverridden = resolveEffectiveExplorePrefs({ explore_style: "bento" });
   assert.equal(exploreOverridden.exploreStyle, "compact");
 
+  // Independent Explore order/hidden/sizes and scoped reset leave Right now preferences untouched.
+  writeBentoPrefs({
+    right_now_style: "compact",
+    explore_style: "bento",
+    explore_order: ["calendar", "weather"],
+    explore_hidden: ["sensors"],
+    explore_tile_sizes: { weather: "1x2", automations: "2x2" },
+  });
+  const exploreFull = resolveEffectiveExplorePrefs({ explore_style: "compact" });
+  assert.equal(exploreFull.exploreStyle, "bento");
+  assert.deepEqual(exploreFull.exploreOrder, ["calendar", "weather"]);
+  assert.equal(exploreFull.exploreHidden.has("sensors"), true);
+  assert.equal(exploreFull.exploreTileSizes.weather, "1x2");
+  assert.equal(exploreFull.exploreTileSizes.automations, "2x2");
+
+  resetBentoPrefs("explore");
+  assert.equal(resolveEffectiveExplorePrefs({ explore_style: "compact" }).exploreStyle, "compact");
+  assert.equal(
+    resolveEffectiveRightNowPrefs({ bento_style: "bento" }).style,
+    "compact",
+    "Scoped resetBentoPrefs('explore') must preserve Right now device overrides"
+  );
+
   const sorted = applyPreferredItemOrder(
     [{ k: "a" }, { k: "b" }, { k: "c" }],
     ["c", "a"],

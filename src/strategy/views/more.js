@@ -292,9 +292,24 @@ export function generateMoreView(options, hass) {
 
   const moreOptions = options?.more || {};
   const allowRightNowCustomize = options?.home?.right_now?.allow_ui_customize !== false;
+  const exploreHeadingBadges = allowRightNowCustomize
+    ? [
+        {
+          type: "button",
+          icon: "mdi:tune-variant",
+          text: t("actions.customize", language),
+          tap_action: {
+            action: "navigate",
+            navigation_path: "#customize-explore",
+          },
+        },
+      ]
+    : undefined;
 
   const exploreCards = [
-    buildSectionHeading(t("more.sections_title", language), "mdi:view-grid-outline"),
+    buildSectionHeading(t("more.sections_title", language), "mdi:view-grid-outline", {
+      badges: exploreHeadingBadges,
+    }),
     {
       type: "custom:mj-nav-tile-card",
       mode: "hidden_nav_grid",
@@ -368,7 +383,7 @@ export function generateMoreView(options, hass) {
         "mdi:dock-bottom",
         "primary",
         "#customize-navbar",
-        allowRightNowCustomize ? 6 : 12
+        12
       )
     );
   }
@@ -381,7 +396,7 @@ export function generateMoreView(options, hass) {
         "mdi:tune-variant",
         "primary",
         "#customize-right-now",
-        options?.navigation?.use_navbar !== false ? 6 : 12
+        12
       )
     );
   }

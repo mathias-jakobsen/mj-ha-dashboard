@@ -1,6 +1,6 @@
 /**
  * Per-device customization store and native <ha-adaptive-dialog> for Home ("Right now")
- * and More ("Explore") Bento layouts, tile visibility, ordering, and sizes.
+ * and More ("Explore") Bento layouts, tile visibility, ordering, and per-tile sizes.
  *
  * Persistence hierarchy (highest wins):
  * 1. Device-local user preference in localStorage (`mj_home_bento_prefs_v1`)
@@ -10,10 +10,10 @@
 
 import {
   HA_FONT_FAMILY,
+  getDialogHeaderActionCss,
   getDropdownTriggerCss,
   getIconButtonCss,
   getMotionTokensCss,
-  getNativeRippleSurfaceCss,
   getReducedMotionCss,
   getSegmentedTabsCss,
 } from "./card_styles.js";
@@ -31,35 +31,65 @@ import {
 export const BENTO_PREFS_STORAGE_KEY = "mj_home_bento_prefs_v1";
 export const BENTO_PREFS_EVENT_NAME = "mj-home-bento-prefs-changed";
 export const CUSTOMIZE_RIGHT_NOW_HASH = "#customize-right-now";
+export const CUSTOMIZE_EXPLORE_HASH = "#customize-explore";
 
 export const RIGHT_NOW_CATALOG = [
-  { kind: "active_lights", icon: "mdi:lightbulb-on-outline", supportsBentoSize: true },
-  { kind: "active_media", icon: "mdi:speaker-play", supportsBentoSize: true },
-  { kind: "energy_price", icon: "mdi:flash-outline", supportsBentoSize: true },
-  { kind: "calendar", icon: "mdi:calendar-clock", supportsBentoSize: true },
-  { kind: "vehicles_attention", icon: "mdi:car-electric-outline", supportsBentoSize: true },
-  { kind: "vehicle_preheat", icon: "mdi:car-defrost-front", supportsBentoSize: false },
-  { kind: "heating", icon: "mdi:thermostat", supportsBentoSize: false },
-  { kind: "covers", icon: "mdi:blinds", supportsBentoSize: false },
-  { kind: "cameras", icon: "mdi:cctv", supportsBentoSize: false },
-  { kind: "weather_alerts", icon: "mdi:weather-lightning-rainy", supportsBentoSize: false },
-  { kind: "alerts", icon: "mdi:shield-alert-outline", supportsBentoSize: false },
-  { kind: "indoor_air", icon: "mdi:air-filter", supportsBentoSize: false },
-  { kind: "active_appliances", icon: "mdi:robot-vacuum", supportsBentoSize: false },
-  { kind: "system_attention", icon: "mdi:heart-pulse", supportsBentoSize: false },
+  { kind: "active_lights", icon: "mdi:lightbulb-on-outline" },
+  { kind: "active_media", icon: "mdi:speaker-play" },
+  { kind: "energy_price", icon: "mdi:flash-outline" },
+  { kind: "calendar", icon: "mdi:calendar-clock" },
+  { kind: "vehicles_attention", icon: "mdi:car-electric-outline" },
+  { kind: "vehicle_preheat", icon: "mdi:car-defrost-front" },
+  { kind: "heating", icon: "mdi:thermostat" },
+  { kind: "covers", icon: "mdi:blinds" },
+  { kind: "cameras", icon: "mdi:cctv" },
+  { kind: "weather_alerts", icon: "mdi:weather-lightning-rainy" },
+  { kind: "alerts", icon: "mdi:shield-alert-outline" },
+  { kind: "indoor_air", icon: "mdi:air-filter" },
+  { kind: "active_appliances", icon: "mdi:robot-vacuum" },
+  { kind: "system_attention", icon: "mdi:heart-pulse" },
+];
+
+export const EXPLORE_CATALOG = [
+  { id: "weather", icon: "mdi:weather-partly-cloudy" },
+  { id: "lights", icon: "mdi:lightbulb-group-outline" },
+  { id: "climate", icon: "mdi:thermostat" },
+  { id: "calendar", icon: "mdi:calendar-month-outline" },
+  { id: "security", icon: "mdi:shield-home-outline" },
+  { id: "sensors", icon: "mdi:chart-box-outline" },
+  { id: "automations", icon: "mdi:robot-outline" },
+  { id: "media", icon: "mdi:speaker-multiple" },
+  { id: "energy", icon: "mdi:flash-outline" },
+  { id: "vehicles", icon: "mdi:car-electric-outline" },
+];
+
+const RIGHT_NOW_PREF_KEYS = [
+  "right_now_style",
+  "right_now_order",
+  "right_now_hidden",
+  "right_now_tile_sizes",
+  "show_quick_scenes",
+];
+
+const EXPLORE_PREF_KEYS = [
+  "explore_style",
+  "explore_order",
+  "explore_hidden",
+  "explore_tile_sizes",
 ];
 
 const TRANSLATIONS = {
   en: {
-    "dialog.title": "Customize Right now",
+    "dialog.right_now_title": "Customize Right now",
+    "dialog.explore_title": "Customize Explore",
     "dialog.subtitle": "Saved on this device. Overrides dashboard defaults.",
-    "dialog.right_now_style": "Right now style",
-    "dialog.explore_style": "Explore style",
+    "dialog.style_label": "Layout style",
     "dialog.style_bento": "Bento",
     "dialog.style_compact": "Compact",
     "dialog.quick_scenes": "Show quick scenes row",
-    "dialog.tiles_section": "Right now tiles",
-    "dialog.tiles_hint": "Toggle, reorder, or pick a fixed Bento size.",
+    "dialog.right_now_tiles": "Right now tiles",
+    "dialog.explore_tiles": "Explore tiles",
+    "dialog.tiles_hint": "Toggle visibility, reorder, or choose any Bento tile size.",
     "dialog.reset": "Reset to defaults",
     "dialog.done": "Done",
     "dialog.move_up": "Move up",
@@ -84,17 +114,28 @@ const TRANSLATIONS = {
     "kind.indoor_air": "Indoor air",
     "kind.active_appliances": "Active appliances",
     "kind.system_attention": "System health",
+    "explore.weather": "Weather",
+    "explore.lights": "Lights",
+    "explore.climate": "Climate",
+    "explore.calendar": "Calendar",
+    "explore.security": "Security",
+    "explore.sensors": "Sensors",
+    "explore.automations": "Automations",
+    "explore.media": "Media",
+    "explore.energy": "Energy",
+    "explore.vehicles": "Vehicles",
   },
   da: {
-    "dialog.title": "Tilpas Lige nu",
+    "dialog.right_now_title": "Tilpas Lige nu",
+    "dialog.explore_title": "Tilpas Udforsk",
     "dialog.subtitle": "Gemmes på denne enhed og tilsidesætter standardopsætningen.",
-    "dialog.right_now_style": "Stil for Lige nu",
-    "dialog.explore_style": "Stil for Udforsk",
+    "dialog.style_label": "Layout-stil",
     "dialog.style_bento": "Bento",
     "dialog.style_compact": "Kompakt",
     "dialog.quick_scenes": "Vis hurtig-scener nederst",
-    "dialog.tiles_section": "Fliser i Lige nu",
-    "dialog.tiles_hint": "Vis/skjul, skift rækkefølge eller vælg fast Bento-størrelse.",
+    "dialog.right_now_tiles": "Fliser i Lige nu",
+    "dialog.explore_tiles": "Fliser i Udforsk",
+    "dialog.tiles_hint": "Vis/skjul, skift rækkefølge eller vælg valgfri Bento-størrelse.",
     "dialog.reset": "Nulstil til standard",
     "dialog.done": "Færdig",
     "dialog.move_up": "Flyt op",
@@ -119,6 +160,16 @@ const TRANSLATIONS = {
     "kind.indoor_air": "Indeklima",
     "kind.active_appliances": "Aktive apparater",
     "kind.system_attention": "Systemstatus",
+    "explore.weather": "Vejr",
+    "explore.lights": "Lys",
+    "explore.climate": "Klima",
+    "explore.calendar": "Kalender",
+    "explore.security": "Sikkerhed",
+    "explore.sensors": "Sensorer",
+    "explore.automations": "Automatiseringer",
+    "explore.media": "Medier",
+    "explore.energy": "Energi",
+    "explore.vehicles": "Biler",
   },
 };
 
@@ -166,6 +217,23 @@ function normalizeTileSizeMap(rawMap) {
   return normalized;
 }
 
+function mergeTileSizeOverrides(yamlMap, storedMap) {
+  const merged = normalizeTileSizeMap(yamlMap);
+  if (storedMap && typeof storedMap === "object" && !Array.isArray(storedMap)) {
+    for (const [key, sizeVal] of Object.entries(storedMap)) {
+      const cleanedKey = String(key || "").trim();
+      const cleanedSize = normalizeBentoSize(sizeVal);
+      if (!cleanedKey) continue;
+      if (cleanedSize === "auto") {
+        delete merged[cleanedKey];
+      } else {
+        merged[cleanedKey] = cleanedSize;
+      }
+    }
+  }
+  return merged;
+}
+
 /**
  * Safely reads device-local Bento preferences from localStorage.
  *
@@ -209,10 +277,21 @@ export function writeBentoPrefs(nextPrefs) {
 }
 
 /**
- * Clears all device-local Bento overrides, restoring YAML/default configuration.
+ * Clears device-local Bento overrides for a specific scope ("right_now", "explore", or "all").
+ *
+ * @param {string} [scope="all"] - Scope to reset.
  */
-export function resetBentoPrefs() {
-  writeBentoPrefs({});
+export function resetBentoPrefs(scope = "all") {
+  if (scope === "all") {
+    writeBentoPrefs({});
+    return;
+  }
+  const current = { ...readBentoPrefs() };
+  const keysToDelete = scope === "explore" ? EXPLORE_PREF_KEYS : RIGHT_NOW_PREF_KEYS;
+  for (const key of keysToDelete) {
+    delete current[key];
+  }
+  writeBentoPrefs(current);
 }
 
 /**
@@ -220,15 +299,7 @@ export function resetBentoPrefs() {
  *
  * @param {Object} [yamlConfig={}] - Card/strategy Right now config.
  * @param {Object} [overrideStoredPrefs=null] - Optional pre-read prefs (for tests).
- * @returns {{
- *   style: string,
- *   mobileStyle: string,
- *   order: Array<string>,
- *   hiddenItems: Set<string>,
- *   tileSizes: Object<string, string>,
- *   showQuickScenes: boolean,
- *   hasDeviceOverrides: boolean
- * }} Effective Right now preferences.
+ * @returns {Object} Effective Right now preferences.
  */
 export function resolveEffectiveRightNowPrefs(yamlConfig = {}, overrideStoredPrefs = null) {
   const stored = overrideStoredPrefs ?? readBentoPrefs();
@@ -253,20 +324,10 @@ export function resolveEffectiveRightNowPrefs(yamlConfig = {}, overrideStoredPre
       : yamlHidden
   );
 
-  const yamlTileSizes = normalizeTileSizeMap(yamlConfig?.tile_sizes);
-  const storedTileSizes =
-    stored.right_now_tile_sizes && typeof stored.right_now_tile_sizes === "object"
-      ? stored.right_now_tile_sizes
-      : {};
-  const effectiveTileSizes = { ...yamlTileSizes };
-  for (const [kind, sizeVal] of Object.entries(storedTileSizes)) {
-    const normalized = normalizeBentoSize(sizeVal);
-    if (normalized === "auto") {
-      delete effectiveTileSizes[kind];
-    } else {
-      effectiveTileSizes[kind] = normalized;
-    }
-  }
+  const effectiveTileSizes = mergeTileSizeOverrides(
+    yamlConfig?.tile_sizes,
+    stored.right_now_tile_sizes
+  );
 
   const yamlShowQuickScenes = yamlConfig?.show_quick_scenes !== false;
   const showQuickScenes =
@@ -274,7 +335,7 @@ export function resolveEffectiveRightNowPrefs(yamlConfig = {}, overrideStoredPre
       ? stored.show_quick_scenes
       : yamlShowQuickScenes;
 
-  const hasDeviceOverrides = Object.keys(stored).length > 0;
+  const hasDeviceOverrides = RIGHT_NOW_PREF_KEYS.some((key) => stored[key] !== undefined);
 
   return {
     style: effectiveStyle,
@@ -292,12 +353,7 @@ export function resolveEffectiveRightNowPrefs(yamlConfig = {}, overrideStoredPre
  *
  * @param {Object} [yamlConfig={}] - Card/strategy Explore config.
  * @param {Object} [overrideStoredPrefs=null] - Optional pre-read prefs (for tests).
- * @returns {{
- *   exploreStyle: string,
- *   exploreOrder: Array<string>,
- *   exploreHidden: Set<string>,
- *   exploreTileSizes: Object<string, string>
- * }} Effective Explore preferences.
+ * @returns {Object} Effective Explore preferences.
  */
 export function resolveEffectiveExplorePrefs(yamlConfig = {}, overrideStoredPrefs = null) {
   const stored = overrideStoredPrefs ?? readBentoPrefs();
@@ -305,15 +361,32 @@ export function resolveEffectiveExplorePrefs(yamlConfig = {}, overrideStoredPref
   const exploreStyle = stored.explore_style
     ? normalizeStyle(stored.explore_style, yamlStyle)
     : yamlStyle;
-  const exploreOrder = normalizeStringArray(yamlConfig?.explore_order);
-  const exploreHidden = new Set(normalizeStringArray(yamlConfig?.explore_hidden));
-  const exploreTileSizes = normalizeTileSizeMap(yamlConfig?.explore_tile_sizes);
+
+  const yamlOrder = normalizeStringArray(yamlConfig?.explore_order);
+  const exploreOrder = Array.isArray(stored.explore_order)
+    ? normalizeStringArray(stored.explore_order)
+    : yamlOrder;
+
+  const yamlHidden = normalizeStringArray(yamlConfig?.explore_hidden);
+  const exploreHidden = new Set(
+    Array.isArray(stored.explore_hidden)
+      ? normalizeStringArray(stored.explore_hidden)
+      : yamlHidden
+  );
+
+  const exploreTileSizes = mergeTileSizeOverrides(
+    yamlConfig?.explore_tile_sizes,
+    stored.explore_tile_sizes
+  );
+
+  const hasDeviceOverrides = EXPLORE_PREF_KEYS.some((key) => stored[key] !== undefined);
 
   return {
     exploreStyle,
     exploreOrder,
     exploreHidden,
     exploreTileSizes,
+    hasDeviceOverrides,
   };
 }
 
@@ -353,11 +426,12 @@ let lastKnownCustomizerContext = {
   yamlRightNow: {},
   yamlExplore: {},
   availableKinds: null,
+  availableExploreRoutes: null,
 };
 let isHashListenerInstalled = false;
 
 /**
- * Updates the live context used when #customize-right-now is triggered via URL hash.
+ * Updates the live context used when #customize-right-now or #customize-explore is triggered via hash.
  *
  * @param {Object} contextPatch - Partial context update.
  */
@@ -369,13 +443,19 @@ export function registerRightNowCustomizerContext(contextPatch = {}) {
   if (Array.isArray(contextPatch.availableKinds) && contextPatch.availableKinds.length > 0) {
     lastKnownCustomizerContext.availableKinds = contextPatch.availableKinds;
   }
+  if (Array.isArray(contextPatch.availableExploreRoutes) && contextPatch.availableExploreRoutes.length > 0) {
+    lastKnownCustomizerContext.availableExploreRoutes = contextPatch.availableExploreRoutes;
+  }
 }
 
 function clearCustomizerHashIfPresent() {
   if (typeof window === "undefined") {
     return;
   }
-  if (window.location?.hash === CUSTOMIZE_RIGHT_NOW_HASH) {
+  if (
+    window.location?.hash === CUSTOMIZE_RIGHT_NOW_HASH ||
+    window.location?.hash === CUSTOMIZE_EXPLORE_HASH
+  ) {
     try {
       window.history.replaceState(
         window.history.state,
@@ -389,9 +469,10 @@ function clearCustomizerHashIfPresent() {
 }
 
 /**
- * Opens the native <ha-adaptive-dialog> for customizing Right now and Explore on this device.
+ * Opens the native <ha-adaptive-dialog> for customizing either Right now ("right_now")
+ * or More -> Explore ("explore") independently on this device.
  *
- * @param {Object} [options={}] - Dialog options ({ hass, language, yamlRightNow, yamlExplore, availableKinds }).
+ * @param {Object} [options={}] - Dialog options ({ mode, hass, language, yamlRightNow, yamlExplore, availableKinds, availableExploreRoutes }).
  */
 export function openRightNowCustomizerDialog(options = {}) {
   if (typeof document === "undefined") {
@@ -401,6 +482,8 @@ export function openRightNowCustomizerDialog(options = {}) {
     return;
   }
 
+  const mode = options.mode === "explore" ? "explore" : "right_now";
+  const isExploreMode = mode === "explore";
   const hass = options.hass || lastKnownCustomizerContext.hass;
   const language =
     options.language ||
@@ -411,6 +494,10 @@ export function openRightNowCustomizerDialog(options = {}) {
     Array.isArray(options.availableKinds) && options.availableKinds.length > 0
       ? options.availableKinds
       : lastKnownCustomizerContext.availableKinds;
+  const availableExploreRoutes =
+    Array.isArray(options.availableExploreRoutes) && options.availableExploreRoutes.length > 0
+      ? options.availableExploreRoutes
+      : lastKnownCustomizerContext.availableExploreRoutes;
 
   const dialogTag = customElements.get("ha-adaptive-dialog")
     ? "ha-adaptive-dialog"
@@ -423,12 +510,22 @@ export function openRightNowCustomizerDialog(options = {}) {
     return;
   }
 
+  const dialogTitle = translate(
+    isExploreMode ? "dialog.explore_title" : "dialog.right_now_title",
+    language
+  );
   const dialogEl = document.createElement(dialogTag);
   configureAdaptiveDialog(dialogEl, { tagName: dialogTag, allowModeChange: true });
   dialogEl.hass = hass;
-  dialogEl.headerTitle = translate("dialog.title", language);
+  dialogEl.headerTitle = dialogTitle;
+  dialogEl.setAttribute("header-title", dialogTitle);
   dialogEl.style.setProperty("--ha-dialog-max-width", "540px");
   dialogEl.style.setProperty("--dialog-content-padding", "0");
+
+  // Header action slot (Reset + Done) with isolated native shadow styles.
+  const headerActionsHost = document.createElement("div");
+  headerActionsHost.setAttribute("slot", "headerActionItems");
+  const headerActionsShadow = headerActionsHost.attachShadow({ mode: "open" });
 
   const hostEl = document.createElement("div");
   hostEl.style.display = "block";
@@ -437,6 +534,8 @@ export function openRightNowCustomizerDialog(options = {}) {
   // Dedicated slotted dropdown host inside the dialog so native modal inert never blocks clicks.
   const dropdownPortal = document.createElement("div");
   dropdownPortal.className = "mj-customizer-dropdown-portal";
+
+  dialogEl.appendChild(headerActionsHost);
   dialogEl.appendChild(hostEl);
   dialogEl.appendChild(dropdownPortal);
 
@@ -449,13 +548,136 @@ export function openRightNowCustomizerDialog(options = {}) {
     }
   };
 
-  const resolveCatalogForDialog = (effectiveOrder) => {
+  let isClosing = false;
+  let cleanupTimer = null;
+  let didPushHistory = false;
+
+  const finalizeRemoval = () => {
+    closeActiveDropdown();
+    if (cleanupTimer !== null) {
+      window.clearTimeout(cleanupTimer);
+      cleanupTimer = null;
+    }
+    window.removeEventListener("popstate", onPopState);
+    if (dialogEl.parentNode) {
+      dialogEl.parentNode.removeChild(dialogEl);
+    }
+    if (activeDialogState?.dialogEl === dialogEl) {
+      activeDialogState = null;
+    }
+    clearCustomizerHashIfPresent();
+  };
+
+  const closeDialog = (fromPopState = false) => {
+    if (isClosing) {
+      return;
+    }
+    isClosing = true;
+    closeActiveDropdown();
+    try {
+      dialogEl.open = false;
+    } catch {
+      // Ignore closed state errors.
+    }
+    if (!fromPopState && didPushHistory && window.history.state?.mjRightNowCustomizer) {
+      try {
+        window.history.back();
+      } catch {
+        // Ignore restricted history APIs.
+      }
+    }
+    cleanupTimer = window.setTimeout(finalizeRemoval, 360);
+  };
+
+  const onPopState = () => {
+    if (!isClosing) {
+      closeDialog(true);
+    }
+  };
+
+  const renderHeaderActions = (hasOverrides) => {
+    const resetLabel = translate("dialog.reset", language);
+    const doneLabel = translate("dialog.done", language);
+    headerActionsShadow.innerHTML = `
+      <style>
+        :host {
+          display: inline-flex;
+          align-items: center;
+          ${getMotionTokensCss()}
+        }
+        ${getDialogHeaderActionCss()}
+        .header-icon-btn.is-done {
+          color: var(--primary-color, #03a9f4);
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+        }
+        .header-icon-btn:disabled {
+          opacity: 0.34;
+          pointer-events: none;
+        }
+      </style>
+      <div class="dialog-header-actions">
+        <button
+          type="button"
+          class="header-icon-btn"
+          id="hdr-reset-btn"
+          title="${escapeHtml(resetLabel)}"
+          aria-label="${escapeHtml(resetLabel)}"
+          ${hasOverrides ? "" : "disabled"}
+        >
+          <ha-ripple></ha-ripple>
+          <ha-icon icon="mdi:restore"></ha-icon>
+        </button>
+        <button
+          type="button"
+          class="header-icon-btn is-done"
+          id="hdr-done-btn"
+          title="${escapeHtml(doneLabel)}"
+          aria-label="${escapeHtml(doneLabel)}"
+        >
+          <ha-ripple></ha-ripple>
+          <ha-icon icon="mdi:check"></ha-icon>
+        </button>
+      </div>
+    `;
+
+    headerActionsShadow.getElementById("hdr-reset-btn")?.addEventListener("click", () => {
+      triggerHaptic("medium");
+      resetBentoPrefs(mode);
+      renderDialogBody();
+    });
+    headerActionsShadow.getElementById("hdr-done-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      closeDialog();
+    });
+  };
+
+  const resolveItemsCatalog = (effectiveOrder) => {
+    if (isExploreMode) {
+      const baseCatalog =
+        Array.isArray(availableExploreRoutes) && availableExploreRoutes.length > 0
+          ? availableExploreRoutes.map((route) => ({
+              key: route.id,
+              icon: route.icon || "mdi:compass-outline",
+              label: route.title || translate(`explore.${route.id}`, language),
+            }))
+          : EXPLORE_CATALOG.map((entry) => ({
+              key: entry.id,
+              icon: entry.icon,
+              label: translate(`explore.${entry.id}`, language),
+            }));
+      return applyPreferredItemOrder(baseCatalog, effectiveOrder, (entry) => entry.key);
+    }
+
     const filtered =
       Array.isArray(availableKinds) && availableKinds.length > 0
         ? RIGHT_NOW_CATALOG.filter((entry) => availableKinds.includes(entry.kind))
         : RIGHT_NOW_CATALOG;
-    const baseList = filtered.length > 0 ? filtered : RIGHT_NOW_CATALOG;
-    return applyPreferredItemOrder(baseList, effectiveOrder, (entry) => entry.kind);
+    const baseList = (filtered.length > 0 ? filtered : RIGHT_NOW_CATALOG).map((entry) => ({
+      key: entry.kind,
+      icon: entry.icon,
+      label: translate(`kind.${entry.kind}`, language),
+    }));
+    return applyPreferredItemOrder(baseList, effectiveOrder, (entry) => entry.key);
   };
 
   const renderDialogBody = () => {
@@ -463,39 +685,53 @@ export function openRightNowCustomizerDialog(options = {}) {
     const stored = readBentoPrefs();
     const rightNowPrefs = resolveEffectiveRightNowPrefs(yamlRightNow, stored);
     const explorePrefs = resolveEffectiveExplorePrefs(yamlExplore, stored);
-    const orderedCatalog = resolveCatalogForDialog(rightNowPrefs.order);
+
+    const activeStyle = isExploreMode ? explorePrefs.exploreStyle : rightNowPrefs.style;
+    const activeOrder = isExploreMode ? explorePrefs.exploreOrder : rightNowPrefs.order;
+    const activeHidden = isExploreMode ? explorePrefs.exploreHidden : rightNowPrefs.hiddenItems;
+    const activeTileSizes = isExploreMode ? explorePrefs.exploreTileSizes : rightNowPrefs.tileSizes;
+    const hasOverrides = isExploreMode
+      ? explorePrefs.hasDeviceOverrides
+      : rightNowPrefs.hasDeviceOverrides;
+
+    renderHeaderActions(hasOverrides);
+
+    const orderedCatalog = resolveItemsCatalog(activeOrder);
+    const showSizePicker = activeStyle === "bento";
 
     const rowsHtml = orderedCatalog
       .map((entry, index) => {
-        const isVisible = !rightNowPrefs.hiddenItems.has(entry.kind);
-        const currentSize = rightNowPrefs.tileSizes[entry.kind] || "auto";
+        const isVisible = !activeHidden.has(entry.key);
+        const currentSize = activeTileSizes[entry.key] || "auto";
         const isFirst = index === 0;
         const isLast = index === orderedCatalog.length - 1;
-        const sizeTriggerHtml = entry.supportsBentoSize
+        const sizeTriggerHtml = showSizePicker
           ? `
             <button
               type="button"
               class="size-trigger"
-              data-size-kind="${escapeHtml(entry.kind)}"
+              data-size-key="${escapeHtml(entry.key)}"
+              aria-haspopup="listbox"
+              aria-expanded="false"
               aria-label="${escapeHtml(translate("dialog.size_label", language))}"
             >
               <ha-ripple></ha-ripple>
               <span>${escapeHtml(translate(`size.${currentSize}`, language))}</span>
-              <ha-icon icon="mdi:chevron-down"></ha-icon>
+              <ha-icon class="dd-chevron" icon="mdi:chevron-down"></ha-icon>
             </button>
           `
           : "";
 
         return `
-          <div class="tile-pref-row ${isVisible ? "" : "is-hidden"}" data-kind-row="${escapeHtml(entry.kind)}">
+          <div class="tile-pref-row ${isVisible ? "" : "is-hidden"}" data-key-row="${escapeHtml(entry.key)}">
             <span class="row-icon"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
-            <span class="row-label">${escapeHtml(translate(`kind.${entry.kind}`, language))}</span>
+            <span class="row-label">${escapeHtml(entry.label)}</span>
             <div class="row-controls">
               ${sizeTriggerHtml}
               <button
                 type="button"
                 class="order-btn"
-                data-move-kind="${escapeHtml(entry.kind)}"
+                data-move-key="${escapeHtml(entry.key)}"
                 data-move-dir="-1"
                 ${isFirst ? "disabled" : ""}
                 aria-label="${escapeHtml(translate("dialog.move_up", language))}"
@@ -506,7 +742,7 @@ export function openRightNowCustomizerDialog(options = {}) {
               <button
                 type="button"
                 class="order-btn"
-                data-move-kind="${escapeHtml(entry.kind)}"
+                data-move-key="${escapeHtml(entry.key)}"
                 data-move-dir="1"
                 ${isLast ? "disabled" : ""}
                 aria-label="${escapeHtml(translate("dialog.move_down", language))}"
@@ -519,8 +755,8 @@ export function openRightNowCustomizerDialog(options = {}) {
                 class="toggle-switch ${isVisible ? "is-on" : ""}"
                 role="switch"
                 aria-checked="${isVisible ? "true" : "false"}"
-                data-toggle-kind="${escapeHtml(entry.kind)}"
-                aria-label="${escapeHtml(translate(`kind.${entry.kind}`, language))}"
+                data-toggle-key="${escapeHtml(entry.key)}"
+                aria-label="${escapeHtml(entry.label)}"
               >
                 <span class="toggle-thumb"></span>
               </button>
@@ -529,6 +765,27 @@ export function openRightNowCustomizerDialog(options = {}) {
         `;
       })
       .join("");
+
+    const quickScenesRowHtml = !isExploreMode
+      ? `
+        <div class="setting-row">
+          <span class="setting-row-left">
+            <ha-icon icon="mdi:palette-outline"></ha-icon>
+            <span>${escapeHtml(translate("dialog.quick_scenes", language))}</span>
+          </span>
+          <button
+            type="button"
+            class="toggle-switch ${rightNowPrefs.showQuickScenes ? "is-on" : ""}"
+            role="switch"
+            aria-checked="${rightNowPrefs.showQuickScenes ? "true" : "false"}"
+            id="toggle-quick-scenes"
+            aria-label="${escapeHtml(translate("dialog.quick_scenes", language))}"
+          >
+            <span class="toggle-thumb"></span>
+          </button>
+        </div>
+      `
+      : "";
 
     shadow.innerHTML = `
       <style>
@@ -551,16 +808,6 @@ export function openRightNowCustomizerDialog(options = {}) {
           color: var(--secondary-text-color);
           margin: 0;
         }
-        .style-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 10px;
-        }
-        @media (max-width: 440px) {
-          .style-grid {
-            grid-template-columns: 1fr;
-          }
-        }
         .control-group {
           display: flex;
           flex-direction: column;
@@ -571,11 +818,7 @@ export function openRightNowCustomizerDialog(options = {}) {
           font-weight: 600;
           color: var(--secondary-text-color);
         }
-        ${getSegmentedTabsCss({
-          trackSelector: ".seg-track",
-          buttonSelector: ".seg-btn",
-          indicatorSelector: ".seg-indicator",
-        })}
+        ${getSegmentedTabsCss(".seg-track", ".seg-btn")}
         .setting-row {
           display: flex;
           align-items: center;
@@ -695,140 +938,53 @@ export function openRightNowCustomizerDialog(options = {}) {
         .toggle-switch.is-on .toggle-thumb {
           transform: translateX(16px);
         }
-        .footer-actions {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px;
-          padding-top: 2px;
-        }
-        .footer-btn {
-          position: relative;
-          overflow: hidden;
-          appearance: none;
-          height: 36px;
-          padding: 0 14px;
-          border-radius: 999px;
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 500;
-          cursor: pointer;
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          --mdc-icon-size: 16px;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .footer-btn.secondary {
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.26));
-          background: transparent;
-          color: var(--secondary-text-color);
-        }
-        .footer-btn.primary {
-          border: none;
-          background: var(--primary-color, #03a9f4);
-          color: var(--text-primary-color, #ffffff);
-          margin-left: auto;
-        }
-        ${getNativeRippleSurfaceCss(".footer-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         ${getReducedMotionCss()}
       </style>
       <div class="customizer-body">
         <p class="customizer-subtitle">${escapeHtml(translate("dialog.subtitle", language))}</p>
 
-        <div class="style-grid">
-          <div class="control-group">
-            <span class="control-label">${escapeHtml(translate("dialog.right_now_style", language))}</span>
-            <div class="seg-track" id="seg-right-now" role="tablist">
-              <div class="seg-indicator"></div>
-              <button type="button" class="seg-btn ${rightNowPrefs.style === "bento" ? "active" : ""}" data-rn-style="bento">
-                <ha-ripple></ha-ripple>
-                <span>${escapeHtml(translate("dialog.style_bento", language))}</span>
-              </button>
-              <button type="button" class="seg-btn ${rightNowPrefs.style === "compact" ? "active" : ""}" data-rn-style="compact">
-                <ha-ripple></ha-ripple>
-                <span>${escapeHtml(translate("dialog.style_compact", language))}</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="control-group">
-            <span class="control-label">${escapeHtml(translate("dialog.explore_style", language))}</span>
-            <div class="seg-track" id="seg-explore" role="tablist">
-              <div class="seg-indicator"></div>
-              <button type="button" class="seg-btn ${explorePrefs.exploreStyle === "bento" ? "active" : ""}" data-ex-style="bento">
-                <ha-ripple></ha-ripple>
-                <span>${escapeHtml(translate("dialog.style_bento", language))}</span>
-              </button>
-              <button type="button" class="seg-btn ${explorePrefs.exploreStyle === "compact" ? "active" : ""}" data-ex-style="compact">
-                <ha-ripple></ha-ripple>
-                <span>${escapeHtml(translate("dialog.style_compact", language))}</span>
-              </button>
-            </div>
+        <div class="control-group">
+          <span class="control-label">${escapeHtml(translate("dialog.style_label", language))}</span>
+          <div class="seg-track" id="seg-style" role="tablist">
+            <div class="mj-tab-indicator"></div>
+            <button type="button" class="seg-btn ${activeStyle === "bento" ? "active" : ""}" data-layout-style="bento">
+              <ha-ripple></ha-ripple>
+              <span>${escapeHtml(translate("dialog.style_bento", language))}</span>
+            </button>
+            <button type="button" class="seg-btn ${activeStyle === "compact" ? "active" : ""}" data-layout-style="compact">
+              <ha-ripple></ha-ripple>
+              <span>${escapeHtml(translate("dialog.style_compact", language))}</span>
+            </button>
           </div>
         </div>
 
-        <div class="setting-row">
-          <span class="setting-row-left">
-            <ha-icon icon="mdi:palette-outline"></ha-icon>
-            <span>${escapeHtml(translate("dialog.quick_scenes", language))}</span>
-          </span>
-          <button
-            type="button"
-            class="toggle-switch ${rightNowPrefs.showQuickScenes ? "is-on" : ""}"
-            role="switch"
-            aria-checked="${rightNowPrefs.showQuickScenes ? "true" : "false"}"
-            id="toggle-quick-scenes"
-            aria-label="${escapeHtml(translate("dialog.quick_scenes", language))}"
-          >
-            <span class="toggle-thumb"></span>
-          </button>
-        </div>
+        ${quickScenesRowHtml}
 
         <div class="section-head">
-          <span class="section-title">${escapeHtml(translate("dialog.tiles_section", language))}</span>
+          <span class="section-title">${escapeHtml(translate(isExploreMode ? "dialog.explore_tiles" : "dialog.right_now_tiles", language))}</span>
           <span class="section-hint">${escapeHtml(translate("dialog.tiles_hint", language))}</span>
         </div>
 
         <div class="tiles-list">${rowsHtml}</div>
-
-        <div class="footer-actions">
-          ${
-            rightNowPrefs.hasDeviceOverrides
-              ? `<button type="button" class="footer-btn secondary" id="btn-reset-prefs"><ha-ripple></ha-ripple><ha-icon icon="mdi:restore"></ha-icon><span>${escapeHtml(translate("dialog.reset", language))}</span></button>`
-              : ""
-          }
-          <button type="button" class="footer-btn primary" id="btn-done-prefs">
-            <ha-ripple></ha-ripple>
-            <span>${escapeHtml(translate("dialog.done", language))}</span>
-          </button>
-        </div>
       </div>
     `;
 
-    const segRn = shadow.getElementById("seg-right-now");
-    const segEx = shadow.getElementById("seg-explore");
-    if (segRn) syncSegmentedTabIndicator(segRn, ".seg-btn.active", ".seg-indicator", { animate: false });
-    if (segEx) syncSegmentedTabIndicator(segEx, ".seg-btn.active", ".seg-indicator", { animate: false });
+    const segTrack = shadow.getElementById("seg-style");
+    if (segTrack) {
+      syncSegmentedTabIndicator(segTrack, ".seg-btn.active", ".mj-tab-indicator", { animate: false });
+    }
 
-    shadow.querySelectorAll("[data-rn-style]").forEach((btn) => {
+    const styleKey = isExploreMode ? "explore_style" : "right_now_style";
+    const orderKey = isExploreMode ? "explore_order" : "right_now_order";
+    const hiddenKey = isExploreMode ? "explore_hidden" : "right_now_hidden";
+    const sizesKey = isExploreMode ? "explore_tile_sizes" : "right_now_tile_sizes";
+
+    shadow.querySelectorAll("[data-layout-style]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const nextStyle = btn.getAttribute("data-rn-style");
+        const nextStyle = btn.getAttribute("data-layout-style");
         if (!nextStyle) return;
         triggerHaptic("selection");
-        const next = { ...readBentoPrefs(), right_now_style: nextStyle };
-        writeBentoPrefs(next);
-        renderDialogBody();
-      });
-    });
-
-    shadow.querySelectorAll("[data-ex-style]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextStyle = btn.getAttribute("data-ex-style");
-        if (!nextStyle) return;
-        triggerHaptic("selection");
-        const next = { ...readBentoPrefs(), explore_style: nextStyle };
-        writeBentoPrefs(next);
+        writeBentoPrefs({ ...readBentoPrefs(), [styleKey]: nextStyle });
         renderDialogBody();
       });
     });
@@ -836,36 +992,33 @@ export function openRightNowCustomizerDialog(options = {}) {
     shadow.getElementById("toggle-quick-scenes")?.addEventListener("click", () => {
       triggerHaptic("selection");
       const current = resolveEffectiveRightNowPrefs(yamlRightNow);
-      const next = { ...readBentoPrefs(), show_quick_scenes: !current.showQuickScenes };
-      writeBentoPrefs(next);
+      writeBentoPrefs({ ...readBentoPrefs(), show_quick_scenes: !current.showQuickScenes });
       renderDialogBody();
     });
 
-    shadow.querySelectorAll("[data-toggle-kind]").forEach((btn) => {
+    shadow.querySelectorAll("[data-toggle-key]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const kind = btn.getAttribute("data-toggle-kind");
-        if (!kind) return;
+        const itemKey = btn.getAttribute("data-toggle-key");
+        if (!itemKey) return;
         triggerHaptic("selection");
-        const current = resolveEffectiveRightNowPrefs(yamlRightNow);
-        const hiddenSet = new Set(current.hiddenItems);
-        if (hiddenSet.has(kind)) {
-          hiddenSet.delete(kind);
+        const hiddenSet = new Set(activeHidden);
+        if (hiddenSet.has(itemKey)) {
+          hiddenSet.delete(itemKey);
         } else {
-          hiddenSet.add(kind);
+          hiddenSet.add(itemKey);
         }
-        const next = { ...readBentoPrefs(), right_now_hidden: Array.from(hiddenSet) };
-        writeBentoPrefs(next);
+        writeBentoPrefs({ ...readBentoPrefs(), [hiddenKey]: Array.from(hiddenSet) });
         renderDialogBody();
       });
     });
 
-    shadow.querySelectorAll("[data-move-kind]").forEach((btn) => {
+    shadow.querySelectorAll("[data-move-key]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const kind = btn.getAttribute("data-move-kind");
+        const itemKey = btn.getAttribute("data-move-key");
         const direction = Number(btn.getAttribute("data-move-dir") || 0);
-        if (!kind || !direction) return;
-        const currentOrder = orderedCatalog.map((entry) => entry.kind);
-        const currentIdx = currentOrder.indexOf(kind);
+        if (!itemKey || !direction) return;
+        const currentOrder = orderedCatalog.map((entry) => entry.key);
+        const currentIdx = currentOrder.indexOf(itemKey);
         const targetIdx = currentIdx + direction;
         if (currentIdx < 0 || targetIdx < 0 || targetIdx >= currentOrder.length) {
           return;
@@ -873,40 +1026,40 @@ export function openRightNowCustomizerDialog(options = {}) {
         triggerHaptic("selection");
         const swapped = [...currentOrder];
         [swapped[currentIdx], swapped[targetIdx]] = [swapped[targetIdx], swapped[currentIdx]];
-        const next = { ...readBentoPrefs(), right_now_order: swapped };
-        writeBentoPrefs(next);
+        writeBentoPrefs({ ...readBentoPrefs(), [orderKey]: swapped });
         renderDialogBody();
       });
     });
 
-    shadow.querySelectorAll("[data-size-kind]").forEach((triggerBtn) => {
+    shadow.querySelectorAll("[data-size-key]").forEach((triggerBtn) => {
       triggerBtn.addEventListener("click", (clickEvent) => {
         clickEvent.stopPropagation();
-        const kind = triggerBtn.getAttribute("data-size-kind");
-        if (!kind) return;
+        const itemKey = triggerBtn.getAttribute("data-size-key");
+        if (!itemKey) return;
         triggerHaptic("selection");
-        const current = resolveEffectiveRightNowPrefs(yamlRightNow);
-        const currentSize = current.tileSizes[kind] || "auto";
+        const currentSize = activeTileSizes[itemKey] || "auto";
         closeActiveDropdown();
         activeDropdownClose = openTopLayerDropdownMenu({
-          anchorEl: triggerBtn,
-          portalContainer: dropdownPortal,
+          hostElement: hostEl,
+          mountContainer: dropdownPortal,
+          triggerElement: triggerBtn,
+          selectedValue: currentSize,
           align: "right",
+          minWidth: 136,
+          maxWidth: 168,
+          ariaLabel: translate("dialog.size_label", language),
           items: BENTO_VALID_SIZES.map((sizeOption) => ({
-            id: sizeOption,
+            value: sizeOption,
             label: translate(`size.${sizeOption}`, language),
-            selected: sizeOption === currentSize,
           })),
-          onSelect: (selectedId) => {
+          onSelect: (selectedValue) => {
             activeDropdownClose = null;
             const prev = readBentoPrefs();
             const nextSizes = {
-              ...(prev.right_now_tile_sizes && typeof prev.right_now_tile_sizes === "object"
-                ? prev.right_now_tile_sizes
-                : {}),
-              [kind]: selectedId,
+              ...(prev[sizesKey] && typeof prev[sizesKey] === "object" ? prev[sizesKey] : {}),
+              [itemKey]: selectedValue,
             };
-            writeBentoPrefs({ ...prev, right_now_tile_sizes: nextSizes });
+            writeBentoPrefs({ ...prev, [sizesKey]: nextSizes });
             renderDialogBody();
           },
           onClose: () => {
@@ -915,64 +1068,6 @@ export function openRightNowCustomizerDialog(options = {}) {
         });
       });
     });
-
-    shadow.getElementById("btn-reset-prefs")?.addEventListener("click", () => {
-      triggerHaptic("medium");
-      resetBentoPrefs();
-      renderDialogBody();
-    });
-
-    shadow.getElementById("btn-done-prefs")?.addEventListener("click", () => {
-      triggerHaptic("selection");
-      closeDialog();
-    });
-  };
-
-  let isClosing = false;
-  let cleanupTimer = null;
-  let didPushHistory = false;
-
-  const finalizeRemoval = () => {
-    closeActiveDropdown();
-    if (cleanupTimer !== null) {
-      window.clearTimeout(cleanupTimer);
-      cleanupTimer = null;
-    }
-    window.removeEventListener("popstate", onPopState);
-    if (dialogEl.parentNode) {
-      dialogEl.parentNode.removeChild(dialogEl);
-    }
-    if (activeDialogState?.dialogEl === dialogEl) {
-      activeDialogState = null;
-    }
-    clearCustomizerHashIfPresent();
-  };
-
-  const closeDialog = (fromPopState = false) => {
-    if (isClosing) {
-      return;
-    }
-    isClosing = true;
-    closeActiveDropdown();
-    try {
-      dialogEl.open = false;
-    } catch {
-      // Ignore closed state errors.
-    }
-    if (!fromPopState && didPushHistory && window.history.state?.mjRightNowCustomizer) {
-      try {
-        window.history.back();
-      } catch {
-        // Ignore restricted history APIs.
-      }
-    }
-    cleanupTimer = window.setTimeout(finalizeRemoval, 360);
-  };
-
-  const onPopState = () => {
-    if (!isClosing) {
-      closeDialog(true);
-    }
   };
 
   bindNativeDialogClose(dialogEl, finalizeRemoval, { tagName: dialogTag });
@@ -988,7 +1083,8 @@ export function openRightNowCustomizerDialog(options = {}) {
   renderDialogBody();
   document.body.appendChild(dialogEl);
 
-  if (window.location?.hash !== CUSTOMIZE_RIGHT_NOW_HASH) {
+  const expectedHash = isExploreMode ? CUSTOMIZE_EXPLORE_HASH : CUSTOMIZE_RIGHT_NOW_HASH;
+  if (window.location?.hash !== expectedHash) {
     try {
       window.history.pushState({ mjRightNowCustomizer: true }, "");
       didPushHistory = true;
@@ -1010,7 +1106,7 @@ export function openRightNowCustomizerDialog(options = {}) {
 
 /**
  * Installs a single idempotent hashchange listener so navigating to `#customize-right-now`
- * opens the native customization dialog from Home or More.
+ * or `#customize-explore` opens the respective native customization dialog.
  */
 export function installRightNowCustomizerHashListener() {
   if (typeof window === "undefined" || isHashListenerInstalled) {
@@ -1018,8 +1114,11 @@ export function installRightNowCustomizerHashListener() {
   }
   isHashListenerInstalled = true;
   const checkHash = () => {
-    if (window.location?.hash === CUSTOMIZE_RIGHT_NOW_HASH) {
-      openRightNowCustomizerDialog();
+    const hash = window.location?.hash;
+    if (hash === CUSTOMIZE_RIGHT_NOW_HASH) {
+      openRightNowCustomizerDialog({ mode: "right_now" });
+    } else if (hash === CUSTOMIZE_EXPLORE_HASH) {
+      openRightNowCustomizerDialog({ mode: "explore" });
     }
   };
   window.addEventListener("hashchange", checkHash);

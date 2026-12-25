@@ -236,7 +236,7 @@ export function getBentoWidgetsCss(options = {}) {
       outline-offset: 2px;
     }
 
-    /* Media 2x2 hero artwork */
+    /* Media 2x2 hero artwork, multi-player deck & progress bar */
     .bento-media-stage {
       display: flex;
       align-items: center;
@@ -245,8 +245,8 @@ export function getBentoWidgetsCss(options = {}) {
       flex: 1 1 auto;
     }
     .bento-media-art {
-      width: 52px;
-      height: 52px;
+      width: 50px;
+      height: 50px;
       border-radius: 10px;
       overflow: hidden;
       flex-shrink: 0;
@@ -256,6 +256,18 @@ export function getBentoWidgetsCss(options = {}) {
       background: var(--bento-accent-bg, rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1));
       color: var(--bento-accent-fg, var(--primary-text-color));
       --mdc-icon-size: 24px;
+    }
+    .bento-media-art.compact {
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      --mdc-icon-size: 20px;
+    }
+    .bento-media-art.mini {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      --mdc-icon-size: 17px;
     }
     .bento-media-art img {
       width: 100%;
@@ -270,12 +282,57 @@ export function getBentoWidgetsCss(options = {}) {
       flex: 1 1 auto;
       gap: 2px;
     }
-    .bento-media-footer {
+    .bento-media-deck {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      width: 100%;
+      min-width: 0;
+      flex: 1 1 auto;
+      justify-content: center;
+    }
+    .bento-media-row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      gap: 9px;
       min-width: 0;
+    }
+    .bento-media-row-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1 1 auto;
+      gap: 1px;
+    }
+    .bento-media-progress-track {
+      width: 100%;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.14);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .bento-media-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--bento-accent-fg, var(--success-color, #4caf50));
+      transition: width 300ms linear;
+    }
+
+    /* Compact 2x1 right-side inline sparkline / action layout */
+    .bento-2x1-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-2x1-spark {
+      width: 82px;
+      flex-shrink: 0;
+    }
+    .bento-2x1-spark .bento-sparkline-svg {
+      height: 24px;
     }
 
     /* Energy inline mini-sparkline */

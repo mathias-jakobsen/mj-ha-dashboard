@@ -2083,6 +2083,102 @@ test("mj-nav-tile-card: Explore Bento renders 2x2 Weather/Calendar with Today/To
   assert.ok(html.includes('data-bento-action="explore_lights_off"'), "Explore 1x2 Lights tile must include inline All off pill when lights are on");
   assert.ok(html.includes("21.6 °C"), "Explore 1x2 Climate tile must display big average temperature KPI");
   assert.ok(html.includes("21.5 °C · 47%"), "Explore Sensors tile must show live indoor temp and humidity");
-  assert.ok(html.includes("1 aktive · 1 i dag"), "Explore Automations tile must show live enabled and triggered-today counts");
+  assert.ok(html.includes("1 aktive · 1 kørt i dag"), "Explore Automations tile must show clear enabled and ran-today counts");
+  card.disconnectedCallback();
+});
+
+test("v1.7.0-beta02 regressions: customizer ripple/dropdown/header actions, Media 2x2 multi-player deck, and 2x2/4-col status pills", () => {
+  const customizerSource = fs.readFileSync(
+    path.join(CARDS_DIR, "shared", "right_now_customizer.js"),
+    "utf8"
+  );
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navTileSource = fs.readFileSync(path.join(CARDS_DIR, "mj-nav-tile-card.js"), "utf8");
+
+  assert.ok(
+    customizerSource.includes('getSegmentedTabsCss(".seg-track", ".seg-btn")') &&
+      customizerSource.includes("mj-tab-indicator"),
+    "Customizer must pass positional selectors to getSegmentedTabsCss so ha-ripple stays confined inside buttons"
+  );
+  assert.ok(
+    customizerSource.includes("triggerElement: triggerBtn") &&
+      customizerSource.includes("mountContainer: dropdownPortal") &&
+      customizerSource.includes("value: sizeOption"),
+    "Customizer size dropdown must pass triggerElement, mountContainer, and items[].value to openTopLayerDropdownMenu"
+  );
+  assert.ok(
+    customizerSource.includes('slot", "headerActionItems"') &&
+      customizerSource.includes("CUSTOMIZE_EXPLORE_HASH") &&
+      navbarSource.includes('doneBtn.id = "nav-cust-done-btn"'),
+    "Customizer dialogs (Right now, Explore, and Navigation) must expose Reset + Done actions in headerActionItems"
+  );
+  assert.ok(
+    navTileSource.includes("grid-template-columns: repeat(2, minmax(0, 1fr))") &&
+      navTileSource.includes("@container (min-width: 440px)"),
+    "Maintenance & tools status pills must switch between a flush 2x2 grid and a 4-across row with zero cut-off"
+  );
+
+  // Media 2x2 multi-player deck shows 2 active players simultaneously with individual Play/Pause toggles.
+  const LauncherCard = registeredElements.get("mj-quick-launcher-card");
+  const card = new LauncherCard();
+  const itemsSlot = new HTMLElement();
+  card.shadowRoot.querySelector = (selector) => (selector === "[data-launcher-items]" ? itemsSlot : null);
+  card.setConfig({
+    layout: "sidebar",
+    bento_style: "bento",
+    items: [
+      { kind: "active_media", entities: ["media_player.living_sonos", "media_player.kitchen_sonos"] },
+    ],
+  });
+  card.hass = {
+    language: "en",
+    entities: {},
+    devices: {},
+    states: {
+      "media_player.living_sonos": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Living room",
+          media_title: "Ordinary",
+          media_artist: "Alex Warren",
+          media_duration: 200,
+          media_position: 100,
+          supported_features: 48,
+        },
+      },
+      "media_player.kitchen_sonos": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Kitchen",
+          media_title: "Levitating",
+          media_artist: "Dua Lipa",
+          supported_features: 32,
+        },
+      },
+    },
+  };
+  card.connectedCallback();
+  assert.ok(
+    itemsSlot.innerHTML.includes("bento-media-deck") &&
+      itemsSlot.innerHTML.includes("Ordinary") &&
+      itemsSlot.innerHTML.includes("Levitating") &&
+      itemsSlot.innerHTML.includes('data-bento-target="media_player.living_sonos"') &&
+      itemsSlot.innerHTML.includes('data-bento-target="media_player.kitchen_sonos"'),
+    "Media 2x2 card must display 2 active players simultaneously with independent Play/Pause controls"
+  );
+
+  // When forced to 1x2, Media switches cleanly to compact vertical layout.
+  card.setConfig({
+    layout: "sidebar",
+    bento_style: "bento",
+    tile_sizes: { active_media: "1x2" },
+    items: [{ kind: "active_media", entities: ["media_player.living_sonos"] }],
+  });
+  card._evaluateAndRender(true);
+  assert.ok(
+    itemsSlot.innerHTML.includes('data-bento-size="1x2"') &&
+      itemsSlot.innerHTML.includes("bento-media-art compact"),
+    "Media tile forced to 1x2 must render compact vertical artwork layout"
+  );
   card.disconnectedCallback();
 });

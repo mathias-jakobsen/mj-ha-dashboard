@@ -708,13 +708,18 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     "options.home.badges.show_alarm: false must suppress the alarm chip"
   );
 
-  // More view includes Customize Right now tile and Bento Explore catalog.
+  // More view includes Explore Customize heading badge, full-width Maintenance customize tiles, and Bento Explore catalog.
   const bentoMore = generateMoreView(resolveStrategyOptions({ language: "en" }), bentoHass);
   const bentoMoreCards = bentoMore.sections.flatMap((section) => section.cards || []);
+  const exploreHeading = bentoMoreCards.find((card) => card.type === "heading" && card.icon === "mdi:view-grid-outline");
   assert.ok(
-    bentoMoreCards.some((card) => card.navigation_path === "#customize-right-now"),
-    "More view must include a Customize Right now tile under Maintenance & tools"
+    exploreHeading?.badges?.some((badge) => badge.tap_action?.navigation_path === "#customize-explore"),
+    "Explore heading must include Customize badge targeting #customize-explore"
   );
+  const customizeNavTile = bentoMoreCards.find((card) => card.navigation_path === "#customize-navbar");
+  const customizeRnTile = bentoMoreCards.find((card) => card.navigation_path === "#customize-right-now");
+  assert.equal(customizeNavTile?.grid_options?.columns, 12, "Customize navigation tile must span full width");
+  assert.equal(customizeRnTile?.grid_options?.columns, 12, "Customize Right now tile must span full width");
   const exploreGridCard = bentoMoreCards.find((card) => card.mode === "hidden_nav_grid");
   assert.equal(exploreGridCard?.explore_style, "bento");
   assert.equal(

@@ -106,7 +106,8 @@ const TRANSLATIONS = {
     "explore.todo_count_many": "{count} tasks",
     "explore.sensors_count": "{count} sensors",
     "explore.automations_active": "{count} active",
-    "explore.automations_today": "{count} today",
+    "explore.automations_running": "{count} running",
+    "explore.automations_today": "{count} ran today",
     "explore.automations_off": "{count} off",
     "explore.media_playing_one": "1 playing",
     "explore.media_playing_many": "{count} playing",
@@ -172,7 +173,8 @@ const TRANSLATIONS = {
     "explore.todo_count_many": "{count} opgaver",
     "explore.sensors_count": "{count} sensorer",
     "explore.automations_active": "{count} aktive",
-    "explore.automations_today": "{count} i dag",
+    "explore.automations_running": "{count} kører",
+    "explore.automations_today": "{count} kørt i dag",
     "explore.automations_off": "{count} fra",
     "explore.media_playing_one": "1 afspiller",
     "explore.media_playing_many": "{count} afspiller",
@@ -953,27 +955,28 @@ class MjNavTileCard extends HTMLElement {
         :host {
           display: block;
           min-width: 0;
+          container-type: inline-size;
         }
-        ${getStripOverflowFadeCss(".status-pill-strip")}
         .status-pill-strip {
-          display: flex;
-          align-items: center;
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
-          overflow-x: auto;
-          scrollbar-width: none;
           padding: 2px 0;
           min-width: 0;
         }
-        .status-pill-strip::-webkit-scrollbar {
-          display: none;
+        @container (min-width: 440px) {
+          .status-pill-strip {
+            grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+          }
         }
         .status-pill {
           position: relative;
           overflow: hidden;
-          flex: 0 0 auto;
+          width: 100%;
+          box-sizing: border-box;
           appearance: none;
-          height: 34px;
-          padding: 0 12px;
+          height: 36px;
+          padding: 0 11px;
           border-radius: 999px;
           border: var(--ha-card-border-width, 1px) solid
             var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
@@ -985,12 +988,20 @@ class MjNavTileCard extends HTMLElement {
           line-height: 1;
           display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 6px;
           cursor: pointer;
           white-space: nowrap;
+          min-width: 0;
           --mdc-icon-size: 16px;
           -webkit-tap-highlight-color: transparent;
           transition: transform 100ms ease, border-color 140ms ease, background-color 140ms ease;
+        }
+        .status-pill > span:not(.pill-dot) {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          min-width: 0;
         }
         ${getNativeRippleSurfaceCss(".status-pill", { hoverOpacity: "0.06", pressedOpacity: "0.14" })}
         .status-pill:active {
@@ -1059,10 +1070,6 @@ class MjNavTileCard extends HTMLElement {
       </div>
     `;
 
-    const stripEl = this.shadowRoot.getElementById("system-status-pills");
-    if (stripEl) {
-      this._stripOverflowCleanup = attachStripOverflowFade(stripEl);
-    }
     this.shadowRoot.querySelectorAll("button.status-pill").forEach((btnEl) => {
       const path = btnEl.getAttribute("data-nav-path");
       if (!path) return;
@@ -1082,14 +1089,6 @@ class MjNavTileCard extends HTMLElement {
         : resolveEffectiveExplorePrefs(this._config, {});
     const isBentoMode = explorePrefs.exploreStyle === "bento";
 
-    if (this._config.use_device_prefs === true) {
-      registerRightNowCustomizerContext({
-        hass: this._hass,
-        language,
-        yamlExplore: this._config,
-      });
-    }
-
     let activeMiddleIds = defaultIds;
     try {
       const raw = window.localStorage?.getItem("mj_navbar_custom_routes_v1");
@@ -1103,10 +1102,21 @@ class MjNavTileCard extends HTMLElement {
       // Fall back to default navbar route IDs.
     }
     const activeSet = new Set(activeMiddleIds);
-    const filteredCatalog = catalog.filter(
-      (entry) =>
-        (!entry?.id || !activeSet.has(entry.id)) &&
-        (!entry?.id || !explorePrefs.exploreHidden.has(entry.id))
+    const unpinnedCatalog = catalog.filter((entry) => !entry?.id || !activeSet.has(entry.id));
+
+    if (this._config.use_device_prefs === true) {
+      registerRightNowCustomizerContext({
+        hass: this._hass,
+        language,
+        yamlExplore: this._config,
+        availableExploreRoutes: unpinnedCatalog
+          .filter((entry) => Boolean(entry?.id))
+          .map((entry) => ({ id: entry.id, title: entry.title, icon: entry.icon })),
+      });
+    }
+
+    const filteredCatalog = unpinnedCatalog.filter(
+      (entry) => !entry?.id || !explorePrefs.exploreHidden.has(entry.id)
     );
     const orderedCatalog = applyPreferredItemOrder(
       filteredCatalog,
@@ -1366,12 +1376,16 @@ class MjNavTileCard extends HTMLElement {
           ).getTime();
           let enabledCount = 0;
           let disabledCount = 0;
+          let runningCount = 0;
           let ranTodayCount = 0;
           for (const id of autoIds) {
             const st = this._hass.states?.[id];
             if (!st) continue;
             if (st.state === "on") enabledCount += 1;
             else if (st.state === "off") disabledCount += 1;
+            if (Number(st.attributes?.current || 0) > 0) {
+              runningCount += 1;
+            }
             const lastTriggered = st.attributes?.last_triggered;
             if (lastTriggered) {
               const triggeredMs = new Date(lastTriggered).getTime();
@@ -1380,10 +1394,14 @@ class MjNavTileCard extends HTMLElement {
               }
             }
           }
-          const parts = [translate("explore.automations_active", language, { count: enabledCount })];
-          if (ranTodayCount > 0) {
+          const parts = [];
+          if (runningCount > 0) {
+            parts.push(translate("explore.automations_running", language, { count: runningCount }));
+          }
+          parts.push(translate("explore.automations_active", language, { count: enabledCount }));
+          if (runningCount === 0 && ranTodayCount > 0) {
             parts.push(translate("explore.automations_today", language, { count: ranTodayCount }));
-          } else if (disabledCount > 0) {
+          } else if (runningCount === 0 && disabledCount > 0) {
             parts.push(translate("explore.automations_off", language, { count: disabledCount }));
           }
           subtitle = parts.join(" · ");
@@ -1663,7 +1681,8 @@ class MjNavTileCard extends HTMLElement {
             const colorSpec = COLOR_TOKENS[entry.color] || COLOR_TOKENS.primary;
             const sizeToken = entry.resolvedSize || "1x1";
             const isTallBento = sizeToken === "1x2" || sizeToken === "2x2";
-            const isFeatured = Boolean(entry.featured) && !isTallBento;
+            const isWideBento = sizeToken === "2x1" || sizeToken === "2x2";
+            const isFeatured = Boolean(entry.featured) && sizeToken === "2x1";
             const badgeToken = COLOR_TOKENS[entry.badgeColor] || COLOR_TOKENS.yellow;
             const badgeHtml =
               entry.showBadge && !isFeatured && !isTallBento
@@ -1680,31 +1699,45 @@ class MjNavTileCard extends HTMLElement {
             if (isTallBento && entry.live_metric === "weather") {
               extraClasses += " is-tinted";
               inlineStyle = `--featured-tint: ${colorSpec.bg};`;
-              cardInnerHtml = `
-                <div class="bento-top-row">
-                  <div class="bento-top-left">
+              cardInnerHtml = isWideBento
+                ? `
+                  <div class="bento-top-row">
+                    <div class="bento-top-left">
+                      <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
+                        <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                      </span>
+                      <div class="tile-body">
+                        <div class="tile-title">${escapeHtml(entry.title)}</div>
+                        ${entry.subtitle ? `<div class="tile-subtitle">${escapeHtml(entry.subtitle)}</div>` : ""}
+                      </div>
+                    </div>
+                    <div class="featured-right">
+                      ${featuredAlertHtml}
+                      <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
+                    </div>
+                  </div>
+                  <div class="bento-top-row">
+                    <span class="featured-value">${escapeHtml(entry.featuredValue || "--")}</span>
+                    ${entry.bentoMeta ? `<span class="bento-sub">${escapeHtml(entry.bentoMeta)}</span>` : ""}
+                  </div>
+                `
+                : `
+                  <div class="bento-top-row">
                     <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
                       <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
                     </span>
-                    <div class="tile-body">
-                      <div class="tile-title">${escapeHtml(entry.title)}</div>
-                      ${entry.subtitle ? `<div class="tile-subtitle">${escapeHtml(entry.subtitle)}</div>` : ""}
-                    </div>
-                  </div>
-                  <div class="featured-right">
-                    ${featuredAlertHtml}
                     <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
                   </div>
-                </div>
-                <div class="bento-top-row">
-                  <span class="featured-value">${escapeHtml(entry.featuredValue || "--")}</span>
-                  ${entry.bentoMeta ? `<span class="bento-sub">${escapeHtml(entry.bentoMeta)}</span>` : ""}
-                </div>
-              `;
+                  <div class="bento-metric-block">
+                    <span class="bento-kpi">${escapeHtml(entry.featuredValue || "--")}</span>
+                    <span class="bento-sub">${escapeHtml(entry.subtitle || entry.title)}</span>
+                  </div>
+                `;
             } else if (isTallBento && entry.live_metric === "calendar") {
-              const todoPillHtml = entry.bentoTodoBadge
-                ? `<span class="bento-pill-tag"><ha-icon icon="mdi:checkbox-marked-outline"></ha-icon><span>${escapeHtml(entry.bentoTodoBadge)}</span></span>`
-                : "";
+              const todoPillHtml =
+                isWideBento && entry.bentoTodoBadge
+                  ? `<span class="bento-pill-tag"><ha-icon icon="mdi:checkbox-marked-outline"></ha-icon><span>${escapeHtml(entry.bentoTodoBadge)}</span></span>`
+                  : "";
               cardInnerHtml = `
                 <div class="bento-top-row">
                   <div class="bento-top-left">
@@ -1719,7 +1752,7 @@ class MjNavTileCard extends HTMLElement {
                   </div>
                 </div>
                 ${renderCalendarAgendaRowsHtml(entry.bentoAgendaEvents || [], {
-                  maxRows: 3,
+                  maxRows: isWideBento ? 3 : 2,
                   emptyLabel: translate("explore.calendar_empty", language),
                 })}
               `;
@@ -1750,6 +1783,43 @@ class MjNavTileCard extends HTMLElement {
                   <span class="bento-kpi compact">${escapeHtml(entry.bentoKpi || entry.subtitle || entry.title)}</span>
                   <span class="bento-sub">${escapeHtml(entry.bentoMeta ? `${entry.title} · ${entry.bentoMeta}` : entry.title)}</span>
                 </div>
+              `;
+            } else if (isTallBento) {
+              // Universal tall Bento card for ANY Explore route configured as 1x2 or 2x2.
+              if (entry.color !== "neutral") {
+                extraClasses += " is-tinted";
+                inlineStyle = `--featured-tint: ${colorSpec.bg};`;
+              }
+              cardInnerHtml = `
+                <div class="bento-top-row">
+                  <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
+                    <ha-icon icon="${escapeHtml(entry.icon || "mdi:chevron-right")}"></ha-icon>
+                  </span>
+                  <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
+                </div>
+                <div class="bento-metric-block">
+                  <span class="bento-kpi compact">${escapeHtml(entry.subtitle || entry.title)}</span>
+                  <span class="bento-sub">${escapeHtml(entry.subtitle ? entry.title : "")}</span>
+                </div>
+              `;
+            } else if (sizeToken === "2x1" && entry.live_metric === "lights" && entry.bentoLightOffTarget) {
+              cardInnerHtml = `
+                <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
+                  <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                </span>
+                <div class="tile-body">
+                  <div class="tile-title">${escapeHtml(entry.title)}</div>
+                  <div class="tile-subtitle">${escapeHtml([entry.subtitle, entry.bentoMeta].filter(Boolean).join(" · "))}</div>
+                </div>
+                ${renderBentoInlineActionHtml({
+                  icon: "mdi:lightbulb-off-outline",
+                  label: translate("explore.lights_turn_off", language),
+                  actionName: "explore_lights_off",
+                  actionTarget: String(entryIndex),
+                  ariaLabel: translate("explore.lights_turn_off", language),
+                  variant: "pill",
+                })}
+                <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
               `;
             } else {
               if (isFeatured) {

@@ -4,6 +4,20 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta02] - 2026-12-25
+
+### Added
+- **Independent Customize Explore dialog & Explore heading badge:** Separated **Customize Right now** (`#customize-right-now`) and **Customize Explore** (`#customize-explore`) into dedicated per-device dialogs with independent layout styles, tile visibility, ordering, per-tile Bento sizes (`Auto` / `1x1` / `2x1` / `1x2` / `2x2`) on every tile, and scoped reset, and added a **Customize** button badge directly on the **More -> Explore** heading.
+- **Multi-player Media 2x2 deck & universal 4-size Bento layouts:** Upgraded the **Right now** `2x2` **Media** card to display up to 2 active players simultaneously with individual Play/Pause toggles (or Previous, Play/Pause, Next, and a bottom playback progress bar when 1 player is active), and added size-aware layouts across all 4 Bento sizes (`1x1`, `2x1`, `1x2`, `2x2`) for every tile in **Right now** and **Explore**.
+
+### Improved
+- **Dialog header Reset & Done actions:** Moved **Reset to defaults** and **Done** into the top header across **Customize Right now**, **Customize Explore**, and **Customize navigation** for instant access without scrolling, and expanded the Maintenance & tools **Customize navigation** and **Customize Right now** tiles to full width so titles are never truncated.
+- **Responsive Maintenance & tools status pills:** Replaced the horizontally overflowing status pill strip (`Updates`, `Unavailable`, `Backup`, `Repairs`) with a container-responsive grid (4 equal columns on wide containers `>= 440px`, symmetric `2x2` grid on narrower tablet and mobile widths) so no pill is ever clipped or requires horizontal mouse scrolling.
+- **Clearer Explore Automations summary:** Updated the live **Automations** tile subtitle to show `"running"` when automations are currently executing and clearer `"ran today"` (`"kørt i dag"`) wording instead of `"today"`.
+
+### Fixed
+- **Customize dialog hover ripple & size dropdown:** Fixed `getSegmentedTabsCss()` selector arguments so hovering **Bento** / **Compact** only ripples the hovered button instead of the entire dialog, and fixed `openTopLayerDropdownMenu()` parameters so the per-tile size dropdown opens reliably inside the adaptive dialog.
+
 ## [v1.7.0-beta01] - 2026-12-25
 
 ### Added

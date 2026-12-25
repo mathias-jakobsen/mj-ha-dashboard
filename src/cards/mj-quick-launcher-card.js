@@ -121,6 +121,7 @@ const TRANSLATIONS = {
     "live.media_on": "On",
     "live.media_play": "Play",
     "live.media_pause": "Pause",
+    "live.media_prev": "Previous track",
     "live.media_next": "Next track",
     "live.energy_price": "Electricity",
     "live.energy_sparkline_aria": "Upcoming electricity prices",
@@ -224,6 +225,7 @@ const TRANSLATIONS = {
     "live.media_on": "Tændt",
     "live.media_play": "Afspil",
     "live.media_pause": "Pause",
+    "live.media_prev": "Forrige nummer",
     "live.media_next": "Næste nummer",
     "live.energy_price": "Elpris",
     "live.energy_sparkline_aria": "Kommende elpriser",
@@ -1121,11 +1123,54 @@ class MjQuickLauncherCard extends HTMLElement {
 
       const activeIds = activePlayers.map((player) => player.entityId);
       const pausedExpiresAt = resolveSoonestPausedExpiry(activePlayers);
-      const primaryPlayer =
-        activePlayers.find((player) => player.isPlaying || player.isBuffering) || activePlayers[0];
-      const primaryState = hass.states?.[primaryPlayer.entityId];
-      const supportedFeatures = Number(primaryState?.attributes?.supported_features || 0);
-      const canNextTrack = !primaryPlayer.isTv && Boolean(supportedFeatures & 32);
+      const sortedPlayers = [...activePlayers].sort((a, b) => {
+        const scoreA = a.isPlaying || a.isBuffering ? 2 : a.isTvOn ? 1 : 0;
+        const scoreB = b.isPlaying || b.isBuffering ? 2 : b.isTvOn ? 1 : 0;
+        return scoreB - scoreA;
+      });
+      const primaryPlayer = sortedPlayers[0];
+
+      const buildMediaWidgetPlayer = (player) => {
+        const stateObj = hass.states?.[player.entityId];
+        const attrs = stateObj?.attributes || {};
+        const supportedFeatures = Number(attrs.supported_features || 0);
+        const duration = Number(attrs.media_duration || 0);
+        let progressPercent = null;
+        if (duration > 0 && attrs.media_position != null) {
+          let position = Number(attrs.media_position);
+          if (player.isPlaying && attrs.media_position_updated_at) {
+            const updatedMs = new Date(attrs.media_position_updated_at).getTime();
+            if (!Number.isNaN(updatedMs)) {
+              position += Math.max(0, (nowMs - updatedMs) / 1000);
+            }
+          }
+          if (Number.isFinite(position)) {
+            progressPercent = Math.max(0, Math.min(100, Math.round((position / duration) * 100)));
+          }
+        }
+        return {
+          entityId: player.entityId,
+          playerName: player.friendlyName || translate("live.playing_now", language),
+          mediaTitle:
+            player.mediaTitle ||
+            (player.isPaused
+              ? translate("live.media_paused", language)
+              : player.isTvOn
+                ? translate("live.media_on", language)
+                : translate("live.media_playing", language)),
+          mediaArtist: player.mediaArtist || "",
+          pictureUrl: player.pictureUrl || "",
+          isPlaying: Boolean(player.isPlaying || player.isBuffering),
+          isPaused: Boolean(player.isPaused),
+          isTv: Boolean(player.isTv),
+          canPrevTrack: !player.isTv && Boolean(supportedFeatures & 16),
+          canNextTrack: !player.isTv && Boolean(supportedFeatures & 32),
+          progressPercent,
+        };
+      };
+
+      const widgetPlayers = sortedPlayers.slice(0, 2).map(buildMediaWidgetPlayer);
+      const primaryWidgetPlayer = widgetPlayers[0];
 
       let title = rawItem.name || translate("live.playing_now", language);
       let subtitle = translate("live.media_active_count", language, { count: activePlayers.length });
@@ -1155,22 +1200,11 @@ class MjQuickLauncherCard extends HTMLElement {
         defaultBentoSize: "2x2",
         bentoWidget: {
           type: "active_media",
-          entityId: primaryPlayer.entityId,
-          playerName: primaryPlayer.friendlyName || title,
-          mediaTitle:
-            primaryPlayer.mediaTitle ||
-            (primaryPlayer.isPaused
-              ? translate("live.media_paused", language)
-              : primaryPlayer.isTvOn
-                ? translate("live.media_on", language)
-                : translate("live.media_playing", language)),
-          mediaArtist: primaryPlayer.mediaArtist || "",
-          pictureUrl: primaryPlayer.pictureUrl || "",
-          isPlaying: Boolean(primaryPlayer.isPlaying || primaryPlayer.isBuffering),
-          isPaused: Boolean(primaryPlayer.isPaused),
-          isTv: Boolean(primaryPlayer.isTv),
-          canNextTrack,
+          ...primaryWidgetPlayer,
+          players: widgetPlayers,
+          totalPlayers: activePlayers.length,
           extraCount: Math.max(0, activePlayers.length - 1),
+          extraDeckCount: Math.max(0, activePlayers.length - widgetPlayers.length),
         },
         tapAction: {
           type: "navigate",
@@ -2871,7 +2905,13 @@ class MjQuickLauncherCard extends HTMLElement {
       return `L:${widget.activeCount}:${widget.roomsPreview || ""}`;
     }
     if (widget.type === "active_media") {
-      return `M:${widget.entityId}:${widget.isPlaying ? 1 : 0}:${widget.mediaTitle}:${widget.mediaArtist}:${widget.pictureUrl}:${widget.extraCount}`;
+      const playersSig = (widget.players || [])
+        .map(
+          (p) =>
+            `${p.entityId}:${p.isPlaying ? 1 : 0}:${p.mediaTitle}:${p.mediaArtist}:${p.pictureUrl}:${p.progressPercent ?? ""}`
+        )
+        .join(";");
+      return `M:${widget.totalPlayers || 1}:${playersSig}`;
     }
     if (widget.type === "energy_price") {
       const slotSig = (widget.slots || [])
@@ -3054,6 +3094,11 @@ class MjQuickLauncherCard extends HTMLElement {
       return;
     }
 
+    if (actionName === "media_prev" && actionTarget) {
+      this._hass.callService("media_player", "media_previous_track", { entity_id: actionTarget });
+      return;
+    }
+
     if (actionName === "media_next" && actionTarget) {
       this._hass.callService("media_player", "media_next_track", { entity_id: actionTarget });
     }
@@ -3173,9 +3218,12 @@ class MjQuickLauncherCard extends HTMLElement {
   _renderBentoTileBody(item, accent, language) {
     const iconBadgeStyle = `background: ${accent.iconBg}; color: ${accent.fg};`;
     const widget = item.bentoWidget;
-    const isTall = item.bentoSize === "1x2" || item.bentoSize === "2x2";
+    const sizeToken = item.bentoSize || "1x1";
+    const isTall = sizeToken === "1x2" || sizeToken === "2x2";
+    const isWide = sizeToken === "2x1" || sizeToken === "2x2";
 
-    if (!isTall || !widget) {
+    // Compact 1x1 layout (always crisp single row).
+    if (sizeToken === "1x1") {
       const subtitleHtml = item.subtitle
         ? `<span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>`
         : "";
@@ -3190,7 +3238,88 @@ class MjQuickLauncherCard extends HTMLElement {
       `;
     }
 
-    if (widget.type === "active_lights") {
+    // Wide 2x1 single-row layouts (enriched inline action / mini-sparkline where relevant).
+    if (sizeToken === "2x1") {
+      if (widget?.type === "active_lights") {
+        return `
+          <div class="bento-2x1-row">
+            <span class="tile-icon-badge" style="${iconBadgeStyle}">
+              <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+            </span>
+            <span class="tile-text" style="flex:1 1 auto;">
+              <span class="grid-title">${escapeHtml(item.subtitle)}</span>
+              <span class="grid-subtitle">${escapeHtml(widget.roomsPreview || item.name)}</span>
+            </span>
+            ${renderBentoInlineActionHtml({
+              icon: "mdi:lightbulb-off-outline",
+              label: translate("live.lights_turn_off_all", language),
+              actionName: "lights_all_off",
+              ariaLabel: translate("live.lights_turn_off_all", language),
+              variant: "pill",
+            })}
+          </div>
+        `;
+      }
+      if (widget?.type === "active_media") {
+        const artHtml = widget.pictureUrl
+          ? `<img src="${escapeHtml(widget.pictureUrl)}" alt="" loading="lazy" />`
+          : `<ha-icon icon="${escapeHtml(widget.isTv ? "mdi:television" : "mdi:music-note")}"></ha-icon>`;
+        const extraTagHtml =
+          widget.extraCount > 0
+            ? `<span class="bento-pill-tag">${escapeHtml(translate("live.media_more_active", language, { count: widget.extraCount }))}</span>`
+            : "";
+        return `
+          <div class="bento-2x1-row">
+            <span class="bento-media-art compact">${artHtml}</span>
+            <span class="tile-text" style="flex:1 1 auto;">
+              <span class="grid-title">${escapeHtml(widget.mediaTitle)}</span>
+              <span class="grid-subtitle">${escapeHtml([widget.mediaArtist, widget.playerName].filter(Boolean).join(" · ") || item.name)}</span>
+            </span>
+            ${extraTagHtml}
+            ${renderBentoInlineActionHtml({
+              icon: widget.isPlaying ? "mdi:pause" : "mdi:play",
+              actionName: "media_play_pause",
+              actionTarget: widget.entityId,
+              ariaLabel: translate(widget.isPlaying ? "live.media_pause" : "live.media_play", language),
+              variant: "icon",
+              isPrimary: true,
+            })}
+          </div>
+        `;
+      }
+      if (widget?.type === "energy_price") {
+        const sparkHtml = renderEnergySparklineSvg(widget.slots, {
+          ariaLabel: translate("live.energy_sparkline_aria", language),
+        });
+        return `
+          <div class="bento-2x1-row">
+            <span class="tile-icon-badge" style="${iconBadgeStyle}">
+              <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+            </span>
+            <span class="tile-text" style="flex:1 1 auto;">
+              <span class="grid-title">${escapeHtml(widget.formattedPrice)}</span>
+              <span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>
+            </span>
+            <div class="bento-2x1-spark">${sparkHtml}</div>
+          </div>
+        `;
+      }
+      const subtitleHtml = item.subtitle
+        ? `<span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>`
+        : "";
+      return `
+        <span class="tile-icon-badge" style="${iconBadgeStyle}">
+          <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+        </span>
+        <span class="tile-text">
+          <span class="grid-title">${escapeHtml(item.name)}</span>
+          ${subtitleHtml}
+        </span>
+      `;
+    }
+
+    // Tall 1x2 & 2x2 Bento layouts.
+    if (widget?.type === "active_lights") {
       return `
         <div class="bento-top-row">
           <span class="tile-icon-badge" style="${iconBadgeStyle}">
@@ -3211,26 +3340,99 @@ class MjQuickLauncherCard extends HTMLElement {
       `;
     }
 
-    if (widget.type === "active_media") {
+    if (widget?.type === "active_media") {
+      // Narrow tall 1x2: vertical layout (cover + Play/Pause on top; track + room on bottom).
+      if (!isWide) {
+        const artHtml = widget.pictureUrl
+          ? `<img src="${escapeHtml(widget.pictureUrl)}" alt="" loading="lazy" />`
+          : `<ha-icon icon="${escapeHtml(widget.isTv ? "mdi:television" : "mdi:music-note")}"></ha-icon>`;
+        const countSuffix =
+          widget.extraCount > 0 ? ` · +${widget.extraCount}` : "";
+        return `
+          <div class="bento-top-row">
+            <span class="bento-media-art compact">${artHtml}</span>
+            ${renderBentoInlineActionHtml({
+              icon: widget.isPlaying ? "mdi:pause" : "mdi:play",
+              actionName: "media_play_pause",
+              actionTarget: widget.entityId,
+              ariaLabel: translate(widget.isPlaying ? "live.media_pause" : "live.media_play", language),
+              variant: "icon",
+              isPrimary: true,
+            })}
+          </div>
+          <div class="bento-metric-block">
+            <span class="bento-label">${escapeHtml(widget.mediaTitle)}</span>
+            <span class="bento-sub">${escapeHtml(`${widget.playerName}${countSuffix}`)}</span>
+          </div>
+        `;
+      }
+
+      // Wide tall 2x2 with 2+ active players: stacked 2-player live deck with individual Play/Pause toggles!
+      const deckPlayers = Array.isArray(widget.players) ? widget.players : [];
+      if (deckPlayers.length >= 2) {
+        const rowsHtml = deckPlayers
+          .map((player, idx) => {
+            const artHtml = player.pictureUrl
+              ? `<img src="${escapeHtml(player.pictureUrl)}" alt="" loading="lazy" />`
+              : `<ha-icon icon="${escapeHtml(player.isTv ? "mdi:television" : "mdi:music-note")}"></ha-icon>`;
+            const secondaryLine = [player.mediaArtist, player.playerName].filter(Boolean).join(" · ");
+            const overflowPill =
+              idx === 0 && widget.extraDeckCount > 0
+                ? `<span class="bento-pill-tag">${escapeHtml(translate("live.media_more_active", language, { count: widget.extraDeckCount }))}</span>`
+                : "";
+            return `
+              <div class="bento-media-row">
+                <span class="bento-media-art mini">${artHtml}</span>
+                <div class="bento-media-row-meta">
+                  <div class="bento-top-row">
+                    <span class="bento-label">${escapeHtml(player.mediaTitle)}</span>
+                    ${overflowPill}
+                  </div>
+                  <span class="bento-sub">${escapeHtml(secondaryLine || player.playerName)}</span>
+                </div>
+                ${renderBentoInlineActionHtml({
+                  icon: player.isPlaying ? "mdi:pause" : "mdi:play",
+                  actionName: "media_play_pause",
+                  actionTarget: player.entityId,
+                  ariaLabel: translate(player.isPlaying ? "live.media_pause" : "live.media_play", language),
+                  variant: "icon",
+                  isPrimary: player.isPlaying,
+                })}
+              </div>
+            `;
+          })
+          .join("");
+        return `<div class="bento-media-deck">${rowsHtml}</div>`;
+      }
+
+      // Wide tall 2x2 with 1 active player: hero artwork + Prev / Play-Pause / Next + hairline progress bar.
       const artHtml = widget.pictureUrl
         ? `<img src="${escapeHtml(widget.pictureUrl)}" alt="" loading="lazy" />`
         : `<ha-icon icon="${escapeHtml(widget.isTv ? "mdi:television" : "mdi:music-note")}"></ha-icon>`;
-      const extraTagHtml =
-        widget.extraCount > 0
-          ? `<span class="bento-pill-tag">${escapeHtml(translate("live.media_more_active", language, { count: widget.extraCount }))}</span>`
-          : "";
       const secondaryLine = [widget.mediaArtist, widget.playerName].filter(Boolean).join(" · ");
+      const progressBarHtml =
+        widget.progressPercent !== null && widget.progressPercent !== undefined
+          ? `<div class="bento-media-progress-track"><div class="bento-media-progress-fill" style="width:${widget.progressPercent}%;"></div></div>`
+          : "";
       return `
         <div class="bento-media-stage">
           <span class="bento-media-art">${artHtml}</span>
           <div class="bento-media-meta">
-            <div class="bento-top-row">
-              <span class="bento-label">${escapeHtml(widget.mediaTitle)}</span>
-              ${extraTagHtml}
-            </div>
+            <span class="bento-label">${escapeHtml(widget.mediaTitle)}</span>
             <span class="bento-sub">${escapeHtml(secondaryLine || item.name)}</span>
           </div>
           <div class="bento-actions-row">
+            ${
+              widget.canPrevTrack
+                ? renderBentoInlineActionHtml({
+                    icon: "mdi:skip-previous",
+                    actionName: "media_prev",
+                    actionTarget: widget.entityId,
+                    ariaLabel: translate("live.media_prev", language),
+                    variant: "icon",
+                  })
+                : ""
+            }
             ${renderBentoInlineActionHtml({
               icon: widget.isPlaying ? "mdi:pause" : "mdi:play",
               actionName: "media_play_pause",
@@ -3252,10 +3454,11 @@ class MjQuickLauncherCard extends HTMLElement {
             }
           </div>
         </div>
+        ${progressBarHtml}
       `;
     }
 
-    if (widget.type === "energy_price") {
+    if (widget?.type === "energy_price") {
       const sparklineHtml = renderEnergySparklineSvg(widget.slots, {
         ariaLabel: translate("live.energy_sparkline_aria", language),
       });
@@ -3275,8 +3478,8 @@ class MjQuickLauncherCard extends HTMLElement {
       `;
     }
 
-    if (widget.type === "calendar") {
-      const extraTagHtml = widget.extraTodayLabel
+    if (widget?.type === "calendar") {
+      const extraTagHtml = isWide && widget.extraTodayLabel
         ? `<span class="bento-pill-tag">${escapeHtml(widget.extraTodayLabel)}</span>`
         : "";
       return `
@@ -3289,11 +3492,11 @@ class MjQuickLauncherCard extends HTMLElement {
           </div>
           ${extraTagHtml}
         </div>
-        ${renderCalendarAgendaRowsHtml(widget.events, { maxRows: 3 })}
+        ${renderCalendarAgendaRowsHtml(widget.events, { maxRows: isWide ? 3 : 2 })}
       `;
     }
 
-    if (widget.type === "vehicle_active") {
+    if (widget?.type === "vehicle_active") {
       return `
         <div class="bento-top-row">
           <div class="bento-top-left">
@@ -3311,11 +3514,12 @@ class MjQuickLauncherCard extends HTMLElement {
           targetPercent: widget.targetPercent,
           isCharging: widget.isCharging,
           fillColor: accent.fg,
-          rightText: widget.rightText,
+          rightText: isWide ? widget.rightText : "",
         })}
       `;
     }
 
+    // Universal tall fallback for ANY tile configured as 1x2 or 2x2.
     return `
       <div class="bento-top-row">
         <span class="tile-icon-badge" style="${iconBadgeStyle}">
@@ -3323,8 +3527,8 @@ class MjQuickLauncherCard extends HTMLElement {
         </span>
       </div>
       <div class="bento-metric-block">
-        <span class="bento-label">${escapeHtml(item.name)}</span>
-        ${item.subtitle ? `<span class="bento-sub">${escapeHtml(item.subtitle)}</span>` : ""}
+        <span class="bento-kpi compact">${escapeHtml(item.subtitle || item.name)}</span>
+        <span class="bento-sub">${escapeHtml(item.subtitle ? item.name : "")}</span>
       </div>
     `;
   }
