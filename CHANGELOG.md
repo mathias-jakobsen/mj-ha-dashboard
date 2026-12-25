@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.1-beta05] - 2026-12-25
+
+### Fixed
+- **Weather 7-day forecast expand animation:** Replaced the `grid-template-rows` transition and frame-0 padding jump on **MJ Weather card** with measured Web Animations API height animations, constant inner padding, synchronized collapse/expand timing when switching days, and CSS layout/paint containment on the rain radar container below.
+
 ## [v1.6.1-beta04] - 2026-12-25
 
 ### Improved

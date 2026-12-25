@@ -1902,3 +1902,25 @@ test("tv_remote_popup: switching side tabs never rebuilds hero stage and hides e
     "TV popup state pill must only display elapsed playback time while TV is active"
   );
 });
+
+test("mj-weather-card: 7-day forecast uses WAAPI height expand without padding jump and isolates radar slot", () => {
+  const weatherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-weather-card.js"), "utf8");
+  assert.ok(
+    weatherSource.includes("_toggleDailyItem(") && weatherSource.includes("_cancelDailyAnimations("),
+    "Weather card must animate 7-day forecast rows via dedicated WAAPI helpers with lifecycle cleanup"
+  );
+  assert.equal(
+    weatherSource.includes(".daily-item.expanded .daily-details {"),
+    false,
+    "7-day forecast inner details must keep constant padding instead of jumping padding-bottom on expand"
+  );
+  assert.ok(
+    weatherSource.includes("isSwappingDays ? swapDurationMs"),
+    "Switching between two forecast days must synchronize collapse and expand duration to prevent height jitter"
+  );
+  assert.ok(
+    weatherSource.includes("#weather-radar-slot {\n          contain: layout style;") &&
+      weatherSource.includes("contain: layout paint style;"),
+    "Radar slot and frame wrapper must use CSS containment to isolate layout/paint during forecast expansion"
+  );
+});

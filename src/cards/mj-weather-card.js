@@ -1549,6 +1549,7 @@ class MjWeatherCard extends HTMLElement {
     this._selectedEntityId = null;
     this._selectedHourIndex = 0;
     this._expandedDayIndex = null;
+    this._dailyAnimations = new Map();
     this._expandedAlertIds = new Set();
     this._alertAnimations = new Map();
     this._lastSignature = "";
@@ -1692,6 +1693,7 @@ class MjWeatherCard extends HTMLElement {
       expireWeatherLocationHandoffSoon("full", 1500);
     }
     this._cancelAlertAnimations();
+    this._cancelDailyAnimations();
     this._cleanupOverflowObservers();
   }
 
@@ -2413,7 +2415,7 @@ class MjWeatherCard extends HTMLElement {
               <span class="daily-high">${escapeHtml(formatTemp(highVal, tempUnit))}</span>
               <ha-icon class="daily-chevron" icon="mdi:chevron-down"></ha-icon>
             </button>
-            <div class="daily-details-wrap">
+            <div class="daily-details-wrap" ${isExpanded ? "" : "inert"}>
               <div class="daily-details">${detailPills.join("")}</div>
             </div>
           </div>
@@ -2641,6 +2643,217 @@ class MjWeatherCard extends HTMLElement {
         <div class="location-switcher-strip">${chipsHtml}</div>
       </div>
     `;
+  }
+
+  _cancelDailyAnimations(dayIndex = null) {
+    if (dayIndex !== null) {
+      const runningAnimations = this._dailyAnimations.get(dayIndex);
+      if (Array.isArray(runningAnimations)) {
+        for (const animation of runningAnimations) {
+          try {
+            animation?.cancel?.();
+          } catch {
+            // Ignore already-finished animations.
+          }
+        }
+      }
+      this._dailyAnimations.delete(dayIndex);
+      return;
+    }
+    for (const runningAnimations of this._dailyAnimations.values()) {
+      if (Array.isArray(runningAnimations)) {
+        for (const animation of runningAnimations) {
+          try {
+            animation?.cancel?.();
+          } catch {
+            // Ignore already-finished animations.
+          }
+        }
+      }
+    }
+    this._dailyAnimations.clear();
+  }
+
+  _toggleDailyItem(nextIndex) {
+    const previousIndex = this._expandedDayIndex;
+    const resolvedNextIndex = previousIndex === nextIndex ? null : nextIndex;
+    this._expandedDayIndex = resolvedNextIndex;
+
+    const itemElements = Array.from(this.shadowRoot?.querySelectorAll("[data-day-item]") || []);
+    if (itemElements.length === 0) {
+      return;
+    }
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const isSwappingDays =
+      previousIndex !== null &&
+      resolvedNextIndex !== null &&
+      previousIndex !== resolvedNextIndex;
+
+    // Collect items whose visual state needs to transition (or has an in-flight animation).
+    const transitions = [];
+    for (const itemElement of itemElements) {
+      const itemIndex = Number(itemElement.getAttribute("data-day-item"));
+      const shouldExpand = itemIndex === resolvedNextIndex;
+      const toggleButton = itemElement.querySelector("[data-day-idx]");
+      toggleButton?.setAttribute("aria-expanded", shouldExpand ? "true" : "false");
+
+      const wasExpanded = itemElement.classList.contains("expanded");
+      const hasRunningAnimation = this._dailyAnimations.has(itemIndex);
+      if (wasExpanded === shouldExpand && !hasRunningAnimation) {
+        continue;
+      }
+
+      const detailsWrap = itemElement.querySelector(".daily-details-wrap");
+      const detailsInner = itemElement.querySelector(".daily-details");
+      if (!detailsWrap) {
+        itemElement.classList.toggle("expanded", shouldExpand);
+        itemElement.classList.remove("is-collapsing");
+        continue;
+      }
+
+      // Measure current visual height before cancelling any mid-flight animation (prevents jumps on rapid taps).
+      const startHeight = detailsWrap.getBoundingClientRect().height;
+      transitions.push({
+        itemIndex,
+        itemElement,
+        detailsWrap,
+        detailsInner,
+        shouldExpand,
+        startHeight,
+      });
+    }
+
+    if (transitions.length === 0) {
+      return;
+    }
+
+    for (const transition of transitions) {
+      this._cancelDailyAnimations(transition.itemIndex);
+      transition.detailsWrap.style.height = "";
+
+      if (prefersReducedMotion || typeof transition.detailsWrap.animate !== "function") {
+        transition.itemElement.classList.remove("is-collapsing");
+        transition.itemElement.classList.toggle("expanded", transition.shouldExpand);
+        if (transition.shouldExpand) {
+          transition.detailsWrap.removeAttribute("inert");
+        } else {
+          transition.detailsWrap.setAttribute("inert", "");
+        }
+        transition.skipAnimation = true;
+        continue;
+      }
+
+      if (transition.shouldExpand) {
+        transition.itemElement.classList.remove("is-collapsing");
+        transition.itemElement.classList.add("expanded");
+        transition.detailsWrap.removeAttribute("inert");
+      } else {
+        transition.itemElement.classList.remove("expanded");
+        transition.itemElement.classList.add("is-collapsing");
+      }
+    }
+
+    // Batch target-height reads after class mutations so switching days triggers only one layout pass.
+    for (const transition of transitions) {
+      if (transition.skipAnimation) {
+        continue;
+      }
+      transition.endHeight = transition.shouldExpand
+        ? (transition.detailsInner?.getBoundingClientRect().height ||
+            transition.detailsWrap.scrollHeight ||
+            0)
+        : 0;
+    }
+
+    // Use matching duration & easing when swapping days so collapsing + expanding cancel out net height shift.
+    const swapDurationMs = 210;
+    for (const transition of transitions) {
+      if (transition.skipAnimation) {
+        continue;
+      }
+      const { itemIndex, itemElement, detailsWrap, detailsInner, shouldExpand, startHeight, endHeight } =
+        transition;
+
+      if (Math.abs(endHeight - startHeight) < 0.5) {
+        itemElement.classList.remove("is-collapsing");
+        detailsWrap.style.height = "";
+        if (!shouldExpand) {
+          detailsWrap.setAttribute("inert", "");
+        }
+        continue;
+      }
+
+      const durationMs = isSwappingDays ? swapDurationMs : shouldExpand ? 220 : 185;
+      detailsWrap.style.height = `${endHeight}px`;
+      const heightAnimation = detailsWrap.animate(
+        [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
+        {
+          duration: durationMs,
+          easing: "cubic-bezier(0.2, 0, 0, 1)",
+        }
+      );
+
+      const activeAnimations = [heightAnimation];
+      if (detailsInner && typeof detailsInner.animate === "function") {
+        const innerAnimation = shouldExpand
+          ? detailsInner.animate(
+              [
+                { opacity: 0, transform: "translateY(-4px)" },
+                { opacity: 1, transform: "translateY(0)" },
+              ],
+              {
+                duration: 185,
+                delay: 25,
+                easing: "cubic-bezier(0.2, 0, 0, 1)",
+                fill: "backwards",
+              }
+            )
+          : detailsInner.animate(
+              [
+                { opacity: 1, transform: "translateY(0)" },
+                { opacity: 0, transform: "translateY(-3px)" },
+              ],
+              {
+                duration: 130,
+                easing: "ease",
+                fill: "forwards",
+              }
+            );
+        activeAnimations.push(innerAnimation);
+      }
+
+      this._dailyAnimations.set(itemIndex, activeAnimations);
+
+      const finalize = () => {
+        if (this._dailyAnimations.get(itemIndex) !== activeAnimations) {
+          return;
+        }
+        this._dailyAnimations.delete(itemIndex);
+        for (const animation of activeAnimations) {
+          try {
+            animation?.cancel?.();
+          } catch {
+            // Ignore cleanup errors.
+          }
+        }
+        detailsWrap.style.height = "";
+        itemElement.classList.remove("is-collapsing");
+        if (!shouldExpand) {
+          detailsWrap.setAttribute("inert", "");
+        }
+      };
+
+      if (heightAnimation?.finished && typeof heightAnimation.finished.then === "function") {
+        heightAnimation.finished.then(finalize, finalize);
+      } else {
+        window.setTimeout(finalize, durationMs + 30);
+      }
+    }
   }
 
   _cancelAlertAnimations(alertKey = null) {
@@ -3596,6 +3809,9 @@ class MjWeatherCard extends HTMLElement {
           transition: background-color 140ms ease, color 140ms ease;
         }
         ${getNativeRippleSurfaceCss(".radar-open-link", { hoverOpacity: "0.08", pressedOpacity: "0.14" })}
+        #weather-radar-slot {
+          contain: layout style;
+        }
         .radar-frame-wrap {
           position: relative;
           width: 100%;
@@ -3603,6 +3819,7 @@ class MjWeatherCard extends HTMLElement {
           max-height: 360px;
           border-radius: 10px;
           overflow: hidden;
+          contain: layout paint style;
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
         }
         .weather-stack.compact .radar-frame-wrap {
@@ -4203,26 +4420,19 @@ class MjWeatherCard extends HTMLElement {
           opacity: 0.9;
         }
         .daily-details-wrap {
-          display: grid;
-          grid-template-rows: 0fr;
-          opacity: 0;
-          transition:
-            grid-template-rows var(--mj-dur-base, 180ms) var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
-            opacity 160ms var(--mj-ease-standard, ease);
+          overflow: hidden;
+          height: 0;
+          contain: layout style;
         }
-        .daily-item.expanded .daily-details-wrap {
-          grid-template-rows: 1fr;
-          opacity: 1;
+        .daily-item.expanded .daily-details-wrap,
+        .daily-item.is-collapsing .daily-details-wrap {
+          height: auto;
         }
         .daily-details {
-          overflow: hidden;
           display: flex;
           flex-wrap: wrap;
           gap: 6px;
-          padding: 0 2px;
-        }
-        .daily-item.expanded .daily-details {
-          padding: 0 2px 10px;
+          padding: 2px 2px 10px;
         }
         .daily-detail-chip {
           display: inline-flex;
@@ -4667,6 +4877,7 @@ class MjWeatherCard extends HTMLElement {
       }
       const rightTopSlot = this.shadowRoot.getElementById("weather-right-top-slot");
       if (rightTopSlot) {
+        this._cancelDailyAnimations();
         rightTopSlot.innerHTML = `${dailyHtml}`;
       }
       this._syncRadarSlot(activeLocation, language);
@@ -4836,23 +5047,15 @@ class MjWeatherCard extends HTMLElement {
       });
     });
 
-    // In-place 7-day expand/collapse without full re-render.
-    const dayItems = this.shadowRoot.querySelectorAll("[data-day-item]");
-    this.shadowRoot.querySelectorAll("[data-day-idx]").forEach((dayBtn) => {
-      dayBtn.addEventListener("click", () => {
-        const idx = Number(dayBtn.getAttribute("data-day-idx"));
-        if (Number.isNaN(idx)) {
+    // In-place 7-day expand/collapse with measured WAAPI height animation (zero padding jump).
+    this.shadowRoot.querySelectorAll("[data-day-idx]").forEach((dayButton) => {
+      dayButton.addEventListener("click", () => {
+        const dayIndex = Number(dayButton.getAttribute("data-day-idx"));
+        if (Number.isNaN(dayIndex)) {
           return;
         }
         triggerHaptic("selection");
-        this._expandedDayIndex = this._expandedDayIndex === idx ? null : idx;
-        dayItems.forEach((itemEl) => {
-          const isExpanded = Number(itemEl.getAttribute("data-day-item")) === this._expandedDayIndex;
-          itemEl.classList.toggle("expanded", isExpanded);
-          itemEl
-            .querySelector("[data-day-idx]")
-            ?.setAttribute("aria-expanded", isExpanded ? "true" : "false");
-        });
+        this._toggleDailyItem(dayIndex);
       });
     });
 
