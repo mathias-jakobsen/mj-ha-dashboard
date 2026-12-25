@@ -3000,4 +3000,49 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
   assert.equal(quietHtml.includes("Air purifier"), false, "Idle appliances must hide contextual appliances chip");
   assert.equal(quietHtml.includes("updates"), false, "Healthy system must hide contextual system chip");
   assert.ok(quietHtml.includes("All off") && quietHtml.includes("All secure") && quietHtml.includes("All closed") && quietHtml.includes("78%"));
+
+  // Single-player 2x2 Media hero renders rich 2-zone top identity/status pill + bottom volume & transport/power dock.
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const tvHeroHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "TV",
+      subtitle: "Paused · Netflix",
+      icon: "mdi:television",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "active_media",
+        entityId: "media_player.living_tv",
+        playerName: "TV",
+        mediaTitle: "Netflix",
+        mediaArtist: "",
+        pictureUrl: "/local/netflix.png",
+        isPlaying: false,
+        isPaused: true,
+        isTv: true,
+        canTurnOff: true,
+        volumeEntityId: "media_player.living_beam",
+        volumeTargetLabel: "Sonos Beam",
+        volumePercent: 24,
+        isMuted: false,
+        canVolume: true,
+        canMute: true,
+        statusLabel: "Paused",
+        players: [{ entityId: "media_player.living_tv" }],
+      },
+    },
+    accent: { iconBg: "rgba(76, 175, 80, 0.16)", fg: "#4caf50" },
+  });
+  assert.ok(
+    tvHeroHtml.includes("bento-media-hero-top") &&
+      tvHeroHtml.includes("bento-media-hero-dock") &&
+      tvHeroHtml.includes("Paused") &&
+      tvHeroHtml.includes("Sonos Beam") &&
+      tvHeroHtml.includes("24%") &&
+      tvHeroHtml.includes('data-bento-action="media_vol_down"') &&
+      tvHeroHtml.includes('data-bento-action="media_vol_up"') &&
+      tvHeroHtml.includes('data-bento-action="media_mute"') &&
+      tvHeroHtml.includes('data-bento-action="media_power_off"') &&
+      tvHeroHtml.includes('data-bento-action="media_play_pause"'),
+    "Single-player 2x2 TV media tile must render status pill, soundbar label, volume cluster, power off, and play/pause dock"
+  );
 });

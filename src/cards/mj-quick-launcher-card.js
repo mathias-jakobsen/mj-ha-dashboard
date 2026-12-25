@@ -31,6 +31,7 @@ import {
 } from "./shared/bento_widgets.js";
 import { renderBentoTileInnerHtml } from "./shared/bento_renderers.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
+import { resolveTvVolumeTarget } from "./shared/music_playback.js";
 import {
   BENTO_PREFS_EVENT_NAME,
   applyPreferredItemOrder,
@@ -62,6 +63,7 @@ import {
   resolveTodoPreview,
 } from "../strategy/helpers/todo.js";
 import {
+  clearPlayerActivityHistory,
   deletePlayingSnapshot,
   evaluatePausedOrIdlePlayer,
   getPlayingSnapshot,
@@ -132,6 +134,12 @@ const TRANSLATIONS = {
     "live.media_pause": "Pause",
     "live.media_prev": "Previous track",
     "live.media_next": "Next track",
+    "live.media_vol_down": "Volume down",
+    "live.media_vol_up": "Volume up",
+    "live.media_mute": "Mute",
+    "live.media_unmute": "Unmute",
+    "live.media_muted": "Muted",
+    "live.media_power_off": "Turn off",
     "live.energy_price": "Electricity",
     "live.energy_sparkline_aria": "Upcoming electricity prices",
     "live.cheap_now": "Cheap now",
@@ -287,6 +295,12 @@ const TRANSLATIONS = {
     "live.media_pause": "Pause",
     "live.media_prev": "Forrige nummer",
     "live.media_next": "Næste nummer",
+    "live.media_vol_down": "Skru ned",
+    "live.media_vol_up": "Skru op",
+    "live.media_mute": "Lyd fra",
+    "live.media_unmute": "Lyd til",
+    "live.media_muted": "Lydløs",
+    "live.media_power_off": "Sluk",
     "live.energy_price": "Elpris",
     "live.energy_sparkline_aria": "Kommende elpriser",
     "live.cheap_now": "Billig nu",
@@ -1279,6 +1293,31 @@ class MjQuickLauncherCard extends HTMLElement {
             progressPercent = Math.max(0, Math.min(100, Math.round((position / duration) * 100)));
           }
         }
+        let volumeEntityId = player.entityId;
+        let volumeTargetLabel = "";
+        let volumeAttrs = attrs;
+        let volumeFeatures = supportedFeatures;
+        if (player.isTv) {
+          const resolvedVol = resolveTvVolumeTarget(hass, player.entityId, { isActive: true });
+          volumeEntityId = resolvedVol.volumeEntityId || player.entityId;
+          volumeTargetLabel = resolvedVol.volumeTargetLabel || "";
+          volumeAttrs = resolvedVol.volumeAttrs || attrs;
+          volumeFeatures = Number(resolvedVol.volumeFeatures || supportedFeatures);
+        }
+        const rawVol = volumeAttrs?.volume_level;
+        const volumePercent =
+          typeof rawVol === "number" && Number.isFinite(rawVol)
+            ? Math.max(0, Math.min(100, Math.round(rawVol * 100)))
+            : null;
+        const isMuted = volumeAttrs?.is_volume_muted === true;
+        const canVolume = Boolean((volumeFeatures & 4) || (volumeFeatures & 1024));
+        const canMute = Boolean(volumeFeatures & 8);
+        const canTurnOff = Boolean(supportedFeatures & 256);
+        const statusLabel = player.isPlaying || player.isBuffering
+          ? translate("live.media_playing", language)
+          : player.isPaused
+            ? translate("live.media_paused", language)
+            : translate("live.media_on", language);
         return {
           entityId: player.entityId,
           playerName: player.friendlyName || translate("live.playing_now", language),
@@ -1296,6 +1335,14 @@ class MjQuickLauncherCard extends HTMLElement {
           isTv: Boolean(player.isTv),
           canPrevTrack: !player.isTv && Boolean(supportedFeatures & 16),
           canNextTrack: !player.isTv && Boolean(supportedFeatures & 32),
+          canTurnOff,
+          volumeEntityId,
+          volumeTargetLabel,
+          volumePercent,
+          isMuted,
+          canVolume,
+          canMute,
+          statusLabel,
           progressPercent,
         };
       };
@@ -3689,7 +3736,7 @@ class MjQuickLauncherCard extends HTMLElement {
       const playersSig = (widget.players || [])
         .map(
           (p) =>
-            `${p.entityId}:${p.isPlaying ? 1 : 0}:${p.mediaTitle}:${p.mediaArtist}:${p.pictureUrl}:${p.progressPercent ?? ""}`
+            `${p.entityId}:${p.isPlaying ? 1 : 0}:${p.isPaused ? 1 : 0}:${p.mediaTitle}:${p.mediaArtist}:${p.pictureUrl}:${p.progressPercent ?? ""}:${p.volumePercent ?? ""}:${p.isMuted ? 1 : 0}:${p.statusLabel || ""}`
         )
         .join(";");
       return `M:${widget.totalPlayers || 1}:${playersSig}`;
@@ -4002,6 +4049,42 @@ class MjQuickLauncherCard extends HTMLElement {
 
     if (actionName === "media_next" && actionTarget) {
       this._hass.callService("media_player", "media_next_track", { entity_id: actionTarget });
+      return;
+    }
+
+    if ((actionName === "media_vol_down" || actionName === "media_vol_up") && actionTarget) {
+      const targetState = this._hass.states?.[actionTarget];
+      const features = Number(targetState?.attributes?.supported_features || 0);
+      const currentVol = targetState?.attributes?.volume_level;
+      if ((features & 4) !== 0 && typeof currentVol === "number" && Number.isFinite(currentVol)) {
+        const delta = actionName === "media_vol_up" ? 0.05 : -0.05;
+        const nextVol = Math.max(0, Math.min(1, Math.round((currentVol + delta) * 100) / 100));
+        this._hass.callService("media_player", "volume_set", {
+          entity_id: actionTarget,
+          volume_level: nextVol,
+        });
+      } else {
+        this._hass.callService(
+          "media_player",
+          actionName === "media_vol_up" ? "volume_up" : "volume_down",
+          { entity_id: actionTarget }
+        );
+      }
+      return;
+    }
+
+    if (actionName === "media_mute" && actionTarget) {
+      const currentlyMuted = this._hass.states?.[actionTarget]?.attributes?.is_volume_muted === true;
+      this._hass.callService("media_player", "volume_mute", {
+        entity_id: actionTarget,
+        is_volume_muted: !currentlyMuted,
+      });
+      return;
+    }
+
+    if (actionName === "media_power_off" && actionTarget) {
+      clearPlayerActivityHistory(actionTarget);
+      this._hass.callService("media_player", "turn_off", { entity_id: actionTarget });
     }
   }
 
@@ -4142,8 +4225,17 @@ class MjQuickLauncherCard extends HTMLElement {
         allOff: translate("live.lights_turn_off_all", language),
         play: translate("live.media_play", language),
         pause: translate("live.media_pause", language),
+        playing: translate("live.media_playing", language),
+        paused: translate("live.media_paused", language),
+        on: translate("live.media_on", language),
         prev: translate("live.media_prev", language),
         next: translate("live.media_next", language),
+        volDown: translate("live.media_vol_down", language),
+        volUp: translate("live.media_vol_up", language),
+        mute: translate("live.media_mute", language),
+        unmute: translate("live.media_unmute", language),
+        muted: translate("live.media_muted", language),
+        powerOff: translate("live.media_power_off", language),
         sparklineAria: translate("live.energy_sparkline_aria", language),
         openAll: translate("live.action_open_all", language),
         closeAll: translate("live.action_close_all", language),

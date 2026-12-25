@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta14] - 2026-12-25
+
+### Improved
+- **Rich 2-zone single-player `2x2` Media Bento tile (`bento_renderers.js` & `mj-quick-launcher-card.js`):** Replaced the sparse single horizontal row inside single-player `2x2` **Media** tiles with a balanced 2-zone hero layout — `48px` cover artwork, bold title, artist/device/soundbar subtitle, and top-right live status pill (**Playing** with 3-bar sound indicator / **Paused** / **On**) above a full-width bottom control dock with inline **Volume − / Mute + % / Volume +** (automatically targeting the active soundbar for TVs via `resolveTvVolumeTarget`) alongside **Prev / Play-Pause / Next** for music or **Power off / Play-Pause** for TVs.
+
 ## [v1.7.0-beta13] - 2026-12-25
 
 ### Added

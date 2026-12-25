@@ -356,6 +356,78 @@ export function getBentoWidgetsCss(options = {}) {
       flex: 1 1 auto;
       gap: 2px;
     }
+    .bento-media-hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-media-hero-identity {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .bento-media-art.hero {
+      width: 48px;
+      height: 48px;
+      border-radius: 11px;
+      --mdc-icon-size: 24px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+    }
+    .bento-media-hero-title {
+      font-size: 14.5px;
+      font-weight: 600;
+      line-height: 1.25;
+      color: var(--primary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .bento-media-hero-bottom {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-media-hero-dock {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-media-hero-dock.is-right-only {
+      justify-content: flex-end;
+    }
+    .bento-media-vol-group,
+    .bento-media-transport-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .bento-media-vol-group .bento-inline-btn.variant-icon {
+      width: 30px;
+      height: 30px;
+      --mdc-icon-size: 16px;
+    }
+    .bento-media-vol-group .bento-inline-btn.variant-pill {
+      height: 30px;
+      padding: 0 9px 0 7px;
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      --mdc-icon-size: 14px;
+    }
+    .bento-media-status-pill {
+      gap: 5px;
+    }
     .bento-media-deck {
       display: flex;
       flex-direction: column;
