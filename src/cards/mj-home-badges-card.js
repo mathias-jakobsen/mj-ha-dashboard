@@ -1,8 +1,8 @@
 /**
  * MJ Home Badges Card
- * Native-matched ambient header chip strip for the Home view supporting both YAML defaults
- * (`options.home.badges`) and live per-device customization inside the Customize Home dialog
- * ("Header chips" tab, persisted in localStorage via right_now_customizer.js).
+ * Native-matched configurable Home header chip strip supporting 19 registry-driven built-in
+ * chips (ambient overview, live activity, and contextual alerts) plus YAML `extra_badges`,
+ * synchronized live per device with Customize Home -> Header chips (`right_now_customizer.js`).
  *
  * Zero personal data, 100% generic registry-driven, Light/Dark theme safe, full EN/DA i18n,
  * and strict prefers-reduced-motion compliance.
@@ -14,6 +14,8 @@ import {
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
   getSharedKeyframesCss,
+  getSoundIndicatorCss,
+  renderSoundIndicatorHtml,
 } from "./shared/card_styles.js";
 import {
   BENTO_PREFS_EVENT_NAME,
@@ -24,6 +26,7 @@ import {
 } from "./shared/right_now_customizer.js";
 import {
   escapeHtml,
+  getDeviceHierarchy,
   navigateToDashboardPath,
   openMoreInfo,
   resolveCardLanguage as resolveLanguage,
@@ -31,12 +34,41 @@ import {
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
-import { resolveWeatherConditionIcon } from "../strategy/helpers/weather.js";
+import {
+  ensureCalendarEventsCached,
+  formatCalendarEventWhen,
+  resolveCalendarAgenda,
+} from "../strategy/helpers/calendar.js";
+import { isTvAudioPassthrough } from "../strategy/helpers/media_activity.js";
+import {
+  createUnavailableFilterContext,
+  evaluateUnavailableCooldown,
+  resolveUnavailableMinMs,
+  shouldIgnoreUnavailableEntity,
+} from "../strategy/helpers/system_health.js";
+import { ensureTodoItemsCached, resolveTodoPreview } from "../strategy/helpers/todo.js";
+import { resolveVehiclePlugAndChargeState } from "../strategy/helpers/vehicles.js";
+import {
+  collectHomeRelevantWeatherAlerts,
+  ensureWeatherForecastsCached,
+  resolveWeatherConditionIcon,
+  resolveWeatherTileForecast,
+} from "../strategy/helpers/weather.js";
+
+const ACTIVE_APPLIANCE_STATES = new Set([
+  "on",
+  "cleaning",
+  "mowing",
+  "returning",
+  "running",
+  "active",
+]);
 
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Home header chips",
-    "card.description": "Native-matched configurable Home header chip strip for presence, weather, alarm, house mode, and optional ambient context.",
+    "card.description":
+      "Native-matched configurable Home header chip strip for presence, weather, live activity, alerts, and ambient context.",
     "editor.use_device_prefs": "Allow per-device customization",
     "state.home": "Home",
     "state.not_home": "Away",
@@ -67,13 +99,61 @@ const TRANSLATIONS = {
     "badge.weather": "Weather",
     "badge.alarm": "Alarm",
     "badge.house_mode": "House mode",
+    "badge.rain": "Rain & warnings",
     "badge.energy_price": "Electricity price",
     "badge.indoor_climate": "Indoor climate",
     "badge.sun": "Sun",
+    "badge.lights": "Lights",
+    "badge.security": "Security & access",
+    "badge.media": "Media",
+    "badge.calendar": "Calendar",
+    "badge.todo": "To-do list",
+    "badge.vehicles": "Vehicles",
+    "badge.covers": "Blinds",
+    "badge.heating": "Heating",
+    "badge.cameras": "Cameras",
+    "badge.appliances": "Active appliances",
+    "badge.system": "System health",
+    "chip.rain_now": "Rain now",
+    "chip.snow_now": "Snow now",
+    "chip.rain_from": "Rain {time}",
+    "chip.snow_from": "Snow {time}",
+    "chip.weather_warning": "{count} warning",
+    "chip.weather_warnings": "{count} warnings",
+    "chip.lights_on": "{count} on",
+    "chip.lights_off": "All off",
+    "chip.security_secure": "All secure",
+    "chip.security_open": "{count} open",
+    "chip.security_unlocked": "{count} unlocked",
+    "chip.security_alert": "{count} alert",
+    "chip.security_alerts": "{count} alerts",
+    "chip.media_playing_multi": "{count} playing",
+    "chip.calendar_empty": "Calendar",
+    "chip.todo_one": "1 task",
+    "chip.todo_many": "{count} tasks",
+    "chip.todo_clear": "All clear",
+    "chip.heating_active": "{count} heating",
+    "chip.covers_open": "{count} open",
+    "chip.covers_closed": "All closed",
+    "chip.cameras_live": "{online}/{total} live",
+    "chip.cameras_activity": "Camera activity",
+    "chip.appliances_running": "{count} running",
+    "chip.appliance_cleaning": "Cleaning",
+    "chip.appliance_mowing": "Mowing",
+    "chip.appliance_running": "Running",
+    "chip.vehicle_charging": "{level}% · Charging",
+    "chip.vehicle_unlocked": "{name} unlocked",
+    "chip.vehicle_climate": "{name} climate",
+    "chip.system_issue_one": "1 issue",
+    "chip.system_issue_many": "{count} issues",
+    "chip.system_low_battery": "{count} low battery",
+    "chip.system_updates": "{count} updates",
+    "chip.system_offline": "{count} offline",
   },
   da: {
     "card.name": "MJ Forside top-chips",
-    "card.description": "Konfigurerbar top-chip-række i native stil til personer, vejr, alarm, hus-tilstand og valgfrie status-chips.",
+    "card.description":
+      "Konfigurerbar top-chip-række i native stil til personer, vejr, aktivitet, varsler og hurtig hus-status.",
     "editor.use_device_prefs": "Tillad tilpasning pr. enhed",
     "state.home": "Hjemme",
     "state.not_home": "Ude",
@@ -104,9 +184,56 @@ const TRANSLATIONS = {
     "badge.weather": "Vejr",
     "badge.alarm": "Alarm",
     "badge.house_mode": "Hus-tilstand",
+    "badge.rain": "Regn & varsler",
     "badge.energy_price": "Elpris",
     "badge.indoor_climate": "Indeklima",
     "badge.sun": "Sol",
+    "badge.lights": "Lys",
+    "badge.security": "Sikkerhed & adgang",
+    "badge.media": "Medier",
+    "badge.calendar": "Kalender",
+    "badge.todo": "Opgaveliste",
+    "badge.vehicles": "Biler",
+    "badge.covers": "Gardiner",
+    "badge.heating": "Varme",
+    "badge.cameras": "Kameraer",
+    "badge.appliances": "Aktive apparater",
+    "badge.system": "Systemstatus",
+    "chip.rain_now": "Regn nu",
+    "chip.snow_now": "Sne nu",
+    "chip.rain_from": "Regn {time}",
+    "chip.snow_from": "Sne {time}",
+    "chip.weather_warning": "{count} varsel",
+    "chip.weather_warnings": "{count} varsler",
+    "chip.lights_on": "{count} tændt",
+    "chip.lights_off": "Alt slukket",
+    "chip.security_secure": "Alt sikret",
+    "chip.security_open": "{count} åben",
+    "chip.security_unlocked": "{count} ulåst",
+    "chip.security_alert": "{count} advarsel",
+    "chip.security_alerts": "{count} advarsler",
+    "chip.media_playing_multi": "{count} spiller",
+    "chip.calendar_empty": "Kalender",
+    "chip.todo_one": "1 opgave",
+    "chip.todo_many": "{count} opgaver",
+    "chip.todo_clear": "Ingen opgaver",
+    "chip.heating_active": "{count} varmer",
+    "chip.covers_open": "{count} åbne",
+    "chip.covers_closed": "Alle lukket",
+    "chip.cameras_live": "{online}/{total} live",
+    "chip.cameras_activity": "Kameraaktivitet",
+    "chip.appliances_running": "{count} kører",
+    "chip.appliance_cleaning": "Støvsuger",
+    "chip.appliance_mowing": "Klipper",
+    "chip.appliance_running": "Kører",
+    "chip.vehicle_charging": "{level}% · Lader",
+    "chip.vehicle_unlocked": "{name} ulåst",
+    "chip.vehicle_climate": "{name} klima",
+    "chip.system_issue_one": "1 punkt",
+    "chip.system_issue_many": "{count} punkter",
+    "chip.system_low_battery": "{count} lavt batteri",
+    "chip.system_updates": "{count} opdateringer",
+    "chip.system_offline": "{count} offline",
   },
 };
 
@@ -120,6 +247,7 @@ const TONE_COLORS = {
   orange: "var(--warning-color, #ff9800)",
   red: "var(--error-color, #f44336)",
   teal: "#26a69a",
+  indigo: "var(--indigo-color, #5c6bc0)",
 };
 
 const TONE_BGS = {
@@ -132,6 +260,7 @@ const TONE_BGS = {
   orange: "rgba(var(--rgb-warning-color, 255, 152, 0), 0.18)",
   red: "rgba(var(--rgb-error-color, 244, 67, 54), 0.18)",
   teal: "rgba(38, 166, 154, 0.18)",
+  indigo: "rgba(63, 81, 181, 0.18)",
 };
 
 function resolveEntityCustomIcon(hass, entityId, fallbackIcon) {
@@ -146,9 +275,13 @@ function resolveEntityCustomIcon(hass, entityId, fallbackIcon) {
   return fallbackIcon;
 }
 
-function translate(key, language = "en") {
+function translate(key, language = "en", params = {}) {
   const dict = TRANSLATIONS[language] || TRANSLATIONS.en;
-  return dict[key] ?? TRANSLATIONS.en[key] ?? key;
+  let template = dict[key] ?? TRANSLATIONS.en[key] ?? key;
+  for (const [paramKey, paramValue] of Object.entries(params)) {
+    template = template.replaceAll(`{${paramKey}}`, String(paramValue));
+  }
+  return template;
 }
 
 function formatShortClock(isoString) {
@@ -160,6 +293,14 @@ function formatShortClock(isoString) {
     return "";
   }
   return `${String(parsed.getHours()).padStart(2, "0")}:${String(parsed.getMinutes()).padStart(2, "0")}`;
+}
+
+function truncateText(value, maxLen = 22) {
+  const clean = String(value || "").trim();
+  if (clean.length <= maxLen) {
+    return clean;
+  }
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
 class MjHomeBadgesCard extends HTMLElement {
@@ -305,6 +446,28 @@ class MjHomeBadgesCard extends HTMLElement {
     }
   }
 
+  _primeAsyncCaches(orderedEntries) {
+    const hass = this._hass;
+    if (!hass || typeof hass.callWS !== "function") {
+      return;
+    }
+    const triggerRefresh = () => {
+      if (this.isConnected && this._hass) {
+        this._lastSignature = "";
+        this._render(false);
+      }
+    };
+    for (const entry of orderedEntries) {
+      if (entry.id === "rain" && entry.entity) {
+        ensureWeatherForecastsCached(hass, entry.entity, { onUpdate: triggerRefresh });
+      } else if (entry.id === "calendar" && Array.isArray(entry.entities) && entry.entities.length > 0) {
+        ensureCalendarEventsCached(hass, entry.entities, { lookaheadDays: 2, onUpdate: triggerRefresh });
+      } else if (entry.id === "todo" && Array.isArray(entry.entities) && entry.entities.length > 0) {
+        ensureTodoItemsCached(hass, entry.entities, { onUpdate: triggerRefresh });
+      }
+    }
+  }
+
   _resolveEntryChips(entry, language) {
     const hass = this._hass;
     if (!hass || !entry?.id) {
@@ -414,6 +577,7 @@ class MjHomeBadgesCard extends HTMLElement {
           label,
           icon,
           tone,
+          pulseDot: isTriggered ? "red" : "",
           tapAction: { type: "more-info", entityId: alarmId },
           holdAction: { type: "navigate", navigationPath: "security" },
         },
@@ -434,6 +598,104 @@ class MjHomeBadgesCard extends HTMLElement {
           icon: resolveEntityCustomIcon(hass, modeId, "mdi:home-switch-outline"),
           tone: "purple",
           tapAction: entry.tap_action || { type: "more-info", entityId: modeId },
+        },
+      ];
+    }
+
+    if (entry.id === "rain") {
+      const alerts = collectHomeRelevantWeatherAlerts(hass, {
+        home_weather_entity: entry.home_weather_entity || entry.entity || null,
+        locations: entry.locations || [],
+        home_alert_min_level: entry.min_level || "yellow",
+        excluded_entities: entry.excluded_entities || [],
+        excluded_labels: entry.excluded_labels || [],
+        vehicle_label: entry.vehicle_label || "vehicle",
+      });
+      if (alerts.warnings.length > 0) {
+        const count = alerts.warnings.length;
+        const tone =
+          alerts.highestLevel === "red"
+            ? "red"
+            : alerts.highestLevel === "orange"
+              ? "orange"
+              : "amber";
+        const label =
+          count === 1
+            ? truncateText(
+                alerts.warnings[0]?.event ||
+                  alerts.warnings[0]?.headline ||
+                  translate("chip.weather_warning", language, { count }),
+                20
+              )
+            : translate("chip.weather_warnings", language, { count });
+        return [
+          {
+            key: `rain:warning:${alerts.highestLevel}:${count}`,
+            isTwoLine: false,
+            label,
+            icon: "mdi:weather-lightning-rainy",
+            tone,
+            pulseDot: tone,
+            tapAction: entry.tap_action || { type: "navigate", navigationPath: "#weather" },
+            holdAction: entry.hold_action || { type: "navigate", navigationPath: "weather" },
+          },
+        ];
+      }
+
+      const weatherId = entry.entity;
+      if (!weatherId || !hass.states?.[weatherId]) {
+        return [];
+      }
+      const forecast = resolveWeatherTileForecast(hass, weatherId);
+      const rain = forecast?.rainSummary;
+      if (!rain || (!rain.isRainingNow && !rain.isRainSoon)) {
+        return [];
+      }
+      const label = rain.isRainingNow
+        ? translate(rain.isSnow ? "chip.snow_now" : "chip.rain_now", language)
+        : translate(rain.isSnow ? "chip.snow_from" : "chip.rain_from", language, {
+            time: rain.startsAtTime || "",
+          }).trim();
+      return [
+        {
+          key: `rain:${rain.isRainingNow ? "now" : "soon"}:${rain.startsAtTime || ""}`,
+          isTwoLine: false,
+          label,
+          icon: rain.isSnow ? "mdi:weather-snowy" : "mdi:weather-rainy",
+          tone: "blue",
+          pulseDot: rain.isRainingNow ? "blue" : "",
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "#weather" },
+          holdAction: entry.hold_action || { type: "navigate", navigationPath: "weather" },
+        },
+      ];
+    }
+
+    if (entry.id === "lights") {
+      const entityIds = Array.isArray(entry.entities) ? entry.entities : [];
+      if (entityIds.length === 0) {
+        return [];
+      }
+      let onCount = 0;
+      for (const lightId of entityIds) {
+        if (hass.states?.[lightId]?.state === "on") {
+          onCount += 1;
+        }
+      }
+      return [
+        {
+          key: `lights:${onCount}`,
+          isTwoLine: false,
+          label:
+            onCount > 0
+              ? translate("chip.lights_on", language, { count: onCount })
+              : translate("chip.lights_off", language),
+          icon: onCount > 0 ? "mdi:lightbulb-on" : "mdi:lightbulb-outline",
+          tone: onCount > 0 ? "amber" : "neutral",
+          tapAction:
+            onCount > 0
+              ? entry.tap_action || { type: "navigate", navigationPath: "#active-lights" }
+              : { type: "navigate", navigationPath: "lights" },
+          holdAction: entry.hold_action || { type: "navigate", navigationPath: "lights" },
         },
       ];
     }
@@ -518,6 +780,107 @@ class MjHomeBadgesCard extends HTMLElement {
       ];
     }
 
+    if (entry.id === "security") {
+      const alerts = (entry.alerts || []).filter((id) => hass.states?.[id]?.state === "on");
+      const unlocked = (entry.locks || []).filter((id) =>
+        ["unlocked", "open", "jammed"].includes(String(hass.states?.[id]?.state || "").toLowerCase())
+      );
+      const openDoors = (entry.doors_windows || []).filter((id) => hass.states?.[id]?.state === "on");
+      let label = translate("chip.security_secure", language);
+      let tone = "green";
+      let icon = "mdi:shield-check-outline";
+      let pulseDot = "";
+      if (alerts.length > 0) {
+        label = translate(
+          alerts.length === 1 ? "chip.security_alert" : "chip.security_alerts",
+          language,
+          { count: alerts.length }
+        );
+        tone = "red";
+        icon = "mdi:shield-alert-outline";
+        pulseDot = "red";
+      } else if (unlocked.length > 0) {
+        label = translate("chip.security_unlocked", language, { count: unlocked.length });
+        tone = "orange";
+        icon = "mdi:lock-open-variant-outline";
+      } else if (openDoors.length > 0) {
+        label = translate("chip.security_open", language, { count: openDoors.length });
+        tone = "amber";
+        icon = "mdi:door-open";
+      }
+      return [
+        {
+          key: `security:${alerts.length}:${unlocked.length}:${openDoors.length}`,
+          isTwoLine: false,
+          label,
+          icon,
+          tone,
+          pulseDot,
+          tapAction: { type: "navigate", navigationPath: "security" },
+        },
+      ];
+    }
+
+    if (entry.id === "calendar") {
+      const calendarIds = Array.isArray(entry.entities) ? entry.entities : [];
+      if (calendarIds.length === 0) {
+        return [];
+      }
+      const agenda = resolveCalendarAgenda(hass, calendarIds, { lookaheadDays: 2, maxEvents: 1 });
+      const primary = agenda?.events?.[0] || null;
+      if (!primary) {
+        return [
+          {
+            key: "calendar:empty",
+            isTwoLine: false,
+            label: translate("chip.calendar_empty", language),
+            icon: "mdi:calendar-blank-outline",
+            tone: "neutral",
+            tapAction: entry.tap_action || { type: "navigate", navigationPath: "#calendar" },
+            holdAction: entry.hold_action || { type: "navigate", navigationPath: "calendar" },
+          },
+        ];
+      }
+      const when = formatCalendarEventWhen(primary, Date.now(), language, { compact: true });
+      const summary = truncateText(primary.summary || "", 16);
+      return [
+        {
+          key: `calendar:${when}:${summary}`,
+          isTwoLine: false,
+          label: [when, summary].filter(Boolean).join(" · "),
+          icon: "mdi:calendar-clock",
+          tone: "purple",
+          pulseDot: primary.isOngoing ? "purple" : "",
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "#calendar" },
+          holdAction: entry.hold_action || { type: "navigate", navigationPath: "calendar" },
+        },
+      ];
+    }
+
+    if (entry.id === "todo") {
+      const todoIds = Array.isArray(entry.entities) ? entry.entities : [];
+      if (todoIds.length === 0) {
+        return [];
+      }
+      const preview = resolveTodoPreview(hass, todoIds, { maxItems: 3 });
+      const count = Number(preview?.totalActiveCount || 0);
+      const label =
+        count === 0
+          ? translate("chip.todo_clear", language)
+          : translate(count === 1 ? "chip.todo_one" : "chip.todo_many", language, { count });
+      return [
+        {
+          key: `todo:${count}`,
+          isTwoLine: false,
+          label,
+          icon: count > 0 ? "mdi:checkbox-marked-outline" : "mdi:check-circle-outline",
+          tone: count > 0 ? "primary" : "neutral",
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "#todo" },
+          holdAction: entry.hold_action || { type: "navigate", navigationPath: "calendar" },
+        },
+      ];
+    }
+
     if (entry.id === "sun") {
       const sunId = entry.entity || "sun.sun";
       const st = hass.states?.[sunId];
@@ -539,6 +902,328 @@ class MjHomeBadgesCard extends HTMLElement {
           icon: isAbove ? "mdi:weather-sunset-down" : "mdi:weather-sunset-up",
           tone: "orange",
           tapAction: { type: "more-info", entityId: sunId },
+        },
+      ];
+    }
+
+    if (entry.id === "media") {
+      const mediaIds = Array.isArray(entry.entities) ? entry.entities : [];
+      const activePlayers = [];
+      for (const entityId of mediaIds) {
+        const st = hass.states?.[entityId];
+        if (!st || st.state !== "playing") {
+          continue;
+        }
+        const player = {
+          entityId,
+          state: st.state,
+          title: String(st.attributes?.media_title || "").trim(),
+          appName: String(st.attributes?.app_name || "").trim(),
+          source: String(st.attributes?.source || "").trim(),
+          name: resolveEntityDisplayName(hass, entityId, ""),
+        };
+        if (isTvAudioPassthrough(player)) {
+          continue;
+        }
+        activePlayers.push(player);
+      }
+      if (activePlayers.length === 0) {
+        return [];
+      }
+      const first = activePlayers[0];
+      const label =
+        activePlayers.length > 1
+          ? translate("chip.media_playing_multi", language, { count: activePlayers.length })
+          : truncateText(first.title || first.appName || first.name, 20);
+      return [
+        {
+          key: `media:${activePlayers.length}:${label}`,
+          isTwoLine: false,
+          label,
+          icon: "mdi:music",
+          tone: "green",
+          showSoundBars: true,
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "#active-media" },
+          holdAction: entry.hold_action || { type: "navigate", navigationPath: "media" },
+        },
+      ];
+    }
+
+    if (entry.id === "heating") {
+      const climateIds = Array.isArray(entry.entities) ? entry.entities : [];
+      let heatingCount = 0;
+      for (const climateId of climateIds) {
+        const st = hass.states?.[climateId];
+        if (!st) continue;
+        const action = String(st.attributes?.hvac_action || "").toLowerCase();
+        if (action === "heating") {
+          heatingCount += 1;
+        }
+      }
+      if (heatingCount === 0) {
+        return [];
+      }
+      return [
+        {
+          key: `heating:${heatingCount}`,
+          isTwoLine: false,
+          label: translate("chip.heating_active", language, { count: heatingCount }),
+          icon: "mdi:fire",
+          tone: "orange",
+          tapAction: { type: "navigate", navigationPath: "climate" },
+        },
+      ];
+    }
+
+    if (entry.id === "covers") {
+      const coverIds = Array.isArray(entry.entities) ? entry.entities : [];
+      if (coverIds.length === 0) {
+        return [];
+      }
+      let openCount = 0;
+      for (const coverId of coverIds) {
+        const st = hass.states?.[coverId];
+        if (!st) continue;
+        const s = String(st.state || "").toLowerCase();
+        if (s === "open" || s === "opening") {
+          openCount += 1;
+        }
+      }
+      return [
+        {
+          key: `covers:${openCount}`,
+          isTwoLine: false,
+          label:
+            openCount > 0
+              ? translate("chip.covers_open", language, { count: openCount })
+              : translate("chip.covers_closed", language),
+          icon: openCount > 0 ? "mdi:blinds-open" : "mdi:blinds",
+          tone: openCount > 0 ? "blue" : "neutral",
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "#covers" },
+        },
+      ];
+    }
+
+    if (entry.id === "cameras") {
+      const cameraIds = Array.isArray(entry.entities) ? entry.entities : [];
+      if (cameraIds.length === 0) {
+        return [];
+      }
+      let onlineCount = 0;
+      for (const cameraId of cameraIds) {
+        const s = String(hass.states?.[cameraId]?.state || "").toLowerCase();
+        if (s && s !== "unavailable" && s !== "unknown" && s !== "off") {
+          onlineCount += 1;
+        }
+      }
+      const hasActivity = (entry.detection_entities || []).some(
+        (sensorId) => hass.states?.[sensorId]?.state === "on"
+      );
+      return [
+        {
+          key: `cameras:${onlineCount}/${cameraIds.length}:${hasActivity ? 1 : 0}`,
+          isTwoLine: false,
+          label: hasActivity
+            ? translate("chip.cameras_activity", language)
+            : translate("chip.cameras_live", language, {
+                online: onlineCount,
+                total: cameraIds.length,
+              }),
+          icon: "mdi:cctv",
+          tone: hasActivity ? "amber" : onlineCount > 0 ? "indigo" : "neutral",
+          pulseDot: hasActivity ? "amber" : "",
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "#cameras" },
+          holdAction: entry.hold_action || { type: "navigate", navigationPath: "security" },
+        },
+      ];
+    }
+
+    if (entry.id === "appliances") {
+      const entityIds = Array.isArray(entry.entities) ? entry.entities : [];
+      const active = [];
+      for (const entityId of entityIds) {
+        const st = hass.states?.[entityId];
+        if (!st) continue;
+        const s = String(st.state || "").toLowerCase();
+        if (ACTIVE_APPLIANCE_STATES.has(s)) {
+          active.push({ entityId, state: s, domain: entityId.split(".")[0] });
+        }
+      }
+      if (active.length === 0) {
+        return [];
+      }
+      const first = active[0];
+      const firstName = truncateText(resolveEntityDisplayName(hass, first.entityId, ""), 16);
+      const icon =
+        first.domain === "vacuum"
+          ? "mdi:robot-vacuum"
+          : first.domain === "lawn_mower"
+            ? "mdi:robot-mower"
+            : resolveEntityCustomIcon(hass, first.entityId, "mdi:fan");
+      const label =
+        active.length > 1
+          ? translate("chip.appliances_running", language, { count: active.length })
+          : firstName ||
+            translate(
+              first.state === "cleaning"
+                ? "chip.appliance_cleaning"
+                : first.state === "mowing"
+                  ? "chip.appliance_mowing"
+                  : "chip.appliance_running",
+              language
+            );
+      return [
+        {
+          key: `appliances:${active.length}:${first.entityId}`,
+          isTwoLine: false,
+          label,
+          icon,
+          tone: "teal",
+          spinIcon: first.domain === "fan",
+          tapAction: { type: "more-info", entityId: first.entityId },
+        },
+      ];
+    }
+
+    if (entry.id === "vehicles") {
+      const vehicles = Array.isArray(entry.vehicles) ? entry.vehicles : [];
+      if (vehicles.length === 0) {
+        return [];
+      }
+      // Prioritize unlocked -> charging -> climate on -> first vehicle battery %.
+      let chosen = null;
+      let chosenMeta = null;
+      for (const v of vehicles) {
+        const plugCharge = resolveVehiclePlugAndChargeState(hass, {
+          plugEntityId: v.plug,
+          chargingEntityId: v.charging,
+        });
+        const lockState = v.lock ? String(hass.states?.[v.lock]?.state || "").toLowerCase() : "";
+        const isUnlocked = ["unlocked", "open", "jammed"].includes(lockState);
+        const climateState = v.climate ? String(hass.states?.[v.climate]?.state || "").toLowerCase() : "";
+        const isClimateOn = climateState && !["off", "unavailable", "unknown"].includes(climateState);
+        const rawBatt = v.battery ? Number(hass.states?.[v.battery]?.state) : NaN;
+        const batteryPct = Number.isFinite(rawBatt) ? Math.round(rawBatt) : null;
+        const priority = isUnlocked ? 4 : plugCharge.isCharging ? 3 : isClimateOn ? 2 : 1;
+        if (!chosenMeta || priority > chosenMeta.priority) {
+          chosen = v;
+          chosenMeta = { priority, isUnlocked, isCharging: plugCharge.isCharging, isClimateOn, batteryPct };
+        }
+      }
+      if (!chosen || !chosenMeta) {
+        return [];
+      }
+      let label = chosen.name;
+      let tone = "blue";
+      let icon = chosen.icon || "mdi:car-electric-outline";
+      if (chosenMeta.isUnlocked) {
+        label = translate("chip.vehicle_unlocked", language, { name: truncateText(chosen.name, 12) });
+        tone = "orange";
+        icon = "mdi:car-door-lock-open";
+      } else if (chosenMeta.isCharging && chosenMeta.batteryPct !== null) {
+        label = translate("chip.vehicle_charging", language, { level: chosenMeta.batteryPct });
+        tone = "green";
+        icon = "mdi:battery-charging-medium";
+      } else if (chosenMeta.isClimateOn) {
+        label = translate("chip.vehicle_climate", language, { name: truncateText(chosen.name, 12) });
+        tone = "blue";
+        icon = "mdi:car-defrost-front";
+      } else if (chosenMeta.batteryPct !== null) {
+        label = `${chosenMeta.batteryPct}%`;
+        tone = chosenMeta.batteryPct <= 25 ? "orange" : "blue";
+      }
+      return [
+        {
+          key: `vehicles:${chosen.slug}:${label}`,
+          isTwoLine: false,
+          label,
+          icon,
+          tone,
+          tapAction: {
+            type: "navigate",
+            navigationPath:
+              entry.use_popups !== false ? `#vehicle-${chosen.slug}` : `vehicle_${chosen.slug}`,
+          },
+          holdAction: { type: "navigate", navigationPath: "vehicles" },
+        },
+      ];
+    }
+
+    if (entry.id === "system") {
+      const states = hass.states || {};
+      const lowThreshold = Number(entry.low_battery_threshold ?? 20);
+      const excludedEntities = new Set(entry.excluded_entities || []);
+      const unavailableMinMs = resolveUnavailableMinMs(entry);
+      const unavailableCtx = createUnavailableFilterContext(hass, entry);
+      const nowMs = Date.now();
+      let lowBatteryCount = 0;
+      let updatesCount = 0;
+      let offlineCount = 0;
+
+      for (const [entityId, st] of Object.entries(states)) {
+        if (!st || excludedEntities.has(entityId)) continue;
+        const entityEntry = hass.entities?.[entityId];
+        if (entityEntry && (entityEntry.hidden || entityEntry.hidden_by != null || entityEntry.disabled_by != null)) {
+          continue;
+        }
+        if (entityId.startsWith("update.") && st.state === "on") {
+          updatesCount += 1;
+          continue;
+        }
+        if (
+          entityId.startsWith("sensor.") &&
+          String(st.attributes?.device_class || "").toLowerCase() === "battery"
+        ) {
+          const val = Number(st.state);
+          if (Number.isFinite(val) && val >= 0 && val <= lowThreshold) {
+            lowBatteryCount += 1;
+          }
+        }
+        if (st.state === "unavailable") {
+          const chain = getDeviceHierarchy(hass, entityEntry?.device_id);
+          if (!shouldIgnoreUnavailableEntity(entityId, entityEntry, st, chain, unavailableCtx)) {
+            const cooldown = evaluateUnavailableCooldown(st, unavailableMinMs, nowMs);
+            if (cooldown.isEligible) {
+              offlineCount += 1;
+            }
+          }
+        }
+      }
+
+      const totalIssues = lowBatteryCount + updatesCount + offlineCount;
+      if (totalIssues === 0) {
+        return [];
+      }
+      let label = translate(
+        totalIssues === 1 ? "chip.system_issue_one" : "chip.system_issue_many",
+        language,
+        { count: totalIssues }
+      );
+      let tone = "amber";
+      let icon = "mdi:alert-circle-outline";
+      if (lowBatteryCount > 0 && updatesCount === 0 && offlineCount === 0) {
+        label = translate("chip.system_low_battery", language, { count: lowBatteryCount });
+        tone = "red";
+        icon = "mdi:battery-alert-variant-outline";
+      } else if (updatesCount > 0 && lowBatteryCount === 0 && offlineCount === 0) {
+        label = translate("chip.system_updates", language, { count: updatesCount });
+        tone = "primary";
+        icon = "mdi:update";
+      } else if (offlineCount > 0 && lowBatteryCount === 0 && updatesCount === 0) {
+        label = translate("chip.system_offline", language, { count: offlineCount });
+        tone = "orange";
+        icon = "mdi:lan-disconnect";
+      } else if (lowBatteryCount > 0) {
+        tone = "red";
+      }
+      return [
+        {
+          key: `system:${lowBatteryCount}:${updatesCount}:${offlineCount}`,
+          isTwoLine: false,
+          label,
+          icon,
+          tone,
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "system" },
         },
       ];
     }
@@ -603,13 +1288,18 @@ class MjHomeBadgesCard extends HTMLElement {
       (entry) => entry.id
     );
 
+    this._primeAsyncCaches(orderedEntries);
+
     const chips = [];
     for (const entry of orderedEntries) {
       chips.push(...this._resolveEntryChips(entry, language));
     }
 
     const sig = `${language}|${chips
-      .map((c) => `${c.key}:${c.topLabel || ""}:${c.label}:${c.icon}:${c.tone}:${c.pictureUrl || ""}`)
+      .map(
+        (c) =>
+          `${c.key}:${c.topLabel || ""}:${c.label}:${c.icon}:${c.tone}:${c.pictureUrl || ""}:${c.pulseDot || ""}:${c.showSoundBars ? 1 : 0}:${c.spinIcon ? 1 : 0}`
+      )
       .join(",")}`;
     if (!force && sig === this._lastSignature) {
       return;
@@ -632,6 +1322,15 @@ class MjHomeBadgesCard extends HTMLElement {
         }
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
+        ${getSoundIndicatorCss()}
+        @keyframes mjChipSpin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        @keyframes mjChipDotPulse {
+          0%, 100% { transform: scale(1); opacity: 1; }
+          50% { transform: scale(1.25); opacity: 0.65; }
+        }
         .home-badges-strip {
           display: flex;
           flex-wrap: nowrap;
@@ -706,6 +1405,16 @@ class MjHomeBadgesCard extends HTMLElement {
           flex-shrink: 0;
           --mdc-icon-size: 18px;
         }
+        .chip-icon.is-spinning {
+          animation: mjChipSpin 3.6s linear infinite;
+        }
+        .chip-pulse-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          flex-shrink: 0;
+          animation: mjChipDotPulse 2.4s ease-in-out infinite;
+        }
         .chip-text-stack {
           display: flex;
           flex-direction: column;
@@ -734,6 +1443,12 @@ class MjHomeBadgesCard extends HTMLElement {
           font-weight: 600;
           transform: none;
         }
+        @media (prefers-reduced-motion: reduce) {
+          .chip-icon.is-spinning,
+          .chip-pulse-dot {
+            animation: none !important;
+          }
+        }
         ${getReducedMotionCss()}
       </style>
       <div class="home-badges-strip" role="list">
@@ -741,16 +1456,24 @@ class MjHomeBadgesCard extends HTMLElement {
           .map((chip, idx) => {
             const fgColor = TONE_COLORS[chip.tone] || TONE_COLORS.neutral;
             const bgColor = TONE_BGS[chip.tone] || TONE_BGS.neutral;
-            const leadingHtml = chip.isTwoLine
-              ? `<span class="chip-avatar" style="color: ${fgColor}; background: ${bgColor};">${
-                  chip.pictureUrl
-                    ? `<img src="${escapeHtml(chip.pictureUrl)}" alt="" loading="lazy" />`
-                    : `<ha-icon icon="${escapeHtml(chip.icon)}"></ha-icon>`
-                }</span>`
-              : `<ha-icon class="chip-icon" icon="${escapeHtml(chip.icon)}" style="color: ${fgColor};"></ha-icon>`;
+            let leadingHtml = "";
+            if (chip.isTwoLine) {
+              leadingHtml = `<span class="chip-avatar" style="color: ${fgColor}; background: ${bgColor};">${
+                chip.pictureUrl
+                  ? `<img src="${escapeHtml(chip.pictureUrl)}" alt="" loading="lazy" />`
+                  : `<ha-icon icon="${escapeHtml(chip.icon)}"></ha-icon>`
+              }</span>`;
+            } else if (chip.showSoundBars) {
+              leadingHtml = `<span style="color: ${fgColor}; display: inline-flex; align-items: center;">${renderSoundIndicatorHtml({ className: "mj-sound-bars" })}</span>`;
+            } else {
+              leadingHtml = `<ha-icon class="chip-icon ${chip.spinIcon ? "is-spinning" : ""}" icon="${escapeHtml(chip.icon)}" style="color: ${fgColor};"></ha-icon>`;
+            }
             const labelHtml = chip.isTwoLine
               ? `<span class="chip-text-stack"><span class="chip-top-label">${escapeHtml(chip.topLabel)}</span><span class="chip-main-label">${escapeHtml(chip.label)}</span></span>`
               : `<span class="chip-main-label">${escapeHtml(chip.label)}</span>`;
+            const pulseDotHtml = chip.pulseDot
+              ? `<span class="chip-pulse-dot" style="background: ${TONE_COLORS[chip.pulseDot] || fgColor};"></span>`
+              : "";
             const ariaLabel = chip.isTwoLine ? `${chip.topLabel}: ${chip.label}` : chip.label;
             return `
               <button
@@ -763,6 +1486,7 @@ class MjHomeBadgesCard extends HTMLElement {
                 <ha-ripple></ha-ripple>
                 ${leadingHtml}
                 ${labelHtml}
+                ${pulseDotHtml}
               </button>
             `;
           })

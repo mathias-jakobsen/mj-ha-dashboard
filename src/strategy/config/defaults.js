@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.7.0-beta12";
+export const STRATEGY_VERSION = "1.7.0-beta13";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -28,9 +28,21 @@ export const DEFAULT_OPTIONS = {
       show_weather: true,
       show_alarm: true,
       show_house_mode: true,
+      show_rain: true,
       show_energy_price: false,
       show_indoor_climate: false,
       show_sun: false,
+      show_lights: false,
+      show_security: false,
+      show_media: false,
+      show_calendar: false,
+      show_todo: false,
+      show_vehicles: false,
+      show_covers: false,
+      show_heating: false,
+      show_cameras: false,
+      show_appliances: false,
+      show_system: false,
       order: [],
       extra_badges: [],
       allow_ui_customize: true,

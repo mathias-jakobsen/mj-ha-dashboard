@@ -15,6 +15,7 @@ import {
   getStripOverflowFadeCss,
 } from "./shared/card_styles.js";
 import {
+  balanceBentoGridSizes,
   getBentoWidgetsCss,
   normalizeBentoSize,
 } from "./shared/bento_widgets.js";
@@ -1765,16 +1766,17 @@ class MjNavTileCard extends HTMLElement {
       }
 
       const overrideSize = entry.id ? explorePrefs.exploreTileSizes[entry.id] : "";
+      const isUserSized = Boolean(overrideSize && overrideSize !== "auto");
       let resolvedSize = "1x1";
       if (isBentoMode) {
-        if (overrideSize && overrideSize !== "auto") {
+        if (isUserSized) {
           resolvedSize = normalizeBentoSize(overrideSize);
         } else if (entry.bento_size) {
           resolvedSize = normalizeBentoSize(entry.bento_size);
         } else if (entry.featured) {
           resolvedSize = "2x2";
         }
-        if (isPromotedWide && resolvedSize === "1x1" && !overrideSize) {
+        if (isPromotedWide && resolvedSize === "1x1" && !isUserSized) {
           resolvedSize = "2x1";
         }
       } else {
@@ -1784,6 +1786,9 @@ class MjNavTileCard extends HTMLElement {
       return {
         ...entry,
         resolvedSize,
+        bentoSize: resolvedSize,
+        isUserSized,
+        canPromoteTo2x2: Boolean(entry.can_promote_to_2x2),
         subtitle,
         icon,
         color,
@@ -1802,18 +1807,11 @@ class MjNavTileCard extends HTMLElement {
       };
     });
 
-    // If compact trailing 1x1 tiles have an odd count in Bento mode, let the last 1x1 span 2x1 so the bottom edge stays flush.
+    // Balance unpaired 1x2 and trailing 1x1 tiles in Bento mode so Explore stays completely flush.
     if (isBentoMode) {
-      let compactRunCount = 0;
-      let lastCompactEntry = null;
+      balanceBentoGridSizes(visibleEntries);
       for (const entry of visibleEntries) {
-        if (entry.resolvedSize === "1x1") {
-          compactRunCount += 1;
-          lastCompactEntry = entry;
-        }
-      }
-      if (compactRunCount % 2 === 1 && lastCompactEntry && !explorePrefs.exploreTileSizes[lastCompactEntry.id]) {
-        lastCompactEntry.resolvedSize = "2x1";
+        entry.resolvedSize = entry.bentoSize;
       }
     }
 

@@ -2515,35 +2515,69 @@ test("Bento 2.1 helpers: weather tile 4h forecast + rain detection, optimistic t
   assert.equal(afterComplete.items[0].uid, "u2");
   clearTodoItemsCache();
 
-  // 3. Every Right now catalog item belongs to a valid category and includes rain_now.
+  // 3. Every Right now & Home header badge catalog item belongs to a valid category, and default hidden sets match curated defaults.
+  const {
+    HOME_BADGES_CATALOG,
+    HOME_BADGES_DEFAULT_HIDDEN_IDS,
+    RIGHT_NOW_DEFAULT_HIDDEN_KINDS,
+    resolveEffectiveHomeBadgesPrefs,
+    writeBentoPrefs,
+    resetBentoPrefs,
+  } = await import("../src/cards/shared/right_now_customizer.js");
+  const { balanceBentoGridSizes } = await import("../src/cards/shared/bento_widgets.js");
+
   assert.ok(RIGHT_NOW_CATALOG.some((entry) => entry.kind === "rain_now"));
   assert.ok(
     RIGHT_NOW_CATALOG.every((entry) => RIGHT_NOW_CATEGORIES.includes(entry.category)),
     "Every RIGHT_NOW_CATALOG entry must declare a valid category"
   );
+  assert.deepEqual(
+    RIGHT_NOW_DEFAULT_HIDDEN_KINDS,
+    ["weather_now", "todo_list", "covers", "cameras"],
+    "Right now opt-in defaults must keep Weather, To-do, Blinds, and Cameras hidden until enabled"
+  );
 
-  // 4. Home header badges preferences: opt-in chips default hidden, YAML overrides work, and localStorage overrides YAML.
-  const {
-    HOME_BADGES_DEFAULT_HIDDEN_IDS,
-    resolveEffectiveHomeBadgesPrefs,
-    writeBentoPrefs,
-    resetBentoPrefs,
-  } = await import("../src/cards/shared/right_now_customizer.js");
+  // 4. Home header badges catalog (19 chips) & preferences: 5 calm defaults visible, 14 opt-ins hidden, YAML and localStorage override cleanly.
   resetBentoPrefs();
-  assert.deepEqual(HOME_BADGES_DEFAULT_HIDDEN_IDS, ["energy_price", "indoor_climate", "sun"]);
+  assert.equal(HOME_BADGES_CATALOG.length, 19, "HOME_BADGES_CATALOG must expose all 19 built-in header chips");
+  assert.ok(
+    HOME_BADGES_CATALOG.every((entry) => RIGHT_NOW_CATEGORIES.includes(entry.category)),
+    "Every HOME_BADGES_CATALOG entry must declare a valid category"
+  );
+  assert.deepEqual(HOME_BADGES_DEFAULT_HIDDEN_IDS, [
+    "lights",
+    "energy_price",
+    "indoor_climate",
+    "security",
+    "calendar",
+    "todo",
+    "sun",
+    "media",
+    "heating",
+    "covers",
+    "cameras",
+    "appliances",
+    "vehicles",
+    "system",
+  ]);
   const defaultBadgePrefs = resolveEffectiveHomeBadgesPrefs({});
+  assert.equal(defaultBadgePrefs.hiddenIds.has("rain"), false, "Contextual rain chip must be enabled by default");
   assert.equal(defaultBadgePrefs.hiddenIds.has("energy_price"), true);
   assert.equal(defaultBadgePrefs.hiddenIds.has("indoor_climate"), true);
+  assert.equal(defaultBadgePrefs.hiddenIds.has("lights"), true);
+  assert.equal(defaultBadgePrefs.hiddenIds.has("media"), true);
   assert.equal(defaultBadgePrefs.hiddenIds.has("sun"), true);
   assert.equal(defaultBadgePrefs.hiddenIds.has("persons"), false);
 
   const yamlBadgePrefs = resolveEffectiveHomeBadgesPrefs({
     show_alarm: false,
     show_energy_price: true,
+    show_lights: true,
     order: ["weather", "energy_price"],
   });
   assert.equal(yamlBadgePrefs.hiddenIds.has("alarm"), true);
   assert.equal(yamlBadgePrefs.hiddenIds.has("energy_price"), false);
+  assert.equal(yamlBadgePrefs.hiddenIds.has("lights"), false);
   assert.deepEqual(yamlBadgePrefs.order, ["weather", "energy_price"]);
 
   writeBentoPrefs({ home_badges_hidden: ["persons"], home_badges_order: ["sun", "weather"] });
@@ -2553,4 +2587,21 @@ test("Bento 2.1 helpers: weather tile 4h forecast + rain detection, optimistic t
   assert.deepEqual(deviceBadgePrefs.order, ["sun", "weather"]);
   resetBentoPrefs("right_now");
   assert.equal(resolveEffectiveHomeBadgesPrefs({}).hiddenIds.has("persons"), false);
+
+  // 5. balanceBentoGridSizes promotes a trailing unpaired auto-sized 1x1 tile to 2x1 without overriding user-sized tiles.
+  const oddCompact = [
+    { id: "a", bentoSize: "1x2", isUserSized: false },
+    { id: "b", bentoSize: "1x2", isUserSized: false },
+    { id: "c", bentoSize: "1x1", isUserSized: false },
+    { id: "d", bentoSize: "1x1", isUserSized: false },
+    { id: "e", bentoSize: "1x1", isUserSized: false },
+  ];
+  balanceBentoGridSizes(oddCompact);
+  assert.equal(oddCompact[4].bentoSize, "2x1", "Trailing unpaired auto-sized 1x1 must promote to 2x1");
+
+  const userSizedCompact = [
+    { id: "a", bentoSize: "1x1", isUserSized: true },
+  ];
+  balanceBentoGridSizes(userSizedCompact);
+  assert.equal(userSizedCompact[0].bentoSize, "1x1", "Explicitly user-sized 1x1 must never be auto-promoted");
 });

@@ -2874,3 +2874,130 @@ test("v1.7.0-beta10: Explore Lights chevron, configurable mj-home-badges-card, a
   assert.ok(areaHtml.includes("action-ripple-layer") && areaHtml.includes("ha-card:has(.action-circle:hover) > ha-ripple"), "Area light toggle must isolate ripple from parent card");
   assert.ok(areaHtml.includes("mjAreaFanSpin") && areaHtml.includes("prefers-reduced-motion: reduce"), "Area micro-animations must respect prefers-reduced-motion");
 });
+
+test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + contextual chips cleanly and hides quiet activity chips", async () => {
+  const { resetBentoPrefs } = await import("../src/cards/shared/right_now_customizer.js");
+  resetBentoPrefs();
+  const HomeBadgesCard = registeredElements.get("mj-home-badges-card");
+  assert.ok(HomeBadgesCard, "mj-home-badges-card must be registered");
+
+  const card = new HomeBadgesCard();
+  card.setConfig({
+    use_device_prefs: false,
+    yaml_badges: {
+      show_persons: true,
+      show_weather: true,
+      show_rain: true,
+      show_lights: true,
+      show_security: true,
+      show_media: true,
+      show_calendar: true,
+      show_todo: true,
+      show_heating: true,
+      show_covers: true,
+      show_cameras: true,
+      show_appliances: true,
+      show_vehicles: true,
+      show_system: true,
+    },
+    badge_entries: [
+      { id: "rain", entity: "weather.home" },
+      { id: "lights", entities: ["light.kitchen", "light.living"] },
+      { id: "security", locks: ["lock.front"], doors_windows: ["binary_sensor.front_door"], alerts: [] },
+      { id: "media", entities: ["media_player.sonos"] },
+      { id: "calendar", entities: ["calendar.family"] },
+      { id: "todo", entities: ["todo.tasks"] },
+      { id: "heating", entities: ["climate.living"] },
+      { id: "covers", entities: ["cover.living_blind"] },
+      { id: "cameras", entities: ["camera.driveway"], detection_entities: ["binary_sensor.driveway_motion"] },
+      { id: "appliances", entities: ["fan.bedroom_purifier"] },
+      {
+        id: "vehicles",
+        vehicles: [
+          {
+            name: "EV",
+            slug: "ev",
+            battery: "sensor.ev_battery",
+            charging: "sensor.ev_charging",
+            plug: "binary_sensor.ev_plug",
+          },
+        ],
+      },
+      { id: "system", low_battery_threshold: 20, unavailable_min_minutes: 0 },
+    ],
+  });
+
+  // 1. Active state: contextual chips (rain, media, heating, appliances, system) and overview chips all render.
+  card.hass = {
+    language: "en",
+    config: { unit_system: { temperature: "°C" } },
+    entities: {},
+    devices: {},
+    states: {
+      "weather.home": { state: "rainy", attributes: { temperature: 7.2, temperature_unit: "°C" } },
+      "light.kitchen": { state: "on", attributes: {} },
+      "light.living": { state: "off", attributes: {} },
+      "lock.front": { state: "locked", attributes: {} },
+      "binary_sensor.front_door": { state: "on", attributes: { device_class: "door" } },
+      "media_player.sonos": { state: "playing", attributes: { media_title: "Midnight City" } },
+      "calendar.family": { state: "off", attributes: {} },
+      "todo.tasks": { state: "4", attributes: { friendly_name: "Tasks" } },
+      "climate.living": { state: "heat", attributes: { hvac_action: "heating" } },
+      "cover.living_blind": { state: "open", attributes: {} },
+      "camera.driveway": { state: "idle", attributes: {} },
+      "binary_sensor.driveway_motion": { state: "off", attributes: {} },
+      "fan.bedroom_purifier": { state: "on", attributes: { friendly_name: "Air purifier" } },
+      "sensor.ev_battery": { state: "78", attributes: { unit_of_measurement: "%" } },
+      "sensor.ev_charging": { state: "charging", attributes: {} },
+      "binary_sensor.ev_plug": { state: "on", attributes: {} },
+      "update.core": { state: "on", attributes: {} },
+    },
+  };
+  const activeHtml = card.shadowRoot.innerHTML;
+  assert.ok(activeHtml.includes("Rain now"), "Active rain chip must render");
+  assert.ok(activeHtml.includes("1 on"), "Lights chip must render active count");
+  assert.ok(activeHtml.includes("1 open"), "Security/Blinds open chips must render");
+  assert.ok(activeHtml.includes("Midnight City") && activeHtml.includes("mj-sound-bars"), "Active media chip must render title and sound bars");
+  assert.ok(activeHtml.includes("4 tasks"), "To-do chip must render active task count");
+  assert.ok(activeHtml.includes("1 heating"), "Active heating chip must render");
+  assert.ok(activeHtml.includes("1/1 live"), "Cameras chip must render live count");
+  assert.ok(activeHtml.includes("Air purifier") && activeHtml.includes("is-spinning"), "Running fan appliance chip must render with spin animation");
+  assert.ok(activeHtml.includes("78% · Charging"), "Charging vehicle chip must render battery and charging state");
+  assert.ok(activeHtml.includes("1 updates"), "Contextual system chip must render when updates exist");
+
+  // 2. Quiet state: contextual chips (rain, media, heating, appliances, system) hide cleanly while overview chips remain.
+  card.hass = {
+    language: "en",
+    config: { unit_system: { temperature: "°C" } },
+    entities: {},
+    devices: {},
+    states: {
+      "weather.home": { state: "cloudy", attributes: { temperature: 8.0, temperature_unit: "°C" } },
+      "light.kitchen": { state: "off", attributes: {} },
+      "light.living": { state: "off", attributes: {} },
+      "lock.front": { state: "locked", attributes: {} },
+      "binary_sensor.front_door": { state: "off", attributes: { device_class: "door" } },
+      "media_player.sonos": { state: "idle", attributes: {} },
+      "calendar.family": { state: "off", attributes: {} },
+      "todo.tasks": { state: "0", attributes: { friendly_name: "Tasks" } },
+      "climate.living": { state: "heat", attributes: { hvac_action: "idle" } },
+      "cover.living_blind": { state: "closed", attributes: {} },
+      "camera.driveway": { state: "idle", attributes: {} },
+      "binary_sensor.driveway_motion": { state: "off", attributes: {} },
+      "fan.bedroom_purifier": { state: "off", attributes: { friendly_name: "Air purifier" } },
+      "sensor.ev_battery": { state: "78", attributes: { unit_of_measurement: "%" } },
+      "sensor.ev_charging": { state: "stopped", attributes: {} },
+      "binary_sensor.ev_plug": { state: "off", attributes: {} },
+      "update.core": { state: "off", attributes: {} },
+    },
+  };
+  card._render(true);
+  const quietHtml = card.shadowRoot.innerHTML;
+  assert.equal(quietHtml.includes("Rain now"), false, "Dry weather must hide contextual rain chip");
+  assert.equal(quietHtml.includes("Midnight City"), false, "Idle media must hide contextual media chip");
+  assert.equal(quietHtml.includes('class="mj-sound-bars"'), false, "Idle media must not render sound indicator bars");
+  assert.equal(quietHtml.includes("heating"), false, "Idle climate must hide contextual heating chip");
+  assert.equal(quietHtml.includes("Air purifier"), false, "Idle appliances must hide contextual appliances chip");
+  assert.equal(quietHtml.includes("updates"), false, "Healthy system must hide contextual system chip");
+  assert.ok(quietHtml.includes("All off") && quietHtml.includes("All secure") && quietHtml.includes("All closed") && quietHtml.includes("78%"));
+});

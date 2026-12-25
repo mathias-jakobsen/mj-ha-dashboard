@@ -60,6 +60,20 @@ export function balanceBentoGridSizes(items) {
     );
     if (promotable) {
       promotable.bentoSize = "2x2";
+      tallCount -= 1;
+    }
+  }
+
+  // After pairing any odd 1x2 tile with two 1x1 tiles, if an odd number of auto-sized 1x1 tiles remain,
+  // promote the last auto-sized 1x1 tile to 2x1 so the grid finishes cleanly without a dangling half-row.
+  const remainingCompact = compactCount - (tallCount % 2 === 1 ? 2 : 0);
+  if (remainingCompact > 0 && remainingCompact % 2 === 1) {
+    for (let idx = items.length - 1; idx >= 0; idx -= 1) {
+      const candidate = items[idx];
+      if (candidate && candidate.bentoSize === "1x1" && !candidate.isUserSized) {
+        candidate.bentoSize = "2x1";
+        break;
+      }
     }
   }
 

@@ -66,9 +66,21 @@ strategy:
         show_weather: true # Show primary weather chip in Home header
         show_alarm: true # Auto-discover alarm_control_panel chip in Home header
         show_house_mode: true # Show house_mode_entity chip when configured
+        show_rain: true # Contextual rain & weather warning chip (shown only when raining/warning)
+        show_lights: false # Opt-in active lights count chip
         show_energy_price: false # Opt-in live electricity price chip in Home header
         show_indoor_climate: false # Opt-in house average temperature & humidity chip
+        show_security: false # Opt-in security, locks, and open doors/windows chip
+        show_calendar: false # Opt-in next upcoming calendar event chip
+        show_todo: false # Opt-in active to-do task count chip
         show_sun: false # Opt-in next sunrise / sunset chip (sun.sun)
+        show_media: false # Opt-in contextual media playback chip (shown only while playing)
+        show_heating: false # Opt-in contextual active heating chip (shown only while heating)
+        show_covers: false # Opt-in blinds / covers open state chip
+        show_cameras: false # Opt-in live cameras & activity chip
+        show_appliances: false # Opt-in contextual running appliances chip (fan, vacuum, mower)
+        show_vehicles: false # Opt-in vehicle battery, charging, lock, or climate status chip
+        show_system: false # Opt-in contextual system health chip (shown only when issues exist)
         order: [] # Optional ordered list of header chip IDs
         extra_badges: [] # Optional extra entity IDs or { entity, name, icon, color, navigation_path }
         allow_ui_customize: true # Enable per-device Header chips tab inside Customize Home

@@ -4,6 +4,18 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta13] - 2026-12-25
+
+### Added
+- **Expanded 19-chip Home header catalog (`mj-home-badges-card` & `badges.js`):** Added 12 new registry-driven Home header chips — **Rain & warnings** (`rain`, contextual), **Lights** (`lights`), **Security & access** (`security`), **Calendar** (`calendar`), **To-do list** (`todo`), **Media** (`media`, contextual with live 3-bar sound indicator), **Heating** (`heating`, contextual), **Blinds** (`covers`), **Cameras** (`cameras`), **Active appliances** (`appliances`, contextual with fan spin), **Vehicles** (`vehicles`), and **System health** (`system`, contextual) — so users can freely choose what lives in the header strip vs. **Right now**.
+- **Categorized Header chips tab in Customize Home:** Grouped hidden and optional header chips into the same 3 clear categories as **Right now** (*Status & overview*, *Live activity*, and *Alerts, weather & vehicles*).
+
+### Improved
+- **Curated, gap-free defaults across Home Top chips, Right now, and More -> Explore:**
+  - **Home Top chips** default to a calm 3–5 pill ambient header (**Persons**, **Weather**, **Alarm**, **House mode**, plus contextual **Rain & warnings**), with all other 14 chips 1 click away in **Customize Home -> Header chips**.
+  - **Home Right now** defaults to a balanced live overview (**Lights `1x2` + Electricity `1x2`**, **Indoor climate `1x1` + Security `1x1`**, **Calendar `2x1`/`2x2`**, plus active-only live/alert tiles with `2x1` System health), moving static **Blinds** and **Cameras** (`2x1` thumbnail strip when enabled) alongside **Weather** and **To-do** into 1-click opt-ins.
+  - **Unified Bento grid balancing (`balanceBentoGridSizes`):** Automatically promotes a trailing unpaired auto-sized `1x1` tile to `2x1` across both **Right now** and **Explore**, and upgrades unpinned **Explore -> Energy** to smart `1x2` (`can_promote_to_2x2`) sizing so every layout stays flush with zero holes.
+
 ## [v1.7.0-beta12] - 2026-12-25
 
 ### Fixed

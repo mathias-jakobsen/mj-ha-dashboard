@@ -3586,6 +3586,7 @@ class MjQuickLauncherCard extends HTMLElement {
 
     const wideFallbackKinds = new Set([
       "active_media",
+      "cameras",
       "system_attention",
       "alerts",
       "weather_alerts",

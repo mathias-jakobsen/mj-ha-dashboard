@@ -242,7 +242,8 @@ export function generateMoreView(options, hass) {
       ? [
           {
             id: "energy",
-            bento_size: "1x1",
+            bento_size: "1x2",
+            can_promote_to_2x2: true,
             title: t("views.energy", language),
             subtitle: "",
             icon: "mdi:flash-outline",

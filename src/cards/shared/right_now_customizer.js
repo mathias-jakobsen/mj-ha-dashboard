@@ -90,8 +90,8 @@ export const RIGHT_NOW_CATALOG = [
   { kind: "vehicles_attention", icon: "mdi:car-electric-outline", color: "blue", category: "alerts" },
   { kind: "vehicle_preheat", icon: "mdi:car-defrost-front", color: "blue", category: "alerts" },
   { kind: "heating", icon: "mdi:thermostat", color: "orange", category: "live" },
-  { kind: "covers", icon: "mdi:blinds", color: "blue", category: "live" },
-  { kind: "cameras", icon: "mdi:cctv", color: "indigo", category: "live" },
+  { kind: "covers", icon: "mdi:blinds", color: "blue", category: "live", defaultHidden: true },
+  { kind: "cameras", icon: "mdi:cctv", color: "indigo", category: "live", defaultHidden: true },
   { kind: "weather_alerts", icon: "mdi:weather-lightning-rainy", color: "orange", category: "alerts" },
   { kind: "alerts", icon: "mdi:shield-alert-outline", color: "red", category: "alerts" },
   { kind: "indoor_air", icon: "mdi:air-filter", color: "teal", category: "alerts" },
@@ -119,13 +119,25 @@ export const EXPLORE_CATALOG = [
 ];
 
 export const HOME_BADGES_CATALOG = [
-  { id: "persons", icon: "mdi:account-group-outline", color: "green", yamlKey: "show_persons" },
-  { id: "weather", icon: "mdi:weather-partly-cloudy", color: "blue", yamlKey: "show_weather" },
-  { id: "alarm", icon: "mdi:shield-home-outline", color: "red", yamlKey: "show_alarm" },
-  { id: "house_mode", icon: "mdi:home-switch-outline", color: "purple", yamlKey: "show_house_mode" },
-  { id: "energy_price", icon: "mdi:flash-outline", color: "amber", yamlKey: "show_energy_price", defaultHidden: true },
-  { id: "indoor_climate", icon: "mdi:home-thermometer-outline", color: "teal", yamlKey: "show_indoor_climate", defaultHidden: true },
-  { id: "sun", icon: "mdi:weather-sunset", color: "orange", yamlKey: "show_sun", defaultHidden: true },
+  { id: "persons", icon: "mdi:account-group-outline", color: "green", yamlKey: "show_persons", category: "status" },
+  { id: "weather", icon: "mdi:weather-partly-cloudy", color: "blue", yamlKey: "show_weather", category: "status" },
+  { id: "alarm", icon: "mdi:shield-home-outline", color: "red", yamlKey: "show_alarm", category: "status" },
+  { id: "house_mode", icon: "mdi:home-switch-outline", color: "purple", yamlKey: "show_house_mode", category: "status" },
+  { id: "rain", icon: "mdi:weather-rainy", color: "blue", yamlKey: "show_rain", category: "alerts" },
+  { id: "lights", icon: "mdi:lightbulb-on-outline", color: "amber", yamlKey: "show_lights", category: "status", defaultHidden: true },
+  { id: "energy_price", icon: "mdi:flash-outline", color: "amber", yamlKey: "show_energy_price", category: "status", defaultHidden: true },
+  { id: "indoor_climate", icon: "mdi:home-thermometer-outline", color: "teal", yamlKey: "show_indoor_climate", category: "status", defaultHidden: true },
+  { id: "security", icon: "mdi:shield-check-outline", color: "green", yamlKey: "show_security", category: "status", defaultHidden: true },
+  { id: "calendar", icon: "mdi:calendar-clock", color: "purple", yamlKey: "show_calendar", category: "status", defaultHidden: true },
+  { id: "todo", icon: "mdi:checkbox-marked-outline", color: "primary", yamlKey: "show_todo", category: "status", defaultHidden: true },
+  { id: "sun", icon: "mdi:weather-sunset", color: "orange", yamlKey: "show_sun", category: "status", defaultHidden: true },
+  { id: "media", icon: "mdi:speaker-play", color: "green", yamlKey: "show_media", category: "live", defaultHidden: true },
+  { id: "heating", icon: "mdi:fire", color: "orange", yamlKey: "show_heating", category: "live", defaultHidden: true },
+  { id: "covers", icon: "mdi:blinds", color: "blue", yamlKey: "show_covers", category: "live", defaultHidden: true },
+  { id: "cameras", icon: "mdi:cctv", color: "indigo", yamlKey: "show_cameras", category: "live", defaultHidden: true },
+  { id: "appliances", icon: "mdi:robot-vacuum", color: "teal", yamlKey: "show_appliances", category: "live", defaultHidden: true },
+  { id: "vehicles", icon: "mdi:car-electric-outline", color: "blue", yamlKey: "show_vehicles", category: "alerts", defaultHidden: true },
+  { id: "system", icon: "mdi:heart-pulse", color: "red", yamlKey: "show_system", category: "alerts", defaultHidden: true },
 ];
 
 export const HOME_BADGES_DEFAULT_HIDDEN_IDS = HOME_BADGES_CATALOG.filter(
@@ -164,9 +176,21 @@ const TRANSLATIONS = {
     "badge.weather": "Weather",
     "badge.alarm": "Alarm",
     "badge.house_mode": "House mode",
+    "badge.rain": "Rain & warnings",
+    "badge.lights": "Lights",
     "badge.energy_price": "Electricity price",
     "badge.indoor_climate": "Indoor climate",
+    "badge.security": "Security & access",
+    "badge.calendar": "Calendar",
+    "badge.todo": "To-do list",
     "badge.sun": "Sun (sunrise & sunset)",
+    "badge.media": "Media",
+    "badge.heating": "Heating",
+    "badge.covers": "Blinds",
+    "badge.cameras": "Cameras",
+    "badge.appliances": "Active appliances",
+    "badge.vehicles": "Vehicles",
+    "badge.system": "System health",
     "dialog.style_label": "Layout style",
     "dialog.style_bento": "Bento",
     "dialog.style_compact": "Compact",
@@ -233,9 +257,21 @@ const TRANSLATIONS = {
     "badge.weather": "Vejr",
     "badge.alarm": "Alarm",
     "badge.house_mode": "Hus-tilstand",
+    "badge.rain": "Regn & varsler",
+    "badge.lights": "Lys",
     "badge.energy_price": "Elpris",
     "badge.indoor_climate": "Indeklima",
+    "badge.security": "Sikkerhed & adgang",
+    "badge.calendar": "Kalender",
+    "badge.todo": "Opgaveliste",
     "badge.sun": "Sol (opgang & nedgang)",
+    "badge.media": "Medier",
+    "badge.heating": "Varme",
+    "badge.covers": "Gardiner",
+    "badge.cameras": "Kameraer",
+    "badge.appliances": "Aktive apparater",
+    "badge.vehicles": "Biler",
+    "badge.system": "Systemstatus",
     "dialog.style_label": "Layout-stil",
     "dialog.style_bento": "Bento",
     "dialog.style_compact": "Kompakt",
@@ -863,18 +899,21 @@ export function openRightNowCustomizerDialog(options = {}) {
   const resolveBadgesCatalog = (effectiveOrder) => {
     const badgeColorById = new Map(HOME_BADGES_CATALOG.map((entry) => [entry.id, entry.color]));
     const badgeIconById = new Map(HOME_BADGES_CATALOG.map((entry) => [entry.id, entry.icon]));
+    const badgeCategoryById = new Map(HOME_BADGES_CATALOG.map((entry) => [entry.id, entry.category || "status"]));
     const baseList =
       Array.isArray(availableBadges) && availableBadges.length > 0
         ? availableBadges.map((entry) => ({
             key: entry.id,
             icon: entry.icon || badgeIconById.get(entry.id) || "mdi:tag-outline",
             color: entry.color || badgeColorById.get(entry.id) || "primary",
+            category: entry.category || badgeCategoryById.get(entry.id) || "status",
             label: entry.label || translate(`badge.${entry.id}`, language),
           }))
         : HOME_BADGES_CATALOG.map((entry) => ({
             key: entry.id,
             icon: entry.icon,
             color: entry.color,
+            category: entry.category || "status",
             label: translate(`badge.${entry.id}`, language),
           }));
     return applyPreferredItemOrder(baseList, effectiveOrder, (entry) => entry.key);
@@ -982,7 +1021,7 @@ export function openRightNowCustomizerDialog(options = {}) {
     let hiddenSectionHtml = "";
     if (hiddenItems.length > 0) {
       let hiddenGroupsHtml = "";
-      if (!isExploreMode && !isBadgesTab) {
+      if (!isExploreMode) {
         for (const catKey of RIGHT_NOW_CATEGORIES) {
           const catEntries = hiddenItems.filter((entry) => entry.category === catKey);
           if (catEntries.length === 0) continue;

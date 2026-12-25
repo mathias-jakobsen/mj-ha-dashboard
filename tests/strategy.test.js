@@ -739,10 +739,27 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     true,
     "yaml_badges must carry opt-in show_indoor_climate: true"
   );
+  const fullBadgesCard = bentoHome.badges.find(
+    (badge) => badge.type === "custom:mj-home-badges-card"
+  );
+  const discoveredBadgeIds = new Set((fullBadgesCard?.badge_entries || []).map((entry) => entry.id));
+  assert.ok(
+    discoveredBadgeIds.has("rain") &&
+      discoveredBadgeIds.has("lights") &&
+      discoveredBadgeIds.has("calendar") &&
+      discoveredBadgeIds.has("system"),
+    "buildHomeHeaderBadges must discover expanded catalog entries (rain, lights, calendar, system) when UI customization is enabled"
+  );
 
   // More view includes Explore Customize heading badge, full-width Maintenance customize tiles, and Bento Explore catalog.
   const bentoMore = generateMoreView(resolveStrategyOptions({ language: "en" }), bentoHass);
   const bentoMoreCards = bentoMore.sections.flatMap((section) => section.cards || []);
+  const exploreCard = bentoMoreCards.find((card) => card.type === "custom:mj-nav-tile-card" && card.mode === "hidden_nav_grid");
+  const energyExploreRoute = (exploreCard?.routes || []).find((route) => route.id === "energy");
+  if (energyExploreRoute) {
+    assert.equal(energyExploreRoute.bento_size, "1x2", "Unpinned Explore Energy tile must default to 1x2 sparkline");
+    assert.equal(energyExploreRoute.can_promote_to_2x2, true, "Unpinned Explore Energy tile must support promotion to 2x2");
+  }
   const exploreHeading = bentoMoreCards.find((card) => card.type === "heading" && card.icon === "mdi:view-grid-outline");
   assert.ok(
     exploreHeading?.badges?.some((badge) => badge.tap_action?.navigation_path === "#customize-explore"),
