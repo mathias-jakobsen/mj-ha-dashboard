@@ -36,8 +36,8 @@ import {
   renderNativeSliderHtml,
 } from "./card_styles.js";
 import {
-  findSameAreaPassthroughVolumeTarget,
   resolveMediaEntityAreaId,
+  resolveTvVolumeTarget,
 } from "./music_playback.js";
 import {
   THEME_CSS_VARS,
@@ -783,20 +783,12 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const heroIconColor = isActive ? brandPresentation?.iconColor || "" : "";
     const heroIconBg = isActive ? brandPresentation?.iconBg || "" : "";
 
-    let volumeEntityId = entityId;
-    let volumeTargetLabel = "";
-    let volumeFeatures = features;
-    let volumeAttrs = attrs;
-    const passthroughTargetId = isActive
-      ? findSameAreaPassthroughVolumeTarget(hass, entityId)
-      : null;
-    if (passthroughTargetId && hass?.states?.[passthroughTargetId]) {
-      const passthroughState = hass.states[passthroughTargetId];
-      volumeEntityId = passthroughTargetId;
-      volumeAttrs = passthroughState.attributes || {};
-      volumeFeatures = Number(volumeAttrs.supported_features || 0);
-      volumeTargetLabel = String(volumeAttrs.friendly_name || passthroughTargetId).trim();
-    }
+    const {
+      volumeEntityId,
+      volumeTargetLabel,
+      volumeAttrs,
+      volumeFeatures,
+    } = resolveTvVolumeTarget(hass, entityId, { isActive });
 
     const canVolumeSet = Boolean(volumeFeatures & FEATURE_VOLUME_SET);
     const canVolumeStep = Boolean(volumeFeatures & FEATURE_VOLUME_STEP) || remoteAvailable;
@@ -1572,7 +1564,11 @@ class MjTvRemoteDialogElement extends HTMLElement {
               : ""
           }
           <span class="tvp-state-pill ${snap.isActive ? "is-active" : ""}">
-            ${escapeHtml(snap.stateLabel)}${snap.hasElapsedOnly ? ` · <span id="tvp-pos-elapsed">${formatMediaSeconds(snap.livePosition)}</span>` : ""}
+            <span>${escapeHtml(snap.stateLabel)}</span>${
+              snap.hasElapsedOnly
+                ? `<span class="tvp-state-sep" aria-hidden="true">·</span><span id="tvp-pos-elapsed">${formatMediaSeconds(snap.livePosition)}</span>`
+                : ""
+            }
           </span>
         </div>
         ${progressHtml}
@@ -2123,14 +2119,19 @@ class MjTvRemoteDialogElement extends HTMLElement {
           display: inline-flex;
           align-items: center;
           justify-content: center;
+          gap: 6px;
           height: 22px;
-          padding: 0 10px;
+          padding: 0 11px;
           border-radius: 999px;
           font-size: 11.5px;
           font-weight: 600;
           line-height: 1;
+          font-variant-numeric: tabular-nums;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.12);
           color: var(--secondary-text-color);
+        }
+        .tvp-state-sep {
+          opacity: 0.6;
         }
         .tvp-state-pill.is-active {
           background: rgba(var(--tv-accent-rgb), 0.18);

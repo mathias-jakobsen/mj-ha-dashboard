@@ -243,11 +243,11 @@ const PLATFORM_COMMAND_SETS = {
 };
 
 const INPUT_SOURCE_PATTERN =
-  /^(hdmi(\s*\d+)?|av(\s*\d+)?|tv|live\s*tv|tuner|dtv|cable|kabel|satellite|antenna|antenne|airplay|chromecast|cast|screen\s*mirroring|displayport|dp(\s*\d+)?|vga|usb|optical|e?arc|component|composite|aux|line[- ]?in|pc|computer|playstation|ps\d|xbox|nintendo|switch|game|spil|lydsystem|audio(\s*system)?|soundbar|receiver|avr|apple\s*tv\s*\(hdmi|bravia\s*sync)/i;
+  /^(hdmi(\s*\d+)?|av(\s*\d+)?|tv|live\s*tv|tuner|dtv|cable|kabel|satellite|antenna|antenne|airplay|chromecast|cast|screen\s*mirroring|displayport|dp(\s*\d+)?|vga|usb|optical|e?arc|component|composite|aux|line[- ]?in|pc|computer|playstation|ps\d|xbox|nintendo|switch|game|spil|lydsystem|audio(\s*system)?|soundbar|sonos(\s+\w+)?|beam|arc|playbar|playbase|bose|denon|marantz|yamaha|onkyo|heos|bluesound|speaker|højtaler|receiver|avr|apple\s*tv\s*\(hdmi|bravia\s*sync)/i;
 
 const INPUT_ICON_RULES = [
   [/hdmi|e?arc|bravia\s*sync/i, { icon: "mdi:hdmi-port", iconColor: "", iconBg: "" }],
-  [/lydsystem|audio(\s*system)?|soundbar|receiver|avr|optical|line[- ]?in|aux/i, { icon: "mdi:soundbar", iconColor: "", iconBg: "" }],
+  [/lydsystem|audio(\s*system)?|soundbar|sonos|beam|playbar|playbase|bose|denon|marantz|yamaha|onkyo|heos|bluesound|speaker|højtaler|receiver|avr|optical|line[- ]?in|aux/i, { icon: "mdi:soundbar", iconColor: "", iconBg: "" }],
   [/playstation|ps\d|xbox|nintendo|switch|game|spil/i, { icon: "mdi:controller-classic-outline", iconColor: "", iconBg: "" }],
   [/\bav(\s*\d+)?\b|composite|component/i, { icon: "mdi:video-input-component", iconColor: "", iconBg: "" }],
   [/live\s*tv|tuner|dtv|cable|kabel|antenna|antenne|satellite|^\s*tv(\s+tv)?\s*$/i, { icon: "mdi:television-classic", iconColor: "", iconBg: "" }],

@@ -1829,3 +1829,103 @@ test("resolveTvPlaybackProgress: resolves direct, active_child, and companion pl
   assert.equal(emptyProgress.mediaPosition, 0);
   assert.equal(emptyProgress.mediaDuration, 0);
 });
+
+test("tv_apps & tv_remote: never leak active app icon onto unrelated sources like Sonos Beam and classify soundbars as inputs", async () => {
+  const { resolveTvAppPresentation } = await import("../src/strategy/helpers/tv_apps.js");
+  const { collectTvSourcesAndApps } = await import("../src/strategy/helpers/tv_remote.js");
+
+  const hass = {
+    entities: {},
+    devices: {},
+    states: {
+      "media_player.living_tv": {
+        state: "playing",
+        attributes: {
+          device_class: "tv",
+          app_id: "com.netflix.ninja",
+          app_name: "Netflix",
+          source: "Netflix",
+          source_list: ["Sonos Beam", "HDMI 1", "Netflix"],
+        },
+      },
+    },
+  };
+
+  // Unrelated source must NOT inherit currently playing Netflix icon.
+  const sonosPres = resolveTvAppPresentation(hass, "media_player.living_tv", "Sonos Beam");
+  assert.equal(sonosPres.icon, null);
+  const netflixPres = resolveTvAppPresentation(hass, "media_player.living_tv", "Netflix");
+  assert.equal(netflixPres.icon, "mdi:netflix");
+
+  const sources = collectTvSourcesAndApps(hass, "media_player.living_tv");
+  const sonosItem = sources.find((s) => s.label === "Sonos Beam");
+  const netflixItem = sources.find((s) => s.label === "Netflix");
+  assert.equal(sonosItem?.category, "input");
+  assert.equal(sonosItem?.icon, "mdi:soundbar");
+  assert.equal(netflixItem?.category, "app");
+  assert.equal(netflixItem?.icon, "mdi:netflix");
+});
+
+test("resolveTvVolumeTarget: prefers native hardware soundbar over music_assistant wrapper and falls back to TV volume_set", async () => {
+  const { findSameAreaPassthroughVolumeTarget, resolveTvVolumeTarget } = await import(
+    "../src/cards/shared/music_playback.js"
+  );
+
+  const hassWithNative = {
+    devices: {
+      tv_dev: { id: "tv_dev", area_id: "living_room" },
+      sonos_dev: { id: "sonos_dev", area_id: "living_room" },
+      ma_dev: { id: "ma_dev", area_id: "living_room" },
+    },
+    entities: {
+      "media_player.living_tv": { device_id: "tv_dev", area_id: "living_room", platform: "universal" },
+      "media_player.soundbar_ma": { device_id: "ma_dev", area_id: "living_room", platform: "music_assistant" },
+      "media_player.soundbar_sonos": {
+        device_id: "sonos_dev",
+        area_id: "living_room",
+        platform: "sonos",
+        hidden_by: "user",
+      },
+    },
+    states: {
+      "media_player.living_tv": {
+        state: "playing",
+        attributes: { device_class: "tv", volume_level: 0.3, supported_features: 4 | 8 },
+      },
+      // MA entity appears BEFORE native Sonos in hass.states on purpose.
+      "media_player.soundbar_ma": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Soundbar (Music Assistant)",
+          source: "TV",
+          volume_level: 0.3,
+          supported_features: 4 | 8,
+        },
+      },
+      "media_player.soundbar_sonos": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Soundbar",
+          source: "TV",
+          volume_level: 0.3,
+          supported_features: 4 | 8,
+        },
+      },
+    },
+  };
+
+  assert.equal(
+    findSameAreaPassthroughVolumeTarget(hassWithNative, "media_player.living_tv"),
+    "media_player.soundbar_sonos"
+  );
+  const nativeResolved = resolveTvVolumeTarget(hassWithNative, "media_player.living_tv", { isActive: true });
+  assert.equal(nativeResolved.volumeEntityId, "media_player.soundbar_sonos");
+  assert.equal(nativeResolved.volumeTargetLabel, "Soundbar");
+
+  // When only MA passthrough is present and TV already supports volume_set (e.g. Universal TV),
+  // keep volume_set routed to the TV entity instead of the failing MA wrapper.
+  delete hassWithNative.states["media_player.soundbar_sonos"];
+  const fallbackResolved = resolveTvVolumeTarget(hassWithNative, "media_player.living_tv", { isActive: true });
+  assert.equal(fallbackResolved.volumeEntityId, "media_player.living_tv");
+  assert.equal(fallbackResolved.volumeTargetLabel, "Soundbar");
+});

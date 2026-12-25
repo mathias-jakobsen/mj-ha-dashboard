@@ -1834,4 +1834,20 @@ test("Native Plus motion system, play/pause shadow, desktop Room filter dropdown
   assert.ok(vehicleSource.includes("mjCommandPulse") && vehicleSource.includes("mjPopoverOut"));
   assert.ok(launcherSource.includes("mjCommandPulse") && launcherSource.includes("is-action-sent"));
   assert.ok(thresholdsSource.includes("mjPopoverIn") && thresholdsSource.includes("mjPopoverOut"));
+
+  // 7. TV status pill dot spacing, safe TV volume target resolution, and flicker-free Navbar group drawer.
+  assert.ok(
+    tvPopupSource.includes("tvp-state-sep") && tvPopupSource.includes("resolveTvVolumeTarget"),
+    "TV popup must use explicit status separator spacing and resolveTvVolumeTarget()"
+  );
+  assert.ok(
+    tvCardSource.includes("status-sep") && tvCardSource.includes("resolveTvVolumeTarget"),
+    "MJ TV card must use explicit status separator spacing and resolveTvVolumeTarget()"
+  );
+  assert.ok(
+    navbarSource.includes("LOADED_ARTWORK_URLS") &&
+      navbarSource.includes("mj-navbar-drawer-layer") &&
+      navbarSource.includes("openGroupDrawerInPlace"),
+    "MJ Navbar card must cache loaded artwork and toggle group drawer in-place without rebuilding media pill"
+  );
 });

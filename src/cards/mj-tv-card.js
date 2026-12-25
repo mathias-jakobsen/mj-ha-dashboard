@@ -33,7 +33,7 @@ import {
   getSharedKeyframesCss,
   renderNativeSliderHtml,
 } from "./shared/card_styles.js";
-import { findSameAreaPassthroughVolumeTarget } from "./shared/music_playback.js";
+import { resolveTvVolumeTarget } from "./shared/music_playback.js";
 import { isTvStateActive, openTvRemotePopup } from "./shared/tv_remote_popup.js";
 import {
   bindAxisLockedSlider,
@@ -456,20 +456,12 @@ class MjTvCard extends HTMLElement {
     const rawArtwork = appPresentation.pictureUrl || "";
     const artwork = rawArtwork && !isArtworkUrlFailed(rawArtwork) ? rawArtwork : "";
 
-    let volumeEntityId = entityId;
-    let volumeTargetLabel = "";
-    let volumeFeatures = features;
-    let volumeAttrs = attrs;
-    const passthroughTargetId = isActive
-      ? findSameAreaPassthroughVolumeTarget(hass, entityId)
-      : null;
-    if (passthroughTargetId && hass?.states?.[passthroughTargetId]) {
-      const passthroughState = hass.states[passthroughTargetId];
-      volumeEntityId = passthroughTargetId;
-      volumeAttrs = passthroughState.attributes || {};
-      volumeFeatures = Number(volumeAttrs.supported_features || 0);
-      volumeTargetLabel = String(volumeAttrs.friendly_name || passthroughTargetId).trim();
-    }
+    const {
+      volumeEntityId,
+      volumeTargetLabel,
+      volumeAttrs,
+      volumeFeatures,
+    } = resolveTvVolumeTarget(hass, entityId, { isActive });
 
     const canVolumeSet = Boolean(volumeFeatures & FEATURE_VOLUME_SET);
     const canVolumeStep = Boolean(volumeFeatures & FEATURE_VOLUME_STEP) || remoteAvailable;
@@ -1085,13 +1077,13 @@ class MjTvCard extends HTMLElement {
               <span class="header-text">
                 <span class="title-line">
                   <span class="tv-name">${escapeHtml(snap.name)}</span>
-                  <span class="status-pill"><span>${escapeHtml(snap.stateLabel)}${
+                  <span class="status-pill"><span>${escapeHtml(snap.stateLabel)}</span>${
                     snap.hasProgress
-                      ? ` · <span id="tv-card-elapsed">${formatTvElapsedSeconds(snap.livePosition)} / ${formatTvElapsedSeconds(snap.mediaDuration)}</span>`
+                      ? `<span class="status-sep" aria-hidden="true">·</span><span id="tv-card-elapsed">${formatTvElapsedSeconds(snap.livePosition)} / ${formatTvElapsedSeconds(snap.mediaDuration)}</span>`
                       : snap.hasElapsedOnly
-                        ? ` · <span id="tv-card-elapsed">${formatTvElapsedSeconds(snap.livePosition)}</span>`
+                        ? `<span class="status-sep" aria-hidden="true">·</span><span id="tv-card-elapsed">${formatTvElapsedSeconds(snap.livePosition)}</span>`
                         : ""
-                  }</span></span>
+                  }</span>
                 </span>
                 ${
                   snap.secondaryLine
@@ -1442,13 +1434,15 @@ class MjTvCard extends HTMLElement {
         }
         .status-pill {
           height: 22px;
-          padding: 0 9px;
+          padding: 0 10px;
+          gap: 5px;
           border-radius: 999px;
           background: rgba(var(--tv-accent-rgb), 0.16);
           color: var(--tv-accent);
           font-size: 11px;
           font-weight: 600;
           line-height: 1;
+          font-variant-numeric: tabular-nums;
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -1456,6 +1450,9 @@ class MjTvCard extends HTMLElement {
         }
         .status-pill span {
           line-height: normal;
+        }
+        .status-sep {
+          opacity: 0.6;
         }
 
         .action-bar {

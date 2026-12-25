@@ -227,8 +227,20 @@ export function findSameAreaPassthroughVolumeTarget(hass, tvEntityId) {
   if (!tvAreaId || !hass?.states) {
     return null;
   }
+  const entities = hass.entities || {};
+  let bestCandidateId = null;
+  let bestScore = -1;
+
   for (const [candidateId, candidateState] of Object.entries(hass.states)) {
     if (!candidateId.startsWith("media_player.") || candidateId === tvEntityId || !candidateState) {
+      continue;
+    }
+    const rawState = String(candidateState.state || "").toLowerCase();
+    if (rawState === "unavailable" || rawState === "unknown") {
+      continue;
+    }
+    const candidateEntry = entities[candidateId];
+    if (candidateEntry?.disabled_by != null) {
       continue;
     }
     const candidateAttrs = candidateState.attributes || {};
@@ -244,14 +256,75 @@ export function findSameAreaPassthroughVolumeTarget(hass, tvEntityId) {
     }
     const sourceText = String(candidateAttrs.source || "").trim();
     const titleText = String(candidateAttrs.media_title || candidateAttrs.app_name || "").trim();
-    if (
+    const matchesPassthrough =
       (sourceText && TV_PASSTHROUGH_PATTERN.test(sourceText)) ||
-      (titleText && TV_PASSTHROUGH_PATTERN.test(titleText))
-    ) {
-      return candidateId;
+      (titleText && TV_PASSTHROUGH_PATTERN.test(titleText));
+    if (!matchesPassthrough) {
+      continue;
+    }
+    // Strongly prefer native hardware integrations (e.g. sonos, denonavr, heos) over
+    // music_assistant wrapper entities, which often fail volume_set during TV/HDMI-eARC passthrough.
+    const platform = String(candidateEntry?.platform || "").toLowerCase();
+    const isMusicAssistant = platform === "music_assistant";
+    const isUniversal = platform === "universal";
+    const score = (isMusicAssistant ? 10 : isUniversal ? 20 : 40) + (rawState === "playing" ? 4 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestCandidateId = candidateId;
     }
   }
-  return null;
+  return bestCandidateId;
+}
+
+/**
+ * Resolves the safest volume control target (`volumeEntityId`, `volumeTargetLabel`, `volumeAttrs`, `volumeFeatures`)
+ * for an active TV player. Prefers native hardware soundbars playing TV passthrough audio, while avoiding
+ * overriding a working TV/Universal volume_set command with a `music_assistant` wrapper entity that may reject
+ * volume commands during external HDMI-eARC/TV audio passthrough.
+ */
+export function resolveTvVolumeTarget(hass, tvEntityId, { isActive = true } = {}) {
+  const tvState = hass?.states?.[tvEntityId];
+  const tvAttrs = tvState?.attributes || {};
+  const tvFeatures = Number(tvAttrs.supported_features || 0);
+  const tvHasNumericVolume = typeof tvAttrs.volume_level === "number" && !Number.isNaN(tvAttrs.volume_level);
+  const tvSupportsVolumeSet = (tvFeatures & MEDIA_FEATURE_VOLUME_SET) !== 0;
+
+  let volumeEntityId = tvEntityId;
+  let volumeTargetLabel = "";
+  let volumeAttrs = tvAttrs;
+  let volumeFeatures = tvFeatures;
+
+  const passthroughTargetId = isActive
+    ? findSameAreaPassthroughVolumeTarget(hass, tvEntityId)
+    : null;
+  if (passthroughTargetId && hass?.states?.[passthroughTargetId]) {
+    const passthroughState = hass.states[passthroughTargetId];
+    const passthroughAttrs = passthroughState.attributes || {};
+    const passthroughPlatform = String(
+      hass?.entities?.[passthroughTargetId]?.platform || ""
+    ).toLowerCase();
+    const friendlyLabel = cleanSpeakerName(
+      String(passthroughAttrs.friendly_name || passthroughTargetId).trim()
+    );
+
+    if (passthroughPlatform === "music_assistant" && tvSupportsVolumeSet && tvHasNumericVolume) {
+      // Keep volume_set routed to the TV entity (e.g. Universal Media Player -> native soundbar),
+      // while preserving the helpful soundbar label beneath the slider.
+      volumeTargetLabel = friendlyLabel;
+    } else {
+      volumeEntityId = passthroughTargetId;
+      volumeAttrs = passthroughAttrs;
+      volumeFeatures = Number(passthroughAttrs.supported_features || 0);
+      volumeTargetLabel = friendlyLabel;
+    }
+  }
+
+  return {
+    volumeEntityId,
+    volumeTargetLabel,
+    volumeAttrs,
+    volumeFeatures,
+  };
 }
 
 export function discoverGroupablePeers(hass, targetPlatform, { isExcluded = null, stripMaSuffix = true } = {}) {

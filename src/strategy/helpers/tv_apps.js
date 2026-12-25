@@ -278,18 +278,26 @@ export function resolveTvAppPresentation(hass, entityId, rawText) {
     };
   }
   if (lowerAppId && KNOWN_TV_APPS[lowerAppId]) {
+    const knownApp = KNOWN_TV_APPS[lowerAppId];
     if (!trimmed || isAndroidPackageId(trimmed)) {
       return {
-        name: KNOWN_TV_APPS[lowerAppId].name,
-        icon: KNOWN_TV_APPS[lowerAppId].icon,
+        name: knownApp.name,
+        icon: knownApp.icon,
         pictureUrl: resolvePictureUrl(),
         isPackageMapped: true,
       };
     }
+    const normalizedTrimmed = trimmed.toLowerCase().replace(/[^a-z0-9æøå]+/g, "");
+    const normalizedKnownName = String(knownApp.name || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9æøå]+/g, "");
+    const matchesActiveApp =
+      normalizedTrimmed === normalizedKnownName ||
+      lowerTrimmed === lowerAppId;
     return {
       name: trimmed,
-      icon: KNOWN_TV_APPS[lowerAppId].icon,
-      pictureUrl: resolvePictureUrl(),
+      icon: matchesActiveApp ? knownApp.icon : null,
+      pictureUrl: matchesActiveApp ? resolvePictureUrl() : "",
       isPackageMapped: false,
     };
   }

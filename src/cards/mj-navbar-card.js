@@ -37,7 +37,10 @@ import {
 } from "../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
-import { discoverGroupablePeers as discoverSharedGroupablePeers } from "./shared/music_playback.js";
+import {
+  discoverGroupablePeers as discoverSharedGroupablePeers,
+  resolveTvVolumeTarget,
+} from "./shared/music_playback.js";
 import {
   getDialogHeaderActionCss,
   getImageFadeCss,
@@ -425,6 +428,7 @@ const MEDIA_FEATURE_PLAY = 16384;
 const MEDIA_FEATURE_GROUPING = 524288;
 
 const FAILED_ARTWORK_URLS = new Set();
+const LOADED_ARTWORK_URLS = new Set();
 
 function showHostNotification(host, message) {
   if (!message) {
@@ -872,7 +876,28 @@ function discoverPlayingMedia(hass, config) {
     const pairedSoundbar = pairedSoundbarByTvId.get(player.entityId) || null;
     const effectiveGroupingSource =
       !player.supportsGrouping && pairedSoundbar?.supportsGrouping ? pairedSoundbar : player;
-    const effectiveVolumeSource = pairedSoundbar?.supportsVolume ? pairedSoundbar : player;
+    let effectiveVolumeSource = player;
+    if (pairedSoundbar?.supportsVolume) {
+      const resolvedTvVol = resolveTvVolumeTarget(hass, player.entityId, { isActive: true });
+      if (resolvedTvVol.volumeEntityId === player.entityId && player.supportsVolume) {
+        effectiveVolumeSource = player;
+      } else if (resolvedTvVol.volumeEntityId && resolvedTvVol.volumeEntityId !== pairedSoundbar.entityId) {
+        const nativeAttrs = resolvedTvVol.volumeAttrs || {};
+        const nativeRawVol = typeof nativeAttrs.volume_level === "number" ? nativeAttrs.volume_level : null;
+        effectiveVolumeSource = {
+          entityId: resolvedTvVol.volumeEntityId,
+          supportsVolume: (resolvedTvVol.volumeFeatures & MEDIA_FEATURE_VOLUME_SET) !== 0,
+          supportsMute: (resolvedTvVol.volumeFeatures & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
+          volumePercent:
+            nativeRawVol !== null
+              ? Math.round(Math.max(0, Math.min(1, nativeRawVol)) * 100)
+              : pairedSoundbar.volumePercent,
+          isMuted: nativeAttrs.is_volume_muted === true,
+        };
+      } else {
+        effectiveVolumeSource = pairedSoundbar;
+      }
+    }
     const effectiveGroupMembers = effectiveGroupingSource.groupMembers || [];
     const groupedMembersCount = Math.max(1, effectiveGroupMembers.length);
     const displayDeviceName =
@@ -1406,6 +1431,233 @@ const NavbarPortalManager = {
     }
   },
 
+  buildGroupDrawerHtml(primaryPlayer, groupDrawerStyle, positionClass, language, { animateIn = false } = {}) {
+    if (!primaryPlayer || !primaryPlayer.canGroup) {
+      return "";
+    }
+    const groupMemberSet = new Set(
+      primaryPlayer.groupMembers.length > 0
+        ? primaryPlayer.groupMembers
+        : [primaryPlayer.entityId]
+    );
+    const drawerAnimClass = animateIn ? "drawer-pop-in" : "";
+    return `
+      <div
+        class="media-group-drawer ${positionClass} ${drawerAnimClass}"
+        style="${groupDrawerStyle}"
+        id="media-group-drawer"
+      >
+        <div class="group-drawer-header">
+          <div class="group-drawer-title">
+            <ha-icon icon="mdi:speaker-multiple"></ha-icon>
+            <span>${escapeHtml(translate("media.group", language))}</span>
+            <span class="group-count-pill">${groupMemberSet.size}/${primaryPlayer.groupPeers.length}</span>
+          </div>
+          <button
+            type="button"
+            class="media-btn media-btn-sm"
+            id="media-group-close-btn"
+            aria-label="${escapeHtml(translate("media.group_close", language))}"
+          >
+            <ha-icon icon="mdi:close"></ha-icon>
+          </button>
+        </div>
+        <div class="group-peer-list">
+          ${primaryPlayer.groupPeers
+            .map((peer) => {
+              const isLeader = peer.entityId === primaryPlayer.groupLeaderId;
+              const isMember = isLeader || groupMemberSet.has(peer.entityId);
+              const isPending = this.pendingGroupPeers.has(peer.entityId);
+              return `
+                <div class="group-peer-row ${isMember ? "is-member" : ""} ${isPending ? "is-pending" : ""}">
+                  <button
+                    type="button"
+                    class="group-peer-toggle"
+                    data-peer-id="${escapeHtml(peer.entityId)}"
+                    data-peer-name="${escapeHtml(peer.friendlyName)}"
+                    data-member="${isMember ? "1" : "0"}"
+                    data-leader="${isLeader ? "1" : "0"}"
+                    ${isLeader || isPending ? "disabled" : ""}
+                  >
+                    <span class="group-check ${isMember && !isPending ? "checked" : ""}">
+                      ${
+                        isPending
+                          ? `<span class="mj-spin-sm"></span>`
+                          : `<ha-icon icon="${isMember ? "mdi:check" : "mdi:plus"}"></ha-icon>`
+                      }
+                    </span>
+                    <span class="group-peer-name">${escapeHtml(peer.friendlyName)}</span>
+                    ${
+                      isLeader
+                        ? `<span class="group-leader-tag">${escapeHtml(translate("media.group_leader", language))}</span>`
+                        : ""
+                    }
+                  </button>
+                  ${
+                    isMember && peer.supportsVolume
+                      ? `
+                        <div class="group-peer-vol">
+                          <div
+                            class="mj-slider-track group-vol-slider"
+                            role="slider"
+                            tabindex="0"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                            aria-valuenow="${peer.volumePercent}"
+                            aria-label="${escapeHtml(peer.friendlyName)}"
+                            data-peer-vol-id="${escapeHtml(peer.entityId)}"
+                            data-value="${peer.volumePercent}"
+                            style="--slider-pct:${peer.volumePercent}%;--slider-ratio:${(peer.volumePercent / 100).toFixed(4)};"
+                          >
+                            <div class="mj-slider-rail">
+                              <div class="mj-slider-fill"><div class="mj-slider-thumb"></div></div>
+                            </div>
+                          </div>
+                          <span class="group-vol-pct">${peer.volumePercent}%</span>
+                        </div>
+                      `
+                      : ""
+                  }
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      </div>
+    `;
+  },
+
+  bindGroupDrawerEvents(primaryPlayer, language, hass, host) {
+    const drawerRoot = this.drawerLayerEl || this.shadowRoot;
+    if (!drawerRoot || !primaryPlayer) {
+      return;
+    }
+    drawerRoot.querySelector("#media-group-close-btn")?.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
+      triggerHaptic("selection");
+      this.dismissGroupDrawerInPlace();
+    });
+
+    drawerRoot.querySelectorAll(".group-peer-toggle").forEach((toggleBtn) => {
+      toggleBtn.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
+        const peerId = toggleBtn.getAttribute("data-peer-id");
+        const peerName = toggleBtn.getAttribute("data-peer-name") || peerId;
+        const isLeader = toggleBtn.getAttribute("data-leader") === "1";
+        const isMember = toggleBtn.getAttribute("data-member") === "1";
+        if (!peerId || isLeader || !hass || this.pendingGroupPeers.has(peerId)) {
+          return;
+        }
+        triggerHaptic("light");
+        this.pendingGroupPeers.set(peerId, {
+          targetInGroup: !isMember,
+          startedAt: Date.now(),
+        });
+        this.render(true);
+        if (isMember) {
+          clearPlayerActivityHistory(peerId);
+        }
+        const callPromise = isMember
+          ? hass.callService("media_player", "unjoin", { entity_id: peerId })
+          : hass.callService("media_player", "join", {
+              entity_id: primaryPlayer.groupLeaderId || primaryPlayer.entityId,
+              group_members: [peerId],
+            });
+        Promise.resolve(callPromise)
+          .then(() => {
+            if (isMember) {
+              clearPlayerActivityHistory(peerId);
+            }
+          })
+          .catch(() => {
+            this.pendingGroupPeers.delete(peerId);
+            this.render(true);
+            showHostNotification(
+              host,
+              translate("media.group_error", language, { name: peerName })
+            );
+          });
+      });
+    });
+
+    drawerRoot.querySelectorAll(".group-vol-slider").forEach((peerSlider) => {
+      const peerId = peerSlider.getAttribute("data-peer-vol-id");
+      const pctLabel = peerSlider.parentElement?.querySelector(".group-vol-pct");
+      let peerCommitTimer = null;
+      const sendPeerVol = (percentValue) => {
+        if (!peerId) {
+          return;
+        }
+        const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
+        hass?.callService("media_player", "volume_set", {
+          entity_id: peerId,
+          volume_level: Number(normalized.toFixed(2)),
+        });
+      };
+      bindAxisLockedSlider(peerSlider, {
+        min: 0,
+        max: 100,
+        onDragStart: () => {
+          this.isDraggingVolume = true;
+        },
+        onInput: (nextPercent) => {
+          if (pctLabel) {
+            pctLabel.textContent = `${nextPercent}%`;
+          }
+          if (peerCommitTimer === null) {
+            peerCommitTimer = window.setTimeout(() => {
+              peerCommitTimer = null;
+              sendPeerVol(Number(peerSlider.getAttribute("data-value") ?? nextPercent));
+            }, 120);
+          }
+        },
+        onCommit: (nextPercent) => {
+          if (peerCommitTimer !== null) {
+            window.clearTimeout(peerCommitTimer);
+            peerCommitTimer = null;
+          }
+          sendPeerVol(nextPercent);
+        },
+        onDragEnd: () => {
+          this.isDraggingVolume = false;
+          if (this.pendingDeferredRender) {
+            window.setTimeout(() => {
+              if (this.pendingDeferredRender && !this.isDraggingVolume && !this.isSwipingMedia) {
+                this.pendingDeferredRender = false;
+                this.render(false);
+              }
+            }, 320);
+          }
+        },
+      });
+    });
+  },
+
+  openGroupDrawerInPlace() {
+    const ctx = this.lastGroupDrawerContext;
+    if (!ctx || !ctx.primaryPlayer?.canGroup || !this.drawerLayerEl) {
+      this.groupOpen = true;
+      this.volumeOpen = false;
+      this.render(true);
+      return;
+    }
+    this.groupOpen = true;
+    this.wasGroupDrawerOpen = true;
+    this.volumeOpen = false;
+    this.clearExitLayer(".drawer-pop-out");
+    this.drawerLayerEl.innerHTML = this.buildGroupDrawerHtml(
+      ctx.primaryPlayer,
+      ctx.groupDrawerStyle,
+      ctx.positionClass,
+      ctx.language,
+      { animateIn: true }
+    );
+    this.bindGroupDrawerEvents(ctx.primaryPlayer, ctx.language, ctx.hass, ctx.host);
+    const groupBtnEl = this.shadowRoot?.getElementById("media-group-btn");
+    groupBtnEl?.classList.add("media-btn-active");
+    this.lastRenderSignature = "";
+  },
+
   dismissGroupDrawerInPlace() {
     if (!this.groupOpen) {
       return;
@@ -1416,6 +1668,9 @@ const NavbarPortalManager = {
     if (drawerEl) {
       this.spawnExitAnimation(drawerEl, "drawer-pop-out", ["drawer-pop-in"], 175);
       drawerEl.remove();
+    }
+    if (this.drawerLayerEl) {
+      this.drawerLayerEl.innerHTML = "";
     }
     const groupBtnEl = this.shadowRoot?.getElementById("media-group-btn");
     if (groupBtnEl && !groupBtnEl.querySelector(".btn-mini-badge")) {
@@ -1433,11 +1688,13 @@ const NavbarPortalManager = {
       this.shadowRoot.innerHTML = `
         <style id="mj-navbar-styles"></style>
         <div id="mj-navbar-exit-layer"></div>
+        <div id="mj-navbar-drawer-layer"></div>
         <div id="mj-navbar-main-layer"></div>
         <div id="mj-navbar-customizer-layer"></div>
       `;
       this.styleEl = this.shadowRoot.getElementById("mj-navbar-styles");
       this.exitLayerEl = this.shadowRoot.getElementById("mj-navbar-exit-layer");
+      this.drawerLayerEl = this.shadowRoot.getElementById("mj-navbar-drawer-layer");
       this.mainLayerEl = this.shadowRoot.getElementById("mj-navbar-main-layer");
       this.customizerLayerEl = this.shadowRoot.getElementById("mj-navbar-customizer-layer");
       this.stylesInstalled = false;
@@ -1488,8 +1745,7 @@ const NavbarPortalManager = {
       const onKeyDown = (keyEvent) => {
         if (keyEvent.key === "Escape") {
           if (this.groupOpen) {
-            this.groupOpen = false;
-            this.render(true);
+            this.dismissGroupDrawerInPlace();
           } else if (this.volumeOpen) {
             this.volumeOpen = false;
             this.isDraggingVolume = false;
@@ -2871,6 +3127,8 @@ const NavbarPortalManager = {
     }
 
     let mediaOverlayHtml = "";
+    let groupDrawerHtml = "";
+    this.lastGroupDrawerContext = null;
     if (primaryPlayer) {
       const volumeIcon = primaryPlayer.isMuted
         ? "mdi:volume-off"
@@ -2906,103 +3164,27 @@ const NavbarPortalManager = {
           </button>
         `;
       } else {
-        const groupMemberSet = new Set(
-          primaryPlayer.groupMembers.length > 0
-            ? primaryPlayer.groupMembers
-            : [primaryPlayer.entityId]
-        );
-        const drawerAnimClass = !wasGroupDrawerOpen && this.groupOpen ? "drawer-pop-in" : "";
-        const groupDrawerHtml =
+        this.lastGroupDrawerContext = {
+          primaryPlayer,
+          groupDrawerStyle,
+          positionClass,
+          language,
+          hass,
+          host,
+        };
+        groupDrawerHtml =
           this.groupOpen && primaryPlayer.canGroup
-            ? `
-              <div
-                class="media-group-drawer ${positionClass} ${drawerAnimClass}"
-                style="${groupDrawerStyle}"
-                id="media-group-drawer"
-              >
-                <div class="group-drawer-header">
-                  <div class="group-drawer-title">
-                    <ha-icon icon="mdi:speaker-multiple"></ha-icon>
-                    <span>${escapeHtml(translate("media.group", language))}</span>
-                    <span class="group-count-pill">${groupMemberSet.size}/${primaryPlayer.groupPeers.length}</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="media-btn media-btn-sm"
-                    id="media-group-close-btn"
-                    aria-label="${escapeHtml(translate("media.group_close", language))}"
-                  >
-                    <ha-icon icon="mdi:close"></ha-icon>
-                  </button>
-                </div>
-                <div class="group-peer-list">
-                  ${primaryPlayer.groupPeers
-                    .map((peer) => {
-                      const isLeader = peer.entityId === primaryPlayer.groupLeaderId;
-                      const isMember = isLeader || groupMemberSet.has(peer.entityId);
-                      const isPending = this.pendingGroupPeers.has(peer.entityId);
-                      return `
-                        <div class="group-peer-row ${isMember ? "is-member" : ""} ${isPending ? "is-pending" : ""}">
-                          <button
-                            type="button"
-                            class="group-peer-toggle"
-                            data-peer-id="${escapeHtml(peer.entityId)}"
-                            data-peer-name="${escapeHtml(peer.friendlyName)}"
-                            data-member="${isMember ? "1" : "0"}"
-                            data-leader="${isLeader ? "1" : "0"}"
-                            ${isLeader || isPending ? "disabled" : ""}
-                          >
-                            <span class="group-check ${isMember && !isPending ? "checked" : ""}">
-                              ${
-                                isPending
-                                  ? `<span class="mj-spin-sm"></span>`
-                                  : `<ha-icon icon="${isMember ? "mdi:check" : "mdi:plus"}"></ha-icon>`
-                              }
-                            </span>
-                            <span class="group-peer-name">${escapeHtml(peer.friendlyName)}</span>
-                            ${
-                              isLeader
-                                ? `<span class="group-leader-tag">${escapeHtml(translate("media.group_leader", language))}</span>`
-                                : ""
-                            }
-                          </button>
-                          ${
-                            isMember && peer.supportsVolume
-                              ? `
-                                <div class="group-peer-vol">
-                                  <div
-                                    class="mj-slider-track group-vol-slider"
-                                    role="slider"
-                                    tabindex="0"
-                                    aria-valuemin="0"
-                                    aria-valuemax="100"
-                                    aria-valuenow="${peer.volumePercent}"
-                                    aria-label="${escapeHtml(peer.friendlyName)}"
-                                    data-peer-vol-id="${escapeHtml(peer.entityId)}"
-                                    data-value="${peer.volumePercent}"
-                                    style="--slider-pct:${peer.volumePercent}%;--slider-ratio:${(peer.volumePercent / 100).toFixed(4)};"
-                                  >
-                                    <div class="mj-slider-rail">
-                                      <div class="mj-slider-fill"><div class="mj-slider-thumb"></div></div>
-                                    </div>
-                                  </div>
-                                  <span class="group-vol-pct">${peer.volumePercent}%</span>
-                                </div>
-                              `
-                              : ""
-                          }
-                        </div>
-                      `;
-                    })
-                    .join("")}
-                </div>
-              </div>
-            `
+            ? this.buildGroupDrawerHtml(
+                primaryPlayer,
+                groupDrawerStyle,
+                positionClass,
+                language,
+                { animateIn: !wasGroupDrawerOpen && this.groupOpen }
+              )
             : "";
 
         if (this.volumeOpen) {
           mediaOverlayHtml = `
-            ${groupDrawerHtml}
             <div
               class="media-pill media-volume-open ${positionClass}"
               style="${mediaBarStyle} --vol-pct:${primaryPlayer.volumePercent}%;"
@@ -3112,7 +3294,6 @@ const NavbarPortalManager = {
             </div>
           `;
           mediaOverlayHtml = `
-            ${groupDrawerHtml}
             ${swipeHintHtml}
             <div
               class="media-pill ${positionClass} ${primaryPlayer.isPaused ? "media-paused" : ""} ${swipeAnimClass}"
@@ -3126,7 +3307,7 @@ const NavbarPortalManager = {
               <span class="media-art-slot" id="media-art-slot">
                 ${
                   primaryPlayer.pictureUrl
-                    ? `<img class="media-art mj-fade-img" id="media-art-img" src="${escapeHtml(primaryPlayer.pictureUrl)}" alt="" />`
+                    ? `<img class="media-art mj-fade-img ${LOADED_ARTWORK_URLS.has(primaryPlayer.pictureUrl) ? "is-loaded" : ""}" id="media-art-img" src="${escapeHtml(primaryPlayer.pictureUrl)}" alt="" />`
                     : `<span class="media-icon"><ha-icon icon="${escapeHtml(primaryPlayer.icon)}"></ha-icon></span>`
                 }
               </span>
@@ -3695,7 +3876,10 @@ const NavbarPortalManager = {
           --mdc-icon-size: 21px;
           flex-shrink: 0;
           -webkit-tap-highlight-color: transparent;
-          transition: background-color 120ms ease, transform 90ms ease;
+          transition:
+            background-color 160ms var(--mj-ease-standard, ease),
+            color 160ms var(--mj-ease-standard, ease),
+            transform 90ms ease;
         }
         .media-btn-sm {
           width: 34px;
@@ -4442,6 +4626,10 @@ const NavbarPortalManager = {
       }
     }
 
+    if (this.drawerLayerEl) {
+      this.drawerLayerEl.innerHTML = groupDrawerHtml;
+    }
+
     if (this.mainLayerEl) {
       this.mainLayerEl.innerHTML = `
       ${mediaOverlayHtml}
@@ -4599,106 +4787,7 @@ const NavbarPortalManager = {
         };
 
         if (this.groupOpen && primaryPlayer.canGroup) {
-          this.shadowRoot.getElementById("media-group-close-btn")?.addEventListener("click", (clickEvent) => {
-            clickEvent.stopPropagation();
-            triggerHaptic("selection");
-            this.groupOpen = false;
-            this.render(true);
-          });
-
-          this.shadowRoot.querySelectorAll(".group-peer-toggle").forEach((toggleBtn) => {
-            toggleBtn.addEventListener("click", (clickEvent) => {
-              clickEvent.stopPropagation();
-              const peerId = toggleBtn.getAttribute("data-peer-id");
-              const peerName = toggleBtn.getAttribute("data-peer-name") || peerId;
-              const isLeader = toggleBtn.getAttribute("data-leader") === "1";
-              const isMember = toggleBtn.getAttribute("data-member") === "1";
-              if (!peerId || isLeader || !hass || this.pendingGroupPeers.has(peerId)) {
-                return;
-              }
-              triggerHaptic("light");
-              this.pendingGroupPeers.set(peerId, {
-                targetInGroup: !isMember,
-                startedAt: Date.now(),
-              });
-              this.render(true);
-              if (isMember) {
-                clearPlayerActivityHistory(peerId);
-              }
-              const callPromise = isMember
-                ? hass.callService("media_player", "unjoin", { entity_id: peerId })
-                : hass.callService("media_player", "join", {
-                    entity_id: primaryPlayer.groupLeaderId || primaryPlayer.entityId,
-                    group_members: [peerId],
-                  });
-              Promise.resolve(callPromise)
-                .then(() => {
-                  if (isMember) {
-                    clearPlayerActivityHistory(peerId);
-                  }
-                })
-                .catch(() => {
-                  this.pendingGroupPeers.delete(peerId);
-                  this.render(true);
-                  showHostNotification(
-                    host,
-                    translate("media.group_error", language, { name: peerName })
-                  );
-                });
-            });
-          });
-
-          this.shadowRoot.querySelectorAll(".group-vol-slider").forEach((peerSlider) => {
-            const peerId = peerSlider.getAttribute("data-peer-vol-id");
-            const pctLabel = peerSlider.parentElement?.querySelector(".group-vol-pct");
-            let peerCommitTimer = null;
-            const sendPeerVol = (percentValue) => {
-              if (!peerId) {
-                return;
-              }
-              const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
-              hass?.callService("media_player", "volume_set", {
-                entity_id: peerId,
-                volume_level: Number(normalized.toFixed(2)),
-              });
-            };
-            bindAxisLockedSlider(peerSlider, {
-              min: 0,
-              max: 100,
-              onDragStart: () => {
-                this.isDraggingVolume = true;
-              },
-              onInput: (nextPercent) => {
-                if (pctLabel) {
-                  pctLabel.textContent = `${nextPercent}%`;
-                }
-                if (peerCommitTimer === null) {
-                  peerCommitTimer = window.setTimeout(() => {
-                    peerCommitTimer = null;
-                    sendPeerVol(Number(peerSlider.getAttribute("data-value") ?? nextPercent));
-                  }, 120);
-                }
-              },
-              onCommit: (nextPercent) => {
-                if (peerCommitTimer !== null) {
-                  window.clearTimeout(peerCommitTimer);
-                  peerCommitTimer = null;
-                }
-                sendPeerVol(nextPercent);
-              },
-              onDragEnd: () => {
-                this.isDraggingVolume = false;
-                if (this.pendingDeferredRender) {
-                  window.setTimeout(() => {
-                    if (this.pendingDeferredRender && !this.isDraggingVolume && !this.isSwipingMedia) {
-                      this.pendingDeferredRender = false;
-                      this.render(false);
-                    }
-                  }, 320);
-                }
-              },
-            });
-          });
+          this.bindGroupDrawerEvents(primaryPlayer, language, hass, host);
         }
 
         if (this.volumeOpen) {
@@ -4954,11 +5043,23 @@ const NavbarPortalManager = {
           bindFadeImages(this.shadowRoot, "img.media-art");
           const artImgEl = this.shadowRoot.getElementById("media-art-img");
           if (artImgEl && primaryPlayer.pictureUrl) {
+            const recordLoadedArtwork = () => {
+              if (LOADED_ARTWORK_URLS.size > 100) {
+                LOADED_ARTWORK_URLS.clear();
+              }
+              LOADED_ARTWORK_URLS.add(primaryPlayer.pictureUrl);
+            };
+            if (artImgEl.complete && artImgEl.naturalWidth > 0) {
+              recordLoadedArtwork();
+            } else {
+              artImgEl.addEventListener("load", recordLoadedArtwork, { once: true });
+            }
             artImgEl.addEventListener("error", () => {
               if (FAILED_ARTWORK_URLS.size > 100) {
                 FAILED_ARTWORK_URLS.clear();
               }
               FAILED_ARTWORK_URLS.add(primaryPlayer.pictureUrl);
+              LOADED_ARTWORK_URLS.delete(primaryPlayer.pictureUrl);
               const artSlot = this.shadowRoot?.getElementById("media-art-slot");
               if (artSlot) {
                 artSlot.innerHTML = `<span class="media-icon"><ha-icon icon="${escapeHtml(primaryPlayer.icon)}"></ha-icon></span>`;
@@ -5031,11 +5132,11 @@ const NavbarPortalManager = {
           groupBtn?.addEventListener("click", (clickEvent) => {
             clickEvent.stopPropagation();
             triggerHaptic("selection");
-            this.groupOpen = !this.groupOpen;
             if (this.groupOpen) {
-              this.volumeOpen = false;
+              this.dismissGroupDrawerInPlace();
+            } else {
+              this.openGroupDrawerInPlace();
             }
-            this.render(true);
           });
 
           const volumeBtn = this.shadowRoot.getElementById("media-volume-btn");

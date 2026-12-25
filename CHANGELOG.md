@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.0-beta09] - 2026-12-25
+
+### Fixed
+- **TV volume control error on Sonos / Music Assistant soundbars:** Updated `findSameAreaPassthroughVolumeTarget()` and added `resolveTvVolumeTarget()` so **MJ TV card**, **TV popup**, and **MJ Navbar card** prefer native hardware soundbar integrations (such as `sonos`) over `music_assistant` wrapper entities during TV audio passthrough, and fall back cleanly to the TV's own `volume_set` (such as a Universal Media Player) instead of sending failing `volume_set` commands to a Music Assistant wrapper.
+- **Wrong icons on TV sources (such as Sonos Beam showing Netflix icon):** Fixed `resolveTvAppPresentation()` leaking the currently active TV app's icon onto unrelated source names, and added soundbar/speaker matching (`Sonos`, `Beam`, `Arc`, `Bose`, `Denon`, etc.) under **Inputs** with `mdi:soundbar`.
+- **Mini media player cover flicker and asymmetric grouping button animation:** Moved the **MJ Navbar card** speaker-grouping drawer into its own dedicated portal layer (`openGroupDrawerInPlace()` / `dismissGroupDrawerInPlace()`) and cached loaded cover artwork URLs (`LOADED_ARTWORK_URLS`) so toggling the grouping button smoothly transitions green <-> neutral in both directions without rebuilding the mini-player or flickering cover artwork.
+
+### Improved
+- **TV Playing + elapsed time pill spacing:** Wrapped status label, separator dot, and elapsed timer in explicit flex spans with clean spacing (`gap: 6px` in **TV popup**, `gap: 5px` in **MJ TV card**) and `tabular-nums` so `Playing · 4:20` has balanced breathing room.
+
 ## [v1.6.0-beta08] - 2026-12-25
 
 ### Added
