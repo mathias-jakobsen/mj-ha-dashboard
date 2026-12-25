@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.6.1-beta02] - 2026-12-25
+
+### Improved
+- **Responsive tablet vehicle popup layout:** Removed the artificial `560px` side margins inside wide tablet bottom sheets so popups remain full-bleed like native Home Assistant sheets; **MJ Vehicle card** now automatically switches to a horizontal 2-column layout at `>= 600px` (status, battery bar, and telemetry chips on the left; compact 2x2 or right-column quick actions on the right), and vehicle popup control grids expand to 3 columns at `>= 680px`.
+
 ## [v1.6.1-beta01] - 2026-12-25
 
 ### Improved

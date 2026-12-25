@@ -1520,6 +1520,7 @@ class MjVehicleCard extends HTMLElement {
       <style>
         :host {
           display: block;
+          container-type: inline-size;
           font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, inherit));
         }
         ha-card {
@@ -1527,9 +1528,18 @@ class MjVehicleCard extends HTMLElement {
           overflow: hidden;
           padding: 14px;
           box-sizing: border-box;
+        }
+        .vehicle-card-body {
           display: flex;
           flex-direction: column;
           gap: 14px;
+          min-width: 0;
+        }
+        .vehicle-main-col {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+          min-width: 0;
         }
         ha-card.is-clickable {
           cursor: pointer;
@@ -1838,7 +1848,31 @@ class MjVehicleCard extends HTMLElement {
 
         .actions-grid {
           display: grid;
+          grid-template-columns: repeat(var(--action-count, 1), minmax(0, 1fr));
           gap: 8px;
+        }
+        @container (min-width: 600px) {
+          .vehicle-card-body.has-actions {
+            display: grid;
+            grid-template-columns: minmax(0, 1.45fr) minmax(200px, 0.95fr);
+            gap: 14px 20px;
+            align-items: center;
+          }
+          .vehicle-card-body.has-actions #vehicle-actions-slot {
+            padding-left: 20px;
+            border-left: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+          }
+          .vehicle-card-body.has-actions .actions-grid[data-action-count="3"],
+          .vehicle-card-body.has-actions .actions-grid[data-action-count="4"] {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+          .vehicle-card-body.has-actions .actions-grid[data-action-count="3"] .action-btn:last-child {
+            grid-column: 1 / -1;
+          }
+          .vehicle-card-body.has-actions .actions-grid[data-action-count="1"] .action-btn,
+          .vehicle-card-body.has-actions .actions-grid[data-action-count="2"] .action-btn {
+            height: 52px;
+          }
         }
         .action-btn {
           appearance: none;
@@ -1905,19 +1939,23 @@ class MjVehicleCard extends HTMLElement {
       </style>
       <ha-card id="vehicle-card-surface">
         <ha-ripple></ha-ripple>
-        <div id="vehicle-header-slot"></div>
-        <div id="vehicle-battery-slot">
-          <div class="battery-block" id="vehicle-battery-block">
-            <div class="battery-metrics" id="vehicle-battery-metrics"></div>
-            <div class="battery-track" id="vehicle-battery-track">
-              <div class="battery-fill" id="vehicle-battery-fill"></div>
-              <div class="limit-tick limit-tick-min" id="vehicle-limit-tick-min" style="display:none;"></div>
-              <div class="limit-tick" id="vehicle-limit-tick-max" style="display:none;"></div>
+        <div class="vehicle-card-body" id="vehicle-card-body">
+          <div class="vehicle-main-col">
+            <div id="vehicle-header-slot"></div>
+            <div id="vehicle-battery-slot">
+              <div class="battery-block" id="vehicle-battery-block">
+                <div class="battery-metrics" id="vehicle-battery-metrics"></div>
+                <div class="battery-track" id="vehicle-battery-track">
+                  <div class="battery-fill" id="vehicle-battery-fill"></div>
+                  <div class="limit-tick limit-tick-min" id="vehicle-limit-tick-min" style="display:none;"></div>
+                  <div class="limit-tick" id="vehicle-limit-tick-max" style="display:none;"></div>
+                </div>
+              </div>
             </div>
+            <div id="vehicle-details-slot"></div>
           </div>
+          <div id="vehicle-actions-slot"></div>
         </div>
-        <div id="vehicle-details-slot"></div>
-        <div id="vehicle-actions-slot"></div>
       </ha-card>
     `;
   }
@@ -2109,13 +2147,18 @@ class MjVehicleCard extends HTMLElement {
           : "";
     }
 
+    const cardBody = this.shadowRoot.getElementById("vehicle-card-body");
+    if (cardBody) {
+      cardBody.classList.toggle("has-actions", snap.actions.length > 0);
+    }
+
     const actionsSlot = this.shadowRoot.getElementById("vehicle-actions-slot");
     if (actionsSlot) {
       actionsSlot.style.display = snap.actions.length > 0 ? "" : "none";
       actionsSlot.innerHTML =
         snap.actions.length > 0
           ? `
-            <div class="actions-grid" style="grid-template-columns: repeat(${snap.actions.length}, minmax(0, 1fr));">
+            <div class="actions-grid" data-action-count="${snap.actions.length}" style="--action-count: ${snap.actions.length};">
               ${snap.actions
                 .map(
                   (actionItem, idx) => `

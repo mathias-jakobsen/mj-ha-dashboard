@@ -1853,32 +1853,29 @@ test("Native Plus motion system, play/pause shadow, desktop Room filter dropdown
   );
 });
 
-test("mj-popup-card: centers medium/small popup content max-width on wide bottom sheets while keeping large popups full-width", () => {
+test("mj-vehicle-card & mj-popup-card: switch vehicle card to horizontal 2-column layout at >= 600px and keep bottom sheets full-width", () => {
   const PopupCard = registeredElements.get("mj-popup-card");
   assert.ok(PopupCard, "mj-popup-card must be registered");
 
-  const mediumPopup = new PopupCard();
-  mediumPopup.setConfig({ hash: "#vehicle-demo", name: "Demo EV", width_desktop: "680px", cards: [] });
-  mediumPopup._renderHostBase();
+  const popup = new PopupCard();
+  popup.setConfig({ hash: "#vehicle-demo", name: "Demo EV", width_desktop: "680px", cards: [] });
+  popup._renderHostBase();
+  assert.equal(
+    popup.shadowRoot.innerHTML.includes("max-width: 560px;"),
+    false,
+    "Popup content must remain full-width inside native bottom sheets without artificial side margins"
+  );
   assert.ok(
-    mediumPopup.shadowRoot.innerHTML.includes("max-width: 560px;") &&
-      mediumPopup.shadowRoot.innerHTML.includes("margin-inline: auto;"),
-    "Medium popups (such as vehicle control popups) must cap inner content to 560px centered inside wide tablet bottom sheets"
+    popup.shadowRoot.innerHTML.includes("@container (min-width: 680px)"),
+    "Popup nested grids must trigger columns_lg at 680px so wide tablet bottom sheets render 3-column controls"
   );
 
-  const smallPopup = new PopupCard();
-  smallPopup.setConfig({ hash: "#house-mode", name: "House mode", width_desktop: "520px", cards: [] });
-  smallPopup._renderHostBase();
+  const vehicleSource = fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8");
   assert.ok(
-    smallPopup.shadowRoot.innerHTML.includes("max-width: 480px;"),
-    "Small popups must cap inner content to 480px centered inside wide tablet bottom sheets"
-  );
-
-  const largePopup = new PopupCard();
-  largePopup.setConfig({ hash: "#active-lights", name: "Active lights", width_desktop: "820px", cards: [] });
-  largePopup._renderHostBase();
-  assert.ok(
-    largePopup.shadowRoot.innerHTML.includes("max-width: none;"),
-    "Large grid popups (such as Active lights or Cameras) must keep full tablet bottom-sheet width"
+    vehicleSource.includes("container-type: inline-size;") &&
+      vehicleSource.includes("@container (min-width: 600px)") &&
+      vehicleSource.includes(".vehicle-card-body.has-actions") &&
+      vehicleSource.includes('data-action-count="4"'),
+    "MJ Vehicle card must adapt to a horizontal 2-column layout with 2x2 actions when rendered wide (>= 600px)"
   );
 });

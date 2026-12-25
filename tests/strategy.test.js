@@ -575,8 +575,14 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   hass.devices["dev_ev_tesla"] = { id: "dev_ev_tesla", name: "Tesla Model Y", labels: ["vehicle"] };
   hass.entities["sensor.tesla_battery"] = { entity_id: "sensor.tesla_battery", device_id: "dev_ev_tesla" };
   hass.entities["device_tracker.tesla_location"] = { entity_id: "device_tracker.tesla_location", device_id: "dev_ev_tesla" };
+  hass.entities["switch.tesla_seat_front_left"] = { entity_id: "switch.tesla_seat_front_left", device_id: "dev_ev_tesla" };
+  hass.entities["switch.tesla_seat_front_right"] = { entity_id: "switch.tesla_seat_front_right", device_id: "dev_ev_tesla" };
+  hass.entities["switch.tesla_steering_wheel_heater"] = { entity_id: "switch.tesla_steering_wheel_heater", device_id: "dev_ev_tesla" };
   hass.states["sensor.tesla_battery"] = { state: "80", attributes: { device_class: "battery", unit_of_measurement: "%" } };
   hass.states["device_tracker.tesla_location"] = { state: "home", attributes: { latitude: 55.6, longitude: 12.5 } };
+  hass.states["switch.tesla_seat_front_left"] = { state: "off", attributes: { friendly_name: "Tesla Model Y Seat heater front left" } };
+  hass.states["switch.tesla_seat_front_right"] = { state: "off", attributes: { friendly_name: "Tesla Model Y Seat heater front right" } };
+  hass.states["switch.tesla_steering_wheel_heater"] = { state: "off", attributes: { friendly_name: "Tesla Model Y Steering wheel heater" } };
   const multiVehiclesView = generateVehiclesView(options, hass);
   const multiMobileSection = multiVehiclesView.sections.find(
     (s) =>
@@ -602,6 +608,15 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.ok(
     multiDesktopCarsSection?.cards?.every((c) => c.grid_options?.columns === "full"),
     "Desktop 1/3 vehicle cards must remain full width within their 1-column section"
+  );
+  const teslaPopup = multiVehiclesView.sections
+    .flatMap((s) => s.cards || [])
+    .find((c) => c.type === "custom:mj-popup-card" && c.hash === "#vehicle-tesla_model_y");
+  const teslaClimateGrid = (teslaPopup?.cards || []).find((c) => c.type === "grid" && c.cards?.length === 3);
+  assert.equal(
+    teslaClimateGrid?.columns_lg,
+    3,
+    "Vehicle popup compact control grids with 3+ items must expand to 3 columns on wide tablet bottom sheets"
   );
 
   const vehiclePopup = vehiclesView.sections

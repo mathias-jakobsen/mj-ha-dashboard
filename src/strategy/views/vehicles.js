@@ -381,7 +381,7 @@ function buildVehicleControlPopup(hass, options, language, vehicleRecord) {
           type: "grid",
           columns: 1,
           columns_md: compactCards.length === 1 ? 1 : 2,
-          columns_lg: compactCards.length === 1 ? 1 : 2,
+          columns_lg: Math.min(3, compactCards.length),
           square: false,
           ...(section.visibility ? { visibility: section.visibility } : {}),
           cards: compactCards,

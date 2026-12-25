@@ -86,17 +86,6 @@ function resolveNativeDialogWidth(rawWidth) {
   return "medium";
 }
 
-function resolvePopupContentMaxWidth(rawWidth) {
-  const widthPreset = resolveNativeDialogWidth(rawWidth);
-  if (widthPreset === "small") {
-    return "480px";
-  }
-  if (widthPreset === "medium") {
-    return "560px";
-  }
-  return "none";
-}
-
 function detectNativeDialogTag() {
   if (customElements.get("ha-adaptive-dialog")) {
     return "ha-adaptive-dialog";
@@ -447,7 +436,6 @@ class MjPopupCard extends HTMLElement {
   }
 
   _renderHostBase() {
-    const contentMaxWidth = resolvePopupContentMaxWidth(this._config?.width_desktop);
     this.shadowRoot.innerHTML = `
       <style>
         :host {
@@ -477,10 +465,6 @@ class MjPopupCard extends HTMLElement {
         .popup-content-root {
           container-type: inline-size;
           width: 100%;
-          max-width: ${contentMaxWidth};
-          margin-inline: auto;
-          align-self: center;
-          box-sizing: border-box;
           display: flex;
           flex-direction: column;
           gap: 10px;
@@ -509,7 +493,7 @@ class MjPopupCard extends HTMLElement {
             grid-template-columns: repeat(var(--popup-cols-md, var(--popup-cols-sm, 2)), minmax(0, 1fr));
           }
         }
-        @container (min-width: 720px) {
+        @container (min-width: 680px) {
           .nested-grid {
             grid-template-columns: repeat(var(--popup-cols-lg, var(--popup-cols-md, var(--popup-cols-sm, 2))), minmax(0, 1fr));
           }
