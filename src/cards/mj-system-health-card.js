@@ -114,7 +114,16 @@ function navigateToTarget(navigationPath) {
     return;
   }
   triggerHaptic("selection");
-  navigateToDashboardPath(navigationPath);
+  // Preserve #system-attention / #system-unavailable in browser history when drilling into a
+  // device or batteries detail page so pressing Back returns directly to the open attention list.
+  const preservePopupHistory =
+    typeof window !== "undefined" &&
+    (window.location?.hash === "#system-attention" ||
+      window.location?.hash === "#system-unavailable");
+  navigateToDashboardPath(
+    navigationPath,
+    preservePopupHistory ? { replace: false } : {}
+  );
 }
 
 function resolveEntityAreaId(hass, entityId) {

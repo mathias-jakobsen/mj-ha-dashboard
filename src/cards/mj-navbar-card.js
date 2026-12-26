@@ -2349,13 +2349,10 @@ const NavbarPortalManager = {
         const doneLabel = translate("nav.done", language);
         const doneBtn = document.createElement("button");
         doneBtn.type = "button";
-        doneBtn.className = "header-icon-btn";
+        doneBtn.className = "header-text-btn";
         doneBtn.id = "nav-cust-done-btn";
-        doneBtn.title = doneLabel;
         doneBtn.setAttribute("aria-label", doneLabel);
-        doneBtn.style.color = "var(--primary-color, #03a9f4)";
-        doneBtn.style.background = "rgba(var(--rgb-primary-color, 3, 169, 244), 0.14)";
-        doneBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:check"></ha-icon>`;
+        doneBtn.innerHTML = `<ha-ripple></ha-ripple><span>${escapeHtml(doneLabel)}</span>`;
         doneBtn.addEventListener("click", () => {
           triggerHaptic("selection");
           this.closeCustomizerDialog();

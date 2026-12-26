@@ -840,13 +840,12 @@ export function openRightNowCustomizerDialog(options = {}) {
         </button>
         <button
           type="button"
-          class="header-icon-btn is-done"
+          class="header-text-btn"
           id="hdr-done-btn"
-          title="${escapeHtml(doneLabel)}"
           aria-label="${escapeHtml(doneLabel)}"
         >
           <ha-ripple></ha-ripple>
-          <ha-icon icon="mdi:check"></ha-icon>
+          <span>${escapeHtml(doneLabel)}</span>
         </button>
       </div>
     `;

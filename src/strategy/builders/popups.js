@@ -942,7 +942,7 @@ export function buildSystemAttentionPopup(options, language, liveHealthConfig = 
 
   return buildNativeStylePopup(
     "#system-attention",
-    t("sections.needs_attention", language),
+    t("system.attention_needed", language),
     "mdi:alert-circle-outline",
     [
       {
@@ -956,11 +956,19 @@ export function buildSystemAttentionPopup(options, language, liveHealthConfig = 
     ],
     {
       widthDesktop: "560px",
-      headerAction: {
-        icon: "mdi:cog-outline",
-        label: t("views.system", language),
-        navigationPath: "system",
-      },
+      subButtons: [
+        {
+          name: t("views.system", language),
+          icon: "mdi:cog-outline",
+          show_name: false,
+          show_icon: true,
+          show_background: true,
+          tap_action: {
+            action: "navigate",
+            navigation_path: "system",
+          },
+        },
+      ],
     }
   );
 }

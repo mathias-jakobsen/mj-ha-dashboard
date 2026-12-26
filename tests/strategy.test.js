@@ -755,6 +755,11 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     (card) => card.type === "custom:mj-popup-card" && card.hash === "#system-attention"
   );
   assert.ok(systemAttentionPopup, "Home view must mount #system-attention popup for direct mobile Needs attention access");
+  assert.equal(systemAttentionPopup.name, "Needs attention", "#system-attention popup must resolve localized Needs attention title");
+  assert.ok(
+    systemAttentionPopup.sub_buttons?.some((btn) => btn.tap_action?.navigation_path === "system"),
+    "#system-attention popup must expose a header sub_button navigating to the full system view"
+  );
   const launcherCard = homeAllCards.find((card) => card.type === "custom:mj-quick-launcher-card");
   const systemLauncherItem = (launcherCard?.items || []).find((item) => item.kind === "system_attention");
   assert.equal(

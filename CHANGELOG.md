@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0-beta17] - 2026-12-26
+
+### Fixed
+- **`#system-attention` popup header title & System shortcut (`popups.js`):** Fixed the raw `sections.needs_attention` title key to the proper localized `system.attention_needed` (**Needs attention** / **Kræver opmærksomhed**) and added the matching `sub_buttons` header shortcut to open the full **System** view.
+- **Back navigation from unavailable devices inside `#system-attention` (`mj-system-health-card.js`):** Preserved `#system-attention` / `#system-unavailable` in browser history (`replace: false`) when drilling into a device or batteries detail page, so pressing **Back** re-opens the attention list right where you left off.
+
+### Improved
+- **Clear "Done" text pill in Customize dialog headers (`right_now_customizer.js` & `mj-navbar-card.js`):** Replaced the checkmark-only icon button in **Customize Home**, **Customize Explore**, and **Customize navigation** with the compact `.header-text-btn` (**Done** / **Færdig**) pill beside the Reset icon.
+
 ## [v1.7.0-beta16] - 2026-12-25
 
 ### Fixed

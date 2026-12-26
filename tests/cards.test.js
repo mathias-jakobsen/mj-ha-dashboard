@@ -3067,4 +3067,19 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
     weatherLoadingHtml.includes("bento-weather-hour is-skeleton"),
     "2x2 Weather tile must display 4 skeleton hour cells instead of an empty gap while forecasts load"
   );
+
+  // Customize dialogs use a clear text Done button, and System health preserves #system-attention history on drill-down.
+  const customizerSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "right_now_customizer.js"), "utf8");
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const healthSource = fs.readFileSync(path.join(CARDS_DIR, "mj-system-health-card.js"), "utf8");
+  assert.ok(
+    customizerSource.includes('class="header-text-btn"') &&
+      navbarSource.includes('doneBtn.className = "header-text-btn"'),
+    "Customize dialogs must use the compact text Done pill button instead of a checkmark-only icon"
+  );
+  assert.ok(
+    healthSource.includes('window.location?.hash === "#system-attention"') &&
+      healthSource.includes("{ replace: false }"),
+    "System health card must preserve #system-attention in history so Back returns directly to the open popup"
+  );
 });
