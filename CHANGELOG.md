@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.6-beta04] - 2026-12-26
+
+### Fixed
+- **Customize navigation touch drag-and-drop bounce (`mj-navbar-card.js`, `bento_editor.js`):** Replaced live transformed bounding-box hit testing with untransformed slot-midpoint resolution (`resolveVerticalListDropTargetIndex`), smooth per-element FLIP timer cleanup, Top-Layer dialog ghost mounting, bottom-sheet swipe isolation, and an active drag render guard so touch-dragging navigation rows never bounces back and forth with the neighboring item.
+
+### Improved
+- **Touch scroll protection during Edit Mode (`bento_editor.js`, `mj-navbar-card.js`):** Raised the touch long-press lift delay from 180–200 ms to 450 ms, tightened scroll-cancel movement tolerance to 8 px with live scroll and multi-touch cancellation, required a 4 px drag movement before activating drag or corner-resize handles, and filtered drag events by active `pointerId` so scrolling in **Right now**, **Explore**, **Top chips**, and **Customize navigation** no longer triggers accidental drags.
+
 ## [v1.8.6-beta03] - 2026-12-26
 
 ### Fixed

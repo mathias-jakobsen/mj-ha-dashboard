@@ -3131,3 +3131,73 @@ test("security hybrid label discovery & #security popup: critical-only alerts, s
   );
   assert.equal(groupedCount, 2, "3 entities on 1 offline device + 1 standalone entity must count as 2");
 });
+
+test("bento_editor: resolveVerticalListDropTargetIndex prevents ping-pong oscillation and touch drag thresholds protect scrolling", async () => {
+  const {
+    HANDLE_DRAG_START_DISTANCE_PX,
+    MOUSE_DRAG_START_DISTANCE_PX,
+    TOUCH_DRAG_HOLD_DELAY_MS,
+    TOUCH_HOLD_CANCEL_DISTANCE_PX,
+    resolveVerticalListDropTargetIndex,
+  } = await import("../src/cards/shared/bento_editor.js");
+
+  // Touch drag thresholds: deliberate hold delay + tight scroll-cancellation slop.
+  assert.ok(
+    TOUCH_DRAG_HOLD_DELAY_MS >= 400 && TOUCH_DRAG_HOLD_DELAY_MS <= 600,
+    "Touch long-press drag delay should be >= 400ms so normal scrolling never triggers accidental drag"
+  );
+  assert.ok(
+    TOUCH_HOLD_CANCEL_DISTANCE_PX >= 5 && TOUCH_HOLD_CANCEL_DISTANCE_PX <= 10,
+    "Touch hold cancellation threshold should quickly abort when a user starts scrolling"
+  );
+  assert.ok(HANDLE_DRAG_START_DISTANCE_PX >= 3 && MOUSE_DRAG_START_DISTANCE_PX >= 5);
+
+  // Uniform 54px rows with 6px gap: [0..54] (mid 27), [60..114] (mid 87), [120..174] (mid 147), [180..234] (mid 207).
+  const uniformSlots = [
+    { top: 0, bottom: 54 },
+    { top: 60, bottom: 114 },
+    { top: 120, bottom: 174 },
+    { top: 180, bottom: 234 },
+  ];
+
+  // Dragging item 0 downward does not swap before crossing slot 1's midpoint (87).
+  assert.equal(resolveVerticalListDropTargetIndex(uniformSlots, 0, 86), 0);
+  assert.equal(resolveVerticalListDropTargetIndex(uniformSlots, 0, 87), 0);
+  // Crossing slot 1's midpoint swaps to index 1.
+  assert.equal(resolveVerticalListDropTargetIndex(uniformSlots, 0, 88), 1);
+
+  // Immediately after swapping to index 1, keeping the finger at 88 (or jittering +/- 20px)
+  // MUST stay at index 1 with zero ping-pong back to 0 or forward to 2.
+  assert.equal(resolveVerticalListDropTargetIndex(uniformSlots, 1, 88), 1);
+  assert.equal(resolveVerticalListDropTargetIndex(uniformSlots, 1, 68), 1);
+  assert.equal(resolveVerticalListDropTargetIndex(uniformSlots, 1, 108), 1);
+  assert.equal(resolveVerticalListDropTargetIndex(uniformSlots, 1, 28), 1);
+  // Moving all the way back above slot 0's midpoint (27) cleanly swaps back up to index 0.
+  assert.equal(resolveVerticalListDropTargetIndex(uniformSlots, 1, 26), 0);
+
+  // Fast downward sweep jumps directly to the final crossed row.
+  assert.equal(resolveVerticalListDropTargetIndex(uniformSlots, 0, 220), 3);
+  assert.equal(resolveVerticalListDropTargetIndex(uniformSlots, 3, 10), 0);
+
+  // Variable-height rows: short item 0 [0..54] dragged past tall item 1 [60..140] (mid 100).
+  const variableBefore = [
+    { top: 0, bottom: 54 },
+    { top: 60, bottom: 140 },
+  ];
+  assert.equal(resolveVerticalListDropTargetIndex(variableBefore, 0, 99), 0);
+  assert.equal(resolveVerticalListDropTargetIndex(variableBefore, 0, 101), 1);
+  // After swap: tall item is now [0..80] (mid 40), short dragged item is [86..140] (mid 113).
+  const variableAfter = [
+    { top: 0, bottom: 80 },
+    { top: 86, bottom: 140 },
+  ];
+  assert.equal(
+    resolveVerticalListDropTargetIndex(variableAfter, 1, 101),
+    1,
+    "Variable-height rows must remain stable immediately after swap without bouncing back"
+  );
+
+  // Edge cases: single item or invalid index returns draggedIndex unchanged.
+  assert.equal(resolveVerticalListDropTargetIndex([{ top: 0, bottom: 54 }], 0, 200), 0);
+  assert.equal(resolveVerticalListDropTargetIndex([], 0, 50), 0);
+});

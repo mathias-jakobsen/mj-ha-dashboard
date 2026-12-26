@@ -39,6 +39,10 @@ import {
 } from "./ui_helpers.js";
 
 export const EDIT_MODE_EVENT_NAME = "mj-home-edit-mode-changed";
+export const TOUCH_DRAG_HOLD_DELAY_MS = 450;
+export const TOUCH_HOLD_CANCEL_DISTANCE_PX = 8;
+export const HANDLE_DRAG_START_DISTANCE_PX = 4;
+export const MOUSE_DRAG_START_DISTANCE_PX = 6;
 
 const EDITOR_TRANSLATIONS = {
   en: {
@@ -998,6 +1002,54 @@ export function resolveDropTargetKey(itemRects, draggedKey, pointerX, pointerY) 
     return null;
   }
   return bestKey;
+}
+
+/**
+ * Resolves the destination index for a dragged row in a 1D vertical sortable list using
+ * untransformed slot geometry (`offsetTop` / `offsetHeight`). Comparing the dragged item's
+ * vertical center strictly against each neighbor's untransformed midpoint makes FLIP-driven
+ * ping-pong oscillation mathematically impossible for both uniform and variable-height rows.
+ *
+ * @param {Array<{ top: number, bottom: number }>} slotBoxes - Untransformed layout slots in DOM order.
+ * @param {number} draggedIndex - Current index of the dragged item in `slotBoxes`.
+ * @param {number} draggedCenterY - Vertical center of the dragged item in the same coordinate space.
+ * @returns {number} Target index (`draggedIndex` when no swap should occur).
+ */
+export function resolveVerticalListDropTargetIndex(slotBoxes, draggedIndex, draggedCenterY) {
+  if (
+    !Array.isArray(slotBoxes) ||
+    slotBoxes.length < 2 ||
+    draggedIndex < 0 ||
+    draggedIndex >= slotBoxes.length ||
+    !Number.isFinite(draggedCenterY)
+  ) {
+    return draggedIndex;
+  }
+
+  let targetIndex = draggedIndex;
+  for (let index = draggedIndex + 1; index < slotBoxes.length; index += 1) {
+    const slot = slotBoxes[index];
+    const midpoint = (slot.top + slot.bottom) / 2;
+    if (draggedCenterY > midpoint) {
+      targetIndex = index;
+    } else {
+      break;
+    }
+  }
+  if (targetIndex !== draggedIndex) {
+    return targetIndex;
+  }
+
+  for (let index = draggedIndex - 1; index >= 0; index -= 1) {
+    const slot = slotBoxes[index];
+    const midpoint = (slot.top + slot.bottom) / 2;
+    if (draggedCenterY < midpoint) {
+      targetIndex = index;
+    } else {
+      break;
+    }
+  }
+  return targetIndex;
 }
 
 /**
@@ -2257,7 +2309,7 @@ function createFloatingGhost(shadowRoot, sourceElement, sourceRect) {
   return { ghostElement, positionGhost };
 }
 
-function findScrollableAncestor(element) {
+export function findScrollableAncestor(element) {
   let current = element;
   while (current) {
     if (current instanceof HTMLElement) {
@@ -2427,7 +2479,9 @@ export function attachBentoGridEditor({
         if (startEvent.button !== 0 || isDisposed) {
           return;
         }
-        startEvent.preventDefault();
+        if (startEvent.pointerType !== "touch" && startEvent.cancelable) {
+          startEvent.preventDefault();
+        }
         startEvent.stopPropagation();
         closeActiveDropdown();
 
@@ -2436,6 +2490,7 @@ export function attachBentoGridEditor({
           return;
         }
 
+        const activePointerId = startEvent.pointerId;
         const startSize = normalizeBentoSize(tileElement.getAttribute("data-bento-size") || "1x1");
         const startCols = startSize === "2x1" || startSize === "2x2" ? 2 : 1;
         const startRows = startSize === "1x2" || startSize === "2x2" ? 2 : 1;
@@ -2460,44 +2515,71 @@ export function attachBentoGridEditor({
         const startX = startEvent.clientX;
         const startY = startEvent.clientY;
         let currentSnappedSize = startSize;
+        let hasStartedResize = false;
         let hudPopTimer = null;
+        let previewFrame = null;
+        let framePos = null;
+        let resizeHud = null;
+        let hudPos = null;
 
-        tileElement.classList.add("is-resizing-source");
-        onGestureStateChange?.(true);
-        triggerHaptic("light");
-
-        // Elastic preview frame anchored to tile's top-left corner.
-        const previewFrame = document.createElement("div");
-        previewFrame.className = "mj-resize-preview-frame";
-        const framePos = createFixedPositioner(shadowRoot, previewFrame);
         const updatePreviewFrame = (left, top, width, height) => {
+          if (!previewFrame || !framePos) return;
           previewFrame.style.transform = `translate3d(${left - framePos.offsetX}px, ${top - framePos.offsetY}px, 0)`;
           previewFrame.style.width = `${Math.round(width)}px`;
           previewFrame.style.height = `${Math.round(height)}px`;
         };
-        updatePreviewFrame(tileRect.left, tileRect.top, tileRect.width, tileRect.height);
-
-        const resizeHud = document.createElement("div");
-        resizeHud.className = "mj-resize-hud";
-        resizeHud.textContent = translateEditor(`size.${currentSnappedSize}`, language);
-        const hudPos = createFixedPositioner(shadowRoot, resizeHud);
 
         const positionHud = (clientX, clientY) => {
+          if (!resizeHud || !hudPos) return;
           const hudX = Math.max(8, Math.min(window.innerWidth - 64, clientX - 24)) - hudPos.offsetX;
           const hudY = Math.max(8, clientY - 40) - hudPos.offsetY;
           resizeHud.style.transform = `translate3d(${hudX}px, ${hudY}px, 0)`;
         };
-        positionHud(startX, startY);
 
-        try {
-          resizeHandle.setPointerCapture(startEvent.pointerId);
-        } catch {
-          // Ignore environments without pointer capture.
-        }
+        const beginResizeSession = (clientX, clientY) => {
+          if (hasStartedResize || isDisposed) {
+            return;
+          }
+          hasStartedResize = true;
+          tileElement.classList.add("is-resizing-source");
+          onGestureStateChange?.(true);
+          triggerHaptic("light");
+
+          // Elastic preview frame anchored to tile's top-left corner.
+          previewFrame = document.createElement("div");
+          previewFrame.className = "mj-resize-preview-frame";
+          framePos = createFixedPositioner(shadowRoot, previewFrame);
+          updatePreviewFrame(tileRect.left, tileRect.top, tileRect.width, tileRect.height);
+
+          resizeHud = document.createElement("div");
+          resizeHud.className = "mj-resize-hud";
+          resizeHud.textContent = translateEditor(`size.${currentSnappedSize}`, language);
+          hudPos = createFixedPositioner(shadowRoot, resizeHud);
+          positionHud(clientX, clientY);
+
+          try {
+            resizeHandle.setPointerCapture(activePointerId);
+          } catch {
+            // Ignore environments without pointer capture.
+          }
+        };
 
         const onPointerMove = (moveEvent) => {
+          if (moveEvent.pointerId !== activePointerId) {
+            return;
+          }
           const deltaX = moveEvent.clientX - startX;
           const deltaY = moveEvent.clientY - startY;
+
+          if (!hasStartedResize) {
+            if (Math.hypot(deltaX, deltaY) < HANDLE_DRAG_START_DISTANCE_PX) {
+              return;
+            }
+            beginResizeSession(moveEvent.clientX, moveEvent.clientY);
+          }
+          if (moveEvent.cancelable) {
+            moveEvent.preventDefault();
+          }
 
           // Smooth elastic clamping for the live preview frame.
           const rawW = tileRect.width + deltaX;
@@ -2529,14 +2611,16 @@ export function attachBentoGridEditor({
             }
             playFlipTransition(gridElement, itemSelector, beforeRects, "", 240);
             currentSnappedSize = nextSize;
-            resizeHud.textContent = translateEditor(`size.${currentSnappedSize}`, language);
-            if (!prefersReducedMotion()) {
-              resizeHud.classList.add("is-pop");
-              if (hudPopTimer !== null) window.clearTimeout(hudPopTimer);
-              hudPopTimer = window.setTimeout(() => {
-                hudPopTimer = null;
-                resizeHud.classList.remove("is-pop");
-              }, 160);
+            if (resizeHud) {
+              resizeHud.textContent = translateEditor(`size.${currentSnappedSize}`, language);
+              if (!prefersReducedMotion()) {
+                resizeHud.classList.add("is-pop");
+                if (hudPopTimer !== null) window.clearTimeout(hudPopTimer);
+                hudPopTimer = window.setTimeout(() => {
+                  hudPopTimer = null;
+                  resizeHud?.classList.remove("is-pop");
+                }, 160);
+              }
             }
             triggerHaptic("selection");
           }
@@ -2550,19 +2634,27 @@ export function attachBentoGridEditor({
             window.clearTimeout(hudPopTimer);
             hudPopTimer = null;
           }
-          tileElement.classList.remove("is-resizing-source");
-          resizeHud.remove();
           activeCleanup = null;
+          if (!hasStartedResize) {
+            return;
+          }
+          tileElement.classList.remove("is-resizing-source");
+          resizeHud?.remove();
+          resizeHud = null;
 
+          const activeFrame = previewFrame;
+          previewFrame = null;
           const settledRect = tileElement.getBoundingClientRect();
-          if (!prefersReducedMotion() && previewFrame.isConnected) {
-            previewFrame.style.transition =
+          if (activeFrame && !prefersReducedMotion() && activeFrame.isConnected) {
+            activeFrame.style.transition =
               "transform 180ms cubic-bezier(0.22, 1, 0.36, 1), width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease";
-            updatePreviewFrame(settledRect.left, settledRect.top, settledRect.width, settledRect.height);
-            previewFrame.style.opacity = "0";
-            window.setTimeout(() => previewFrame.remove(), 190);
+            activeFrame.style.transform = `translate3d(${settledRect.left - framePos.offsetX}px, ${settledRect.top - framePos.offsetY}px, 0)`;
+            activeFrame.style.width = `${Math.round(settledRect.width)}px`;
+            activeFrame.style.height = `${Math.round(settledRect.height)}px`;
+            activeFrame.style.opacity = "0";
+            window.setTimeout(() => activeFrame.remove(), 190);
           } else {
-            previewFrame.remove();
+            activeFrame?.remove();
           }
 
           onGestureStateChange?.(false);
@@ -2575,10 +2667,16 @@ export function attachBentoGridEditor({
           }
         };
 
-        const onPointerUp = () => finishResize(true);
-        const onPointerCancel = () => finishResize(false);
+        const onPointerUp = (upEvent) => {
+          if (upEvent.pointerId !== activePointerId) return;
+          finishResize(true);
+        };
+        const onPointerCancel = (cancelEvent) => {
+          if (cancelEvent.pointerId !== activePointerId) return;
+          finishResize(false);
+        };
 
-        window.addEventListener("pointermove", onPointerMove);
+        window.addEventListener("pointermove", onPointerMove, { passive: false });
         window.addEventListener("pointerup", onPointerUp);
         window.addEventListener("pointercancel", onPointerCancel);
         activeCleanup = () => finishResize(false);
@@ -2722,6 +2820,7 @@ function attachHybridDragReorder({
         return;
       }
 
+      const activePointerId = startEvent.pointerId;
       const isHandlePress = Boolean(startEvent.target?.closest?.("[data-edit-drag-handle]"));
       const isTouchPointer = startEvent.pointerType === "touch";
       const startX = startEvent.clientX;
@@ -2742,6 +2841,40 @@ function attachHybridDragReorder({
       let lastSwapY = 0;
       let prevOverscroll = "";
       const scrollContainer = findScrollableAncestor(containerElement);
+      const initialScrollTop = scrollContainer ? scrollContainer.scrollTop : 0;
+      const initialScrollLeft = scrollContainer ? scrollContainer.scrollLeft : 0;
+      const initialWindowScrollY = typeof window !== "undefined" ? window.scrollY || 0 : 0;
+      let arePendingGuardsAttached = false;
+
+      const hasPendingScrollChanged = () =>
+        (scrollContainer &&
+          (Math.abs(scrollContainer.scrollTop - initialScrollTop) > 1 ||
+            Math.abs(scrollContainer.scrollLeft - initialScrollLeft) > 1)) ||
+        Math.abs((window.scrollY || 0) - initialWindowScrollY) > 1;
+
+      const onPendingScroll = () => {
+        if (!hasStartedDrag) {
+          cleanupSession(false);
+        }
+      };
+
+      const onSecondaryPointerDown = (otherEvent) => {
+        if (!hasStartedDrag && otherEvent.pointerId !== activePointerId) {
+          cleanupSession(false);
+        }
+      };
+
+      const detachPendingGuards = () => {
+        if (!arePendingGuardsAttached) {
+          return;
+        }
+        arePendingGuardsAttached = false;
+        window.removeEventListener("scroll", onPendingScroll, true);
+        if (scrollContainer && scrollContainer !== window) {
+          scrollContainer.removeEventListener("scroll", onPendingScroll);
+        }
+        window.removeEventListener("pointerdown", onSecondaryPointerDown, true);
+      };
 
       const stopAutoScroll = () => {
         if (autoScrollRaf !== null) {
@@ -2769,11 +2902,12 @@ function attachHybridDragReorder({
         autoScrollRaf = window.requestAnimationFrame(stepAutoScroll);
       };
 
-      const beginDragSession = (currentClientX, currentClientY) => {
+      const beginDragSession = (currentClientX, currentClientY, anchorX = currentClientX, anchorY = currentClientY) => {
         if (hasStartedDrag || isDisposed) {
           return;
         }
         hasStartedDrag = true;
+        detachPendingGuards();
         onBeforeStart?.();
         onGestureStateChange?.(true);
         triggerHaptic(isTouchPointer ? "medium" : "light");
@@ -2784,8 +2918,8 @@ function attachHybridDragReorder({
         }
 
         const sourceRect = itemElement.getBoundingClientRect();
-        grabOffsetX = currentClientX - sourceRect.left;
-        grabOffsetY = currentClientY - sourceRect.top;
+        grabOffsetX = anchorX - sourceRect.left;
+        grabOffsetY = anchorY - sourceRect.top;
 
         ghostController = createFloatingGhost(shadowRoot, itemElement, sourceRect);
         itemElement.classList.add("is-dragging-source");
@@ -2797,13 +2931,16 @@ function attachHybridDragReorder({
         autoScrollRaf = window.requestAnimationFrame(stepAutoScroll);
 
         try {
-          itemElement.setPointerCapture(startEvent.pointerId);
+          itemElement.setPointerCapture(activePointerId);
         } catch {
           // Ignore unsupported pointer capture environments.
         }
       };
 
       const onPointerMove = (moveEvent) => {
+        if (moveEvent.pointerId !== activePointerId) {
+          return;
+        }
         latestClientX = moveEvent.clientX;
         latestClientY = moveEvent.clientY;
         const deltaX = latestClientX - startX;
@@ -2811,15 +2948,18 @@ function attachHybridDragReorder({
 
         if (!hasStartedDrag) {
           if (isTouchPointer && !isHandlePress) {
-            if (Math.hypot(deltaX, deltaY) > 12) {
+            if (Math.hypot(deltaX, deltaY) > TOUCH_HOLD_CANCEL_DISTANCE_PX || hasPendingScrollChanged()) {
               cleanupSession(false);
             }
             return;
           }
-          if (Math.hypot(deltaX, deltaY) < (isHandlePress ? 2 : 6)) {
+          const startThreshold = isHandlePress
+            ? HANDLE_DRAG_START_DISTANCE_PX
+            : MOUSE_DRAG_START_DISTANCE_PX;
+          if (Math.hypot(deltaX, deltaY) < startThreshold) {
             return;
           }
-          beginDragSession(latestClientX, latestClientY);
+          beginDragSession(latestClientX, latestClientY, startX, startY);
         }
 
         if (moveEvent.cancelable) {
@@ -2908,6 +3048,7 @@ function attachHybridDragReorder({
           window.clearTimeout(touchLiftTimer);
           touchLiftTimer = null;
         }
+        detachPendingGuards();
         stopAutoScroll();
         window.removeEventListener("pointermove", onPointerMove);
         window.removeEventListener("touchmove", onTouchMove);
@@ -2953,8 +3094,14 @@ function attachHybridDragReorder({
       };
 
       const cancelActive = () => cleanupSession(false);
-      const onPointerUp = () => cleanupSession(true);
-      const onPointerCancel = () => cleanupSession(false);
+      const onPointerUp = (upEvent) => {
+        if (upEvent.pointerId !== activePointerId) return;
+        cleanupSession(true);
+      };
+      const onPointerCancel = (cancelEvent) => {
+        if (cancelEvent.pointerId !== activePointerId) return;
+        cleanupSession(false);
+      };
 
       activeSessionCleanup = cancelActive;
       window.addEventListener("pointermove", onPointerMove, { passive: false });
@@ -2963,15 +3110,27 @@ function attachHybridDragReorder({
       window.addEventListener("pointercancel", onPointerCancel);
 
       if (isHandlePress) {
-        if (startEvent.cancelable) {
+        if (!isTouchPointer && startEvent.cancelable) {
           startEvent.preventDefault();
         }
-        beginDragSession(startX, startY);
       } else if (isTouchPointer) {
+        arePendingGuardsAttached = true;
+        window.addEventListener("scroll", onPendingScroll, { passive: true, capture: true });
+        if (scrollContainer && scrollContainer !== window) {
+          scrollContainer.addEventListener("scroll", onPendingScroll, { passive: true });
+        }
+        window.addEventListener("pointerdown", onSecondaryPointerDown, { passive: true, capture: true });
         touchLiftTimer = window.setTimeout(() => {
           touchLiftTimer = null;
+          if (
+            Math.hypot(latestClientX - startX, latestClientY - startY) > TOUCH_HOLD_CANCEL_DISTANCE_PX ||
+            hasPendingScrollChanged()
+          ) {
+            cleanupSession(false);
+            return;
+          }
           beginDragSession(latestClientX, latestClientY);
-        }, 200);
+        }, TOUCH_DRAG_HOLD_DELAY_MS);
       }
     });
   });

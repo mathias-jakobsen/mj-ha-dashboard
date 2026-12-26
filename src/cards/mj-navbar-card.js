@@ -72,7 +72,15 @@ import {
   togglePrefsSyncScope,
   writeEffectiveNavbarRoutes,
 } from "./shared/dashboard_prefs_sync.js";
-import { translateEditor } from "./shared/bento_editor.js";
+import {
+  HANDLE_DRAG_START_DISTANCE_PX,
+  MOUSE_DRAG_START_DISTANCE_PX,
+  TOUCH_DRAG_HOLD_DELAY_MS,
+  TOUCH_HOLD_CANCEL_DISTANCE_PX,
+  findScrollableAncestor,
+  resolveVerticalListDropTargetIndex,
+  translateEditor,
+} from "./shared/bento_editor.js";
 
 const TRANSLATIONS = {
   en: {
@@ -1188,8 +1196,10 @@ const NavbarPortalManager = {
   groupOpen: false,
   isDraggingVolume: false,
   isSwipingMedia: false,
+  isDraggingCustomizer: false,
   pendingDeferredRender: false,
   activeSwipeCleanup: null,
+  activeCustomizerDragCleanup: null,
   pendingGroupPeers: new Map(),
   lastSwipeDirection: null,
   lastMediaTransition: null,
@@ -2386,6 +2396,12 @@ const NavbarPortalManager = {
   },
 
   teardownCustomizerDialog(animate = false) {
+    if (typeof this.activeCustomizerDragCleanup === "function") {
+      const cleanup = this.activeCustomizerDragCleanup;
+      this.activeCustomizerDragCleanup = null;
+      cleanup();
+    }
+    this.isDraggingCustomizer = false;
     if (this.customizerCloseTimer !== null) {
       window.clearTimeout(this.customizerCloseTimer);
       this.customizerCloseTimer = null;
@@ -2725,10 +2741,36 @@ const NavbarPortalManager = {
       const reducedMotion = Boolean(
         window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
       );
+      const flipCleanupTimers = new WeakMap();
+      let isActiveListTouchDrag = false;
       const getCurrentOrder = () =>
         Array.from(sortableList.querySelectorAll("[data-nav-drag-id]"))
           .map((row) => row.getAttribute("data-nav-drag-id"))
           .filter(Boolean);
+
+      // Prevent enclosing <ha-adaptive-dialog> / <ha-bottom-sheet> swipe-to-dismiss
+      // from hijacking touch drags inside the sortable list.
+      sortableList.addEventListener(
+        "touchstart",
+        (touchEvent) => {
+          if (touchEvent.target?.closest?.("[data-nav-drag-handle]")) {
+            touchEvent.stopPropagation();
+          }
+        },
+        { passive: true }
+      );
+      sortableList.addEventListener(
+        "touchmove",
+        (touchEvent) => {
+          if (isActiveListTouchDrag) {
+            if (touchEvent.cancelable) {
+              touchEvent.preventDefault();
+            }
+            touchEvent.stopPropagation();
+          }
+        },
+        { passive: false }
+      );
 
       sortableList.querySelectorAll("[data-nav-drag-id]").forEach((rowEl) => {
         const routeId = rowEl.getAttribute("data-nav-drag-id");
@@ -2763,10 +2805,19 @@ const NavbarPortalManager = {
         rowEl.addEventListener("pointerdown", (startEvent) => {
           if (startEvent.button !== 0) return;
           if (startEvent.target?.closest?.("[data-nav-remove]")) return;
+          if (typeof this.activeCustomizerDragCleanup === "function") {
+            const previousCleanup = this.activeCustomizerDragCleanup;
+            this.activeCustomizerDragCleanup = null;
+            previousCleanup();
+          }
+
+          const activePointerId = startEvent.pointerId;
           const isHandle = Boolean(startEvent.target?.closest?.("[data-nav-drag-handle]"));
           const isTouch = startEvent.pointerType === "touch";
           const startX = startEvent.clientX;
           const startY = startEvent.clientY;
+          let latestClientX = startX;
+          let latestClientY = startY;
           let isDragging = false;
           let didReorder = false;
           let liftTimer = null;
@@ -2774,70 +2825,137 @@ const NavbarPortalManager = {
           let ghostOffsetX = 0;
           let ghostOffsetY = 0;
           let grabOffsetY = 0;
+          let draggedHeight = 0;
           let rowLeft = 0;
+          const scrollContainer = findScrollableAncestor(sortableList);
+          const initialScrollTop = scrollContainer ? scrollContainer.scrollTop : 0;
+          const initialWindowScrollY = typeof window !== "undefined" ? window.scrollY || 0 : 0;
+          let arePendingGuardsAttached = false;
 
-          const startDrag = (clientY) => {
+          const hasPendingScrollChanged = () =>
+            (scrollContainer && Math.abs(scrollContainer.scrollTop - initialScrollTop) > 1) ||
+            Math.abs((window.scrollY || 0) - initialWindowScrollY) > 1;
+
+          const onPendingScroll = () => {
+            if (!isDragging) {
+              finishDrag(false);
+            }
+          };
+
+          const onSecondaryPointerDown = (otherEvent) => {
+            if (!isDragging && otherEvent.pointerId !== activePointerId) {
+              finishDrag(false);
+            }
+          };
+
+          const detachPendingGuards = () => {
+            if (!arePendingGuardsAttached) return;
+            arePendingGuardsAttached = false;
+            window.removeEventListener("scroll", onPendingScroll, true);
+            if (scrollContainer && scrollContainer !== window) {
+              scrollContainer.removeEventListener("scroll", onPendingScroll);
+            }
+            window.removeEventListener("pointerdown", onSecondaryPointerDown, true);
+          };
+
+          const positionGhost = (viewportLeft, viewportTop, scale = 1.02) => {
+            if (!ghostEl) return;
+            ghostEl.style.transform = `translate3d(${viewportLeft - ghostOffsetX}px, ${viewportTop - ghostOffsetY}px, 0) scale(${scale})`;
+          };
+
+          const startDrag = (clientY, anchorY = clientY) => {
             if (isDragging) return;
             isDragging = true;
+            isActiveListTouchDrag = isTouch;
+            this.isDraggingCustomizer = true;
+            detachPendingGuards();
             triggerHaptic(isTouch ? "medium" : "light");
+
             const rect = rowEl.getBoundingClientRect();
             rowLeft = rect.left;
-            grabOffsetY = clientY - rect.top;
+            draggedHeight = rect.height;
+            grabOffsetY = anchorY - rect.top;
+
             ghostEl = rowEl.cloneNode(true);
+            ghostEl.classList.remove("is-dragging-source");
             ghostEl.classList.add("nav-cust-drag-ghost");
+            ghostEl.style.transition = "none";
             ghostEl.style.width = `${rect.width}px`;
             ghostEl.style.height = `${rect.height}px`;
             ghostEl.style.transform = "translate3d(0, 0, 0)";
-            this.shadowRoot.appendChild(ghostEl);
+            // Mount inside customizerBodyEl (slotted in <ha-adaptive-dialog>) so Top-Layer
+            // modal backdrops never occlude the floating drag ghost.
+            (this.customizerBodyEl || this.shadowRoot).appendChild(ghostEl);
             const baseRect = ghostEl.getBoundingClientRect();
             ghostOffsetX = baseRect.left;
             ghostOffsetY = baseRect.top;
-            ghostEl.style.transform = `translate3d(${rowLeft - ghostOffsetX}px, ${clientY - grabOffsetY - ghostOffsetY}px, 0) scale(1.02)`;
+            positionGhost(rowLeft, clientY - grabOffsetY, 1.02);
             rowEl.classList.add("is-dragging-source");
             try {
-              rowEl.setPointerCapture(startEvent.pointerId);
+              rowEl.setPointerCapture(activePointerId);
             } catch {
               // Ignore unsupported pointer capture.
             }
           };
 
           const onMove = (moveEvent) => {
+            if (moveEvent.pointerId !== activePointerId) return;
+            latestClientX = moveEvent.clientX;
+            latestClientY = moveEvent.clientY;
             const dy = moveEvent.clientY - startY;
             const dx = moveEvent.clientX - startX;
             if (!isDragging) {
               if (isTouch && !isHandle) {
-                if (Math.hypot(dx, dy) > 10) {
+                if (Math.hypot(dx, dy) > TOUCH_HOLD_CANCEL_DISTANCE_PX || hasPendingScrollChanged()) {
                   finishDrag(false);
                 }
                 return;
               }
-              if (Math.hypot(dx, dy) < (isHandle ? 2 : 5)) {
+              const startThreshold = isHandle
+                ? HANDLE_DRAG_START_DISTANCE_PX
+                : MOUSE_DRAG_START_DISTANCE_PX;
+              if (Math.hypot(dx, dy) < startThreshold) {
                 return;
               }
-              startDrag(moveEvent.clientY);
+              startDrag(moveEvent.clientY, startY);
             }
             if (moveEvent.cancelable) {
               moveEvent.preventDefault();
             }
-            if (ghostEl) {
-              ghostEl.style.transform = `translate3d(${rowLeft - ghostOffsetX}px, ${moveEvent.clientY - grabOffsetY - ghostOffsetY}px, 0) scale(1.02)`;
-            }
-            const siblings = Array.from(sortableList.querySelectorAll("[data-nav-drag-id]"));
-            const targetRow = siblings.find((candidate) => {
-              if (candidate === rowEl) return false;
-              const r = candidate.getBoundingClientRect();
-              return moveEvent.clientY >= r.top && moveEvent.clientY <= r.bottom;
-            });
-            if (!targetRow) return;
+            const ghostViewportTop = moveEvent.clientY - grabOffsetY;
+            positionGhost(rowLeft, ghostViewportTop, 1.02);
 
-            const prevRects = new Map();
+            const siblings = Array.from(sortableList.querySelectorAll("[data-nav-drag-id]"));
+            const dragIdx = siblings.indexOf(rowEl);
+            if (dragIdx < 0 || siblings.length < 2) return;
+
+            // Use untransformed offsetTop/offsetHeight layout slots so in-flight FLIP
+            // transforms can never bounce items back and forth under the finger.
+            const listRect = sortableList.getBoundingClientRect();
+            const listOriginY = listRect.top + sortableList.clientTop;
+            const slotBoxes = siblings.map((candidate) => ({
+              top: candidate.offsetTop,
+              bottom: candidate.offsetTop + candidate.offsetHeight,
+            }));
+            const draggedCenterY = ghostViewportTop + draggedHeight / 2 - listOriginY;
+            const targetIdx = resolveVerticalListDropTargetIndex(
+              slotBoxes,
+              dragIdx,
+              draggedCenterY
+            );
+            if (targetIdx === dragIdx) return;
+
+            const targetRow = siblings[targetIdx];
+            if (!targetRow || targetRow === rowEl) return;
+
+            const beforeVisualTops = new Map();
             if (!reducedMotion) {
-              siblings.forEach((sib) => {
-                if (sib !== rowEl) prevRects.set(sib, sib.getBoundingClientRect());
+              siblings.forEach((sibling) => {
+                if (sibling !== rowEl) {
+                  beforeVisualTops.set(sibling, sibling.getBoundingClientRect().top);
+                }
               });
             }
-            const dragIdx = siblings.indexOf(rowEl);
-            const targetIdx = siblings.indexOf(targetRow);
             if (dragIdx < targetIdx) {
               targetRow.after(rowEl);
             } else {
@@ -2846,18 +2964,26 @@ const NavbarPortalManager = {
             didReorder = true;
             triggerHaptic("selection");
             if (!reducedMotion) {
-              prevRects.forEach((beforeRect, sib) => {
-                const afterRect = sib.getBoundingClientRect();
-                const deltaY = beforeRect.top - afterRect.top;
+              const updatedListRect = sortableList.getBoundingClientRect();
+              const updatedListOriginY = updatedListRect.top + sortableList.clientTop;
+              beforeVisualTops.forEach((beforeTop, sibling) => {
+                const afterLayoutTop = updatedListOriginY + sibling.offsetTop;
+                const deltaY = beforeTop - afterLayoutTop;
                 if (Math.abs(deltaY) < 1) return;
-                sib.style.transition = "none";
-                sib.style.transform = `translate3d(0, ${deltaY}px, 0)`;
-                void sib.offsetHeight;
-                sib.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
-                sib.style.transform = "";
-                window.setTimeout(() => {
-                  sib.style.transition = "";
-                }, 220);
+                const previousTimer = flipCleanupTimers.get(sibling);
+                if (previousTimer !== undefined) {
+                  window.clearTimeout(previousTimer);
+                }
+                sibling.style.transition = "none";
+                sibling.style.transform = `translate3d(0, ${deltaY}px, 0)`;
+                void sibling.offsetHeight;
+                sibling.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+                sibling.style.transform = "";
+                const timerId = window.setTimeout(() => {
+                  flipCleanupTimers.delete(sibling);
+                  sibling.style.transition = "";
+                }, 210);
+                flipCleanupTimers.set(sibling, timerId);
               });
             }
           };
@@ -2871,36 +2997,84 @@ const NavbarPortalManager = {
               window.clearTimeout(liftTimer);
               liftTimer = null;
             }
+            detachPendingGuards();
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("touchmove", onTouchMove);
             window.removeEventListener("pointerup", onUp);
             window.removeEventListener("pointercancel", onCancel);
-            if (isDragging) {
+            isActiveListTouchDrag = false;
+            if (this.activeCustomizerDragCleanup === cancelDrag) {
+              this.activeCustomizerDragCleanup = null;
+            }
+            if (!isDragging) {
+              return;
+            }
+            isDragging = false;
+            const settledGhost = ghostEl;
+            ghostEl = null;
+            const finalOrder = shouldCommit && didReorder ? getCurrentOrder() : null;
+
+            const finalizeState = () => {
+              settledGhost?.remove();
               rowEl.classList.remove("is-dragging-source");
-              ghostEl?.remove();
-              ghostEl = null;
-              if (shouldCommit && didReorder) {
-                writeStoredCustomRouteIds(getCurrentOrder());
+              this.isDraggingCustomizer = false;
+              if (finalOrder) {
+                writeStoredCustomRouteIds(finalOrder);
                 this.render(true);
+              } else if (this.pendingDeferredRender && this.customizerOpen) {
+                this.render(false);
               }
+            };
+
+            if (settledGhost && !reducedMotion && shouldCommit && settledGhost.isConnected) {
+              const landRect = rowEl.getBoundingClientRect();
+              settledGhost.style.transition =
+                "transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease";
+              settledGhost.style.transform = `translate3d(${landRect.left - ghostOffsetX}px, ${landRect.top - ghostOffsetY}px, 0) scale(1)`;
+              settledGhost.style.opacity = "0.95";
+              window.setTimeout(finalizeState, 155);
+            } else {
+              finalizeState();
             }
           };
 
-          const onUp = () => finishDrag(true);
-          const onCancel = () => finishDrag(false);
+          const cancelDrag = () => finishDrag(false);
+          const onUp = (upEvent) => {
+            if (upEvent.pointerId !== activePointerId) return;
+            finishDrag(true);
+          };
+          const onCancel = (cancelEvent) => {
+            if (cancelEvent.pointerId !== activePointerId) return;
+            finishDrag(false);
+          };
+          this.activeCustomizerDragCleanup = cancelDrag;
           window.addEventListener("pointermove", onMove, { passive: false });
           window.addEventListener("touchmove", onTouchMove, { passive: false });
           window.addEventListener("pointerup", onUp);
           window.addEventListener("pointercancel", onCancel);
 
           if (isHandle) {
-            if (startEvent.cancelable) startEvent.preventDefault();
-            startDrag(startY);
+            isActiveListTouchDrag = isTouch;
+            startEvent.stopPropagation();
+            if (!isTouch && startEvent.cancelable) startEvent.preventDefault();
           } else if (isTouch) {
+            arePendingGuardsAttached = true;
+            window.addEventListener("scroll", onPendingScroll, { passive: true, capture: true });
+            if (scrollContainer && scrollContainer !== window) {
+              scrollContainer.addEventListener("scroll", onPendingScroll, { passive: true });
+            }
+            window.addEventListener("pointerdown", onSecondaryPointerDown, { passive: true, capture: true });
             liftTimer = window.setTimeout(() => {
               liftTimer = null;
-              startDrag(startY);
-            }, 180);
+              if (
+                Math.hypot(latestClientX - startX, latestClientY - startY) > TOUCH_HOLD_CANCEL_DISTANCE_PX ||
+                hasPendingScrollChanged()
+              ) {
+                finishDrag(false);
+                return;
+              }
+              startDrag(latestClientY);
+            }, TOUCH_DRAG_HOLD_DELAY_MS);
           }
         });
       });
@@ -3019,9 +3193,15 @@ const NavbarPortalManager = {
     if (!this.portalEl || !this.shadowRoot || !this.currentHost) {
       return;
     }
-    if ((this.isDraggingVolume || this.isSwipingMedia) && !force) {
+    if ((this.isDraggingVolume || this.isSwipingMedia || this.isDraggingCustomizer) && !force) {
       this.pendingDeferredRender = true;
       return;
+    }
+    if (force && typeof this.activeCustomizerDragCleanup === "function") {
+      const dragCleanup = this.activeCustomizerDragCleanup;
+      this.activeCustomizerDragCleanup = null;
+      dragCleanup();
+      this.isDraggingCustomizer = false;
     }
     if (force && typeof this.activeSwipeCleanup === "function") {
       const cleanup = this.activeSwipeCleanup;
@@ -4908,6 +5088,9 @@ const NavbarPortalManager = {
           flex-direction: column;
           gap: 6px;
         }
+        .nav-cust-sortable {
+          position: relative;
+        }
         .nav-cust-row {
           position: relative;
           overflow: hidden;
@@ -4960,6 +5143,13 @@ const NavbarPortalManager = {
           touch-action: none;
           --mdc-icon-size: 18px;
           flex-shrink: 0;
+        }
+        @media (pointer: coarse) {
+          .nav-cust-drag-handle {
+            width: 30px;
+            height: 40px;
+            margin-left: -4px;
+          }
         }
         .nav-cust-row.is-add-row {
           appearance: none;

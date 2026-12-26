@@ -3584,3 +3584,43 @@ test("mj-navbar-card: decouples nav and media layers (no hover-like flash on pau
     "observePanel ResizeObserver must compare this.panelRect.left/width rather than undefined panelLeft/panelWidth"
   );
 });
+
+test("touch drag stability: Customize navigation prevents FLIP ping-pong and Right now / Explore protect touch scrolling", () => {
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const editorSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8");
+
+  // Customize navigation uses untransformed offsetTop/offsetHeight slots + pure midpoint resolver.
+  assert.ok(
+    navbarSource.includes("resolveVerticalListDropTargetIndex(") &&
+      navbarSource.includes("candidate.offsetTop") &&
+      navbarSource.includes("candidate.offsetHeight") &&
+      navbarSource.includes("flipCleanupTimers") &&
+      navbarSource.includes("this.isDraggingCustomizer") &&
+      navbarSource.includes("(this.customizerBodyEl || this.shadowRoot).appendChild(ghostEl)"),
+    "Customize navigation drag must use untransformed layout slots, per-element FLIP timer cleanup, render guard, and Top-Layer dialog ghost mounting"
+  );
+
+  // Customize navigation CSS anchors offsetTop to .nav-cust-sortable.
+  assert.ok(
+    /\.nav-cust-sortable\s*\{[^}]*position:\s*relative/.test(navbarSource),
+    ".nav-cust-sortable must establish offsetParent so offsetTop stays relative to the sortable list"
+  );
+
+  // Both Customize navigation and Bento Edit Mode cancel pending touch holds on scroll or secondary pointers,
+  // filter events by activePointerId, and require movement slop before lifting from drag handles.
+  for (const [label, source] of [
+    ["mj-navbar-card.js", navbarSource],
+    ["bento_editor.js", editorSource],
+  ]) {
+    assert.ok(
+      source.includes("TOUCH_DRAG_HOLD_DELAY_MS") &&
+        source.includes("TOUCH_HOLD_CANCEL_DISTANCE_PX") &&
+        source.includes("HANDLE_DRAG_START_DISTANCE_PX") &&
+        source.includes("hasPendingScrollChanged") &&
+        source.includes("onPendingScroll") &&
+        source.includes("onSecondaryPointerDown") &&
+        source.includes("activePointerId"),
+      `${label} must use shared touch drag constants, scroll/multi-touch hold cancellation, and pointerId filtering`
+    );
+  }
+});
