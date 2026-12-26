@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.6-beta02] - 2026-12-26
+
+### Improved
+- **Viewport-constrained, unified Top chips Edit Mode toolbar (`mj-home-badges-card.js`, `bento_editor.js`):** Measured the visible Home Assistant header container via `ResizeObserver` while editing **Top chips** so chips wrap cleanly within the viewport instead of overflowing past the right edge of the screen. Moved the compact edit toolbar **above** the chips, aligned its buttons 1:1 with **Right now** and **Explore** (`+ Add`, `Inactive`, compact 32 px `Sync` / `Undo` / `Reset` icon buttons, and `Save`), and kept the active pencil button visible so tapping **Edit** again exits (or opens the **Unsaved layout changes** dialog) identically to **Right now** and **Explore**.
+
 ## [v1.8.6-beta01] - 2026-12-26
 
 ### Fixed

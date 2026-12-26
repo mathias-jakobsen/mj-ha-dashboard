@@ -3240,13 +3240,17 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
   assert.ok(
     badgesHtml.includes("is-editing-strip") &&
       badgesHtml.includes("mj-chip-edit-controls") &&
+      badgesHtml.includes("mj-edit-icon-btn") &&
       badgesHtml.includes("data-edit-toggle-sync-scope") &&
+      badgesHtml.includes("mj-chip-edit-trigger is-active") &&
       badgesHtml.includes("Personer (2)") &&
       badgesHtml.includes('data-edit-key="persons"') &&
       badgesHtml.includes('data-edit-key="rain"') &&
       badgesHtml.includes("is-standby-preview") &&
-      badgesHtml.includes("Tilføj chip"),
-    "Top chips Edit Mode must wrap strip, consolidate persons, show standby rain chip, sync toggle, and inline controls"
+      badgesHtml.includes("Tilføj") &&
+      badgesHtml.indexOf('<div class="mj-chip-edit-controls"') <
+        badgesHtml.indexOf('<div class="home-badges-strip'),
+    "Top chips Edit Mode must place unified toolbar above wrapped chips, keep active Edit toggle, and match Right now / Explore controls"
   );
   badgesCard.disconnectedCallback();
 

@@ -1552,25 +1552,70 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       border-color: var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
       background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
     }
+    .mj-chip-edit-trigger.is-active {
+      opacity: 1;
+      color: var(--primary-color, #03a9f4);
+      border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      --ha-ripple-color: var(--primary-color, #03a9f4);
+    }
     .mj-chip-edit-controls {
-      display: flex;
+      position: relative;
+      z-index: 0;
+      isolation: isolate;
+      display: inline-flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      margin-top: 8px;
+      gap: 8px 10px;
+      width: fit-content;
+      max-width: 100%;
+      margin-bottom: 10px;
       padding: 7px 10px;
       box-sizing: border-box;
       border-radius: var(--ha-card-border-radius, 12px);
       background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
       border: var(--ha-card-border-width, 1px) solid
         var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+      box-shadow: var(--ha-card-box-shadow, none);
     }
     .mj-chip-edit-controls-group {
       display: inline-flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 6px;
+      min-width: 0;
+    }
+    .mj-chip-edit-divider {
+      width: 1px;
+      height: 20px;
+      background: var(--divider-color, rgba(127, 127, 127, 0.22));
+      flex-shrink: 0;
+    }
+    @media (max-width: 520px) {
+      .mj-chip-edit-controls {
+        display: flex;
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+        padding: 0;
+        gap: 0;
+        overflow: hidden;
+      }
+      .mj-chip-edit-controls-group {
+        width: 100%;
+        justify-content: space-between;
+        padding: 8px 10px;
+        box-sizing: border-box;
+      }
+      .mj-chip-edit-controls-group.is-actions-group {
+        border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+        background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.02);
+        justify-content: flex-end;
+      }
+      .mj-chip-edit-divider {
+        display: none;
+      }
     }
 
     /* Floating drag ghost + elastic resize preview frame + live resize HUD */
@@ -1811,7 +1856,7 @@ export function renderChipEditControlsHtml({
   canUndo = false,
   isSyncedToUser = isPrefsSyncedToUser(),
 } = {}) {
-  const addChipLabel = translateEditor("toolbar.add_chip", language);
+  const addLabel = translateEditor("toolbar.add", language);
   const standbyLabel = translateEditor("toolbar.standby", language);
   const syncLabel = translateEditor(
     isSyncedToUser ? "toolbar.sync_user" : "toolbar.sync_device",
@@ -1836,7 +1881,7 @@ export function renderChipEditControlsHtml({
         >
           <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:plus"></ha-icon>
-          <span class="filter-chip-label">${escapeHtml(addChipLabel)}</span>
+          <span class="filter-chip-label">${escapeHtml(addLabel)}</span>
           ${hiddenCount > 0 ? `<span class="mj-edit-pill-count">${hiddenCount}</span>` : ""}
         </button>
         ${
@@ -1857,10 +1902,11 @@ export function renderChipEditControlsHtml({
             : ""
         }
       </div>
-      <div class="mj-chip-edit-controls-group">
+      <span class="mj-chip-edit-divider" aria-hidden="true"></span>
+      <div class="mj-chip-edit-controls-group is-actions-group">
         <button
           type="button"
-          class="filter-chip mj-edit-pill ${isSyncedToUser ? "active" : ""}"
+          class="mj-edit-icon-btn ${isSyncedToUser ? "is-toggled-on" : ""}"
           data-edit-toggle-sync-scope
           title="${escapeHtml(syncTooltip)}"
           aria-label="${escapeHtml(`${syncLabel}: ${syncTooltip}`)}"
@@ -1868,7 +1914,6 @@ export function renderChipEditControlsHtml({
         >
           <ha-ripple></ha-ripple>
           <ha-icon icon="${isSyncedToUser ? "mdi:cloud-check-outline" : "mdi:cellphone"}"></ha-icon>
-          <span class="filter-chip-label">${escapeHtml(syncLabel)}</span>
         </button>
         <button
           type="button"

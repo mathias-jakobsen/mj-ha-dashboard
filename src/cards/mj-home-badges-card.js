@@ -422,6 +422,7 @@ class MjHomeBadgesCard extends HTMLElement {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
     }
+    this._teardownEditViewportObserver();
     this._isEditGestureActive = false;
     this._hasPendingRender = false;
     if (this._throttleTimer !== null) {
@@ -431,6 +432,95 @@ class MjHomeBadgesCard extends HTMLElement {
     if (this._holdTimerId !== null) {
       window.clearTimeout(this._holdTimerId);
       this._holdTimerId = null;
+    }
+  }
+
+  _teardownEditViewportObserver() {
+    if (this._editViewportObserver) {
+      this._editViewportObserver.disconnect();
+      this._editViewportObserver = null;
+    }
+    this._observedViewportEl = null;
+    this.removeAttribute?.("data-editing");
+    this.style?.removeProperty?.("--mj-badges-viewport-width");
+  }
+
+  _findBadgesViewportContainer() {
+    if (typeof window === "undefined") {
+      return null;
+    }
+    let cursor = this.parentElement || this.getRootNode?.()?.host || null;
+    let fallback = null;
+    let steps = 0;
+    while (cursor && steps < 12) {
+      steps += 1;
+      const tag = String(cursor.tagName || "").toUpperCase();
+      const rectWidth =
+        typeof cursor.getBoundingClientRect === "function"
+          ? cursor.getBoundingClientRect().width
+          : 0;
+      const isScrollOrViewHost =
+        tag === "HUI-VIEW-BADGES" ||
+        tag === "HUI-VIEW-HEADER" ||
+        tag === "HUI-SECTIONS-VIEW" ||
+        tag === "HA-PANEL-LOVELACE";
+      let isHorizontalScrollEl = false;
+      try {
+        const overflowX = window.getComputedStyle?.(cursor)?.overflowX || "";
+        isHorizontalScrollEl = overflowX === "auto" || overflowX === "scroll";
+      } catch {
+        // Ignore computed style errors in lightweight DOMs.
+      }
+      if (rectWidth > 0 && rectWidth <= (window.innerWidth || 9999) + 2) {
+        if (isHorizontalScrollEl || isScrollOrViewHost) {
+          return cursor;
+        }
+        if (!fallback) {
+          fallback = cursor;
+        }
+      }
+      cursor = cursor.parentElement || cursor.getRootNode?.()?.host || null;
+    }
+    return fallback;
+  }
+
+  _syncEditViewportWidth(isEditMode) {
+    if (!isEditMode) {
+      this._teardownEditViewportObserver();
+      return;
+    }
+    this.setAttribute?.("data-editing", "true");
+    const targetEl = this._findBadgesViewportContainer();
+    const applyWidth = () => {
+      if (typeof window === "undefined") {
+        return;
+      }
+      let availableWidth = 0;
+      if (targetEl && typeof targetEl.getBoundingClientRect === "function") {
+        const rect = targetEl.getBoundingClientRect();
+        let padX = 0;
+        try {
+          const cs = window.getComputedStyle?.(targetEl);
+          padX = (parseFloat(cs?.paddingLeft || "0") || 0) + (parseFloat(cs?.paddingRight || "0") || 0);
+        } catch {
+          padX = 0;
+        }
+        availableWidth = Math.floor(rect.width - padX);
+      }
+      if (!availableWidth || availableWidth <= 0) {
+        availableWidth = Math.max(280, (window.innerWidth || 360) - 32);
+      }
+      this.style?.setProperty?.("--mj-badges-viewport-width", `${availableWidth}px`);
+    };
+    applyWidth();
+
+    if (typeof ResizeObserver === "function" && targetEl && this._observedViewportEl !== targetEl) {
+      if (this._editViewportObserver) {
+        this._editViewportObserver.disconnect();
+      }
+      this._observedViewportEl = targetEl;
+      this._editViewportObserver = new ResizeObserver(() => applyWidth());
+      this._editViewportObserver.observe(targetEl);
     }
   }
 
@@ -1436,12 +1526,18 @@ class MjHomeBadgesCard extends HTMLElement {
     }
 
     this._setHiddenState(false);
+    this._syncEditViewportWidth(isEditMode);
     this.shadowRoot.innerHTML = `
       <style>
         :host {
           display: block;
           max-width: 100%;
           ${getMotionTokensCss()}
+        }
+        :host([data-editing="true"]) {
+          width: var(--mj-badges-viewport-width, calc(100vw - 32px));
+          max-width: var(--mj-badges-viewport-width, calc(100vw - 32px));
+          box-sizing: border-box;
         }
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
@@ -1574,7 +1670,25 @@ class MjHomeBadgesCard extends HTMLElement {
         }
         ${getReducedMotionCss()}
         ${getBentoEditorCss({ chipSelector: ".home-chip" })}
+        .home-badges-strip.is-editing-strip {
+          width: 100%;
+          max-width: 100%;
+          flex-wrap: wrap !important;
+        }
       </style>
+      ${
+        isEditMode
+          ? renderChipEditControlsHtml({
+              language,
+              hiddenCount: hiddenChipCount,
+              showStandbyPreviews: shouldShowStandby,
+              standbyCount: standbyEligibleCount,
+              hasOverrides: prefs.hasDeviceOverrides,
+              canUndo: canUndoEditSession(),
+              isSyncedToUser: isPrefsSyncedToUser(),
+            })
+          : ""
+      }
       <div class="home-badges-strip ${isEditMode ? "is-editing-strip" : ""}" role="list">
         ${chips
           .map((chip, idx) => {
@@ -1646,14 +1760,15 @@ class MjHomeBadgesCard extends HTMLElement {
           })
           .join("")}
         ${
-          !isEditMode && canEditChips
+          canEditChips
             ? `
               <button
                 type="button"
-                class="mj-chip-edit-trigger"
+                class="mj-chip-edit-trigger ${isEditMode ? "is-active" : ""}"
                 id="mj-edit-home-chips-btn"
                 title="${escapeHtml(translateEditor("toolbar.edit_chips", language))}"
                 aria-label="${escapeHtml(translateEditor("toolbar.edit_chips", language))}"
+                aria-pressed="${isEditMode ? "true" : "false"}"
               >
                 <ha-ripple></ha-ripple>
                 <ha-icon icon="mdi:pencil-outline"></ha-icon>
@@ -1662,20 +1777,12 @@ class MjHomeBadgesCard extends HTMLElement {
             : ""
         }
       </div>
-      ${
-        isEditMode
-          ? renderChipEditControlsHtml({
-              language,
-              hiddenCount: hiddenChipCount,
-              showStandbyPreviews: shouldShowStandby,
-              standbyCount: standbyEligibleCount,
-              hasOverrides: prefs.hasDeviceOverrides,
-              canUndo: canUndoEditSession(),
-              isSyncedToUser: isPrefsSyncedToUser(),
-            })
-          : ""
-      }
     `;
+
+    this.shadowRoot.getElementById("mj-edit-home-chips-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      toggleEditModeScope("home_chips");
+    });
 
     if (isEditMode) {
       const stripElement = this.shadowRoot.querySelector(".home-badges-strip");
@@ -1746,11 +1853,6 @@ class MjHomeBadgesCard extends HTMLElement {
       });
       return;
     }
-
-    this.shadowRoot.getElementById("mj-edit-home-chips-btn")?.addEventListener("click", () => {
-      triggerHaptic("selection");
-      toggleEditModeScope("home_chips");
-    });
 
     this.shadowRoot.querySelectorAll("[data-chip-index]").forEach((btnEl) => {
       const idx = Number(btnEl.getAttribute("data-chip-index"));
