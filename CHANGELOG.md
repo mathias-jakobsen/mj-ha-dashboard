@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.2] - 2026-12-26
+
+### Improved
+- **Rich, non-duplicated `2x2` and `1x2` Weather warning Bento tile (`bento_renderers.js`, `bento_widgets.js`, `mj-quick-launcher-card.js`, `bento_demo.js`):** Replaced the empty, duplicated bottom text on tall **Weather warning** tiles with a clean 2-line warning description plus time-window and location/metric chips (or stacked multi-warning rows with per-alert icons and times when 2+ warnings are active), and upgraded the **Security alerts** demo preview to match critical safety rows.
+
 ## [v1.8.1] - 2026-12-26
 
 ### Fixed

@@ -3545,6 +3545,84 @@ class MjQuickLauncherCard extends HTMLElement {
         tileSubtitle = [placeLabel, countLabel].filter(Boolean).join(" · ");
       }
 
+      const formatWarningWindow = (onsetRaw, expiresRaw) => {
+        const formatClock = (iso) => {
+          if (!iso) return "";
+          const parsed = new Date(iso);
+          if (Number.isNaN(parsed.getTime())) return "";
+          return `${String(parsed.getHours()).padStart(2, "0")}:${String(parsed.getMinutes()).padStart(2, "0")}`;
+        };
+        const startClock = formatClock(onsetRaw);
+        const endClock = formatClock(expiresRaw);
+        if (startClock && endClock) {
+          return `${startClock}–${endClock}`;
+        }
+        if (endClock) {
+          return language === "da" ? `Indtil ${endClock}` : `Until ${endClock}`;
+        }
+        if (startClock) {
+          return language === "da" ? `Fra ${startClock}` : `From ${startClock}`;
+        }
+        return "";
+      };
+
+      const badgeTone =
+        alertSummary.highestLevel === "red"
+          ? "red"
+          : alertSummary.highestLevel === "orange"
+            ? "orange"
+            : "amber";
+
+      const topTimeWindow = formatWarningWindow(topWarning.onset, topWarning.expires);
+      const descriptionCandidate = [
+        topWarning.description,
+        topWarning.headline,
+        topWarning.impacts,
+        topWarning.instruction,
+      ]
+        .map((text) => String(text || "").trim())
+        .find((text) => text && text.toLowerCase() !== tileTitle.toLowerCase());
+
+      const weatherAlertRows =
+        alertSummary.warnings.length >= 2
+          ? alertSummary.warnings.slice(0, 3).map((warningItem) => {
+              const rowTone =
+                warningItem.level === "red"
+                  ? "red"
+                  : warningItem.level === "orange"
+                    ? "orange"
+                    : "amber";
+              return {
+                icon: getAlertIcon(warningItem.type, warningItem.level),
+                label:
+                  warningItem.event ||
+                  warningItem.headline ||
+                  translate("live.weather_alert", language),
+                count:
+                  formatWarningWindow(warningItem.onset, warningItem.expires) ||
+                  translate(`live.weather_level_${warningItem.level}`, language),
+                tone: rowTone,
+              };
+            })
+          : [];
+
+      const weatherAlertChips = [];
+      if (weatherAlertRows.length === 0) {
+        if (topTimeWindow) {
+          weatherAlertChips.push({
+            icon: "mdi:clock-outline",
+            label: topTimeWindow,
+            tone: badgeTone,
+          });
+        }
+        if (placeLabel) {
+          weatherAlertChips.push({
+            icon: "mdi:map-marker-outline",
+            label: placeLabel,
+          });
+        }
+      }
+
       return {
         name: tileTitle,
         subtitle: tileSubtitle,
@@ -3553,9 +3631,13 @@ class MjQuickLauncherCard extends HTMLElement {
         isActive: true,
         bentoWidget: {
           type: "weather_alerts",
+          headerSubtitle: placeLabel || levelText,
           badgeText: levelText,
-          badgeTone: alertSummary.highestLevel === "red" ? "red" : alertSummary.highestLevel === "orange" ? "orange" : "amber",
-          detailLine: topWarning.headline && topWarning.headline !== tileTitle ? topWarning.headline : placeLabel,
+          badgeTone,
+          description: weatherAlertRows.length === 0 ? descriptionCandidate || "" : "",
+          issueRows: weatherAlertRows,
+          chips: weatherAlertChips,
+          detailLine: topTimeWindow || placeLabel,
         },
         attentionKey: "weather_alerts",
         attentionFingerprint: weatherFingerprint,

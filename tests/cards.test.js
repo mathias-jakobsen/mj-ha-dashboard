@@ -3455,4 +3455,20 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
       navbarSource.includes("nav-cust-add-pill"),
     "Customize navigation must expose drag-and-drop handles and tonal + Add pills matching Add to Home"
   );
+
+  // Weather warning 2x2 renders 2-line description + time/meta chips with zero duplicate text.
+  const { buildDemoRightNowTile } = await import("../src/cards/shared/bento_demo.js");
+  const demoWeatherAlert = buildDemoRightNowTile("weather_alerts", "en");
+  const weatherAlert2x2Html = renderBentoTileInnerHtml({
+    item: { ...demoWeatherAlert, bentoSize: "2x2" },
+    accent: { iconBg: "rgba(255,152,0,0.16)", fg: "#ff9800" },
+  });
+  assert.ok(
+    weatherAlert2x2Html.includes("bento-alert-desc") &&
+      weatherAlert2x2Html.includes("14:00–20:00") &&
+      weatherAlert2x2Html.includes("22 m/s"),
+    "Weather warning 2x2 must render rich description and time/metric chips"
+  );
+  const subOccurrences = weatherAlert2x2Html.split("Local area").length - 1;
+  assert.equal(subOccurrences, 1, "Weather warning 2x2 must never duplicate its header subtitle");
 });

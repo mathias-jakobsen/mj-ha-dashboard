@@ -179,6 +179,18 @@ export function getBentoWidgetsCss(options = {}) {
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .bento-alert-desc {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.38;
+      color: var(--primary-text-color);
+      opacity: 0.86;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
     .bento-pill-tag {
       display: inline-flex;
       align-items: center;

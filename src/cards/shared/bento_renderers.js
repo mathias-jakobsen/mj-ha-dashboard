@@ -1415,14 +1415,36 @@ export function renderBentoTileInnerHtml({
   if (isTall && (widget?.type === "system_attention" || widget?.type === "alerts" || widget?.type === "weather_alerts")) {
     const hasRows = Array.isArray(widget.issueRows) && widget.issueRows.length > 0;
     const hasChips = !hasRows && Array.isArray(widget.chips) && widget.chips.length > 0;
-    const headerSubHtml =
-      !hasRows && !hasChips && item.subtitle
-        ? `<span class="bento-sub">${escapeHtml(item.subtitle)}</span>`
-        : widget.headerSubtitle
-          ? `<span class="bento-sub">${escapeHtml(widget.headerSubtitle)}</span>`
-          : "";
+    const rawDesc = String(widget.description || "").trim();
+    const normTitle = String(item.name || "").trim().toLowerCase();
+    const descriptionText = rawDesc && rawDesc.toLowerCase() !== normTitle ? rawDesc : "";
+    const resolvedHeaderSub = String(
+      widget.headerSubtitle || (!hasRows && !hasChips && !descriptionText ? item.subtitle || "" : "")
+    ).trim();
+    const headerSubHtml = resolvedHeaderSub
+      ? `<span class="bento-sub">${escapeHtml(resolvedHeaderSub)}</span>`
+      : "";
+    const rawDetail = String(widget.detailLine || "").trim();
+    const normHeaderSub = resolvedHeaderSub.toLowerCase();
+    const dedupedDetail =
+      rawDetail &&
+      rawDetail.toLowerCase() !== normTitle &&
+      rawDetail.toLowerCase() !== normHeaderSub
+        ? rawDetail
+        : "";
     const alertDotToneClass =
       widget.badgeTone === "red" || widget.type === "alerts" ? "is-red" : "is-orange";
+    const bodyHtml = hasRows
+      ? renderStatusRowsHtml(widget.issueRows, isWide ? 3 : 2)
+      : isWide && descriptionText && hasChips
+        ? `<p class="bento-alert-desc">${escapeHtml(descriptionText)}</p>${renderChipsHtml(widget.chips, 4)}`
+        : hasChips
+          ? renderChipsHtml(widget.chips, isWide ? 4 : 2)
+          : descriptionText
+            ? `<p class="bento-alert-desc">${escapeHtml(descriptionText)}</p>`
+            : dedupedDetail
+              ? `<span class="bento-sub">${escapeHtml(dedupedDetail)}</span>`
+              : "";
     return `
       <div class="bento-top-row">
         <div class="bento-top-left">
@@ -1439,15 +1461,7 @@ export function renderBentoTileInnerHtml({
           ${chevronHtml}
         </div>
       </div>
-      ${
-        hasRows
-          ? renderStatusRowsHtml(widget.issueRows, isWide ? 3 : 2)
-          : hasChips
-            ? renderChipsHtml(widget.chips, isWide ? 4 : 2)
-            : widget.detailLine
-              ? `<span class="bento-sub">${escapeHtml(widget.detailLine)}</span>`
-              : ""
-      }
+      ${bodyHtml}
     `;
   }
 
