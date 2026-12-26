@@ -701,9 +701,14 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   );
   assert.ok(
     rightNowHeadings.every((heading) =>
-      heading.badges?.some((badge) => badge.tap_action?.navigation_path === "#customize-right-now")
+      heading.badges?.some(
+        (badge) =>
+          badge.tap_action?.navigation_path === "#customize-right-now" &&
+          badge.icon === "mdi:pencil-outline" &&
+          badge.text === "Edit"
+      )
     ),
-    "Both mobile and desktop Right now headings must include the Customize button targeting #customize-right-now"
+    "Both mobile and desktop Right now headings must include the Edit button targeting #customize-right-now"
   );
 
   // Respects options.home.badges opt-out & opt-in flags cleanly.
@@ -784,8 +789,13 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   }
   const exploreHeading = bentoMoreCards.find((card) => card.type === "heading" && card.icon === "mdi:view-grid-outline");
   assert.ok(
-    exploreHeading?.badges?.some((badge) => badge.tap_action?.navigation_path === "#customize-explore"),
-    "Explore heading must include Customize badge targeting #customize-explore"
+    exploreHeading?.badges?.some(
+      (badge) =>
+        badge.tap_action?.navigation_path === "#customize-explore" &&
+        badge.icon === "mdi:pencil-outline" &&
+        badge.text === "Edit"
+    ),
+    "Explore heading must include Edit badge targeting #customize-explore"
   );
   const customizeNavTile = bentoMoreCards.find((card) => card.navigation_path === "#customize-navbar");
   const customizeRnTile = bentoMoreCards.find((card) => card.navigation_path === "#customize-right-now");

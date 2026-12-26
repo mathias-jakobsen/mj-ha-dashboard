@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.0-beta01] - 2026-12-26
+
+### Added
+- **Visual on-page Edit Mode for Right now, Header chips, and Explore:** Replaced the row-based Customize popups with direct WYSIWYG on-page editing featuring hybrid drag-and-drop reordering with smooth FLIP reflow (instant drag on desktop or drag handles, 200 ms lift hold on touch so page scrolling stays effortless), curved bottom-right corner resize handles that snap live between `1x1`, `2x1`, `1x2`, and `2x2` with haptic feedback, quick per-tile size menus (`Auto`, `1x1`, `2x1`, `1x2`, `2x2`), and one-tap circular hide buttons.
+- **Standby previews for contextual tiles and chips:** Enabled contextual tiles and header chips (such as Media, Heating, Rain, Vehicles, Appliances, and System health) now appear as dimmed dashed **When active** previews during Edit Mode so you can position, resize, or hide them anytime without waiting for them to trigger.
+- **Inline Edit Toolbar & streamlined Add sheet:** Added a compact inline toolbar directly above Right now and Explore for switching **Bento / Compact** layouts, toggling **Scenes** on Home, resetting to defaults, exiting Edit Mode (**Done**, **Escape**, or browser Back), and opening a focused one-tap **Add** sheet for hidden or optional tiles and header chips (plus an inline **Add chip** button at the end of Home Header chips).
+
+### Improved
+- **Unified Home Edit trigger:** Updated the Right now and Explore heading buttons to **Edit** (`mdi:pencil-outline`), activating unified Home Edit Mode across both Header chips (temporarily wrapping on mobile for effortless dragging) and Right now simultaneously while preserving full backwards compatibility with existing device preferences and YAML options.
+
 ## [v1.7.2] - 2026-12-26
 
 ### Improved

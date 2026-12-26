@@ -1,28 +1,31 @@
 /**
- * Per-device customization store and native <ha-adaptive-dialog> for Home ("Right now")
- * and More ("Explore") Bento layouts, tile visibility, ordering, and per-tile sizes.
+ * Per-device customization store and streamlined native <ha-adaptive-dialog> ("+ Add" sheet)
+ * for Home ("Right now" + "Header chips") and More ("Explore") Bento layouts.
  *
  * Persistence hierarchy (highest wins):
  * 1. Device-local user preference in localStorage (`mj_home_bento_prefs_v1`)
- * 2. Strategy YAML options (`options.home.right_now` / `options.more`)
- * 3. Zero-config defaults ("bento", all discovered items visible, auto-balanced sizing)
+ * 2. Strategy YAML options (`options.home.right_now` / `options.home.badges` / `options.more`)
+ * 3. Zero-config defaults ("bento", all discovered default items visible, auto-balanced sizing)
+ *
+ * Reordering, Bento tile resizing, hiding, layout switching, and reset happen directly on-page
+ * via `bento_editor.js` Edit Mode; this module owns the preference store, catalog metadata,
+ * hash triggers (`#customize-right-now` / `#customize-explore`), and the focused "+ Add" sheet.
  */
 
 import {
   HA_FONT_FAMILY,
   getDialogHeaderActionCss,
-  getDropdownTriggerCss,
-  getIconButtonCss,
   getMotionTokensCss,
+  getNativeRippleSurfaceCss,
   getReducedMotionCss,
   getSegmentedTabsCss,
 } from "./card_styles.js";
-import { BENTO_VALID_SIZES, normalizeBentoSize } from "./bento_widgets.js";
+import { toggleEditModeScope } from "./bento_editor.js";
+import { normalizeBentoSize } from "./bento_widgets.js";
 import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
   escapeHtml,
-  openTopLayerDropdownMenu,
   resolveCardLanguage,
   syncSegmentedTabIndicator,
   triggerHaptic,
@@ -163,15 +166,20 @@ const EXPLORE_PREF_KEYS = [
 
 const TRANSLATIONS = {
   en: {
-    "dialog.right_now_title": "Customize Home",
-    "dialog.explore_title": "Customize Explore",
+    "dialog.add_home_title": "Add to Home",
+    "dialog.add_explore_title": "Add to Explore",
     "dialog.tab_right_now": "Right now",
     "dialog.tab_header_chips": "Header chips",
-    "dialog.subtitle": "Saved on this device. Overrides dashboard defaults.",
-    "dialog.badges_visible": "Visible chips",
-    "dialog.badges_hidden": "Hidden & optional chips",
-    "dialog.badges_hint": "Reorder or hide chips shown in the Home header bar.",
-    "dialog.badges_hidden_hint": "Enable any chip to show it at the top of Home.",
+    "dialog.add_tiles_hint": "Tap any hidden or optional tile to add it to your layout.",
+    "dialog.add_badges_hint": "Tap any hidden or optional chip to show it at the top of Home.",
+    "dialog.add_explore_hint": "Tap any hidden tile to add it back to Explore.",
+    "dialog.all_tiles_visible": "All available tiles are already on your layout.",
+    "dialog.all_badges_visible": "All available header chips are already visible.",
+    "dialog.add_action": "Add",
+    "dialog.cat_status": "Status & overview",
+    "dialog.cat_live": "Live activity",
+    "dialog.cat_alerts": "Alerts, weather & vehicles",
+    "dialog.done": "Done",
     "badge.persons": "Persons",
     "badge.weather": "Weather",
     "badge.alarm": "Alarm",
@@ -191,28 +199,6 @@ const TRANSLATIONS = {
     "badge.appliances": "Active appliances",
     "badge.vehicles": "Vehicles",
     "badge.system": "System health",
-    "dialog.style_label": "Layout style",
-    "dialog.style_bento": "Bento",
-    "dialog.style_compact": "Compact",
-    "dialog.quick_scenes": "Show quick scenes row",
-    "dialog.right_now_tiles": "Visible tiles",
-    "dialog.explore_tiles": "Visible tiles",
-    "dialog.hidden_tiles": "Hidden & optional tiles",
-    "dialog.hidden_hint": "Enable any tile to add it to your layout above.",
-    "dialog.tiles_hint": "Reorder, resize, or hide active tiles.",
-    "dialog.cat_status": "Status & overview",
-    "dialog.cat_live": "Live activity",
-    "dialog.cat_alerts": "Alerts, weather & vehicles",
-    "dialog.reset": "Reset to defaults",
-    "dialog.done": "Done",
-    "dialog.move_up": "Move up",
-    "dialog.move_down": "Move down",
-    "dialog.size_label": "Tile size",
-    "size.auto": "Auto",
-    "size.1x1": "1x1",
-    "size.2x1": "2x1",
-    "size.1x2": "1x2",
-    "size.2x2": "2x2",
     "kind.active_lights": "Lights",
     "kind.active_media": "Media",
     "kind.energy_price": "Electricity price",
@@ -244,15 +230,20 @@ const TRANSLATIONS = {
     "explore.vehicles": "Vehicles",
   },
   da: {
-    "dialog.right_now_title": "Tilpas forside",
-    "dialog.explore_title": "Tilpas Udforsk",
+    "dialog.add_home_title": "Tilføj til forside",
+    "dialog.add_explore_title": "Tilføj til Udforsk",
     "dialog.tab_right_now": "Lige nu",
     "dialog.tab_header_chips": "Top-chips",
-    "dialog.subtitle": "Gemmes på denne enhed og tilsidesætter standardopsætningen.",
-    "dialog.badges_visible": "Synlige top-chips",
-    "dialog.badges_hidden": "Skjulte & valgfrie top-chips",
-    "dialog.badges_hint": "Skift rækkefølge eller skjul chips øverst på forsiden.",
-    "dialog.badges_hidden_hint": "Slå en chip til for at vise den øverst på forsiden.",
+    "dialog.add_tiles_hint": "Tryk på en skjult eller valgfri flise for at tilføje den til dit layout.",
+    "dialog.add_badges_hint": "Tryk på en skjult eller valgfri chip for at vise den øverst på forsiden.",
+    "dialog.add_explore_hint": "Tryk på en skjult flise for at tilføje den til Udforsk igen.",
+    "dialog.all_tiles_visible": "Alle tilgængelige fliser er allerede vist i dit layout.",
+    "dialog.all_badges_visible": "Alle tilgængelige top-chips er allerede synlige.",
+    "dialog.add_action": "Tilføj",
+    "dialog.cat_status": "Status & overblik",
+    "dialog.cat_live": "Aktivt lige nu",
+    "dialog.cat_alerts": "Varsler, vejr & biler",
+    "dialog.done": "Færdig",
     "badge.persons": "Personer",
     "badge.weather": "Vejr",
     "badge.alarm": "Alarm",
@@ -272,28 +263,6 @@ const TRANSLATIONS = {
     "badge.appliances": "Aktive apparater",
     "badge.vehicles": "Biler",
     "badge.system": "Systemstatus",
-    "dialog.style_label": "Layout-stil",
-    "dialog.style_bento": "Bento",
-    "dialog.style_compact": "Kompakt",
-    "dialog.quick_scenes": "Vis hurtig-scener nederst",
-    "dialog.right_now_tiles": "Synlige fliser",
-    "dialog.explore_tiles": "Synlige fliser",
-    "dialog.hidden_tiles": "Skjulte & valgfrie fliser",
-    "dialog.hidden_hint": "Slå en flise til for at tilføje den til listen ovenfor.",
-    "dialog.tiles_hint": "Skift rækkefølge, vælg Bento-størrelse eller skjul fliser.",
-    "dialog.cat_status": "Status & overblik",
-    "dialog.cat_live": "Aktivt lige nu",
-    "dialog.cat_alerts": "Varsler, vejr & biler",
-    "dialog.reset": "Nulstil til standard",
-    "dialog.done": "Færdig",
-    "dialog.move_up": "Flyt op",
-    "dialog.move_down": "Flyt ned",
-    "dialog.size_label": "Flisestørrelse",
-    "size.auto": "Auto",
-    "size.1x1": "1x1",
-    "size.2x1": "2x1",
-    "size.1x2": "1x2",
-    "size.2x2": "2x2",
     "kind.active_lights": "Lys",
     "kind.active_media": "Medier",
     "kind.energy_price": "Elpris",
@@ -329,6 +298,24 @@ const TRANSLATIONS = {
 function translate(key, language = "en") {
   const dict = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dict[key] ?? TRANSLATIONS.en[key] ?? key;
+}
+
+/**
+ * Looks up catalog metadata (icon, color, localized label) for a Right now tile kind.
+ *
+ * @param {string} kind - Dynamic tile kind identifier.
+ * @param {string} [language="en"] - Resolved UI language.
+ * @returns {{ kind: string, icon: string, color: string, label: string }|null}
+ */
+export function resolveRightNowCatalogEntry(kind, language = "en") {
+  const entry = RIGHT_NOW_CATALOG.find((item) => item.kind === kind);
+  if (!entry) {
+    return null;
+  }
+  return {
+    ...entry,
+    label: translate(`kind.${entry.kind}`, language),
+  };
 }
 
 function normalizeStyle(rawStyle, fallback = "bento") {
@@ -632,7 +619,7 @@ let lastKnownCustomizerContext = {
 let isHashListenerInstalled = false;
 
 /**
- * Updates the live context used when #customize-right-now or #customize-explore is triggered via hash.
+ * Updates the live context used by the streamlined "+ Add" sheet.
  *
  * @param {Object} contextPatch - Partial context update.
  */
@@ -674,12 +661,12 @@ function clearCustomizerHashIfPresent() {
 }
 
 /**
- * Opens the native <ha-adaptive-dialog> for customizing either Right now ("right_now")
- * or More -> Explore ("explore") independently on this device.
+ * Opens the streamlined native `<ha-adaptive-dialog>` "+ Add" sheet for restoring hidden
+ * or optional tiles and header chips with one tap.
  *
- * @param {Object} [options={}] - Dialog options ({ mode, hass, language, yamlRightNow, yamlExplore, availableKinds, availableExploreRoutes }).
+ * @param {Object} [options={}] - Dialog options ({ mode, initialTab, hass, language, yamlRightNow, yamlExplore, yamlBadges, availableKinds, availableExploreRoutes, availableBadges }).
  */
-export function openRightNowCustomizerDialog(options = {}) {
+export function openAddItemsDialog(options = {}) {
   if (typeof document === "undefined") {
     return;
   }
@@ -722,58 +709,43 @@ export function openRightNowCustomizerDialog(options = {}) {
   }
 
   const dialogTitle = translate(
-    isExploreMode ? "dialog.explore_title" : "dialog.right_now_title",
+    isExploreMode ? "dialog.add_explore_title" : "dialog.add_home_title",
     language
   );
-  const dialogEl = document.createElement(dialogTag);
-  configureAdaptiveDialog(dialogEl, { tagName: dialogTag, allowModeChange: true });
-  dialogEl.hass = hass;
-  dialogEl.headerTitle = dialogTitle;
-  dialogEl.setAttribute("header-title", dialogTitle);
-  dialogEl.style.setProperty("--ha-dialog-max-width", "540px");
-  dialogEl.style.setProperty("--dialog-content-padding", "0");
+  const dialogElement = document.createElement(dialogTag);
+  configureAdaptiveDialog(dialogElement, { tagName: dialogTag, allowModeChange: true });
+  dialogElement.hass = hass;
+  dialogElement.headerTitle = dialogTitle;
+  dialogElement.setAttribute("header-title", dialogTitle);
+  dialogElement.style.setProperty("--ha-dialog-max-width", "500px");
+  dialogElement.style.setProperty("--dialog-content-padding", "0");
 
-  // Header action slot (Reset + Done) with isolated native shadow styles.
+  // Header action slot (Done) matching native popup header actions.
   const headerActionsHost = document.createElement("div");
   headerActionsHost.setAttribute("slot", "headerActionItems");
   const headerActionsShadow = headerActionsHost.attachShadow({ mode: "open" });
 
-  const hostEl = document.createElement("div");
-  hostEl.style.display = "block";
-  const shadow = hostEl.attachShadow({ mode: "open" });
+  const hostElement = document.createElement("div");
+  hostElement.style.display = "block";
+  const shadow = hostElement.attachShadow({ mode: "open" });
 
-  // Dedicated slotted dropdown host inside the dialog so native modal inert never blocks clicks.
-  const dropdownPortal = document.createElement("div");
-  dropdownPortal.className = "mj-customizer-dropdown-portal";
-
-  dialogEl.appendChild(headerActionsHost);
-  dialogEl.appendChild(hostEl);
-  dialogEl.appendChild(dropdownPortal);
-
-  let activeDropdownClose = null;
-  const closeActiveDropdown = () => {
-    if (typeof activeDropdownClose === "function") {
-      const closeFn = activeDropdownClose;
-      activeDropdownClose = null;
-      closeFn();
-    }
-  };
+  dialogElement.appendChild(headerActionsHost);
+  dialogElement.appendChild(hostElement);
 
   let isClosing = false;
   let cleanupTimer = null;
   let didPushHistory = false;
 
   const finalizeRemoval = () => {
-    closeActiveDropdown();
     if (cleanupTimer !== null) {
       window.clearTimeout(cleanupTimer);
       cleanupTimer = null;
     }
     window.removeEventListener("popstate", onPopState);
-    if (dialogEl.parentNode) {
-      dialogEl.parentNode.removeChild(dialogEl);
+    if (dialogElement.parentNode) {
+      dialogElement.parentNode.removeChild(dialogElement);
     }
-    if (activeDialogState?.dialogEl === dialogEl) {
+    if (activeDialogState?.dialogElement === dialogElement) {
       activeDialogState = null;
     }
     clearCustomizerHashIfPresent();
@@ -784,13 +756,12 @@ export function openRightNowCustomizerDialog(options = {}) {
       return;
     }
     isClosing = true;
-    closeActiveDropdown();
     try {
-      dialogEl.open = false;
+      dialogElement.open = false;
     } catch {
       // Ignore closed state errors.
     }
-    if (!fromPopState && didPushHistory && window.history.state?.mjRightNowCustomizer) {
+    if (!fromPopState && didPushHistory && window.history.state?.mjRightNowAddSheet) {
       try {
         window.history.back();
       } catch {
@@ -806,62 +777,38 @@ export function openRightNowCustomizerDialog(options = {}) {
     }
   };
 
-  const renderHeaderActions = (hasOverrides) => {
-    const resetLabel = translate("dialog.reset", language);
-    const doneLabel = translate("dialog.done", language);
-    headerActionsShadow.innerHTML = `
-      <style>
-        :host {
-          display: inline-flex;
-          align-items: center;
-          ${getMotionTokensCss()}
-        }
-        ${getDialogHeaderActionCss()}
-        .dialog-header-actions {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          padding-right: 12px;
-        }
-        .header-icon-btn:disabled {
-          opacity: 0.34;
-          pointer-events: none;
-        }
-      </style>
-      <div class="dialog-header-actions">
-        <button
-          type="button"
-          class="header-icon-btn"
-          id="hdr-reset-btn"
-          title="${escapeHtml(resetLabel)}"
-          aria-label="${escapeHtml(resetLabel)}"
-          ${hasOverrides ? "" : "disabled"}
-        >
-          <ha-ripple></ha-ripple>
-          <ha-icon icon="mdi:restore"></ha-icon>
-        </button>
-        <button
-          type="button"
-          class="header-text-btn"
-          id="hdr-done-btn"
-          aria-label="${escapeHtml(doneLabel)}"
-        >
-          <ha-ripple></ha-ripple>
-          <span>${escapeHtml(doneLabel)}</span>
-        </button>
-      </div>
-    `;
-
-    headerActionsShadow.getElementById("hdr-reset-btn")?.addEventListener("click", () => {
-      triggerHaptic("medium");
-      resetBentoPrefs(mode);
-      renderDialogBody();
-    });
-    headerActionsShadow.getElementById("hdr-done-btn")?.addEventListener("click", () => {
-      triggerHaptic("selection");
-      closeDialog();
-    });
-  };
+  const doneLabel = translate("dialog.done", language);
+  headerActionsShadow.innerHTML = `
+    <style>
+      :host {
+        display: inline-flex;
+        align-items: center;
+        ${getMotionTokensCss()}
+      }
+      ${getDialogHeaderActionCss()}
+      .dialog-header-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding-right: 12px;
+      }
+    </style>
+    <div class="dialog-header-actions">
+      <button
+        type="button"
+        class="header-text-btn"
+        id="hdr-done-btn"
+        aria-label="${escapeHtml(doneLabel)}"
+      >
+        <ha-ripple></ha-ripple>
+        <span>${escapeHtml(doneLabel)}</span>
+      </button>
+    </div>
+  `;
+  headerActionsShadow.getElementById("hdr-done-btn")?.addEventListener("click", () => {
+    triggerHaptic("selection");
+    closeDialog();
+  });
 
   const resolveItemsCatalog = (effectiveOrder) => {
     if (isExploreMode) {
@@ -900,7 +847,9 @@ export function openRightNowCustomizerDialog(options = {}) {
   const resolveBadgesCatalog = (effectiveOrder) => {
     const badgeColorById = new Map(HOME_BADGES_CATALOG.map((entry) => [entry.id, entry.color]));
     const badgeIconById = new Map(HOME_BADGES_CATALOG.map((entry) => [entry.id, entry.icon]));
-    const badgeCategoryById = new Map(HOME_BADGES_CATALOG.map((entry) => [entry.id, entry.category || "status"]));
+    const badgeCategoryById = new Map(
+      HOME_BADGES_CATALOG.map((entry) => [entry.id, entry.category || "status"])
+    );
     const baseList =
       Array.isArray(availableBadges) && availableBadges.length > 0
         ? availableBadges.map((entry) => ({
@@ -920,15 +869,32 @@ export function openRightNowCustomizerDialog(options = {}) {
     return applyPreferredItemOrder(baseList, effectiveOrder, (entry) => entry.key);
   };
 
-  const renderDialogBody = (prevTabRect = null, prevHomeTabRect = null) => {
-    closeActiveDropdown();
+  const renderAddRowHtml = (entry) => `
+    <button
+      type="button"
+      class="add-item-row"
+      data-add-key="${escapeHtml(entry.key)}"
+      aria-label="${escapeHtml(`${translate("dialog.add_action", language)}: ${entry.label}`)}"
+    >
+      <ha-ripple></ha-ripple>
+      <span class="row-icon" style="${getCustomizerBadgeStyle(entry.color)}">
+        <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+      </span>
+      <span class="row-label">${escapeHtml(entry.label)}</span>
+      <span class="row-add-pill">
+        <ha-icon icon="mdi:plus"></ha-icon>
+        <span>${escapeHtml(translate("dialog.add_action", language))}</span>
+      </span>
+    </button>
+  `;
+
+  const renderDialogBody = (prevHomeTabRect = null) => {
     const stored = readBentoPrefs();
     const rightNowPrefs = resolveEffectiveRightNowPrefs(yamlRightNow, stored);
     const explorePrefs = resolveEffectiveExplorePrefs(yamlExplore, stored);
     const badgesPrefs = resolveEffectiveHomeBadgesPrefs(yamlBadges, stored);
     const isBadgesTab = !isExploreMode && activeHomeTab === "badges";
 
-    const activeStyle = isExploreMode ? explorePrefs.exploreStyle : rightNowPrefs.style;
     const activeOrder = isExploreMode
       ? explorePrefs.exploreOrder
       : isBadgesTab
@@ -939,177 +905,41 @@ export function openRightNowCustomizerDialog(options = {}) {
       : isBadgesTab
         ? badgesPrefs.hiddenIds
         : rightNowPrefs.hiddenItems;
-    const activeTileSizes = isExploreMode ? explorePrefs.exploreTileSizes : rightNowPrefs.tileSizes;
-    const hasOverrides = isExploreMode
-      ? explorePrefs.hasDeviceOverrides
-      : rightNowPrefs.hasDeviceOverrides || badgesPrefs.hasDeviceOverrides;
-
-    renderHeaderActions(hasOverrides);
 
     const orderedCatalog = isBadgesTab
       ? resolveBadgesCatalog(activeOrder)
       : resolveItemsCatalog(activeOrder);
-    const showSizePicker = !isBadgesTab && activeStyle === "bento";
-    const visibleItems = orderedCatalog.filter((entry) => !activeHidden.has(entry.key));
     const hiddenItems = orderedCatalog.filter((entry) => activeHidden.has(entry.key));
 
-    const visibleRowsHtml = visibleItems
-      .map((entry, index) => {
-        const currentSize = activeTileSizes[entry.key] || "auto";
-        const isFirst = index === 0;
-        const isLast = index === visibleItems.length - 1;
-        const sizeTriggerHtml = showSizePicker
-          ? `
-            <button
-              type="button"
-              class="size-trigger"
-              data-size-key="${escapeHtml(entry.key)}"
-              aria-haspopup="listbox"
-              aria-expanded="false"
-              aria-label="${escapeHtml(translate("dialog.size_label", language))}"
-            >
-              <ha-ripple></ha-ripple>
-              <span>${escapeHtml(translate(`size.${currentSize}`, language))}</span>
-              <ha-icon class="dd-chevron" icon="mdi:chevron-down"></ha-icon>
-            </button>
-          `
-          : "";
-
-        return `
-          <div class="tile-pref-row" data-key-row="${escapeHtml(entry.key)}">
-            <span class="row-icon" style="${getCustomizerBadgeStyle(entry.color)}"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
-            <span class="row-label">${escapeHtml(entry.label)}</span>
-            <div class="row-controls">
-              ${sizeTriggerHtml}
-              <button
-                type="button"
-                class="order-btn"
-                data-move-key="${escapeHtml(entry.key)}"
-                data-move-dir="-1"
-                ${isFirst ? "disabled" : ""}
-                aria-label="${escapeHtml(translate("dialog.move_up", language))}"
-              >
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="mdi:chevron-up"></ha-icon>
-              </button>
-              <button
-                type="button"
-                class="order-btn"
-                data-move-key="${escapeHtml(entry.key)}"
-                data-move-dir="1"
-                ${isLast ? "disabled" : ""}
-                aria-label="${escapeHtml(translate("dialog.move_down", language))}"
-              >
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="mdi:chevron-down"></ha-icon>
-              </button>
-              <button
-                type="button"
-                class="toggle-switch is-on"
-                role="switch"
-                aria-checked="true"
-                data-toggle-key="${escapeHtml(entry.key)}"
-                aria-label="${escapeHtml(entry.label)}"
-              >
-                <span class="toggle-thumb"></span>
-              </button>
-            </div>
+    let listHtml = "";
+    if (hiddenItems.length === 0) {
+      const emptyKey = isBadgesTab ? "dialog.all_badges_visible" : "dialog.all_tiles_visible";
+      listHtml = `
+        <div class="empty-state">
+          <ha-icon icon="mdi:check-circle-outline"></ha-icon>
+          <span>${escapeHtml(translate(emptyKey, language))}</span>
+        </div>
+      `;
+    } else if (!isExploreMode) {
+      for (const categoryKey of RIGHT_NOW_CATEGORIES) {
+        const categoryEntries = hiddenItems.filter((entry) => entry.category === categoryKey);
+        if (categoryEntries.length === 0) continue;
+        listHtml += `
+          <div class="cat-group">
+            <span class="cat-label">${escapeHtml(translate(`dialog.cat_${categoryKey}`, language))}</span>
+            <div class="items-list">${categoryEntries.map(renderAddRowHtml).join("")}</div>
           </div>
         `;
-      })
-      .join("");
-
-    let hiddenSectionHtml = "";
-    if (hiddenItems.length > 0) {
-      let hiddenGroupsHtml = "";
-      if (!isExploreMode) {
-        for (const catKey of RIGHT_NOW_CATEGORIES) {
-          const catEntries = hiddenItems.filter((entry) => entry.category === catKey);
-          if (catEntries.length === 0) continue;
-          const catRows = catEntries
-            .map(
-              (entry) => `
-                <div class="tile-pref-row is-hidden" data-key-row="${escapeHtml(entry.key)}">
-                  <span class="row-icon" style="${getCustomizerBadgeStyle(entry.color)}"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
-                  <span class="row-label">${escapeHtml(entry.label)}</span>
-                  <div class="row-controls">
-                    <button
-                      type="button"
-                      class="toggle-switch"
-                      role="switch"
-                      aria-checked="false"
-                      data-toggle-key="${escapeHtml(entry.key)}"
-                      aria-label="${escapeHtml(entry.label)}"
-                    >
-                      <span class="toggle-thumb"></span>
-                    </button>
-                  </div>
-                </div>
-              `
-            )
-            .join("");
-          hiddenGroupsHtml += `
-            <div class="cat-group">
-              <span class="cat-label">${escapeHtml(translate(`dialog.cat_${catKey}`, language))}</span>
-              <div class="tiles-list">${catRows}</div>
-            </div>
-          `;
-        }
-      } else {
-        const hiddenRows = hiddenItems
-          .map(
-            (entry) => `
-              <div class="tile-pref-row is-hidden" data-key-row="${escapeHtml(entry.key)}">
-                <span class="row-icon" style="${getCustomizerBadgeStyle(entry.color)}"><ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon></span>
-                <span class="row-label">${escapeHtml(entry.label)}</span>
-                <div class="row-controls">
-                  <button
-                    type="button"
-                    class="toggle-switch"
-                    role="switch"
-                    aria-checked="false"
-                    data-toggle-key="${escapeHtml(entry.key)}"
-                    aria-label="${escapeHtml(entry.label)}"
-                  >
-                    <span class="toggle-thumb"></span>
-                  </button>
-                </div>
-              </div>
-            `
-          )
-          .join("");
-        hiddenGroupsHtml = `<div class="tiles-list">${hiddenRows}</div>`;
       }
-      hiddenSectionHtml = `
-        <div class="section-head">
-          <span class="section-title">${escapeHtml(translate(isBadgesTab ? "dialog.badges_hidden" : "dialog.hidden_tiles", language))}</span>
-          <span class="section-hint">${escapeHtml(translate(isBadgesTab ? "dialog.badges_hidden_hint" : "dialog.hidden_hint", language))}</span>
-        </div>
-        ${hiddenGroupsHtml}
-      `;
+    } else {
+      listHtml = `<div class="items-list">${hiddenItems.map(renderAddRowHtml).join("")}</div>`;
     }
 
-    const quickScenesRowHtml =
-      !isExploreMode && !isBadgesTab
-        ? `
-        <div class="setting-row">
-          <span class="setting-row-left">
-            <ha-icon icon="mdi:palette-outline"></ha-icon>
-            <span>${escapeHtml(translate("dialog.quick_scenes", language))}</span>
-          </span>
-          <button
-            type="button"
-            class="toggle-switch ${rightNowPrefs.showQuickScenes ? "is-on" : ""}"
-            role="switch"
-            aria-checked="${rightNowPrefs.showQuickScenes ? "true" : "false"}"
-            id="toggle-quick-scenes"
-            aria-label="${escapeHtml(translate("dialog.quick_scenes", language))}"
-          >
-            <span class="toggle-thumb"></span>
-          </button>
-        </div>
-      `
-      : "";
+    const hintKey = isExploreMode
+      ? "dialog.add_explore_hint"
+      : isBadgesTab
+        ? "dialog.add_badges_hint"
+        : "dialog.add_tiles_hint";
 
     shadow.innerHTML = `
       <style>
@@ -1119,68 +949,20 @@ export function openRightNowCustomizerDialog(options = {}) {
           font-family: ${HA_FONT_FAMILY};
           color: var(--primary-text-color);
         }
-        .customizer-body {
+        .sheet-body {
           display: flex;
           flex-direction: column;
           gap: 14px;
           padding: 4px 16px 20px;
           box-sizing: border-box;
         }
-        .customizer-subtitle {
+        .sheet-hint {
           font-size: 12.5px;
           line-height: 1.35;
           color: var(--secondary-text-color);
           margin: 0;
         }
-        .control-group {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-        .control-label {
-          font-size: 12px;
-          font-weight: 600;
-          color: var(--secondary-text-color);
-        }
         ${getSegmentedTabsCss(".seg-track", ".seg-btn")}
-        .setting-row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          min-height: 52px;
-          padding: 8px 12px;
-          box-sizing: border-box;
-          border-radius: 14px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
-        }
-        .setting-row-left {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          font-size: 14px;
-          font-weight: 500;
-          --mdc-icon-size: 20px;
-        }
-        .setting-row-left ha-icon {
-          color: var(--primary-color, #03a9f4);
-        }
-        .section-head {
-          display: flex;
-          flex-direction: column;
-          gap: 2px;
-          margin-top: 2px;
-        }
-        .section-title {
-          font-size: 13px;
-          font-weight: 600;
-          color: var(--primary-text-color);
-        }
-        .section-hint {
-          font-size: 12px;
-          color: var(--secondary-text-color);
-        }
         .cat-group {
           display: flex;
           flex-direction: column;
@@ -1193,12 +975,16 @@ export function openRightNowCustomizerDialog(options = {}) {
           color: var(--secondary-text-color);
           padding-left: 2px;
         }
-        .tiles-list {
+        .items-list {
           display: flex;
           flex-direction: column;
           gap: 6px;
         }
-        .tile-pref-row {
+        .add-item-row {
+          position: relative;
+          overflow: hidden;
+          appearance: none;
+          width: 100%;
           display: flex;
           align-items: center;
           gap: 12px;
@@ -1208,11 +994,16 @@ export function openRightNowCustomizerDialog(options = {}) {
           border-radius: 14px;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
-          transition: opacity 140ms ease, background-color 140ms ease;
+          color: var(--primary-text-color);
+          font-family: inherit;
+          text-align: left;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+          transition: transform 90ms ease;
         }
-        .tile-pref-row.is-hidden {
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.025);
-          opacity: 0.72;
+        ${getNativeRippleSurfaceCss(".add-item-row", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+        .add-item-row:active {
+          transform: scale(0.985);
         }
         .row-icon {
           width: 36px;
@@ -1233,56 +1024,42 @@ export function openRightNowCustomizerDialog(options = {}) {
           overflow: hidden;
           text-overflow: ellipsis;
         }
-        .row-controls {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          flex-shrink: 0;
-        }
-        ${getDropdownTriggerCss(".size-trigger", { height: "34px", fontSize: "12px" })}
-        ${getIconButtonCss(".order-btn", { size: "34px", iconSize: "18px" })}
-        .order-btn {
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
-        }
-        .order-btn:disabled {
-          opacity: 0.32;
-          cursor: default;
-          pointer-events: none;
-        }
-        .toggle-switch {
-          appearance: none;
-          border: none;
-          width: 44px;
-          height: 26px;
-          border-radius: 999px;
-          padding: 3px;
-          margin-left: 2px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.28);
+        .row-add-pill {
           display: inline-flex;
           align-items: center;
-          cursor: pointer;
-          transition: background-color 160ms ease;
-          -webkit-tap-highlight-color: transparent;
+          gap: 4px;
+          height: 28px;
+          padding: 0 10px 0 8px;
+          border-radius: 999px;
+          font-size: 12px;
+          font-weight: 600;
+          line-height: 1;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-color, #03a9f4);
+          --mdc-icon-size: 15px;
+          flex-shrink: 0;
         }
-        .toggle-switch.is-on {
-          background: var(--primary-color, #03a9f4);
+        .empty-state {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          padding: 28px 16px;
+          border-radius: 14px;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.035);
+          color: var(--secondary-text-color);
+          font-size: 13px;
+          text-align: center;
+          --mdc-icon-size: 28px;
         }
-        .toggle-thumb {
-          width: 20px;
-          height: 20px;
-          border-radius: 50%;
-          background: #ffffff;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
-          transition: transform 160ms var(--mj-ease-standard, ease);
-        }
-        .toggle-switch.is-on .toggle-thumb {
-          transform: translateX(18px);
+        .empty-state ha-icon {
+          color: var(--success-color, #4caf50);
+          opacity: 0.85;
         }
         ${getReducedMotionCss()}
       </style>
-      <div class="customizer-body">
-        <p class="customizer-subtitle">${escapeHtml(translate("dialog.subtitle", language))}</p>
-
+      <div class="sheet-body">
         ${
           !isExploreMode
             ? `
@@ -1300,216 +1077,70 @@ export function openRightNowCustomizerDialog(options = {}) {
             `
             : ""
         }
-
-        ${
-          !isBadgesTab
-            ? `
-              <div class="control-group">
-                <span class="control-label">${escapeHtml(translate("dialog.style_label", language))}</span>
-                <div class="seg-track" id="seg-style" role="tablist">
-                  <div class="mj-tab-indicator"></div>
-                  <button type="button" class="seg-btn ${activeStyle === "bento" ? "active" : ""}" data-layout-style="bento">
-                    <ha-ripple></ha-ripple>
-                    <span>${escapeHtml(translate("dialog.style_bento", language))}</span>
-                  </button>
-                  <button type="button" class="seg-btn ${activeStyle === "compact" ? "active" : ""}" data-layout-style="compact">
-                    <ha-ripple></ha-ripple>
-                    <span>${escapeHtml(translate("dialog.style_compact", language))}</span>
-                  </button>
-                </div>
-              </div>
-            `
-            : ""
-        }
-
-        ${quickScenesRowHtml}
-
-        <div class="section-head">
-          <span class="section-title">${escapeHtml(translate(isBadgesTab ? "dialog.badges_visible" : isExploreMode ? "dialog.explore_tiles" : "dialog.right_now_tiles", language))}</span>
-          <span class="section-hint">${escapeHtml(translate(isBadgesTab ? "dialog.badges_hint" : "dialog.tiles_hint", language))}</span>
-        </div>
-
-        ${visibleRowsHtml ? `<div class="tiles-list">${visibleRowsHtml}</div>` : ""}
-
-        ${hiddenSectionHtml}
+        <p class="sheet-hint">${escapeHtml(translate(hintKey, language))}</p>
+        ${listHtml}
       </div>
     `;
 
     const homeTabTrack = shadow.getElementById("seg-home-section");
-    const activeHomeTabBtn = homeTabTrack?.querySelector(".seg-btn.active");
-    if (homeTabTrack && activeHomeTabBtn) {
-      syncSegmentedTabIndicator(homeTabTrack, activeHomeTabBtn, {
+    const activeHomeTabButton = homeTabTrack?.querySelector(".seg-btn.active");
+    if (homeTabTrack && activeHomeTabButton) {
+      syncSegmentedTabIndicator(homeTabTrack, activeHomeTabButton, {
         animate: Boolean(prevHomeTabRect),
         fromRect: prevHomeTabRect,
       });
     }
 
-    const segTrack = shadow.getElementById("seg-style");
-    const activeSegBtn = segTrack?.querySelector(".seg-btn.active");
-    if (segTrack && activeSegBtn) {
-      syncSegmentedTabIndicator(segTrack, activeSegBtn, {
-        animate: Boolean(prevTabRect),
-        fromRect: prevTabRect,
-      });
-    }
-
-    const styleKey = isExploreMode ? "explore_style" : "right_now_style";
-    const orderKey = isExploreMode
-      ? "explore_order"
-      : isBadgesTab
-        ? "home_badges_order"
-        : "right_now_order";
     const hiddenKey = isExploreMode
       ? "explore_hidden"
       : isBadgesTab
         ? "home_badges_hidden"
         : "right_now_hidden";
-    const sizesKey = isExploreMode ? "explore_tile_sizes" : "right_now_tile_sizes";
 
-    shadow.querySelectorAll("[data-home-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextTab = btn.getAttribute("data-home-tab");
+    shadow.querySelectorAll("[data-home-tab]").forEach((tabButton) => {
+      tabButton.addEventListener("click", () => {
+        const nextTab = tabButton.getAttribute("data-home-tab");
         if (!nextTab || nextTab === activeHomeTab) return;
-        const prevBtn = shadow.querySelector("#seg-home-section .seg-btn.active");
-        const capturedRect = prevBtn
-          ? { left: prevBtn.offsetLeft, width: prevBtn.offsetWidth }
+        const previousButton = shadow.querySelector("#seg-home-section .seg-btn.active");
+        const capturedRect = previousButton
+          ? { left: previousButton.offsetLeft, width: previousButton.offsetWidth }
           : null;
         triggerHaptic("selection");
         activeHomeTab = nextTab;
-        renderDialogBody(null, capturedRect);
-      });
-    });
-
-    shadow.querySelectorAll("[data-layout-style]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextStyle = btn.getAttribute("data-layout-style");
-        if (!nextStyle || nextStyle === activeStyle) return;
-        const prevBtn = shadow.querySelector("#seg-style .seg-btn.active");
-        const capturedRect = prevBtn
-          ? { left: prevBtn.offsetLeft, width: prevBtn.offsetWidth }
-          : null;
-        triggerHaptic("selection");
-        writeBentoPrefs({ ...readBentoPrefs(), [styleKey]: nextStyle });
         renderDialogBody(capturedRect);
       });
     });
 
-    shadow.getElementById("toggle-quick-scenes")?.addEventListener("click", () => {
-      triggerHaptic("selection");
-      const current = resolveEffectiveRightNowPrefs(yamlRightNow);
-      writeBentoPrefs({ ...readBentoPrefs(), show_quick_scenes: !current.showQuickScenes });
-      renderDialogBody();
-    });
-
-    shadow.querySelectorAll("[data-toggle-key]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const itemKey = btn.getAttribute("data-toggle-key");
+    shadow.querySelectorAll("[data-add-key]").forEach((addButton) => {
+      addButton.addEventListener("click", () => {
+        const itemKey = addButton.getAttribute("data-add-key");
         if (!itemKey) return;
         triggerHaptic("selection");
-        const hiddenSet = new Set(activeHidden);
-        if (hiddenSet.has(itemKey)) {
-          hiddenSet.delete(itemKey);
-        } else {
-          hiddenSet.add(itemKey);
-        }
-        writeBentoPrefs({ ...readBentoPrefs(), [hiddenKey]: Array.from(hiddenSet) });
+        const nextHiddenSet = new Set(activeHidden);
+        nextHiddenSet.delete(itemKey);
+        writeBentoPrefs({ ...readBentoPrefs(), [hiddenKey]: Array.from(nextHiddenSet) });
         renderDialogBody();
-      });
-    });
-
-    shadow.querySelectorAll("[data-move-key]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const itemKey = btn.getAttribute("data-move-key");
-        const direction = Number(btn.getAttribute("data-move-dir") || 0);
-        if (!itemKey || !direction) return;
-        const visibleKeys = visibleItems.map((entry) => entry.key);
-        const hiddenKeys = hiddenItems.map((entry) => entry.key);
-        const currentIdx = visibleKeys.indexOf(itemKey);
-        const targetIdx = currentIdx + direction;
-        if (currentIdx < 0 || targetIdx < 0 || targetIdx >= visibleKeys.length) {
-          return;
-        }
-        triggerHaptic("selection");
-        const swappedVisible = [...visibleKeys];
-        [swappedVisible[currentIdx], swappedVisible[targetIdx]] = [
-          swappedVisible[targetIdx],
-          swappedVisible[currentIdx],
-        ];
-        writeBentoPrefs({
-          ...readBentoPrefs(),
-          [orderKey]: [...swappedVisible, ...hiddenKeys],
-        });
-        renderDialogBody();
-      });
-    });
-
-    shadow.querySelectorAll("[data-size-key]").forEach((triggerBtn) => {
-      triggerBtn.addEventListener("click", (clickEvent) => {
-        clickEvent.stopPropagation();
-        const itemKey = triggerBtn.getAttribute("data-size-key");
-        if (!itemKey) return;
-        triggerHaptic("selection");
-        const currentSize = activeTileSizes[itemKey] || "auto";
-        closeActiveDropdown();
-        activeDropdownClose = openTopLayerDropdownMenu({
-          hostElement: hostEl,
-          mountContainer: dropdownPortal,
-          triggerElement: triggerBtn,
-          selectedValue: currentSize,
-          align: "right",
-          minWidth: 136,
-          maxWidth: 168,
-          ariaLabel: translate("dialog.size_label", language),
-          items: BENTO_VALID_SIZES.map((sizeOption) => ({
-            value: sizeOption,
-            label: translate(`size.${sizeOption}`, language),
-          })),
-          onSelect: (selectedValue) => {
-            activeDropdownClose = null;
-            const prev = readBentoPrefs();
-            const nextSizes = {
-              ...(prev[sizesKey] && typeof prev[sizesKey] === "object" ? prev[sizesKey] : {}),
-              [itemKey]: selectedValue,
-            };
-            writeBentoPrefs({ ...prev, [sizesKey]: nextSizes });
-            renderDialogBody();
-          },
-          onClose: () => {
-            activeDropdownClose = null;
-          },
-        });
       });
     });
   };
 
-  bindNativeDialogClose(dialogEl, finalizeRemoval, { tagName: dialogTag });
-
-  // Dismiss any floating size dropdown when dragging bottom sheet or tapping outside.
-  dialogEl.addEventListener("touchmove", closeActiveDropdown, { passive: true });
-  dialogEl.addEventListener("pointerdown", (pointerEvent) => {
-    if (activeDropdownClose && !dropdownPortal.contains(pointerEvent.target)) {
-      closeActiveDropdown();
-    }
-  });
+  bindNativeDialogClose(dialogElement, finalizeRemoval, { tagName: dialogTag });
 
   renderDialogBody();
-  document.body.appendChild(dialogEl);
+  document.body.appendChild(dialogElement);
 
-  const expectedHash = isExploreMode ? CUSTOMIZE_EXPLORE_HASH : CUSTOMIZE_RIGHT_NOW_HASH;
-  if (window.location?.hash !== expectedHash) {
-    try {
-      window.history.pushState({ mjRightNowCustomizer: true }, "");
-      didPushHistory = true;
-    } catch {
-      didPushHistory = false;
-    }
+  try {
+    window.history.pushState({ mjRightNowAddSheet: true }, "");
+    didPushHistory = true;
+  } catch {
+    didPushHistory = false;
   }
   window.addEventListener("popstate", onPopState);
 
-  activeDialogState = { dialogEl, closeDialog };
+  activeDialogState = { dialogElement, closeDialog };
   window.requestAnimationFrame(() => {
     try {
-      dialogEl.open = true;
+      dialogElement.open = true;
     } catch {
       // Ignore if element disconnected early.
     }
@@ -1517,8 +1148,15 @@ export function openRightNowCustomizerDialog(options = {}) {
 }
 
 /**
+ * Backwards-compatible alias for opening the streamlined "+ Add" sheet.
+ */
+export function openRightNowCustomizerDialog(options = {}) {
+  openAddItemsDialog(options);
+}
+
+/**
  * Installs a single idempotent hashchange listener so navigating to `#customize-right-now`
- * or `#customize-explore` opens the respective native customization dialog.
+ * or `#customize-explore` toggles visual on-page Edit Mode cleanly.
  */
 export function installRightNowCustomizerHashListener() {
   if (typeof window === "undefined" || isHashListenerInstalled) {
@@ -1528,9 +1166,13 @@ export function installRightNowCustomizerHashListener() {
   const checkHash = () => {
     const hash = window.location?.hash;
     if (hash === CUSTOMIZE_RIGHT_NOW_HASH) {
-      openRightNowCustomizerDialog({ mode: "right_now" });
+      clearCustomizerHashIfPresent();
+      triggerHaptic("selection");
+      toggleEditModeScope("home");
     } else if (hash === CUSTOMIZE_EXPLORE_HASH) {
-      openRightNowCustomizerDialog({ mode: "explore" });
+      clearCustomizerHashIfPresent();
+      triggerHaptic("selection");
+      toggleEditModeScope("explore");
     }
   };
   window.addEventListener("hashchange", checkHash);

@@ -316,8 +316,8 @@ export function generateMoreView(options, hass) {
     ? [
         {
           type: "button",
-          icon: "mdi:tune-variant",
-          text: t("actions.customize", language),
+          icon: "mdi:pencil-outline",
+          text: t("actions.edit", language),
           tap_action: {
             action: "navigate",
             navigation_path: "#customize-explore",

@@ -2092,27 +2092,31 @@ test("v1.7.0-beta02 regressions: customizer ripple/dropdown/header actions, Medi
     path.join(CARDS_DIR, "shared", "right_now_customizer.js"),
     "utf8"
   );
+  const editorSource = fs.readFileSync(
+    path.join(CARDS_DIR, "shared", "bento_editor.js"),
+    "utf8"
+  );
   const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
   const navTileSource = fs.readFileSync(path.join(CARDS_DIR, "mj-nav-tile-card.js"), "utf8");
 
   assert.ok(
     customizerSource.includes('getSegmentedTabsCss(".seg-track", ".seg-btn")') &&
       customizerSource.includes("mj-tab-indicator") &&
-      customizerSource.includes("syncSegmentedTabIndicator(segTrack, activeSegBtn") &&
-      customizerSource.includes("fromRect: prevTabRect"),
-    "Customizer must pass active DOM button + fromRect to syncSegmentedTabIndicator for smooth tab sliding"
+      customizerSource.includes("syncSegmentedTabIndicator(homeTabTrack, activeHomeTabButton") &&
+      customizerSource.includes("fromRect: prevHomeTabRect"),
+    "Add-items sheet must pass active DOM button + fromRect to syncSegmentedTabIndicator for smooth tab sliding"
   );
   assert.ok(
-    customizerSource.includes("triggerElement: triggerBtn") &&
-      customizerSource.includes("mountContainer: dropdownPortal") &&
-      customizerSource.includes("value: sizeOption"),
-    "Customizer size dropdown must pass triggerElement, mountContainer, and items[].value to openTopLayerDropdownMenu"
+    editorSource.includes("triggerElement: sizeTrigger") &&
+      editorSource.includes("openTopLayerDropdownMenu(") &&
+      editorSource.includes("value: sizeOption"),
+    "On-page Bento size pill must pass triggerElement and items[].value to openTopLayerDropdownMenu"
   );
   assert.ok(
     customizerSource.includes('slot", "headerActionItems"') &&
       customizerSource.includes("CUSTOMIZE_EXPLORE_HASH") &&
       navbarSource.includes('doneBtn.id = "nav-cust-done-btn"'),
-    "Customizer dialogs (Right now, Explore, and Navigation) must expose Reset + Done actions in headerActionItems"
+    "Customizer dialogs (Add-items sheet and Navigation) must expose Done actions in headerActionItems"
   );
   assert.ok(
     navTileSource.includes("grid-template-columns: repeat(2, minmax(0, 1fr))") &&
@@ -2624,14 +2628,13 @@ test("Bento 2.2 visual polish: Weather top-hero hierarchy, System stacked rows, 
   );
   launcher.disconnectedCallback();
 
-  // 5. Customize Right now & Explore match Customize Navigation's 54px card rows, 36px colored badges, and 34px buttons.
+  // 5. Add-items sheet matches Customize Navigation's 54px card rows, 36px colored badges, and semantic colors.
   assert.ok(
     customizerSource.includes("min-height: 54px;") &&
       customizerSource.includes("border-radius: 14px;") &&
       customizerSource.includes("width: 36px;") &&
-      customizerSource.includes('size: "34px"') &&
       customizerSource.includes("getCustomizerBadgeStyle("),
-    "Customize Right now & Explore must match Customize Navigation row/badge/button dimensions and semantic colors"
+    "Add-items sheet must match Customize Navigation row/badge dimensions and semantic colors"
   );
 
   // 6. Quick launcher frameless wrapper has zero vertical padding and locks Bento heights to HA --row-height / --row-gap tokens.
@@ -3084,4 +3087,133 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
       healthSource.includes("{ replace: false }"),
     "System health card must preserve #system-attention in history so Back returns directly to the open popup"
   );
+});
+
+test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbars, standby previews, and edit overlays cleanly", async () => {
+  const { setEditModeScope, getActiveEditScope } = await import("../src/cards/shared/bento_editor.js");
+  const { resetBentoPrefs, writeBentoPrefs } = await import("../src/cards/shared/right_now_customizer.js");
+
+  resetBentoPrefs("all");
+  setEditModeScope("home");
+  assert.equal(getActiveEditScope(), "home");
+
+  // 1. Right now card renders inline edit toolbar, edit overlays, and standby "When active" previews for idle contextual tiles.
+  const LauncherCard = registeredElements.get("mj-quick-launcher-card");
+  const launcher = new LauncherCard();
+  const toolbarSlot = new HTMLElement();
+  const itemsSlot = new HTMLElement();
+  launcher.shadowRoot.querySelector = (selector) => {
+    if (selector === "[data-edit-toolbar]") return toolbarSlot;
+    if (selector === "[data-launcher-items]") return itemsSlot;
+    return null;
+  };
+  launcher.setConfig({
+    layout: "sidebar",
+    bento_style: "bento",
+    use_device_prefs: true,
+    items: [
+      { kind: "active_lights", always_show: true, entities: ["light.living"] },
+      { kind: "active_media", entities: ["media_player.living"] },
+      { kind: "heating", entities: ["climate.living"] },
+    ],
+  });
+  launcher.hass = {
+    language: "da",
+    entities: {},
+    devices: {},
+    areas: {},
+    states: {
+      "light.living": { state: "off", attributes: {} },
+      "media_player.living": { state: "idle", attributes: {} },
+      "climate.living": { state: "heat", attributes: { hvac_action: "idle" } },
+    },
+  };
+  launcher.connectedCallback();
+  assert.ok(
+    toolbarSlot.innerHTML.includes("mj-edit-toolbar") &&
+      toolbarSlot.innerHTML.includes("Færdig") &&
+      toolbarSlot.innerHTML.includes("Tilføj"),
+    "Right now Edit Mode must render the localized inline edit toolbar"
+  );
+  assert.ok(
+    itemsSlot.innerHTML.includes("is-standby-preview") &&
+      itemsSlot.innerHTML.includes("Når aktiv") &&
+      itemsSlot.innerHTML.includes('data-edit-key="active_media"') &&
+      itemsSlot.innerHTML.includes("mj-edit-resize-handle") &&
+      itemsSlot.innerHTML.includes("mj-edit-size-pill") &&
+      itemsSlot.innerHTML.includes("mj-edit-hide-btn"),
+    "Right now Edit Mode must synthesize standby previews for idle contextual tiles and render drag, hide, size pill, and corner resize overlays"
+  );
+
+  // Hiding all tiles keeps card visible in Edit Mode with empty recovery hint.
+  writeBentoPrefs({ right_now_hidden: ["active_lights", "active_media", "heating"] });
+  launcher._evaluateAndRender(true);
+  assert.equal(launcher.style.display, "block", "Right now card must stay visible when all tiles are hidden during Edit Mode");
+  assert.ok(itemsSlot.innerHTML.includes("mj-edit-empty-state"), "All-hidden state must render recovery prompt");
+  launcher.disconnectedCallback();
+  resetBentoPrefs("all");
+
+  // 2. Top chips card consolidates persons into one chip, shows standby chips, and renders + Add chip button.
+  const BadgesCard = registeredElements.get("mj-home-badges-card");
+  const badgesCard = new BadgesCard();
+  badgesCard.setConfig({
+    use_device_prefs: true,
+    badge_entries: [
+      { id: "persons", icon: "mdi:account-group-outline", color: "green", entities: ["person.a", "person.b"] },
+      { id: "rain", icon: "mdi:weather-rainy", color: "blue", entity: "weather.home" },
+      { id: "lights", icon: "mdi:lightbulb-on-outline", color: "amber", entities: ["light.living"] },
+    ],
+  });
+  badgesCard.hass = {
+    language: "da",
+    entities: {},
+    devices: {},
+    states: {
+      "person.a": { state: "home", attributes: { friendly_name: "Alex" } },
+      "person.b": { state: "not_home", attributes: { friendly_name: "Sam" } },
+      "weather.home": { state: "sunny", attributes: { temperature: 20 } },
+      "light.living": { state: "off", attributes: {} },
+    },
+  };
+  badgesCard.connectedCallback();
+  const badgesHtml = badgesCard.shadowRoot.innerHTML;
+  assert.ok(
+    badgesHtml.includes("is-editing-strip") &&
+      badgesHtml.includes("Personer (2)") &&
+      badgesHtml.includes('data-edit-key="persons"') &&
+      badgesHtml.includes('data-edit-key="rain"') &&
+      badgesHtml.includes("is-standby-preview") &&
+      badgesHtml.includes("Tilføj chip"),
+    "Top chips Edit Mode must wrap strip, consolidate persons, show standby rain chip, and expose + Add chip"
+  );
+  badgesCard.disconnectedCallback();
+
+  // 3. Explore card enters Edit Mode only under 'explore' scope with inline toolbar + overlays.
+  setEditModeScope("explore");
+  const NavTileCard = registeredElements.get("mj-nav-tile-card");
+  const exploreCard = new NavTileCard();
+  exploreCard.setConfig({
+    mode: "hidden_nav_grid",
+    use_device_prefs: true,
+    explore_style: "bento",
+    default_navbar_ids: [],
+    routes_catalog: [
+      { id: "lights", title: "Lys", icon: "mdi:lightbulb-group-outline", color: "amber", bento_size: "1x2", navigation_path: "lights" },
+      { id: "sensors", title: "Sensorer", icon: "mdi:chart-box-outline", color: "teal", bento_size: "1x1", navigation_path: "sensors" },
+    ],
+  });
+  exploreCard.hass = { language: "da", states: {}, entities: {}, devices: {}, areas: {} };
+  exploreCard.connectedCallback();
+  const exploreHtml = exploreCard.shadowRoot.innerHTML;
+  assert.ok(
+    exploreHtml.includes("mj-edit-toolbar") &&
+      exploreHtml.includes("is-editing-grid") &&
+      exploreHtml.includes('data-edit-key="lights"') &&
+      exploreHtml.includes("mj-edit-resize-handle") &&
+      exploreHtml.includes("mj-edit-hide-btn"),
+    "Explore Edit Mode must render inline toolbar, drag/size overlays, and corner resize handles"
+  );
+  exploreCard.disconnectedCallback();
+  setEditModeScope(null);
+  resetBentoPrefs("all");
 });

@@ -2629,3 +2629,86 @@ test("Bento 2.1 helpers: weather tile 4h forecast + rain detection, optimistic t
   balanceBentoGridSizes(userSizedCompact);
   assert.equal(userSizedCompact[0].bentoSize, "1x1", "Explicitly user-sized 1x1 must never be auto-promoted");
 });
+
+test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop targets, and manages edit scopes", async () => {
+  const {
+    EDIT_MODE_EVENT_NAME,
+    computeReorderedKeys,
+    computeSnappedBentoSize,
+    getActiveEditScope,
+    resolveDropTargetKey,
+    setEditModeScope,
+    toggleEditModeScope,
+  } = await import("../src/cards/shared/bento_editor.js");
+
+  // 1. Key reordering preserves hidden keys after visible order.
+  assert.deepEqual(
+    computeReorderedKeys(["a", "b", "c", "d"], ["x", "y"], "a", "c"),
+    ["b", "c", "a", "d", "x", "y"]
+  );
+  assert.deepEqual(
+    computeReorderedKeys(["a", "b", "c", "d"], ["x"], "d", "b"),
+    ["a", "d", "b", "c", "x"]
+  );
+  assert.deepEqual(
+    computeReorderedKeys(["a", "b"], ["x"], "a", "a"),
+    ["a", "b", "x"]
+  );
+
+  // 2. Corner resize snapping across 1x1, 2x1, 1x2, 2x2 with 42% threshold hysteresis.
+  assert.equal(
+    computeSnappedBentoSize({ startSize: "1x1", deltaX: 30, deltaY: 15, colWidth: 150, rowHeight: 56 }),
+    "1x1",
+    "Small drag below 42% threshold stays 1x1"
+  );
+  assert.equal(
+    computeSnappedBentoSize({ startSize: "1x1", deltaX: 80, deltaY: 10, colWidth: 150, rowHeight: 56 }),
+    "2x1",
+    "Horizontal drag past threshold expands 1x1 -> 2x1"
+  );
+  assert.equal(
+    computeSnappedBentoSize({ startSize: "1x1", deltaX: 10, deltaY: 35, colWidth: 150, rowHeight: 56 }),
+    "1x2",
+    "Vertical drag past threshold expands 1x1 -> 1x2"
+  );
+  assert.equal(
+    computeSnappedBentoSize({ startSize: "1x1", deltaX: 90, deltaY: 40, colWidth: 150, rowHeight: 56 }),
+    "2x2",
+    "Diagonal drag past both thresholds expands 1x1 -> 2x2"
+  );
+  assert.equal(
+    computeSnappedBentoSize({ startSize: "2x2", deltaX: -80, deltaY: -35, colWidth: 150, rowHeight: 56 }),
+    "1x1",
+    "Inward diagonal drag shrinks 2x2 -> 1x1"
+  );
+  assert.equal(
+    computeSnappedBentoSize({ startSize: "1x1", deltaX: 120, deltaY: 40, colWidth: 150, rowHeight: 56, maxCols: 1 }),
+    "1x2",
+    "Single-column layout clamps horizontal span to 1 column"
+  );
+
+  // 3. 2D drop target resolution (direct hit + nearest center fallback, ignoring self).
+  const rects = [
+    { key: "lights", left: 0, right: 150, top: 0, bottom: 120 },
+    { key: "energy", left: 160, right: 310, top: 0, bottom: 56 },
+    { key: "climate", left: 160, right: 310, top: 64, bottom: 120 },
+  ];
+  assert.equal(resolveDropTargetKey(rects, "lights", 200, 30), "energy");
+  assert.equal(resolveDropTargetKey(rects, "lights", 200, 90), "climate");
+  assert.equal(resolveDropTargetKey(rects, "lights", 50, 50), null, "Hovering over self returns null");
+  assert.equal(resolveDropTargetKey(rects, "lights", 220, 60), "energy", "Gap falls back to nearest center");
+
+  // 4. Edit scope state machine + event dispatch.
+  let observedScopes = [];
+  const listener = (event) => observedScopes.push(event.detail?.scope ?? null);
+  globalThis.window?.addEventListener?.(EDIT_MODE_EVENT_NAME, listener);
+  setEditModeScope(null);
+  assert.equal(getActiveEditScope(), null);
+  toggleEditModeScope("home");
+  assert.equal(getActiveEditScope(), "home");
+  toggleEditModeScope("explore");
+  assert.equal(getActiveEditScope(), "explore");
+  toggleEditModeScope("explore");
+  assert.equal(getActiveEditScope(), null);
+  globalThis.window?.removeEventListener?.(EDIT_MODE_EVENT_NAME, listener);
+});

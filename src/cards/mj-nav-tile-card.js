@@ -21,11 +21,26 @@ import {
 } from "./shared/bento_widgets.js";
 import { renderBentoTileInnerHtml } from "./shared/bento_renderers.js";
 import {
+  EDIT_MODE_EVENT_NAME,
+  attachBentoGridEditor,
+  bindEditToolbar,
+  getActiveEditScope,
+  getBentoEditorCss,
+  renderEditToolbarHtml,
+  renderTileEditOverlaysHtml,
+  setEditModeScope,
+  translateEditor,
+} from "./shared/bento_editor.js";
+import {
   BENTO_PREFS_EVENT_NAME,
   applyPreferredItemOrder,
   installRightNowCustomizerHashListener,
+  openAddItemsDialog,
+  readBentoPrefs,
   registerRightNowCustomizerContext,
+  resetBentoPrefs,
   resolveEffectiveExplorePrefs,
+  writeBentoPrefs,
 } from "./shared/right_now_customizer.js";
 import {
   ATTENTION_SEEN_EVENT_NAME,
@@ -456,6 +471,9 @@ class MjNavTileCard extends HTMLElement {
     this._unavailableExpiryTimer = null;
     this._unavailableExpiryTargetAt = 0;
     this._stripOverflowCleanup = null;
+    this._editControllerCleanup = null;
+    this._isEditGestureActive = false;
+    this._hasPendingRender = false;
     this._currentAttentionKey = "";
     this._currentAttentionFingerprint = "";
     this._attentionSourceId = createAttentionSourceId();
@@ -470,6 +488,12 @@ class MjNavTileCard extends HTMLElement {
       }
     };
     this._onBentoPrefsChanged = () => {
+      if (this.isConnected && this._config?.mode === "hidden_nav_grid") {
+        this._lastSignature = "";
+        this._render(true);
+      }
+    };
+    this._onEditModeChanged = () => {
       if (this.isConnected && this._config?.mode === "hidden_nav_grid") {
         this._lastSignature = "";
         this._render(true);
@@ -577,6 +601,7 @@ class MjNavTileCard extends HTMLElement {
     window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.addEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
+    window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (
       this._config?.mode === "hidden_nav_grid" ||
       this._config?.mode === "system_status_pills"
@@ -592,6 +617,13 @@ class MjNavTileCard extends HTMLElement {
     window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.removeEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
     window.removeEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
+    window.removeEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
+    if (this._editControllerCleanup) {
+      this._editControllerCleanup();
+      this._editControllerCleanup = null;
+    }
+    this._isEditGestureActive = false;
+    this._hasPendingRender = false;
     if (this._stripOverflowCleanup) {
       this._stripOverflowCleanup();
       this._stripOverflowCleanup = null;
@@ -1119,6 +1151,10 @@ class MjNavTileCard extends HTMLElement {
   }
 
   _renderHiddenNavGrid(force = false) {
+    if (this._isEditGestureActive) {
+      this._hasPendingRender = true;
+      return;
+    }
     const catalog = Array.isArray(this._config.routes_catalog) ? this._config.routes_catalog : [];
     const defaultIds = Array.isArray(this._config.default_navbar_ids)
       ? this._config.default_navbar_ids
@@ -1129,6 +1165,8 @@ class MjNavTileCard extends HTMLElement {
         ? resolveEffectiveExplorePrefs(this._config)
         : resolveEffectiveExplorePrefs(this._config, {});
     const isBentoMode = explorePrefs.exploreStyle === "bento";
+    const isEditMode =
+      this._config.use_device_prefs === true && getActiveEditScope() === "explore";
 
     let activeMiddleIds = defaultIds;
     try {
@@ -1815,10 +1853,14 @@ class MjNavTileCard extends HTMLElement {
       }
     }
 
-    const sig = `hidden_nav_grid|${isBentoMode ? "bento" : "compact"}|${visibleEntries
+    const hiddenExploreCount = unpinnedCatalog.filter(
+      (entry) => Boolean(entry?.id) && explorePrefs.exploreHidden.has(entry.id)
+    ).length;
+
+    const sig = `hidden_nav_grid|${isBentoMode ? "bento" : "compact"}|${isEditMode ? 1 : 0}|${explorePrefs.hasDeviceOverrides ? 1 : 0}|${hiddenExploreCount}|${visibleEntries
       .map(
         (e) =>
-          `${e.id || e.navigation_path}:${e.resolvedSize}:${e.title}:${e.subtitle}:${e.featuredValue}:${e.bentoKpi}:${e.bentoMeta}:${e.bentoTodoBadge}:${e.bentoWidget?.avgBrightnessPercent || ""}:${e.bentoWidget?.rangeText || ""}:${(e.bentoWidget?.hourlySlots || []).length}:${e.bentoWidget?.lastTriggeredText || ""}:${e.bentoWidget?.mediaTitle || ""}:${(e.bentoWidget?.slots || []).length}:${(e.bentoAgendaEvents || []).map((ev) => `${ev.summary}@${ev.whenLabel}`).join(";")}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`
+          `${e.id || e.navigation_path}:${e.resolvedSize}:${e.isUserSized ? 1 : 0}:${e.title}:${e.subtitle}:${e.featuredValue}:${e.bentoKpi}:${e.bentoMeta}:${e.bentoTodoBadge}:${e.bentoWidget?.avgBrightnessPercent || ""}:${e.bentoWidget?.rangeText || ""}:${(e.bentoWidget?.hourlySlots || []).length}:${e.bentoWidget?.lastTriggeredText || ""}:${e.bentoWidget?.mediaTitle || ""}:${(e.bentoWidget?.slots || []).length}:${(e.bentoAgendaEvents || []).map((ev) => `${ev.summary}@${ev.whenLabel}`).join(";")}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`
       )
       .join(",")}`;
     if (!force && sig === this._lastSignature) {
@@ -1826,7 +1868,12 @@ class MjNavTileCard extends HTMLElement {
     }
     this._lastSignature = sig;
 
-    if (visibleEntries.length === 0) {
+    if (this._editControllerCleanup) {
+      this._editControllerCleanup();
+      this._editControllerCleanup = null;
+    }
+
+    if (!isEditMode && visibleEntries.length === 0) {
       this.hidden = true;
       this.style.display = "none";
       this.shadowRoot.innerHTML = "";
@@ -1835,6 +1882,15 @@ class MjNavTileCard extends HTMLElement {
 
     this.hidden = false;
     this.style.display = "";
+    const editToolbarHtml = isEditMode
+      ? renderEditToolbarHtml({
+          scope: "explore",
+          language,
+          style: isBentoMode ? "bento" : "compact",
+          hiddenCount: hiddenExploreCount,
+          hasOverrides: explorePrefs.hasDeviceOverrides,
+        })
+      : "";
     this.shadowRoot.innerHTML = `
       <style>
         :host {
@@ -2003,94 +2059,198 @@ class MjNavTileCard extends HTMLElement {
           flex-shrink: 0;
         }
         ${getReducedMotionCss()}
+        ${getBentoEditorCss({ tileSelector: "ha-card.hidden-nav-tile" })}
       </style>
-      <div class="hidden-nav-grid">
-        ${visibleEntries
-          .map((entry, entryIndex) => {
-            const colorSpec = COLOR_TOKENS[entry.color] || COLOR_TOKENS.primary;
-            const sizeToken = entry.resolvedSize || "1x1";
-            const isTallBento = sizeToken === "1x2" || sizeToken === "2x2";
-            const isFeatured = Boolean(entry.featured) && !isBentoMode && sizeToken === "2x1";
-            const badgeToken = COLOR_TOKENS[entry.badgeColor] || COLOR_TOKENS.yellow;
-            const badgeHtml =
-              entry.showBadge && !isFeatured && !isTallBento
-                ? `<span class="icon-badge" style="background: ${badgeToken.fg}; color: ${badgeToken.onFg || "#ffffff"};"><ha-icon icon="${escapeHtml(entry.badgeIcon || "mdi:exclamation")}"></ha-icon></span>`
-                : "";
-            const featuredAlertHtml = entry.featuredAlertLabel
-              ? `<span class="featured-alert-pill" style="background: ${badgeToken.bg}; color: ${badgeToken.fg};"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${escapeHtml(entry.featuredAlertLabel)}</span></span>`
-              : "";
+      ${editToolbarHtml}
+      <div class="hidden-nav-grid ${isEditMode ? "is-editing-grid" : ""}">
+        ${
+          isEditMode && visibleEntries.length === 0
+            ? `<div class="mj-edit-empty-state" style="grid-column: 1 / -1;">${escapeHtml(translateEditor("empty.tiles", language))}</div>`
+            : visibleEntries
+                .map((entry, entryIndex) => {
+                  const colorSpec = COLOR_TOKENS[entry.color] || COLOR_TOKENS.primary;
+                  const sizeToken = entry.resolvedSize || "1x1";
+                  const isTallBento = sizeToken === "1x2" || sizeToken === "2x2";
+                  const isFeatured = Boolean(entry.featured) && !isBentoMode && sizeToken === "2x1";
+                  const badgeToken = COLOR_TOKENS[entry.badgeColor] || COLOR_TOKENS.yellow;
+                  const badgeHtml =
+                    entry.showBadge && !isFeatured && !isTallBento
+                      ? `<span class="icon-badge" style="background: ${badgeToken.fg}; color: ${badgeToken.onFg || "#ffffff"};"><ha-icon icon="${escapeHtml(entry.badgeIcon || "mdi:exclamation")}"></ha-icon></span>`
+                      : "";
+                  const featuredAlertHtml = entry.featuredAlertLabel
+                    ? `<span class="featured-alert-pill" style="background: ${badgeToken.bg}; color: ${badgeToken.fg};"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${escapeHtml(entry.featuredAlertLabel)}</span></span>`
+                    : "";
 
-            let cardInnerHtml = "";
-            let extraClasses = `bento-${sizeToken}`;
-            let inlineStyle = `--bento-accent-bg: ${colorSpec.bg}; --bento-accent-fg: ${colorSpec.fg}; --bento-wash: ${colorSpec.bg};`;
+                  let cardInnerHtml = "";
+                  let extraClasses = `bento-${sizeToken}`;
+                  let inlineStyle = `--bento-accent-bg: ${colorSpec.bg}; --bento-accent-fg: ${colorSpec.fg}; --bento-wash: ${colorSpec.bg};`;
 
-            if (isBentoMode) {
-              if (isTallBento && entry.color !== "neutral") {
-                extraClasses += " bento-tinted";
-              }
-              cardInnerHtml = renderBentoTileInnerHtml({
-                item: {
-                  name: entry.title || "",
-                  subtitle: entry.subtitle || "",
-                  icon: entry.icon || "mdi:chevron-right",
-                  bentoSize: sizeToken,
-                  bentoWidget: entry.bentoWidget,
-                },
-                accent: {
-                  iconBg: colorSpec.bg,
-                  fg: colorSpec.fg,
-                },
-                showChevron: true,
-                lightsOffActionName: "explore_lights_off",
-                lightsOffTarget: String(entryIndex),
-                labels: {
-                  allOff: translate("explore.lights_turn_off", language),
-                  play: translate("explore.media_play", language),
-                  pause: translate("explore.media_pause", language),
-                  sparklineAria: translate("explore.energy_sparkline_aria", language),
-                  now: translate("explore.now", language),
-                  calendarEmpty: translate("explore.calendar_empty", language),
-                },
-              });
-            } else {
-              if (isFeatured) {
-                extraClasses += " is-featured";
-                inlineStyle += ` --featured-tint: ${colorSpec.bg};`;
-              }
-              const featuredRightHtml = isFeatured
-                ? `<div class="featured-right">${featuredAlertHtml}${entry.featuredValue ? `<span class="featured-value">${escapeHtml(entry.featuredValue)}</span>` : ""}<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon></div>`
-                : `<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>`;
-              cardInnerHtml = `
-                <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
-                  <ha-icon icon="${escapeHtml(entry.icon || "mdi:chevron-right")}"></ha-icon>
-                  ${badgeHtml}
-                </span>
-                <div class="tile-body">
-                  <div class="tile-title">${escapeHtml(entry.title || "")}</div>
-                  ${entry.subtitle ? `<div class="tile-subtitle">${escapeHtml(entry.subtitle)}</div>` : ""}
-                </div>
-                ${featuredRightHtml}
-              `;
-            }
+                  if (isBentoMode) {
+                    if (isTallBento && entry.color !== "neutral") {
+                      extraClasses += " bento-tinted";
+                    }
+                    cardInnerHtml = renderBentoTileInnerHtml({
+                      item: {
+                        name: entry.title || "",
+                        subtitle: entry.subtitle || "",
+                        icon: entry.icon || "mdi:chevron-right",
+                        bentoSize: sizeToken,
+                        bentoWidget: entry.bentoWidget,
+                      },
+                      accent: {
+                        iconBg: colorSpec.bg,
+                        fg: colorSpec.fg,
+                      },
+                      showChevron: !isEditMode,
+                      lightsOffActionName: "explore_lights_off",
+                      lightsOffTarget: String(entryIndex),
+                      labels: {
+                        allOff: translate("explore.lights_turn_off", language),
+                        play: translate("explore.media_play", language),
+                        pause: translate("explore.media_pause", language),
+                        sparklineAria: translate("explore.energy_sparkline_aria", language),
+                        now: translate("explore.now", language),
+                        calendarEmpty: translate("explore.calendar_empty", language),
+                      },
+                    });
+                  } else {
+                    if (isFeatured) {
+                      extraClasses += " is-featured";
+                      inlineStyle += ` --featured-tint: ${colorSpec.bg};`;
+                    }
+                    const featuredRightHtml = isFeatured
+                      ? `<div class="featured-right">${featuredAlertHtml}${entry.featuredValue ? `<span class="featured-value">${escapeHtml(entry.featuredValue)}</span>` : ""}${!isEditMode ? `<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>` : ""}</div>`
+                      : !isEditMode
+                        ? `<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>`
+                        : "";
+                    cardInnerHtml = `
+                      <span class="icon-circle" style="background: ${colorSpec.bg}; color: ${colorSpec.fg};">
+                        <ha-icon icon="${escapeHtml(entry.icon || "mdi:chevron-right")}"></ha-icon>
+                        ${badgeHtml}
+                      </span>
+                      <div class="tile-body">
+                        <div class="tile-title">${escapeHtml(entry.title || "")}</div>
+                        ${entry.subtitle ? `<div class="tile-subtitle">${escapeHtml(entry.subtitle)}</div>` : ""}
+                      </div>
+                      ${featuredRightHtml}
+                    `;
+                  }
 
-            return `
-              <ha-card
-                class="hidden-nav-tile ${extraClasses}"
-                style="${inlineStyle}"
-                data-nav-path="${escapeHtml(entry.navigation_path || "")}"
-                data-bento-size="${sizeToken}"
-                role="button"
-                tabindex="0"
-                aria-label="${escapeHtml(entry.title || "")}"
-              >
-                <ha-ripple></ha-ripple>
-                ${cardInnerHtml}
-              </ha-card>
-            `;
-          })
-          .join("")}
+                  const editKey = entry.id || entry.navigation_path || "";
+                  const editOverlaysHtml =
+                    isEditMode && editKey
+                      ? renderTileEditOverlaysHtml({
+                          key: editKey,
+                          label: entry.title || editKey,
+                          sizeToken,
+                          isUserSized: Boolean(entry.isUserSized),
+                          showSizeControls: isBentoMode,
+                          language,
+                        })
+                      : "";
+
+                  return `
+                    <ha-card
+                      class="hidden-nav-tile ${extraClasses} ${isEditMode ? "is-editing" : ""}"
+                      style="${inlineStyle}"
+                      data-nav-path="${escapeHtml(entry.navigation_path || "")}"
+                      data-bento-size="${sizeToken}"
+                      ${isEditMode && editKey ? `data-edit-key="${escapeHtml(editKey)}"` : ""}
+                      role="button"
+                      tabindex="0"
+                      aria-label="${escapeHtml(entry.title || "")}"
+                    >
+                      <ha-ripple></ha-ripple>
+                      ${cardInnerHtml}
+                      ${editOverlaysHtml}
+                    </ha-card>
+                  `;
+                })
+                .join("")
+        }
       </div>
     `;
+
+    if (isEditMode) {
+      const toolbarElement = this.shadowRoot.querySelector(".mj-edit-toolbar");
+      bindEditToolbar(toolbarElement, {
+        onStyleChange: (nextStyle) => {
+          writeBentoPrefs({ ...readBentoPrefs(), explore_style: nextStyle });
+        },
+        onOpenAdd: () => {
+          openAddItemsDialog({
+            mode: "explore",
+            hass: this._hass,
+            language,
+            yamlExplore: this._config,
+            availableExploreRoutes: unpinnedCatalog
+              .filter((entry) => Boolean(entry?.id))
+              .map((entry) => ({
+                id: entry.id,
+                title: entry.title,
+                icon: entry.icon,
+                color: entry.color,
+              })),
+          });
+        },
+        onReset: () => {
+          resetBentoPrefs("explore");
+        },
+        onDone: () => {
+          setEditModeScope(null);
+        },
+      });
+
+      const gridElement = this.shadowRoot.querySelector(".hidden-nav-grid");
+      const hiddenKeysList = Array.from(explorePrefs.exploreHidden);
+      this._editControllerCleanup = attachBentoGridEditor({
+        shadowRoot: this.shadowRoot,
+        gridElement,
+        hostElement: this,
+        language,
+        itemSelector: "ha-card.hidden-nav-tile.is-editing",
+        showSizeControls: isBentoMode,
+        onGestureStateChange: (isActive) => {
+          this._isEditGestureActive = isActive;
+          if (!isActive && this._hasPendingRender) {
+            this._hasPendingRender = false;
+            this._render(false);
+          }
+        },
+        onHide: (hideKey) => {
+          const nextHidden = new Set(explorePrefs.exploreHidden);
+          nextHidden.add(hideKey);
+          writeBentoPrefs({ ...readBentoPrefs(), explore_hidden: Array.from(nextHidden) });
+        },
+        onSizeSelect: (sizeKey, selectedSize) => {
+          const prev = readBentoPrefs();
+          const nextSizes = {
+            ...(prev.explore_tile_sizes && typeof prev.explore_tile_sizes === "object"
+              ? prev.explore_tile_sizes
+              : {}),
+            [sizeKey]: selectedSize,
+          };
+          writeBentoPrefs({ ...prev, explore_tile_sizes: nextSizes });
+        },
+        onResizeCommit: (sizeKey, snappedSize) => {
+          const prev = readBentoPrefs();
+          const nextSizes = {
+            ...(prev.explore_tile_sizes && typeof prev.explore_tile_sizes === "object"
+              ? prev.explore_tile_sizes
+              : {}),
+            [sizeKey]: snappedSize,
+          };
+          writeBentoPrefs({ ...prev, explore_tile_sizes: nextSizes });
+        },
+        onReorderCommit: (nextVisibleOrder) => {
+          writeBentoPrefs({
+            ...readBentoPrefs(),
+            explore_order: [...nextVisibleOrder, ...hiddenKeysList],
+          });
+        },
+      });
+      return;
+    }
 
     this.shadowRoot.querySelectorAll("[data-bento-action='explore_lights_off']").forEach((btnEl) => {
       const entryIdx = Number(btnEl.getAttribute("data-bento-target"));

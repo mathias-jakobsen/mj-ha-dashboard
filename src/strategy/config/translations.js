@@ -185,6 +185,7 @@ export const TRANSLATIONS = {
     "more.customize_right_now": "Customize Right now",
     "more.customize_right_now_subtitle": "Layout, tiles, order & Bento style",
     "actions.customize": "Customize",
+    "actions.edit": "Edit",
   },
   da: {
     // Strategy metadata & top-level views
@@ -367,6 +368,7 @@ export const TRANSLATIONS = {
     "more.customize_right_now": "Tilpas Lige nu",
     "more.customize_right_now_subtitle": "Layout, fliser, rækkefølge & Bento-stil",
     "actions.customize": "Tilpas",
+    "actions.edit": "Redigér",
   },
 };
 
