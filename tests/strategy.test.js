@@ -168,23 +168,31 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(homeView.max_columns, 3);
   assert.ok(Array.isArray(homeView.sections) && homeView.sections.length >= 3);
 
-  // Verify responsive Home view layout: mobile top bar (<1024px), consolidated Floors left (2/3),
-  // and framed "Right now" smart 2-col sidebar on desktop (>=1024px).
+  // Verify 3-tier responsive Home view layout:
+  // - Phone (<= 767px): top launcher bar + Floors below
+  // - Tablet (768px - 1119px): 1 + 1 Floors left + Right now sidebar right
+  // - Desktop (>= 1120px): 2 + 1 Floors left (4 cards/row) + Right now sidebar right
   const homeMobileLauncher = homeView.sections[0];
   assert.equal(homeMobileLauncher.column_span, 3);
-  assert.equal(homeMobileLauncher.visibility?.[0]?.media_query, "(max-width: 1023px)");
+  assert.equal(homeMobileLauncher.visibility?.[0]?.media_query, "(max-width: 767px)");
   assert.equal(homeMobileLauncher.cards?.[0]?.type, "heading");
   assert.equal(homeMobileLauncher.cards?.[1]?.type, "custom:mj-quick-launcher-card");
   assert.equal(homeMobileLauncher.cards?.[1]?.layout, "grid");
   assert.equal(homeMobileLauncher.cards?.[1]?.card_surface, false);
 
-  const homeFloorsSection = homeView.sections[1];
-  assert.equal(homeFloorsSection.column_span, 2);
-  assert.ok(homeFloorsSection.cards.some((card) => card.type === "custom:mj-area-card"));
+  const homeCompactFloors = homeView.sections[1];
+  assert.equal(homeCompactFloors.column_span, 1);
+  assert.equal(homeCompactFloors.visibility?.[0]?.media_query, "(max-width: 1119px)");
+  assert.ok(homeCompactFloors.cards.some((card) => card.type === "custom:mj-area-card"));
 
-  const homeDesktopSidebar = homeView.sections[2];
+  const homeWideFloors = homeView.sections[2];
+  assert.equal(homeWideFloors.column_span, 2);
+  assert.equal(homeWideFloors.visibility?.[0]?.media_query, "(min-width: 1120px)");
+  assert.ok(homeWideFloors.cards.some((card) => card.type === "custom:mj-area-card"));
+
+  const homeDesktopSidebar = homeView.sections[3];
   assert.equal(homeDesktopSidebar.column_span, 1);
-  assert.equal(homeDesktopSidebar.visibility?.[0]?.media_query, "(min-width: 1024px)");
+  assert.equal(homeDesktopSidebar.visibility?.[0]?.media_query, "(min-width: 768px)");
   assert.equal(homeDesktopSidebar.cards?.[0]?.type, "heading");
   assert.equal(homeDesktopSidebar.cards?.[1]?.type, "custom:mj-quick-launcher-card");
   assert.equal(homeDesktopSidebar.cards?.[1]?.layout, "sidebar");

@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.1] - 2026-12-26
+
+### Improved
+- **Tablet side-by-side Home layout (`home.js`):** Upgraded the Home view to a 3-tier responsive layout so tablets (`768px`–`1119px`, 2 Home Assistant section columns) display **Floors & Areas** on the left (`column_span: 1`, 2 room cards per row) with **Right now** positioned on the right side (`column_span: 1`, 2-column Bento sidebar) — keeping phones (`<= 767px`) with **Right now** on top and desktops (`>= 1120px`) with the 2+1 layout (4 room cards left + **Right now** right).
+
 ## [v1.7.0] - 2026-12-26
 
 ### Added

@@ -1,12 +1,14 @@
 /**
- * Unified Home view (v12): Calm, dynamic Home with responsive mobile-top / desktop 2+1 layout.
- * - Mobile & tablet (< 1024px): Frameless custom:mj-quick-launcher-card (layout: "grid", column_span: 3)
- *   positioned at the top above Floors & Areas.
- * - Desktop (>= 1024px): Balanced 2 + 1 layout:
+ * Unified Home view (v13): Calm, dynamic Home with 3-tier responsive mobile/tablet/desktop layout.
+ * - Phone (<= 767px, 1 col): Frameless custom:mj-quick-launcher-card (layout: "grid", column_span: 3)
+ *   at the top above Floors & Areas (column_span: 1, 2 room cards per row).
+ * - Tablet (768px - 1119px, 2 cols): Balanced 1 + 1 side-by-side layout:
+ *   - Left (column_span: 1): Floors & Areas (2 room cards per row).
+ *   - Right (column_span: 1): Dedicated "Right now" live overview Bento sidebar.
+ * - Desktop (>= 1120px, 3 cols): Balanced 2 + 1 layout:
  *   - Left (column_span: 2): Consolidated Floors & Areas (4 room cards per row) in HA's exact registry order.
- *   - Right (column_span: 1): Dedicated "Right now" live overview card (layout: "sidebar", card_surface: true)
- *     using a smart 2-column dense grid where short tiles pair side-by-side and longer tiles span full width.
- * - Short-tap opens focused native popups (#active-lights, #active-media, #energy, #covers, #cameras, #vehicle-preheat);
+ *   - Right (column_span: 1): Dedicated "Right now" live overview Bento sidebar.
+ * - Short-tap opens focused native popups (#active-lights, #active-media, #energy, #covers, #cameras, #vehicle-preheat, #system-attention);
  *   long-press executes direct actions (turn off all lights, pause media, close/open blinds, lock vehicle, full view).
  */
 
@@ -410,11 +412,9 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
 }
 
 /**
- * Builds the consolidated Floors & Areas grid section so all floors flow continuously in the
- * primary 2/3 left column on desktop (>= 1024px) beside the right live-overview sidebar,
- * and stack cleanly beneath the top live launcher bar on mobile/tablet (< 1024px).
+ * Builds the consolidated Floors & Areas card list in Home Assistant's exact floor/area registry order.
  */
-function buildFloorsAreasSection(hass, options, language, hasLauncherSidebar) {
+function buildFloorsAreasCards(hass, options, language) {
   const { floorGroups, unassignedAreas } = getAreasByFloor(hass, options);
   const cards = [];
 
@@ -437,11 +437,7 @@ function buildFloorsAreasSection(hass, options, language, hasLauncherSidebar) {
     cards.push(buildEmptyStateCard(t("rooms.no_areas", language), "mdi:floor-plan"));
   }
 
-  return {
-    type: "grid",
-    column_span: hasLauncherSidebar ? 2 : 3,
-    cards,
-  };
+  return cards;
 }
 
 /**
@@ -556,7 +552,7 @@ export function generateHomeView(options, hass) {
     ? {
         type: "grid",
         column_span: 3,
-        visibility: [screenCondition("(max-width: 1023px)")],
+        visibility: [screenCondition("(max-width: 767px)")],
         cards: [
           buildSectionHeading(t("sections.right_now", language), "mdi:lightning-bolt-outline", {
             badges: rightNowHeadingBadges,
@@ -574,18 +570,35 @@ export function generateHomeView(options, hass) {
       }
     : null;
 
-  const floorsAreasSection = buildFloorsAreasSection(
-    hass,
-    options,
-    language,
-    hasLauncherItems
-  );
+  const floorsAreasCards = buildFloorsAreasCards(hass, options, language);
+  const floorsAreasSections = hasLauncherItems
+    ? [
+        {
+          type: "grid",
+          column_span: 1,
+          visibility: [screenCondition("(max-width: 1119px)")],
+          cards: floorsAreasCards,
+        },
+        {
+          type: "grid",
+          column_span: 2,
+          visibility: [screenCondition("(min-width: 1120px)")],
+          cards: floorsAreasCards,
+        },
+      ]
+    : [
+        {
+          type: "grid",
+          column_span: 3,
+          cards: floorsAreasCards,
+        },
+      ];
 
   const desktopLauncherSection = hasLauncherItems
     ? {
         type: "grid",
         column_span: 1,
-        visibility: [screenCondition("(min-width: 1024px)")],
+        visibility: [screenCondition("(min-width: 768px)")],
         cards: [
           buildSectionHeading(t("sections.right_now", language), "mdi:lightning-bolt-outline", {
             badges: rightNowHeadingBadges,
@@ -638,7 +651,7 @@ export function generateHomeView(options, hass) {
     badges: buildHomeHeaderBadges(hass, options, language),
     sections: [
       mobileLauncherSection,
-      floorsAreasSection,
+      ...floorsAreasSections,
       desktopLauncherSection,
       overlayFooterSection,
     ].filter(Boolean),
