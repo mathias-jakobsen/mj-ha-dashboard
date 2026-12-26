@@ -2913,6 +2913,26 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
       "home_right_now",
       "Returning from Add dialog popstate must remain in Edit Mode without exiting"
     );
+
+    // 11. Switching edit scopes with unsaved changes (e.g. Right now -> Top chips) must NOT trigger
+    //     an async history.back() that immediately closes the newly entered Top chips Edit Mode.
+    let historyBackCalls = 0;
+    mockStateHistory.back = () => {
+      historyBackCalls += 1;
+    };
+    toggleEditModeScope("home_chips");
+    assert.equal(
+      getActiveEditScope(),
+      "home_chips",
+      "Confirming Save when switching from Right now to Top chips must enter home_chips cleanly"
+    );
+    assert.equal(
+      historyBackCalls,
+      0,
+      "Switching directly into another Edit Mode scope must reuse history entry instead of calling history.back()"
+    );
+    assert.deepEqual(mockStateHistory.state, { mjEditMode: "home_chips" });
+
     commitEditMode();
     resetBentoPrefs("all");
   } finally {

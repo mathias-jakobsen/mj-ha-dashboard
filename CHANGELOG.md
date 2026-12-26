@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.1] - 2026-12-26
+
+### Fixed
+- **Switching Edit Mode scopes after saving or discarding unsaved changes (`bento_editor.js`):** Prevented an asynchronous `history.back()` call during the **Unsaved layout changes** dialog from immediately closing the newly opened **Top chips** (or **Right now**) Edit Mode right after you tap **Save changes** or **Discard changes**, reusing the single Edit Mode history entry cleanly via `replaceState`.
+
 ## [v1.8.0] - 2026-12-26
 
 ### Added

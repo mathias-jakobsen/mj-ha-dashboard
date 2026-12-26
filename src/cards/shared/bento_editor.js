@@ -285,8 +285,9 @@ function clearEditSessionHistory() {
 }
 
 function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, onResolved } = {}) {
+  const shouldSkipHistoryBack = Boolean(isFromNavigation || typeof onProceed === "function");
   if (typeof document === "undefined") {
-    commitEditMode({ fromPopState: isFromNavigation });
+    commitEditMode({ fromPopState: shouldSkipHistoryBack });
     onProceed?.();
     onResolved?.("save");
     return;
@@ -301,7 +302,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
       : null;
 
   if (!dialogTag) {
-    commitEditMode({ fromPopState: isFromNavigation });
+    commitEditMode({ fromPopState: shouldSkipHistoryBack });
     onProceed?.();
     onResolved?.("save");
     return;
@@ -466,7 +467,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
 
   shadow.getElementById("unsaved-discard-btn")?.addEventListener("click", () => {
     triggerHaptic("medium");
-    discardEditSessionChanges({ fromPopState: isFromNavigation });
+    discardEditSessionChanges({ fromPopState: shouldSkipHistoryBack });
     closePrompt();
     onProceed?.();
     onResolved?.("discard");
@@ -474,7 +475,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
 
   shadow.getElementById("unsaved-save-btn")?.addEventListener("click", () => {
     triggerHaptic("selection");
-    commitEditMode({ fromPopState: isFromNavigation });
+    commitEditMode({ fromPopState: shouldSkipHistoryBack });
     closePrompt();
     onProceed?.();
     onResolved?.("save");
@@ -731,7 +732,11 @@ export function setEditModeScope(nextScope, options = {}) {
     if (normalizedScope && !previousScope) {
       editModeEntryPathname = window.location?.pathname || "";
       try {
-        window.history.pushState({ mjEditMode: normalizedScope }, "");
+        if (window.history.state?.mjEditMode) {
+          window.history.replaceState({ mjEditMode: normalizedScope }, "");
+        } else {
+          window.history.pushState({ mjEditMode: normalizedScope }, "");
+        }
         didPushEditHistory = true;
       } catch {
         didPushEditHistory = false;
