@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.6] - 2026-12-26
+
+### Improved
+- **Top chips Edit Mode layout and toolbar:** Constrained **Top chips** editing to the visible Home Assistant header width so chips wrap cleanly on mobile instead of overflowing off-screen, moved the compact edit toolbar above the chips with matching `+ Add`, `Inactive`, `Sync`, `Undo`, `Reset`, and `Save` controls, and kept the active **Edit** button clickable to exit.
+- **Touch scroll protection in Edit Mode:** Raised the touch long-press lift delay to 450 ms, tightened scroll-cancel tolerance to 8 px with live scroll and multi-touch cancellation, and added a 4 px movement threshold on drag and corner-resize handles so scrolling across **Right now**, **Explore**, **Top chips**, and **Customize navigation** no longer triggers accidental drags.
+
+### Fixed
+- **Customize navigation touch drag-and-drop:** Replaced live transformed bounding-box hit testing with untransformed slot-midpoint reordering, Top-Layer dialog ghost mounting, bottom-sheet swipe isolation, and an active drag render guard so touch-dragging navigation rows never bounces back and forth with neighboring items.
+- **System `1x2` tile status rows:** Increased `1x2` status-row capacity to 3 rows (and 4 on `2x2`, with a `+N` header pill if overflow occurs) using dense spacing so **Low battery**, **Unavailable**, and **Updates** all appear together without silently dropping the third row.
+- **Navbar sliding indicator and mini player transitions:** Realigned the active navigation indicator in-place across resizes, orientation changes, and foldable screen transitions, and isolated the floating Now Playing mini player from the navigation bar DOM so pausing or updating media never flashes a double highlight on the active tab.
+
 ## [v1.8.6-beta04] - 2026-12-26
 
 ### Fixed
