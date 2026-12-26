@@ -409,13 +409,16 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
   return `
     /* Calm, native-matched inline Edit Mode toolbar */
     .mj-edit-toolbar {
+      position: relative;
+      z-index: 0;
+      isolation: isolate;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
       padding: 8px 10px;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
       box-sizing: border-box;
       border-radius: var(--ha-card-border-radius, 12px);
       background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
@@ -539,9 +542,15 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       text-align: center;
     }
 
-    /* Edit Mode container padding so overhanging top-left remove badges never clip */
+    /* Edit Mode container: sequential row flow prevents distant tiles from teleporting across barriers,
+       isolated stacking context keeps controls below HA's sticky header, and extra row-gap frames top-edge pills */
     .is-editing-grid {
-      padding: 8px 4px 6px 8px;
+      position: relative;
+      z-index: 0;
+      isolation: isolate;
+      grid-auto-flow: row !important;
+      row-gap: 15px !important;
+      padding: 12px 4px 8px 8px;
       box-sizing: border-box;
     }
 
@@ -560,18 +569,6 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     ${tileSelector}.is-editing > ha-ripple {
       display: none !important;
     }
-    /* Reserve space so top-right edit cluster never overlaps tile titles or headers */
-    ${tileSelector}.is-editing:not(.bento-1x2):not(.bento-2x2) {
-      padding-right: 84px !important;
-    }
-    ${tileSelector}.is-editing.is-compact-edit:not(.bento-1x2):not(.bento-2x2) {
-      padding-right: 40px !important;
-    }
-    ${tileSelector}.is-editing .bento-top-row,
-    ${tileSelector}.is-editing .bento-media-hero-top {
-      padding-right: 76px;
-      box-sizing: border-box;
-    }
     ${tileSelector}.is-editing .bento-inline-action,
     ${tileSelector}.is-editing .bento-actions-row,
     ${tileSelector}.is-editing .bento-media-transport-group {
@@ -588,21 +585,21 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       opacity: 0.78;
     }
     ${tileSelector}.is-dragging-source {
-      opacity: 0.24 !important;
+      opacity: 0.22 !important;
       border: 1.5px dashed var(--primary-color, #03a9f4) !important;
       background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.08) !important;
     }
     ${tileSelector}.is-resizing-source {
       border: 1.5px solid var(--primary-color, #03a9f4) !important;
-      z-index: 6;
+      z-index: 3;
     }
 
     /* Top-left circular remove ("-") badge on tiles (Light & Dark theme safe) */
     .mj-edit-hide-btn {
       position: absolute;
-      top: -8px;
+      top: -10px;
       left: -8px;
-      z-index: 9;
+      z-index: 3;
       width: 22px;
       height: 22px;
       padding: 0;
@@ -628,30 +625,20 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       transform: scale(0.9);
     }
 
-    /* Light/Dark safe frosted top-right drag + size micro-cluster on tiles */
+    /* Top-edge frosted drag + size micro-cluster: sits cleanly on the top border so 100% of tile width stays readable */
     .mj-edit-tile-cluster {
       position: absolute;
-      top: 6px;
-      right: 6px;
-      z-index: 8;
+      top: -11px;
+      right: 8px;
+      z-index: 3;
       display: inline-flex;
       align-items: center;
-      height: 24px;
+      height: 22px;
       border-radius: 999px;
-      background: color-mix(
-        in srgb,
-        var(--ha-card-background, var(--card-background-color, var(--primary-background-color))) 94%,
-        transparent
-      );
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.28)));
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.09);
       overflow: hidden;
-    }
-    ${tileSelector}.is-editing:not(.bento-1x2):not(.bento-2x2) .mj-edit-tile-cluster {
-      top: 50%;
-      transform: translateY(-50%);
     }
     .mj-edit-drag-handle {
       appearance: none;
@@ -659,7 +646,7 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       background: transparent;
       color: var(--secondary-text-color);
       width: 22px;
-      height: 24px;
+      height: 22px;
       padding: 0;
       display: inline-flex;
       align-items: center;
@@ -689,7 +676,7 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       border-left: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
       background: transparent;
       color: var(--primary-text-color);
-      height: 24px;
+      height: 22px;
       padding: 0 5px 0 6px;
       display: inline-flex;
       align-items: center;
@@ -715,7 +702,7 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       position: absolute;
       right: -3px;
       bottom: -3px;
-      z-index: 9;
+      z-index: 3;
       width: 30px;
       height: 30px;
       padding: 0;
@@ -745,9 +732,9 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     /* Subtle Demo / When active indicator pill on standby preview tiles & chips */
     .mj-edit-demo-pill {
       position: absolute;
-      left: 16px;
-      top: -9px;
-      z-index: 8;
+      left: 18px;
+      top: -10px;
+      z-index: 2;
       display: inline-flex;
       align-items: center;
       height: 18px;
@@ -1217,12 +1204,20 @@ function playFlipTransition(container, itemSelector, previousRects, skipKey = ""
     const nextRect = itemElement.getBoundingClientRect();
     const deltaX = previousRect.left - nextRect.left;
     const deltaY = previousRect.top - nextRect.top;
-    if (Math.abs(deltaX) < 1 && Math.abs(deltaY) < 1) {
+    const distance = Math.hypot(deltaX, deltaY);
+    if (distance < 1) {
+      return;
+    }
+    // Avoid streaking a tile visually across the entire screen on rare large reflows.
+    if (distance > 380) {
+      itemElement.style.transition = "none";
+      itemElement.style.opacity = "0.55";
+      elementsToAnimate.push({ element: itemElement, isFadeOnly: true });
       return;
     }
     itemElement.style.transition = "none";
     itemElement.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
-    elementsToAnimate.push(itemElement);
+    elementsToAnimate.push({ element: itemElement, isFadeOnly: false });
   });
 
   if (elementsToAnimate.length === 0) {
@@ -1231,11 +1226,18 @@ function playFlipTransition(container, itemSelector, previousRects, skipKey = ""
 
   // Force layout flush so inverted transforms commit before animating smoothly back to 0.
   void container.offsetHeight;
-  for (const itemElement of elementsToAnimate) {
-    itemElement.style.transition = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
-    itemElement.style.transform = "";
+  for (const entry of elementsToAnimate) {
+    const { element: itemElement, isFadeOnly } = entry;
+    if (isFadeOnly) {
+      itemElement.style.transition = "opacity 160ms ease";
+      itemElement.style.opacity = "";
+    } else {
+      itemElement.style.transition = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      itemElement.style.transform = "";
+    }
     const cleanup = () => {
       itemElement.style.transition = "";
+      itemElement.style.opacity = "";
       itemElement.removeEventListener("transitionend", cleanup);
     };
     itemElement.addEventListener("transitionend", cleanup, { once: true });

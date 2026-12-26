@@ -3160,9 +3160,9 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
     "bento_editor.js must never apply transform: none !important on .is-editing (breaks floating drag ghost and FLIP animations)"
   );
   assert.ok(
-    editorSource.includes("mj-resize-preview-frame") &&
-      editorSource.includes("onResizePreview?.("),
-    "bento_editor.js must render elastic resize preview frame and invoke onResizePreview for live Bento morphing"
+    editorSource.includes("grid-auto-flow: row !important;") &&
+      editorSource.includes("isolation: isolate;"),
+    "Edit Mode grid must use sequential row flow (preventing distant dense-grid teleports) and isolated stacking below HA sticky headers"
   );
 
   // Hiding all tiles keeps card visible in Edit Mode with empty recovery hint.

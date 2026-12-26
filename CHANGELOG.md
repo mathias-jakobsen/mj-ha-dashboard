@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.0-beta04] - 2026-12-26
+
+### Fixed
+- **Distant tiles teleporting during drag-and-drop (`bento_editor.js`):** Switched Edit Mode grids to sequential `grid-auto-flow: row` (still pairing adjacent `1x2` + `1x1` tiles flush side-by-side while preventing `dense` auto-placement from sucking unrelated tiles like Electricity up 10 rows across full-width barriers during drag) and capped extreme FLIP travel distances to subtle fades for consistently smooth reordering.
+- **Truncated tile titles & header z-index overlap in Edit Mode (`bento_editor.js`):** Positioned the frosted drag/size pill cleanly along the top border of each tile with extra Edit Mode row spacing so narrow `1x1` and `1x2` tiles keep 100% of their inner text width unobstructed, and added `isolation: isolate` on Edit Mode grids/toolbars so edit badges stay cleanly below Home Assistant's sticky header bar when scrolling.
+
 ## [v1.8.0-beta03] - 2026-12-26
 
 ### Fixed
