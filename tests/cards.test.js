@@ -3074,8 +3074,10 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
   const healthSource = fs.readFileSync(path.join(CARDS_DIR, "mj-system-health-card.js"), "utf8");
   assert.ok(
     customizerSource.includes('class="header-text-btn"') &&
-      navbarSource.includes('doneBtn.className = "header-text-btn"'),
-    "Customize dialogs must use the compact text Done pill button instead of a checkmark-only icon"
+      customizerSource.includes("padding-right: 12px;") &&
+      navbarSource.includes('doneBtn.className = "header-text-btn"') &&
+      navbarSource.includes("padding-right: 12px;"),
+    "Customize dialogs must use the compact text Done pill button with 12px right header margin matching other popups"
   );
   assert.ok(
     healthSource.includes('window.location?.hash === "#system-attention"') &&

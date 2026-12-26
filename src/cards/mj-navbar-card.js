@@ -4441,8 +4441,8 @@ const NavbarPortalManager = {
         .dialog-header-actions {
           display: inline-flex;
           align-items: center;
-          gap: 2px;
-          padding-right: 6px;
+          gap: 6px;
+          padding-right: 12px;
         }
         ${getDialogHeaderActionCss()}
         .nav-customizer-backdrop {

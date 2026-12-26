@@ -817,9 +817,11 @@ export function openRightNowCustomizerDialog(options = {}) {
           ${getMotionTokensCss()}
         }
         ${getDialogHeaderActionCss()}
-        .header-icon-btn.is-done {
-          color: var(--primary-color, #03a9f4);
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+        .dialog-header-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding-right: 12px;
         }
         .header-icon-btn:disabled {
           opacity: 0.34;

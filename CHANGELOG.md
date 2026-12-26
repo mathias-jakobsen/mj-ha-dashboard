@@ -4,6 +4,19 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.0] - 2026-12-26
+
+### Added
+- **Bento 2.0 multi-size widget system across Home Right now & More Explore:** Introduced a shared 4-size Bento engine (`1x1`, `2x1`, `1x2`, `2x2`) covering all 19 Home **Right now** tiles and all 10 **More -> Explore** routes with automatic grid balancing (`balanceBentoGridSizes`), semantic gradients, inline controls (Lights **All off** + brightness bar, Media native interactive volume slider + multi-player `2x2` deck, Electricity mini-sparkline, Calendar 3-row agenda with Now/Today/Tomorrow formatting, interactive To-do check-off, Weather 4-hour forecast strip + High/Low, contextual **Rain & precipitation**, Camera live thumbnails, Blinds Open/Close, Vehicles charging telemetry + Lock/Preheat, Appliances Stop/Dock, and System stacked issue rows).
+- **Configurable 19-chip Home header strip (`custom:mj-home-badges-card`):** Added a native-matched Home header chip strip with 5 calm defaults (**Persons** with custom entity/registry icons, **Weather**, **Alarm**, **House mode**, and contextual **Rain & warnings**) plus 14 opt-in chips (**Lights**, **Electricity price**, **Indoor climate**, **Security & access**, **Calendar**, **To-do list**, **Sun**, contextual **Media** with sound bars, contextual **Heating**, **Blinds**, **Cameras**, contextual **Active appliances**, **Vehicles**, contextual **System health**) and custom YAML `options.home.badges.extra_badges`.
+- **Per-device customization dialogs (`#customize-right-now` & `#customize-explore`):** Added native `<ha-adaptive-dialog>` customizers with sliding **Right now | Header chips** tabs, categorized opt-in sections, per-tile Bento size pickers, **Bento / Compact** mode toggle, **Reset** + **Done** header actions, and `localStorage` persistence overriding YAML defaults.
+- **Dedicated Home popups (`#calendar`, `#todo`, `#system-attention`):** Added clean native popups directly on Home so Calendar, To-do lists, and **Needs attention** open immediately without leaving Home or scrolling past **More -> Explore** on mobile (preserving `#system-attention` history on Back navigation from unavailable device pages).
+- **MJ Area card Native Plus micro-animations & ripple isolation:** Added calm GPU-composited status indicators (spinning active fan, breathing warm heating flame, live 3-bar music sound indicator, gentle TV pulse) plus an isolated light toggle `<ha-ripple>` with parent-card ripple suppression and full `prefers-reduced-motion` compliance.
+
+### Improved
+- **Curated, gap-free defaults & optical alignment:** Standardized optical centering across all Bento pills, chips, inline buttons, Maintenance status pills (responsive 2x2 / 4-column grid), and Room top context pills; aligned Home Right now row heights directly to Home Assistant's `--row-height` / `--row-gap` tokens; matched Customize dialog header button spacing (`padding-right: 12px`) across all popups.
+- **Smooth 7-day weather forecast expansion & resilient forecast caching:** Upgraded **MJ Weather card** 7-day forecast expansion to measured WAAPI height animation without padding jumps, prevented empty WebSocket responses from poisoning the 10-minute tile forecast cache, and added subtle 4-cell loading placeholders on `2x2` Weather tiles.
+
 ## [v1.7.0-beta17] - 2026-12-26
 
 ### Fixed
