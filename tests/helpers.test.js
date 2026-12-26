@@ -2633,10 +2633,14 @@ test("Bento 2.1 helpers: weather tile 4h forecast + rain detection, optimistic t
 test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop targets, and manages edit scopes", async () => {
   const {
     EDIT_MODE_EVENT_NAME,
+    canUndoEditSession,
+    commitEditMode,
     computeReorderedKeys,
     computeSnappedBentoSize,
+    discardEditSessionChanges,
     getActiveEditScope,
     getShowStandbyPreviews,
+    hasUnsavedEditChanges,
     mergeVisibleOrderPreservingUnlisted,
     resolveDropTargetKey,
     setEditModeScope,
@@ -2644,7 +2648,11 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
     shouldAllowGridSwap,
     toggleEditModeScope,
     toggleShowStandbyPreviews,
+    undoLastEditStep,
   } = await import("../src/cards/shared/bento_editor.js");
+  const { readBentoPrefs, resetBentoPrefs, writeBentoPrefs } = await import(
+    "../src/cards/shared/right_now_customizer.js"
+  );
 
   // 1. Key reordering preserves hidden keys after visible order.
   assert.deepEqual(
@@ -2776,4 +2784,39 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
     ["active_lights", "active_media", "heating", "energy_price", "indoor_climate", "covers"],
     "Reordering active tiles while inactive previews are hidden must preserve inactive tiles in place"
   );
+
+  // 8. Edit session Undo stack, dirty detection, and Discard restoration.
+  resetBentoPrefs("all");
+  setEditModeScope("home");
+  assert.equal(canUndoEditSession(), false);
+  assert.equal(hasUnsavedEditChanges(), false);
+
+  writeBentoPrefs({ right_now_style: "compact" });
+  assert.equal(canUndoEditSession(), true);
+  assert.equal(hasUnsavedEditChanges(), true);
+
+  writeBentoPrefs({ right_now_style: "compact", right_now_hidden: ["covers"] });
+  assert.equal(undoLastEditStep(), true, "First Undo must step back to compact-only snapshot");
+  assert.deepEqual(readBentoPrefs(), { right_now_style: "compact" });
+  assert.equal(hasUnsavedEditChanges(), true);
+
+  assert.equal(undoLastEditStep(), true, "Second Undo must step back to initial empty prefs");
+  assert.deepEqual(readBentoPrefs(), {});
+  assert.equal(canUndoEditSession(), false);
+  assert.equal(hasUnsavedEditChanges(), false);
+
+  // Discard restores full initial snapshot and exits Edit Mode cleanly.
+  writeBentoPrefs({ right_now_order: ["energy_price", "active_lights"] });
+  assert.equal(hasUnsavedEditChanges(), true);
+  discardEditSessionChanges();
+  assert.equal(getActiveEditScope(), null);
+  assert.deepEqual(readBentoPrefs(), {});
+
+  // Commit preserves session changes and clears dirty state.
+  setEditModeScope("home");
+  writeBentoPrefs({ right_now_style: "compact" });
+  commitEditMode();
+  assert.equal(getActiveEditScope(), null);
+  assert.deepEqual(readBentoPrefs(), { right_now_style: "compact" });
+  resetBentoPrefs("all");
 });

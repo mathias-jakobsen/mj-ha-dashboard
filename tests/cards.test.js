@@ -3136,11 +3136,16 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
   launcher.connectedCallback();
   assert.ok(
     toolbarSlot.innerHTML.includes("mj-edit-toolbar") &&
+      toolbarSlot.innerHTML.includes("is-view-row") &&
+      toolbarSlot.innerHTML.includes("is-actions-row") &&
+      toolbarSlot.innerHTML.includes("mj-edit-style-track") &&
+      toolbarSlot.innerHTML.includes("mj-tab-indicator") &&
+      toolbarSlot.innerHTML.includes("data-edit-undo") &&
       toolbarSlot.innerHTML.includes("filter-chip mj-edit-pill") &&
       toolbarSlot.innerHTML.includes("Inaktive") &&
-      toolbarSlot.innerHTML.includes("Færdig") &&
+      toolbarSlot.innerHTML.includes("Gem") &&
       toolbarSlot.innerHTML.includes("Tilføj"),
-    "Right now Edit Mode must render the localized inline edit toolbar with Inactive toggle and native filter-chip pills"
+    "Right now Edit Mode must render the structured 2-row toolbar with sliding Bento/Compact tabs, Inactive toggle, Undo, Add, and Save"
   );
   assert.ok(
     itemsSlot.innerHTML.includes("is-standby-preview") &&

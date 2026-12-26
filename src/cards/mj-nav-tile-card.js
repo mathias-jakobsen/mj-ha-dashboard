@@ -24,12 +24,14 @@ import {
   EDIT_MODE_EVENT_NAME,
   attachBentoGridEditor,
   bindEditToolbar,
+  canUndoEditSession,
+  commitEditMode,
   getActiveEditScope,
   getBentoEditorCss,
   renderEditToolbarHtml,
   renderTileEditOverlaysHtml,
-  setEditModeScope,
   translateEditor,
+  undoLastEditStep,
 } from "./shared/bento_editor.js";
 import {
   BENTO_PREFS_EVENT_NAME,
@@ -1857,7 +1859,7 @@ class MjNavTileCard extends HTMLElement {
       (entry) => Boolean(entry?.id) && explorePrefs.exploreHidden.has(entry.id)
     ).length;
 
-    const sig = `hidden_nav_grid|${isBentoMode ? "bento" : "compact"}|${isEditMode ? 1 : 0}|${explorePrefs.hasDeviceOverrides ? 1 : 0}|${hiddenExploreCount}|${visibleEntries
+    const sig = `hidden_nav_grid|${isBentoMode ? "bento" : "compact"}|${isEditMode ? 1 : 0}|${canUndoEditSession() ? 1 : 0}|${explorePrefs.hasDeviceOverrides ? 1 : 0}|${hiddenExploreCount}|${visibleEntries
       .map(
         (e) =>
           `${e.id || e.navigation_path}:${e.resolvedSize}:${e.isUserSized ? 1 : 0}:${e.title}:${e.subtitle}:${e.featuredValue}:${e.bentoKpi}:${e.bentoMeta}:${e.bentoTodoBadge}:${e.bentoWidget?.avgBrightnessPercent || ""}:${e.bentoWidget?.rangeText || ""}:${(e.bentoWidget?.hourlySlots || []).length}:${e.bentoWidget?.lastTriggeredText || ""}:${e.bentoWidget?.mediaTitle || ""}:${(e.bentoWidget?.slots || []).length}:${(e.bentoAgendaEvents || []).map((ev) => `${ev.summary}@${ev.whenLabel}`).join(";")}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`
@@ -1889,6 +1891,7 @@ class MjNavTileCard extends HTMLElement {
           style: isBentoMode ? "bento" : "compact",
           hiddenCount: hiddenExploreCount,
           hasOverrides: explorePrefs.hasDeviceOverrides,
+          canUndo: canUndoEditSession(),
         })
       : "";
     this.shadowRoot.innerHTML = `
@@ -2192,11 +2195,14 @@ class MjNavTileCard extends HTMLElement {
               })),
           });
         },
+        onUndo: () => {
+          undoLastEditStep();
+        },
         onReset: () => {
           resetBentoPrefs("explore");
         },
         onDone: () => {
-          setEditModeScope(null);
+          commitEditMode();
         },
       });
 

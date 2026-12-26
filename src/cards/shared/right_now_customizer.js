@@ -20,7 +20,12 @@ import {
   getReducedMotionCss,
   getSegmentedTabsCss,
 } from "./card_styles.js";
-import { toggleEditModeScope } from "./bento_editor.js";
+import {
+  recordEditSessionSnapshot,
+  registerEditPrefsBridge,
+  toggleEditModeScope,
+  updateEditSessionContext,
+} from "./bento_editor.js";
 import { normalizeBentoSize } from "./bento_widgets.js";
 import {
   bindNativeDialogClose,
@@ -393,14 +398,17 @@ export function readBentoPrefs() {
 }
 
 /**
- * Persists device-local Bento preferences and notifies all mounted cards live.
+ * Persists device-local Bento preferences, records an Undo step when Edit Mode is active,
+ * and notifies all mounted cards live.
  *
  * @param {Object} nextPrefs - Preferences object to store.
  */
 export function writeBentoPrefs(nextPrefs) {
+  const safeObj =
+    nextPrefs && typeof nextPrefs === "object" && !Array.isArray(nextPrefs) ? nextPrefs : {};
+  const previousPrefs = readBentoPrefs();
+  recordEditSessionSnapshot(previousPrefs, safeObj);
   try {
-    const safeObj =
-      nextPrefs && typeof nextPrefs === "object" && !Array.isArray(nextPrefs) ? nextPrefs : {};
     if (Object.keys(safeObj).length === 0) {
       window.localStorage?.removeItem(BENTO_PREFS_STORAGE_KEY);
     } else {
@@ -415,6 +423,11 @@ export function writeBentoPrefs(nextPrefs) {
     // Ignore non-browser test environments.
   }
 }
+
+registerEditPrefsBridge({
+  readPrefs: readBentoPrefs,
+  writePrefs: writeBentoPrefs,
+});
 
 /**
  * Clears device-local Bento overrides for a specific scope ("right_now", "explore", or "all").
@@ -626,6 +639,10 @@ let isHashListenerInstalled = false;
 export function registerRightNowCustomizerContext(contextPatch = {}) {
   if (contextPatch.hass) lastKnownCustomizerContext.hass = contextPatch.hass;
   if (contextPatch.language) lastKnownCustomizerContext.language = contextPatch.language;
+  updateEditSessionContext({
+    hass: lastKnownCustomizerContext.hass,
+    language: lastKnownCustomizerContext.language,
+  });
   if (contextPatch.yamlRightNow) lastKnownCustomizerContext.yamlRightNow = contextPatch.yamlRightNow;
   if (contextPatch.yamlExplore) lastKnownCustomizerContext.yamlExplore = contextPatch.yamlExplore;
   if (contextPatch.yamlBadges) lastKnownCustomizerContext.yamlBadges = contextPatch.yamlBadges;

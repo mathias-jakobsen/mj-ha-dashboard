@@ -37,15 +37,17 @@ import {
   EDIT_MODE_EVENT_NAME,
   attachBentoGridEditor,
   bindEditToolbar,
+  canUndoEditSession,
+  commitEditMode,
   getActiveEditScope,
   getBentoEditorCss,
   getShowStandbyPreviews,
   mergeVisibleOrderPreservingUnlisted,
   renderEditToolbarHtml,
   renderTileEditOverlaysHtml,
-  setEditModeScope,
   toggleShowStandbyPreviews,
   translateEditor,
+  undoLastEditStep,
 } from "./shared/bento_editor.js";
 import {
   BENTO_PREFS_EVENT_NAME,
@@ -3939,7 +3941,7 @@ class MjQuickLauncherCard extends HTMLElement {
       )
       .join("|");
     const scenesDigest = quickScenes.map((scene) => `${scene.entityId}:${scene.name}:${scene.icon}`).join(",");
-    return `${language}#${this._config.layout}#${isBentoActive ? 1 : 0}#${isEditMode ? 1 : 0}#${getShowStandbyPreviews() ? 1 : 0}#${this._lastStandbyEligibleCount || 0}#${prefs.hasDeviceOverrides ? 1 : 0}#${prefs.hiddenItems.size}#${prefs.showQuickScenes ? 1 : 0}#${this._config.card_surface ? 1 : 0}#${stateDigest}#${scenesDigest}`;
+    return `${language}#${this._config.layout}#${isBentoActive ? 1 : 0}#${isEditMode ? 1 : 0}#${canUndoEditSession() ? 1 : 0}#${getShowStandbyPreviews() ? 1 : 0}#${this._lastStandbyEligibleCount || 0}#${prefs.hasDeviceOverrides ? 1 : 0}#${prefs.hiddenItems.size}#${prefs.showQuickScenes ? 1 : 0}#${this._config.card_surface ? 1 : 0}#${stateDigest}#${scenesDigest}`;
   }
 
   _pulseActionButton(buttonElement) {
@@ -4968,6 +4970,7 @@ class MjQuickLauncherCard extends HTMLElement {
           standbyCount: this._lastStandbyEligibleCount || 0,
           hiddenCount,
           hasOverrides: effectivePrefs.hasDeviceOverrides,
+          canUndo: canUndoEditSession(),
         });
         toolbarSlot.hidden = false;
         bindEditToolbar(toolbarSlot, {
@@ -4993,11 +4996,14 @@ class MjQuickLauncherCard extends HTMLElement {
               availableKinds,
             });
           },
+          onUndo: () => {
+            undoLastEditStep();
+          },
           onReset: () => {
             resetBentoPrefs("right_now");
           },
           onDone: () => {
-            setEditModeScope(null);
+            commitEditMode();
           },
         });
       } else {

@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.0-beta06] - 2026-12-26
+
+### Added
+- **Step-by-step Undo (`mdi:undo` & `Ctrl/Cmd+Z`) in Edit Mode (`bento_editor.js`, `right_now_customizer.js`):** Every layout edit (drag reorder, resize, hide, add, layout style switch, scenes toggle, and even Reset) is recorded on a per-session Undo stack so you can step backward one action at a time live.
+- **Unsaved changes confirmation dialog on exit/navigation (`bento_editor.js`):** Leaving Edit Mode without tapping **Save** (via route navigation, `Escape`, browser Back, or clicking **Edit** again) now opens a native `<ha-adaptive-dialog>` asking whether to **Save changes** or **Discard changes** (restoring the exact pre-edit layout), plus a browser reload warning when edits are unsaved.
+
+### Improved
+- **Balanced responsive Edit Mode toolbar & sliding `Bento | Compact` tabs (`bento_editor.js`):** Replaced the ragged wrapping toolbar with two clean, edge-to-edge aligned rows on mobile and desktop sidebars (expanding smoothly into a single row on wide tablets `>= 560 px`), and upgraded the **Bento | Compact** selector to the dashboard's native sliding `.mj-tab-indicator` pill animation.
+
 ## [v1.8.0-beta05] - 2026-12-26
 
 ### Added

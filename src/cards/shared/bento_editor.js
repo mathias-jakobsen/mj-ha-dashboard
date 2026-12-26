@@ -13,14 +13,21 @@
  */
 
 import {
+  HA_FONT_FAMILY,
   getFilterChipCss,
   getIconButtonCss,
+  getMotionTokensCss,
   getNativeRippleSurfaceCss,
+  getReducedMotionCss,
+  getSegmentedTabsCss,
 } from "./card_styles.js";
 import { BENTO_VALID_SIZES, normalizeBentoSize } from "./bento_widgets.js";
 import {
+  bindNativeDialogClose,
+  configureAdaptiveDialog,
   escapeHtml,
   openTopLayerDropdownMenu,
+  syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./ui_helpers.js";
 
@@ -34,8 +41,13 @@ const EDITOR_TRANSLATIONS = {
     "toolbar.standby": "Inactive",
     "toolbar.add": "Add",
     "toolbar.add_chip": "Add chip",
+    "toolbar.undo": "Undo",
     "toolbar.reset": "Reset to defaults",
-    "toolbar.done": "Done",
+    "toolbar.done": "Save",
+    "unsaved.title": "Unsaved layout changes",
+    "unsaved.body": "You have modified your layout while editing. Do you want to save or discard your changes?",
+    "unsaved.discard": "Discard changes",
+    "unsaved.save": "Save changes",
     "tile.when_active": "When active",
     "tile.demo_badge": "Demo · When active",
     "tile.hide": "Hide {name}",
@@ -57,8 +69,13 @@ const EDITOR_TRANSLATIONS = {
     "toolbar.standby": "Inaktive",
     "toolbar.add": "Tilføj",
     "toolbar.add_chip": "Tilføj chip",
+    "toolbar.undo": "Fortryd",
     "toolbar.reset": "Nulstil til standard",
-    "toolbar.done": "Færdig",
+    "toolbar.done": "Gem",
+    "unsaved.title": "Ugemte layout-ændringer",
+    "unsaved.body": "Du har lavet ændringer i dit layout. Vil du gemme ændringerne eller fortryde dem?",
+    "unsaved.discard": "Fortryd ændringer",
+    "unsaved.save": "Gem ændringer",
     "tile.when_active": "Når aktiv",
     "tile.demo_badge": "Demo · Når aktiv",
     "tile.hide": "Skjul {name}",
@@ -94,6 +111,349 @@ let editModeEntryPathname = "";
 let didPushEditHistory = false;
 let isGlobalListenersInstalled = false;
 
+// Session snapshot & step-by-step Undo stack
+let prefsBridge = null;
+let initialSessionPrefs = null;
+let initialSessionSerialized = "";
+let editUndoStack = [];
+let isRestoringEditSnapshot = false;
+let activeUnsavedDialog = null;
+let lastEditLanguage = "en";
+let lastEditHass = null;
+const pendingStyleTabRectByScope = new Map();
+
+function clonePrefsObject(prefs) {
+  if (!prefs || typeof prefs !== "object" || Array.isArray(prefs)) {
+    return {};
+  }
+  try {
+    return JSON.parse(JSON.stringify(prefs));
+  } catch {
+    return { ...prefs };
+  }
+}
+
+export function stableSerializePrefs(value) {
+  if (value === null || value === undefined) {
+    return "null";
+  }
+  if (typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableSerializePrefs(item)).join(",")}]`;
+  }
+  const sortedKeys = Object.keys(value)
+    .filter((key) => value[key] !== undefined)
+    .sort();
+  return `{${sortedKeys.map((key) => `${JSON.stringify(key)}:${stableSerializePrefs(value[key])}`).join(",")}}`;
+}
+
+/**
+ * Registers the preference store read/write bridge so Edit Mode can snapshot, undo,
+ * and discard session changes without introducing circular module imports.
+ */
+export function registerEditPrefsBridge(bridge) {
+  if (bridge && typeof bridge.readPrefs === "function" && typeof bridge.writePrefs === "function") {
+    prefsBridge = bridge;
+  }
+}
+
+/**
+ * Updates cached language & hass references used if the unsaved-changes dialog opens
+ * during global navigation or Escape/Back handling.
+ */
+export function updateEditSessionContext({ language, hass } = {}) {
+  if (language) {
+    lastEditLanguage = language;
+  }
+  if (hass) {
+    lastEditHass = hass;
+  }
+}
+
+/**
+ * Records a pre-mutation preference snapshot onto the active Edit Mode undo stack.
+ * Called automatically by `writeBentoPrefs()` whenever Edit Mode is active.
+ */
+export function recordEditSessionSnapshot(previousPrefs, nextPrefs) {
+  if (!activeEditScope || isRestoringEditSnapshot) {
+    return;
+  }
+  const prevSerialized = stableSerializePrefs(previousPrefs || {});
+  const nextSerialized = stableSerializePrefs(nextPrefs || {});
+  if (prevSerialized === nextSerialized) {
+    return;
+  }
+  editUndoStack.push(clonePrefsObject(previousPrefs || {}));
+  if (editUndoStack.length > 40) {
+    editUndoStack.shift();
+  }
+}
+
+export function canUndoEditSession() {
+  return Boolean(activeEditScope && editUndoStack.length > 0);
+}
+
+export function hasUnsavedEditChanges(overrideCurrentPrefs = null) {
+  if (!activeEditScope || initialSessionPrefs === null) {
+    return false;
+  }
+  const currentPrefs =
+    overrideCurrentPrefs !== null
+      ? overrideCurrentPrefs
+      : prefsBridge
+        ? prefsBridge.readPrefs()
+        : {};
+  return stableSerializePrefs(currentPrefs || {}) !== initialSessionSerialized;
+}
+
+/**
+ * Steps back one edit action on the Undo stack and notifies all mounted cards live.
+ *
+ * @returns {boolean} True if an edit step was undone.
+ */
+export function undoLastEditStep() {
+  if (!activeEditScope || editUndoStack.length === 0 || !prefsBridge) {
+    return false;
+  }
+  const previousSnapshot = editUndoStack.pop();
+  isRestoringEditSnapshot = true;
+  try {
+    prefsBridge.writePrefs(previousSnapshot);
+  } finally {
+    isRestoringEditSnapshot = false;
+  }
+  dispatchEditModeChanged();
+  return true;
+}
+
+/**
+ * Restores all preferences to the exact snapshot captured when Edit Mode started
+ * and exits Edit Mode cleanly.
+ */
+export function discardEditSessionChanges(options = {}) {
+  if (prefsBridge && initialSessionPrefs !== null) {
+    const snapshotToRestore = clonePrefsObject(initialSessionPrefs);
+    isRestoringEditSnapshot = true;
+    try {
+      prefsBridge.writePrefs(snapshotToRestore);
+    } finally {
+      isRestoringEditSnapshot = false;
+    }
+  }
+  setEditModeScope(null, options);
+}
+
+/**
+ * Commits the current session changes and exits Edit Mode cleanly without prompting.
+ */
+export function commitEditMode(options = {}) {
+  setEditModeScope(null, options);
+}
+
+function clearEditSessionHistory() {
+  initialSessionPrefs = null;
+  initialSessionSerialized = "";
+  editUndoStack = [];
+  pendingStyleTabRectByScope.clear();
+}
+
+function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {}) {
+  if (typeof document === "undefined") {
+    commitEditMode({ fromPopState: isFromNavigation });
+    onResolved?.("save");
+    return;
+  }
+  if (activeUnsavedDialog) {
+    return;
+  }
+  const dialogTag = customElements.get("ha-adaptive-dialog")
+    ? "ha-adaptive-dialog"
+    : customElements.get("ha-dialog")
+      ? "ha-dialog"
+      : null;
+
+  if (!dialogTag) {
+    commitEditMode({ fromPopState: isFromNavigation });
+    onResolved?.("save");
+    return;
+  }
+
+  const language = lastEditLanguage || "en";
+  const titleText = translateEditor("unsaved.title", language);
+  const bodyText = translateEditor("unsaved.body", language);
+  const discardText = translateEditor("unsaved.discard", language);
+  const saveText = translateEditor("unsaved.save", language);
+
+  const dialogElement = document.createElement(dialogTag);
+  configureAdaptiveDialog(dialogElement, { tagName: dialogTag, allowModeChange: true });
+  if (lastEditHass) {
+    dialogElement.hass = lastEditHass;
+  }
+  dialogElement.headerTitle = titleText;
+  dialogElement.setAttribute("header-title", titleText);
+  dialogElement.style.setProperty("--ha-dialog-max-width", "420px");
+  dialogElement.style.setProperty("--dialog-content-padding", "0");
+
+  const hostElement = document.createElement("div");
+  hostElement.style.display = "block";
+  const shadow = hostElement.attachShadow({ mode: "open" });
+  shadow.innerHTML = `
+    <style>
+      :host {
+        display: block;
+        ${getMotionTokensCss()}
+        font-family: ${HA_FONT_FAMILY};
+        color: var(--primary-text-color);
+      }
+      .unsaved-body {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        padding: 8px 20px 20px;
+        box-sizing: border-box;
+      }
+      .unsaved-message {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.45;
+        color: var(--secondary-text-color);
+      }
+      .unsaved-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .unsaved-btn {
+        position: relative;
+        overflow: hidden;
+        appearance: none;
+        height: 38px;
+        padding: 0 16px;
+        border-radius: 999px;
+        font-family: inherit;
+        font-size: 13.5px;
+        font-weight: 600;
+        line-height: 1;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .unsaved-btn.is-discard {
+        background: rgba(var(--rgb-error-color, 244, 67, 54), 0.12);
+        border: 1px solid rgba(var(--rgb-error-color, 244, 67, 54), 0.34);
+        color: var(--error-color, #f44336);
+        --ha-ripple-color: var(--error-color, #f44336);
+      }
+      .unsaved-btn.is-save {
+        background: var(--primary-color, #03a9f4);
+        border: 1px solid var(--primary-color, #03a9f4);
+        color: var(--text-primary-color, #ffffff);
+        --ha-ripple-color: #ffffff;
+      }
+      ${getNativeRippleSurfaceCss(".unsaved-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
+      ${getReducedMotionCss()}
+    </style>
+    <div class="unsaved-body">
+      <p class="unsaved-message">${escapeHtml(bodyText)}</p>
+      <div class="unsaved-actions">
+        <button type="button" class="unsaved-btn is-discard" id="unsaved-discard-btn">
+          <ha-ripple></ha-ripple>
+          <span>${escapeHtml(discardText)}</span>
+        </button>
+        <button type="button" class="unsaved-btn is-save" id="unsaved-save-btn">
+          <ha-ripple></ha-ripple>
+          <span>${escapeHtml(saveText)}</span>
+        </button>
+      </div>
+    </div>
+  `;
+
+  dialogElement.appendChild(hostElement);
+
+  let isClosing = false;
+  let resolvedChoice = null;
+  let cleanupTimer = null;
+
+  const finalizeRemoval = () => {
+    if (cleanupTimer !== null) {
+      window.clearTimeout(cleanupTimer);
+      cleanupTimer = null;
+    }
+    if (dialogElement.parentNode) {
+      dialogElement.parentNode.removeChild(dialogElement);
+    }
+    if (activeUnsavedDialog === dialogElement) {
+      activeUnsavedDialog = null;
+    }
+    if (!resolvedChoice && isFromNavigation) {
+      // User already left the page and dismissed the prompt; commit cleanly so Edit Mode exits.
+      commitEditMode({ fromPopState: true });
+      onResolved?.("save");
+    }
+  };
+
+  const closePrompt = (choice) => {
+    if (isClosing) {
+      return;
+    }
+    isClosing = true;
+    resolvedChoice = choice;
+    try {
+      dialogElement.open = false;
+    } catch {
+      // Ignore closed state errors.
+    }
+    cleanupTimer = window.setTimeout(finalizeRemoval, 320);
+  };
+
+  shadow.getElementById("unsaved-discard-btn")?.addEventListener("click", () => {
+    triggerHaptic("medium");
+    discardEditSessionChanges({ fromPopState: isFromNavigation });
+    closePrompt("discard");
+    onResolved?.("discard");
+  });
+
+  shadow.getElementById("unsaved-save-btn")?.addEventListener("click", () => {
+    triggerHaptic("selection");
+    commitEditMode({ fromPopState: isFromNavigation });
+    closePrompt("save");
+    onResolved?.("save");
+  });
+
+  bindNativeDialogClose(dialogElement, finalizeRemoval, { tagName: dialogTag });
+  document.body.appendChild(dialogElement);
+  activeUnsavedDialog = dialogElement;
+  window.requestAnimationFrame(() => {
+    try {
+      dialogElement.open = true;
+    } catch {
+      // Ignore disconnected dialog.
+    }
+  });
+}
+
+/**
+ * Requests exiting Edit Mode: exits immediately if no changes were made, otherwise prompts
+ * with a native `<ha-adaptive-dialog>` to Save or Discard changes.
+ */
+export function requestExitEditMode({ isFromNavigation = false } = {}) {
+  if (!activeEditScope) {
+    return;
+  }
+  if (!hasUnsavedEditChanges()) {
+    setEditModeScope(null, { fromPopState: isFromNavigation });
+    return;
+  }
+  openUnsavedChangesDialog({ isFromNavigation });
+}
+
 function dispatchEditModeChanged() {
   if (typeof window === "undefined") {
     return;
@@ -101,7 +461,12 @@ function dispatchEditModeChanged() {
   try {
     window.dispatchEvent(
       new CustomEvent(EDIT_MODE_EVENT_NAME, {
-        detail: { scope: activeEditScope, showStandbyPreviews: shouldShowStandbyPreviews },
+        detail: {
+          scope: activeEditScope,
+          showStandbyPreviews: shouldShowStandbyPreviews,
+          canUndo: canUndoEditSession(),
+          hasUnsavedChanges: hasUnsavedEditChanges(),
+        },
       })
     );
   } catch {
@@ -140,17 +505,44 @@ export function toggleShowStandbyPreviews() {
 }
 
 function handleGlobalKeyDown(keyboardEvent) {
-  if (activeEditScope && keyboardEvent.key === "Escape") {
+  if (!activeEditScope) {
+    return;
+  }
+  if (
+    (keyboardEvent.ctrlKey || keyboardEvent.metaKey) &&
+    !keyboardEvent.shiftKey &&
+    String(keyboardEvent.key || "").toLowerCase() === "z"
+  ) {
+    if (canUndoEditSession()) {
+      keyboardEvent.preventDefault();
+      triggerHaptic("selection");
+      undoLastEditStep();
+    }
+    return;
+  }
+  if (keyboardEvent.key === "Escape" && !activeUnsavedDialog) {
     keyboardEvent.preventDefault();
-    setEditModeScope(null);
+    requestExitEditMode({ isFromNavigation: false });
   }
 }
 
 function handleGlobalPopState() {
-  if (activeEditScope) {
-    didPushEditHistory = false;
-    setEditModeScope(null, { fromPopState: true });
+  if (!activeEditScope) {
+    return;
   }
+  didPushEditHistory = false;
+  if (hasUnsavedEditChanges()) {
+    // Re-push edit state so staying in Edit Mode via cancel keeps history intact, then prompt.
+    try {
+      window.history.pushState({ mjEditMode: activeEditScope }, "");
+      didPushEditHistory = true;
+    } catch {
+      // Ignore restricted history APIs.
+    }
+    openUnsavedChangesDialog({ isFromNavigation: false });
+    return;
+  }
+  setEditModeScope(null, { fromPopState: true });
 }
 
 function handleGlobalLocationChanged() {
@@ -160,7 +552,14 @@ function handleGlobalLocationChanged() {
   const currentPathname = window.location?.pathname || "";
   if (editModeEntryPathname && currentPathname && currentPathname !== editModeEntryPathname) {
     didPushEditHistory = false;
-    setEditModeScope(null, { fromPopState: true });
+    requestExitEditMode({ isFromNavigation: true });
+  }
+}
+
+function handleGlobalBeforeUnload(beforeUnloadEvent) {
+  if (activeEditScope && hasUnsavedEditChanges()) {
+    beforeUnloadEvent.preventDefault();
+    beforeUnloadEvent.returnValue = "";
   }
 }
 
@@ -172,6 +571,7 @@ function ensureGlobalListeners() {
   window.addEventListener("keydown", handleGlobalKeyDown);
   window.addEventListener("popstate", handleGlobalPopState);
   window.addEventListener("location-changed", handleGlobalLocationChanged);
+  window.addEventListener("beforeunload", handleGlobalBeforeUnload);
 }
 
 /**
@@ -199,6 +599,16 @@ export function setEditModeScope(nextScope, options = {}) {
   ensureGlobalListeners();
   const previousScope = activeEditScope;
   activeEditScope = normalizedScope;
+
+  if (normalizedScope && !previousScope) {
+    const currentSnapshot = prefsBridge ? clonePrefsObject(prefsBridge.readPrefs()) : {};
+    initialSessionPrefs = currentSnapshot;
+    initialSessionSerialized = stableSerializePrefs(currentSnapshot);
+    editUndoStack = [];
+    pendingStyleTabRectByScope.clear();
+  } else if (!normalizedScope && previousScope) {
+    clearEditSessionHistory();
+  }
 
   if (typeof window !== "undefined") {
     if (normalizedScope && !previousScope) {
@@ -229,12 +639,13 @@ export function setEditModeScope(nextScope, options = {}) {
 
 /**
  * Toggles Edit Mode for the specified scope (`"home"` or `"explore"`).
+ * When exiting with unsaved changes, prompts via the native unsaved-changes dialog.
  *
  * @param {"home"|"explore"} scope - Scope to toggle.
  */
 export function toggleEditModeScope(scope) {
   if (activeEditScope === scope) {
-    setEditModeScope(null);
+    requestExitEditMode({ isFromNavigation: false });
   } else {
     setEditModeScope(scope);
   }
@@ -501,17 +912,16 @@ export function shouldAllowGridSwap({
 
 export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelector = ".home-chip" } = {}) {
   return `
-    /* Calm, native-matched inline Edit Mode toolbar */
+    /* Structured, balanced Edit Mode toolbar: 2 clean edge-to-edge rows on narrow sidebar/mobile,
+       expanding smoothly into 1 clean horizontal row on wide containers (>= 560px) */
     .mj-edit-toolbar {
       position: relative;
       z-index: 0;
       isolation: isolate;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
+      flex-direction: column;
+      gap: 0;
+      padding: 0;
       margin-bottom: 12px;
       box-sizing: border-box;
       border-radius: var(--ha-card-border-radius, 12px);
@@ -519,52 +929,68 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       border: var(--ha-card-border-width, 1px) solid
         var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
       box-shadow: var(--ha-card-box-shadow, none);
+      overflow: hidden;
     }
-    .mj-edit-toolbar-group {
-      display: inline-flex;
-      flex-wrap: wrap;
+    .mj-edit-toolbar-row {
+      display: flex;
       align-items: center;
-      gap: 6px;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      box-sizing: border-box;
       min-width: 0;
     }
-    .mj-edit-toolbar-group.is-end {
-      margin-left: auto;
+    .mj-edit-toolbar-row.is-actions-row {
+      border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.02);
     }
-    .mj-edit-style-switch {
+    .mj-edit-view-toggles,
+    .mj-edit-action-buttons {
       display: inline-flex;
       align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    @container (min-width: 560px) {
+      .mj-edit-toolbar {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 10px;
+        gap: 10px;
+      }
+      .mj-edit-toolbar-row {
+        padding: 0;
+        gap: 8px;
+      }
+      .mj-edit-toolbar-row.is-actions-row {
+        border-top: none;
+        background: transparent;
+      }
+    }
+    ${getSegmentedTabsCss(".mj-edit-style-track", ".mj-edit-style-btn")}
+    .mj-edit-style-track {
+      display: inline-grid !important;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: auto;
+      min-width: 144px;
       padding: 3px;
       border-radius: 999px;
-      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
-      gap: 2px;
+      flex-shrink: 0;
     }
-    .mj-edit-style-opt {
-      position: relative;
-      overflow: hidden;
-      appearance: none;
-      border: none;
-      background: transparent;
-      color: var(--secondary-text-color);
-      height: 28px;
-      padding: 0 11px;
+    .mj-edit-style-track .mj-tab-indicator {
+      top: 3px;
+      bottom: 3px;
       border-radius: 999px;
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 500;
-      line-height: 1;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      -webkit-tap-highlight-color: transparent;
-      transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
-    }
-    ${getNativeRippleSurfaceCss(".mj-edit-style-opt", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
-    .mj-edit-style-opt.is-active {
       background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
-      color: var(--primary-text-color);
-      font-weight: 600;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    }
+    .mj-edit-style-btn {
+      height: 28px !important;
+      min-height: 28px !important;
+      padding: 0 12px !important;
+      border-radius: 999px !important;
+      font-size: 12px !important;
     }
     ${getFilterChipCss()}
     .filter-chip.mj-edit-pill {
@@ -616,6 +1042,11 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     ${getIconButtonCss(".mj-edit-icon-btn", { size: "32px", iconSize: "17px" })}
     .mj-edit-icon-btn {
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+    }
+    .mj-edit-icon-btn.is-toggled-on {
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      color: var(--primary-color, #03a9f4);
+      --ha-ripple-color: var(--primary-color, #03a9f4);
     }
     .mj-edit-icon-btn:disabled {
       opacity: 0.34;
@@ -1032,72 +1463,88 @@ export function renderEditToolbarHtml({
   standbyCount = 0,
   hiddenCount = 0,
   hasOverrides = false,
+  canUndo = false,
 } = {}) {
   const isHomeScope = scope === "home";
   const isBento = style !== "compact";
   const addLabel = translateEditor("toolbar.add", language);
   const standbyLabel = translateEditor("toolbar.standby", language);
+  const undoLabel = translateEditor("toolbar.undo", language);
   const resetLabel = translateEditor("toolbar.reset", language);
   const doneLabel = translateEditor("toolbar.done", language);
 
+  const hasViewToggles = isHomeScope && (standbyCount > 0 || hasQuickScenesOption);
+
   return `
-    <div class="mj-edit-toolbar" role="toolbar" aria-label="${escapeHtml(doneLabel)}">
-      <div class="mj-edit-toolbar-group">
-        <div class="mj-edit-style-switch" role="group">
+    <div class="mj-edit-toolbar" data-edit-scope="${escapeHtml(scope)}" role="toolbar" aria-label="${escapeHtml(doneLabel)}">
+      <div class="mj-edit-toolbar-row is-view-row">
+        <div class="mj-edit-style-track" role="tablist">
+          <div class="mj-tab-indicator"></div>
           <button
             type="button"
-            class="mj-edit-style-opt ${isBento ? "is-active" : ""}"
+            class="mj-edit-style-btn ${isBento ? "active" : ""}"
             data-edit-style="bento"
-            aria-pressed="${isBento ? "true" : "false"}"
+            role="tab"
+            aria-selected="${isBento ? "true" : "false"}"
           >
             <ha-ripple></ha-ripple>
             <span>${escapeHtml(translateEditor("toolbar.bento", language))}</span>
           </button>
           <button
             type="button"
-            class="mj-edit-style-opt ${!isBento ? "is-active" : ""}"
+            class="mj-edit-style-btn ${!isBento ? "active" : ""}"
             data-edit-style="compact"
-            aria-pressed="${!isBento ? "true" : "false"}"
+            role="tab"
+            aria-selected="${!isBento ? "true" : "false"}"
           >
             <ha-ripple></ha-ripple>
             <span>${escapeHtml(translateEditor("toolbar.compact", language))}</span>
           </button>
         </div>
         ${
-          isHomeScope && standbyCount > 0
+          hasViewToggles
             ? `
-              <button
-                type="button"
-                class="filter-chip mj-edit-pill ${showStandbyPreviews ? "active" : ""}"
-                data-edit-toggle-standby
-                aria-pressed="${showStandbyPreviews ? "true" : "false"}"
-              >
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="${showStandbyPreviews ? "mdi:eye-outline" : "mdi:eye-off-outline"}"></ha-icon>
-                <span class="filter-chip-label">${escapeHtml(standbyLabel)}</span>
-                <span class="chip-count">${standbyCount}</span>
-              </button>
-            `
-            : ""
-        }
-        ${
-          isHomeScope && hasQuickScenesOption
-            ? `
-              <button
-                type="button"
-                class="filter-chip mj-edit-pill ${showQuickScenes ? "active" : ""}"
-                data-edit-toggle-scenes
-                aria-pressed="${showQuickScenes ? "true" : "false"}"
-              >
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="mdi:palette-outline"></ha-icon>
-                <span class="filter-chip-label">${escapeHtml(translateEditor("toolbar.scenes", language))}</span>
-              </button>
+              <div class="mj-edit-view-toggles">
+                ${
+                  standbyCount > 0
+                    ? `
+                      <button
+                        type="button"
+                        class="filter-chip mj-edit-pill ${showStandbyPreviews ? "active" : ""}"
+                        data-edit-toggle-standby
+                        aria-pressed="${showStandbyPreviews ? "true" : "false"}"
+                      >
+                        <ha-ripple></ha-ripple>
+                        <ha-icon icon="${showStandbyPreviews ? "mdi:eye-outline" : "mdi:eye-off-outline"}"></ha-icon>
+                        <span class="filter-chip-label">${escapeHtml(standbyLabel)}</span>
+                        <span class="chip-count">${standbyCount}</span>
+                      </button>
+                    `
+                    : ""
+                }
+                ${
+                  hasQuickScenesOption
+                    ? `
+                      <button
+                        type="button"
+                        class="mj-edit-icon-btn ${showQuickScenes ? "is-toggled-on" : ""}"
+                        data-edit-toggle-scenes
+                        title="${escapeHtml(translateEditor("toolbar.scenes", language))}"
+                        aria-label="${escapeHtml(translateEditor("toolbar.scenes", language))}"
+                        aria-pressed="${showQuickScenes ? "true" : "false"}"
+                      >
+                        <ha-ripple></ha-ripple>
+                        <ha-icon icon="mdi:palette-outline"></ha-icon>
+                      </button>
+                    `
+                    : ""
+                }
+              </div>
             `
             : ""
         }
       </div>
-      <div class="mj-edit-toolbar-group is-end">
+      <div class="mj-edit-toolbar-row is-actions-row">
         <button
           type="button"
           class="filter-chip mj-edit-pill is-add"
@@ -1109,26 +1556,39 @@ export function renderEditToolbarHtml({
           <span class="filter-chip-label">${escapeHtml(addLabel)}</span>
           ${hiddenCount > 0 ? `<span class="mj-edit-pill-count">${hiddenCount}</span>` : ""}
         </button>
-        <button
-          type="button"
-          class="mj-edit-icon-btn"
-          data-edit-reset
-          title="${escapeHtml(resetLabel)}"
-          aria-label="${escapeHtml(resetLabel)}"
-          ${hasOverrides ? "" : "disabled"}
-        >
-          <ha-ripple></ha-ripple>
-          <ha-icon icon="mdi:restore"></ha-icon>
-        </button>
-        <button
-          type="button"
-          class="filter-chip mj-edit-pill is-done"
-          data-edit-done
-        >
-          <ha-ripple></ha-ripple>
-          <ha-icon icon="mdi:check"></ha-icon>
-          <span class="filter-chip-label">${escapeHtml(doneLabel)}</span>
-        </button>
+        <div class="mj-edit-action-buttons">
+          <button
+            type="button"
+            class="mj-edit-icon-btn"
+            data-edit-undo
+            title="${escapeHtml(undoLabel)}"
+            aria-label="${escapeHtml(undoLabel)}"
+            ${canUndo ? "" : "disabled"}
+          >
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:undo"></ha-icon>
+          </button>
+          <button
+            type="button"
+            class="mj-edit-icon-btn"
+            data-edit-reset
+            title="${escapeHtml(resetLabel)}"
+            aria-label="${escapeHtml(resetLabel)}"
+            ${hasOverrides ? "" : "disabled"}
+          >
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:restore"></ha-icon>
+          </button>
+          <button
+            type="button"
+            class="filter-chip mj-edit-pill is-done"
+            data-edit-done
+          >
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:check"></ha-icon>
+            <span class="filter-chip-label">${escapeHtml(doneLabel)}</span>
+          </button>
+        </div>
       </div>
     </div>
   `;
@@ -1138,10 +1598,33 @@ export function bindEditToolbar(toolbarContainer, callbacks = {}) {
   if (!toolbarContainer) {
     return;
   }
+  const toolbarEl =
+    toolbarContainer.classList?.contains?.("mj-edit-toolbar")
+      ? toolbarContainer
+      : toolbarContainer.querySelector(".mj-edit-toolbar");
+  const scopeKey = toolbarEl?.getAttribute("data-edit-scope") || "home";
+  const styleTrack = toolbarContainer.querySelector(".mj-edit-style-track");
+  const activeStyleBtn = styleTrack?.querySelector(".mj-edit-style-btn.active");
+  if (styleTrack && activeStyleBtn) {
+    const previousRect = pendingStyleTabRectByScope.get(scopeKey) || null;
+    pendingStyleTabRectByScope.delete(scopeKey);
+    syncSegmentedTabIndicator(styleTrack, activeStyleBtn, {
+      animate: Boolean(previousRect),
+      fromRect: previousRect,
+    });
+  }
+
   toolbarContainer.querySelectorAll("[data-edit-style]").forEach((styleButton) => {
     styleButton.addEventListener("click", () => {
       const nextStyle = styleButton.getAttribute("data-edit-style");
-      if (!nextStyle) return;
+      if (!nextStyle || styleButton.classList.contains("active")) return;
+      const currentActive = styleTrack?.querySelector(".mj-edit-style-btn.active");
+      if (currentActive) {
+        pendingStyleTabRectByScope.set(scopeKey, {
+          left: currentActive.offsetLeft,
+          width: currentActive.offsetWidth,
+        });
+      }
       triggerHaptic("selection");
       callbacks.onStyleChange?.(nextStyle);
     });
@@ -1162,6 +1645,15 @@ export function bindEditToolbar(toolbarContainer, callbacks = {}) {
     callbacks.onOpenAdd?.();
   });
 
+  toolbarContainer.querySelector("[data-edit-undo]")?.addEventListener("click", () => {
+    triggerHaptic("selection");
+    if (typeof callbacks.onUndo === "function") {
+      callbacks.onUndo();
+    } else {
+      undoLastEditStep();
+    }
+  });
+
   toolbarContainer.querySelector("[data-edit-reset]")?.addEventListener("click", () => {
     triggerHaptic("medium");
     callbacks.onReset?.();
@@ -1169,7 +1661,11 @@ export function bindEditToolbar(toolbarContainer, callbacks = {}) {
 
   toolbarContainer.querySelector("[data-edit-done]")?.addEventListener("click", () => {
     triggerHaptic("selection");
-    callbacks.onDone?.();
+    if (typeof callbacks.onDone === "function") {
+      callbacks.onDone();
+    } else {
+      commitEditMode();
+    }
   });
 }
 
