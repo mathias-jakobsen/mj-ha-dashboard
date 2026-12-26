@@ -62,6 +62,12 @@ import {
   writeBentoPrefs,
 } from "./shared/right_now_customizer.js";
 import {
+  PREFS_SYNC_EVENT_NAME,
+  ensureDashboardPrefsSynced,
+  isPrefsSyncedToUser,
+  togglePrefsSyncScope,
+} from "./shared/dashboard_prefs_sync.js";
+import {
   ATTENTION_SEEN_EVENT_NAME,
   buildWeatherAlertFingerprint,
   clearAttentionPrefix,
@@ -725,6 +731,7 @@ class MjQuickLauncherCard extends HTMLElement {
     document.addEventListener("visibilitychange", this._onAppForeground);
     window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
+    window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._hass && this._config) {
       this._evaluateAndRender(false);
@@ -739,6 +746,7 @@ class MjQuickLauncherCard extends HTMLElement {
     document.removeEventListener("visibilitychange", this._onAppForeground);
     window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.removeEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
+    window.removeEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._editControllerCleanup) {
       this._editControllerCleanup();
@@ -986,6 +994,9 @@ class MjQuickLauncherCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    if (hass && this._config?.use_device_prefs === true) {
+      void ensureDashboardPrefsSynced(hass);
+    }
     if (!this._config || !this.isConnected) {
       return;
     }
@@ -1008,7 +1019,7 @@ class MjQuickLauncherCard extends HTMLElement {
     return (
       this._config?.use_device_prefs === true &&
       (this._config.layout === "grid" || this._config.layout === "sidebar") &&
-      getActiveEditScope() === "home"
+      getActiveEditScope() === "home_right_now"
     );
   }
 
@@ -2398,6 +2409,9 @@ class MjQuickLauncherCard extends HTMLElement {
       );
       const alarmIds = (rawItem.alarms || []).filter((id) => isEntityVisible(hass, id, excludedSet));
       const alertIds = (rawItem.alerts || []).filter((id) => isEntityVisible(hass, id, excludedSet));
+      const extraIds = (rawItem.extra_entities || []).filter((id) =>
+        isEntityVisible(hass, id, excludedSet)
+      );
       const cameraIds = (rawItem.cameras || []).filter((id) =>
         isEntityVisible(hass, id, excludedSet)
       );
@@ -2405,12 +2419,15 @@ class MjQuickLauncherCard extends HTMLElement {
         lockIds.length === 0 &&
         doorIds.length === 0 &&
         alarmIds.length === 0 &&
-        alertIds.length === 0
+        alertIds.length === 0 &&
+        extraIds.length === 0
       ) {
         return null;
       }
       const activeAlerts = alertIds.filter((id) => hass.states[id]?.state === "on");
-      const openDoors = doorIds.filter((id) => hass.states[id]?.state === "on");
+      const openDoors = [...doorIds, ...extraIds].filter((id) =>
+        ["on", "open"].includes(String(hass.states[id]?.state || "").toLowerCase())
+      );
       const unlockedLocks = lockIds.filter((id) => hass.states[id]?.state === "unlocked");
       const openTotal = openDoors.length + unlockedLocks.length;
 
@@ -2498,6 +2515,12 @@ class MjQuickLauncherCard extends HTMLElement {
           type: "navigate",
           navigationPath: rawItem.navigation_path || "security",
         },
+        holdAction: rawItem.hold_navigation_path
+          ? {
+              type: "navigate",
+              navigationPath: rawItem.hold_navigation_path,
+            }
+          : undefined,
       };
     }
 
@@ -3475,9 +3498,15 @@ class MjQuickLauncherCard extends HTMLElement {
         },
         attentionKey: "alerts",
         attentionFingerprint: alertsFingerprint,
-        tapAction: singleAlert
-          ? { type: "more-info", entityId: singleAlert }
-          : { type: "navigate", navigationPath: rawItem.navigation_path || "security" },
+        tapAction:
+          rawItem.navigation_path && String(rawItem.navigation_path).startsWith("#")
+            ? { type: "navigate", navigationPath: rawItem.navigation_path }
+            : singleAlert
+              ? { type: "more-info", entityId: singleAlert }
+              : { type: "navigate", navigationPath: rawItem.navigation_path || "security" },
+        holdAction: rawItem.hold_navigation_path
+          ? { type: "navigate", navigationPath: rawItem.hold_navigation_path }
+          : undefined,
       };
     }
 
@@ -3825,7 +3854,18 @@ class MjQuickLauncherCard extends HTMLElement {
     });
 
     if (isBentoActive) {
-      balanceBentoGridSizes(orderedItems);
+      if (isEditMode) {
+        // Balance live active items independently from inactive demo previews so every live tile
+        // (e.g. Electricity promoted to 2x2) preserves its exact live size in Edit Mode.
+        const liveItems = orderedItems.filter((item) => !item.isStandbyPreview);
+        const standbyItems = orderedItems.filter((item) => item.isStandbyPreview);
+        balanceBentoGridSizes(liveItems);
+        if (standbyItems.length > 0) {
+          balanceBentoGridSizes(standbyItems);
+        }
+      } else {
+        balanceBentoGridSizes(orderedItems);
+      }
     }
 
     const soonestPausedExpiry = orderedItems.reduce((soonest, item) => {
@@ -3961,7 +4001,7 @@ class MjQuickLauncherCard extends HTMLElement {
       )
       .join("|");
     const scenesDigest = quickScenes.map((scene) => `${scene.entityId}:${scene.name}:${scene.icon}`).join(",");
-    return `${language}#${this._config.layout}#${isBentoActive ? 1 : 0}#${isEditMode ? 1 : 0}#${canUndoEditSession() ? 1 : 0}#${getShowStandbyPreviews() ? 1 : 0}#${this._lastStandbyEligibleCount || 0}#${prefs.hasDeviceOverrides ? 1 : 0}#${prefs.hiddenItems.size}#${prefs.showQuickScenes ? 1 : 0}#${this._config.card_surface ? 1 : 0}#${stateDigest}#${scenesDigest}`;
+    return `${language}#${this._config.layout}#${isBentoActive ? 1 : 0}#${isEditMode ? 1 : 0}#${canUndoEditSession() ? 1 : 0}#${isPrefsSyncedToUser() ? 1 : 0}#${getShowStandbyPreviews() ? 1 : 0}#${this._lastStandbyEligibleCount || 0}#${prefs.hasDeviceOverrides ? 1 : 0}#${prefs.hiddenItems.size}#${prefs.showQuickScenes ? 1 : 0}#${this._config.card_surface ? 1 : 0}#${stateDigest}#${scenesDigest}`;
   }
 
   _pulseActionButton(buttonElement) {
@@ -4648,7 +4688,7 @@ class MjQuickLauncherCard extends HTMLElement {
         : `pill-strip ${this._config.wrap_on_desktop !== false ? "wrap-desktop" : ""}`;
 
     const surfaceClass = isSidebarLayout ? "sidebar-panel" : "";
-    const shellSignature = `${useCardSurface ? "card" : "frameless"}|${surfaceClass}|${containerClass}`;
+    const shellSignature = `${useCardSurface ? "card" : "frameless"}|${surfaceClass}`;
 
     // Mount persistent shell (<style> + <ha-card>) once so live track/sensor updates patch tiles
     // in-place without destroying the outer card or causing a brief blank flash / unfold animation.
@@ -4981,7 +5021,7 @@ class MjQuickLauncherCard extends HTMLElement {
         const hasQuickScenesOption =
           Array.isArray(this._config.quick_scenes) && this._config.quick_scenes.length > 0;
         toolbarSlot.innerHTML = renderEditToolbarHtml({
-          scope: "home",
+          scope: "home_right_now",
           language,
           style: isBentoActive ? "bento" : "compact",
           showQuickScenes: effectivePrefs.showQuickScenes,
@@ -4991,6 +5031,7 @@ class MjQuickLauncherCard extends HTMLElement {
           hiddenCount,
           hasOverrides: effectivePrefs.hasDeviceOverrides,
           canUndo: canUndoEditSession(),
+          isSyncedToUser: isPrefsSyncedToUser(),
         });
         toolbarSlot.hidden = false;
         bindEditToolbar(toolbarSlot, {
@@ -5006,10 +5047,12 @@ class MjQuickLauncherCard extends HTMLElement {
               show_quick_scenes: !effectivePrefs.showQuickScenes,
             });
           },
+          onToggleSyncScope: () => {
+            togglePrefsSyncScope(this._hass);
+          },
           onOpenAdd: () => {
             openAddItemsDialog({
               mode: "right_now",
-              initialTab: "right_now",
               hass: this._hass,
               language,
               yamlRightNow: this._config,
@@ -5034,6 +5077,7 @@ class MjQuickLauncherCard extends HTMLElement {
 
     const itemsContainer = this.shadowRoot.querySelector("[data-launcher-items]");
     if (itemsContainer) {
+      itemsContainer.className = containerClass;
       if (isEditMode && items.length === 0) {
         itemsContainer.innerHTML = `<div class="mj-edit-empty-state" style="grid-column: 1 / -1;">${escapeHtml(translateEditor("empty.tiles", language))}</div>`;
       } else {

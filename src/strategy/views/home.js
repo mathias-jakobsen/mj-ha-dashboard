@@ -24,6 +24,7 @@ import {
   buildEnergyPopup,
   buildHouseModePopup,
   buildOverlayFooterSection,
+  buildSecurityPopup,
   buildSystemAttentionPopup,
   buildSystemUnavailablePopup,
   buildSystemUpdatesPopup,
@@ -36,10 +37,9 @@ import {
   getAreasByFloor,
   getEntitiesByDomain,
   getEntityRegistryEntry,
-  getHouseAlertEntities,
-  getHouseDoorWindowEntities,
   getHouseLightEntities,
   getHouseMediaEntities,
+  getHouseSecurityCollections,
   hasEnergyView,
   resolveEntityAreaId,
   resolveFloorIcon,
@@ -109,6 +109,7 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     houseLockEntities,
     houseDoorWindowEntities,
     houseAlarmEntities,
+    houseSecurityExtraEntities,
     vehicles,
     vehicleDiscovery,
   } = context;
@@ -141,7 +142,8 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
       items.push({
         kind: "alerts",
         entities: houseAlertEntities,
-        navigation_path: "security",
+        navigation_path: usePopups ? "#security" : "security",
+        hold_navigation_path: "security",
       });
     }
     if (resolveWeatherEntity(hass, options)) {
@@ -338,7 +340,8 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     houseLockEntities.length > 0 ||
     houseDoorWindowEntities.length > 0 ||
     houseAlarmEntities.length > 0 ||
-    houseAlertEntities.length > 0
+    houseAlertEntities.length > 0 ||
+    houseSecurityExtraEntities.length > 0
   ) {
     items.push({
       kind: "security_status",
@@ -346,8 +349,10 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
       doors_windows: houseDoorWindowEntities,
       alarms: houseAlarmEntities,
       alerts: houseAlertEntities,
+      extra_entities: houseSecurityExtraEntities,
       cameras: houseCameraEntities,
-      navigation_path: "security",
+      navigation_path: usePopups ? "#security" : "security",
+      hold_navigation_path: "security",
     });
   }
   const houseFanEntities = getEntitiesByDomain(hass, "fan", options, {
@@ -467,10 +472,12 @@ export function generateHomeView(options, hass) {
   );
   const houseCalendarEntities = getEntitiesByDomain(hass, "calendar", options, filterOptions);
   const houseTodoEntities = getEntitiesByDomain(hass, "todo", options, filterOptions);
-  const houseAlertEntities = getHouseAlertEntities(hass, options, vehicleEntityIdSet);
-  const houseLockEntities = getEntitiesByDomain(hass, "lock", options, filterOptions);
-  const houseDoorWindowEntities = getHouseDoorWindowEntities(hass, options, vehicleEntityIdSet);
-  const houseAlarmEntities = getEntitiesByDomain(hass, "alarm_control_panel", options, filterOptions);
+  const securityCollections = getHouseSecurityCollections(hass, options, vehicleEntityIdSet);
+  const houseAlertEntities = securityCollections.alerts;
+  const houseLockEntities = securityCollections.locks;
+  const houseDoorWindowEntities = securityCollections.doorsWindows;
+  const houseAlarmEntities = securityCollections.alarms;
+  const houseSecurityExtraEntities = securityCollections.extraEntities;
 
   const rightNowOptions = options?.home?.right_now || {};
   const maxQuickScenes = Math.max(0, Math.min(12, Number(rightNowOptions.max_quick_scenes ?? 6)));
@@ -523,6 +530,7 @@ export function generateHomeView(options, hass) {
     houseLockEntities,
     houseDoorWindowEntities,
     houseAlarmEntities,
+    houseSecurityExtraEntities,
     vehicles,
     vehicleDiscovery,
     vehicleEntityIdSet,
@@ -607,6 +615,7 @@ export function generateHomeView(options, hass) {
       buildTodoPopup(hass, options, language, houseTodoEntities),
       buildCoversPopup(hass, options, language, houseCoverEntities),
       buildCamerasPopup(hass, options, language, houseCameraEntities),
+      buildSecurityPopup(hass, options, language, securityCollections),
       buildVehiclePreheatPopup(hass, options, language, vehicles),
       buildHouseModePopup(hass, options, language),
       buildWeatherPopup(hass, options, language),

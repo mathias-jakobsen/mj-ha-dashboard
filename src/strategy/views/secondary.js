@@ -27,10 +27,10 @@ import {
 import {
   getEntitiesByDomain,
   getEntityRegistryEntry,
-  getHouseDoorWindowEntities,
   getHouseLightEntities,
   getHouseMediaEntities,
   getHouseSafetyMotionEntities,
+  getHouseSecurityCollections,
   groupEntitiesByFloorAndArea,
   hasEnergyView,
   resolveEntityAreaId,
@@ -841,9 +841,10 @@ export function generateSecurityView(options, hass) {
   const cameraEntities = getEntitiesByDomain(hass, "camera", options, filterOptions).filter(
     (cameraId) => !isWeatherRadarCameraEntity(hass, cameraId)
   );
-  const lockEntities = getEntitiesByDomain(hass, "lock", options, filterOptions);
-  const alarmEntities = getEntitiesByDomain(hass, "alarm_control_panel", options, filterOptions);
-  const doorWindowEntities = getHouseDoorWindowEntities(hass, options, vehicleEntityIdSet);
+  const securityCollections = getHouseSecurityCollections(hass, options, vehicleEntityIdSet);
+  const lockEntities = securityCollections.locks;
+  const alarmEntities = securityCollections.alarms;
+  const doorWindowEntities = securityCollections.doorsWindows;
   const safetyMotionEntities = getHouseSafetyMotionEntities(hass, options, vehicleEntityIdSet);
   const allVisibleButtons = getEntitiesByDomain(hass, "button", options, filterOptions);
 
@@ -858,6 +859,8 @@ export function generateSecurityView(options, hass) {
       ...lockEntities,
       ...valveEntities,
       ...doorWindowEntities,
+      ...securityCollections.alerts,
+      ...securityCollections.extraEntities,
       ...safetyMotionEntities.filter((sensorId) => {
         if (cameraAssignedSensorSet.has(sensorId)) {
           return false;

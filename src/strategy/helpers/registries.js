@@ -12,15 +12,12 @@ import {
 } from "./system_health.js";
 import { resolveUserDefaultWeatherEntity } from "./weather.js";
 
-const ALERT_BINARY_DEVICE_CLASSES = new Set([
-  "door",
-  "window",
-  "garage_door",
-  "opening",
+const CRITICAL_ALERT_BINARY_DEVICE_CLASSES = new Set([
   "moisture",
   "smoke",
   "gas",
   "carbon_monoxide",
+  "safety",
   "tamper",
   "problem",
 ]);
@@ -33,6 +30,7 @@ const SAFETY_MOTION_DEVICE_CLASSES = new Set([
   "smoke",
   "gas",
   "carbon_monoxide",
+  "safety",
   "tamper",
   "vibration",
   "sound",
@@ -793,25 +791,150 @@ export function getHouseMediaEntities(hass, options, excludedVehicleEntitySet = 
   });
 }
 
+function resolveSecurityPolicy(options) {
+  const sec = options?.security || {};
+  const includeLabel = String(sec.label ?? "security").trim().toLowerCase();
+  const ignoreLabel = String(sec.ignore_label ?? "ignore_security").trim().toLowerCase();
+  const requireLabel = sec.require_label === true;
+  const includeEntities = toLookupSet(sec.include_entities);
+  const excludeEntities = toLookupSet(sec.exclude_entities);
+  const excludeDevices = toLookupSet(sec.exclude_devices);
+  const excludeLabels = new Set(
+    [
+      ...(Array.isArray(sec.exclude_labels) ? sec.exclude_labels : []),
+      ...(ignoreLabel ? [ignoreLabel] : []),
+    ]
+      .map((label) => String(label || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+  return {
+    includeLabel,
+    requireLabel,
+    includeEntities,
+    excludeEntities,
+    excludeDevices,
+    excludeLabels,
+  };
+}
+
+function evaluateSecurityPolicy(hass, entityId, policy, { isAutoCandidate = false } = {}) {
+  if (!entityId) {
+    return { included: false, explicit: false };
+  }
+  if (policy.excludeEntities.has(entityId)) {
+    return { included: false, explicit: false };
+  }
+  const entityEntry = getEntityRegistryEntry(hass, entityId);
+  if (isDeviceExcluded(hass, entityEntry?.device_id, policy.excludeDevices)) {
+    return { included: false, explicit: false };
+  }
+  const normalizedLabels = new Set(
+    Array.from(getEntityLabels(hass, entityId, true)).map((label) =>
+      String(label || "").trim().toLowerCase()
+    )
+  );
+  for (const excludedLabel of policy.excludeLabels) {
+    if (normalizedLabels.has(excludedLabel)) {
+      return { included: false, explicit: false };
+    }
+  }
+  const isExplicit =
+    policy.includeEntities.has(entityId) ||
+    Boolean(policy.includeLabel && normalizedLabels.has(policy.includeLabel));
+  if (isExplicit) {
+    return { included: true, explicit: true };
+  }
+  if (policy.requireLabel) {
+    return { included: false, explicit: false };
+  }
+  return { included: Boolean(isAutoCandidate), explicit: false };
+}
+
 /**
- * Returns house binary_sensor entities that represent doors, windows, or safety alerts.
+ * Collects house security entities (alarms, locks, doors/windows, critical safety alerts,
+ * and explicitly label/config-included extras) honoring native HA labels (`security` /
+ * `ignore_security`) and `options.security` rules.
  *
  * @param {Object} hass - Home Assistant state object.
  * @param {Object} options - Merged strategy options.
  * @param {Set<string>} [excludedVehicleEntitySet=null] - Vehicle entity IDs to exclude.
- * @returns {Array<string>} Alert binary_sensor entity IDs.
+ * @returns {{ alarms: Array<string>, locks: Array<string>, doorsWindows: Array<string>, alerts: Array<string>, extraEntities: Array<string> }}
  */
-export function getHouseAlertEntities(hass, options, excludedVehicleEntitySet = null) {
-  return getEntitiesByDomain(hass, "binary_sensor", options, {
-    excludedVehicleEntitySet,
-  }).filter((entityId) => {
-    const deviceClass = hass?.states?.[entityId]?.attributes?.device_class;
-    return ALERT_BINARY_DEVICE_CLASSES.has(deviceClass);
-  });
+export function getHouseSecurityCollections(hass, options, excludedVehicleEntitySet = null) {
+  const policy = resolveSecurityPolicy(options);
+  const filterOptions = { excludedVehicleEntitySet };
+
+  const alarms = getEntitiesByDomain(hass, "alarm_control_panel", options, filterOptions).filter(
+    (entityId) => evaluateSecurityPolicy(hass, entityId, policy, { isAutoCandidate: true }).included
+  );
+  const locks = getEntitiesByDomain(hass, "lock", options, filterOptions).filter(
+    (entityId) => evaluateSecurityPolicy(hass, entityId, policy, { isAutoCandidate: true }).included
+  );
+
+  const allBinarySensors = getEntitiesByDomain(hass, "binary_sensor", options, filterOptions);
+  const doorsWindows = [];
+  const alerts = [];
+  const extraEntities = [];
+  const assignedSet = new Set([...alarms, ...locks]);
+
+  for (const entityId of allBinarySensors) {
+    const deviceClass = String(hass?.states?.[entityId]?.attributes?.device_class || "").toLowerCase();
+    const isDoorWindow = DOOR_WINDOW_DEVICE_CLASSES.has(deviceClass);
+    const isCriticalAlert = CRITICAL_ALERT_BINARY_DEVICE_CLASSES.has(deviceClass);
+    const decision = evaluateSecurityPolicy(hass, entityId, policy, {
+      isAutoCandidate: isDoorWindow || isCriticalAlert,
+    });
+    if (!decision.included) {
+      continue;
+    }
+    if (isCriticalAlert) {
+      alerts.push(entityId);
+      assignedSet.add(entityId);
+    } else if (isDoorWindow) {
+      doorsWindows.push(entityId);
+      assignedSet.add(entityId);
+    } else if (decision.explicit) {
+      extraEntities.push(entityId);
+      assignedSet.add(entityId);
+    }
+  }
+
+  for (const extraDomain of ["valve", "input_boolean", "switch"]) {
+    const domainEntities = getEntitiesByDomain(hass, extraDomain, options, filterOptions);
+    for (const entityId of domainEntities) {
+      if (assignedSet.has(entityId)) continue;
+      const decision = evaluateSecurityPolicy(hass, entityId, policy, { isAutoCandidate: false });
+      if (decision.included && decision.explicit) {
+        extraEntities.push(entityId);
+        assignedSet.add(entityId);
+      }
+    }
+  }
+
+  return {
+    alarms,
+    locks,
+    doorsWindows,
+    alerts,
+    extraEntities,
+  };
 }
 
 /**
- * Returns house door and window binary_sensor entities.
+ * Returns house critical safety alert binary_sensor entities (smoke, gas, CO, moisture,
+ * safety, tamper, problem) honoring `options.security` labels and exclusions.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {Object} options - Merged strategy options.
+ * @param {Set<string>} [excludedVehicleEntitySet=null] - Vehicle entity IDs to exclude.
+ * @returns {Array<string>} Critical alert binary_sensor entity IDs.
+ */
+export function getHouseAlertEntities(hass, options, excludedVehicleEntitySet = null) {
+  return getHouseSecurityCollections(hass, options, excludedVehicleEntitySet).alerts;
+}
+
+/**
+ * Returns house door and window binary_sensor entities honoring `options.security` labels and exclusions.
  *
  * @param {Object} hass - Home Assistant state object.
  * @param {Object} options - Merged strategy options.
@@ -819,12 +942,7 @@ export function getHouseAlertEntities(hass, options, excludedVehicleEntitySet = 
  * @returns {Array<string>} Door/window binary_sensor entity IDs.
  */
 export function getHouseDoorWindowEntities(hass, options, excludedVehicleEntitySet = null) {
-  return getEntitiesByDomain(hass, "binary_sensor", options, {
-    excludedVehicleEntitySet,
-  }).filter((entityId) => {
-    const deviceClass = hass?.states?.[entityId]?.attributes?.device_class;
-    return DOOR_WINDOW_DEVICE_CLASSES.has(deviceClass);
-  });
+  return getHouseSecurityCollections(hass, options, excludedVehicleEntitySet).doorsWindows;
 }
 
 /**

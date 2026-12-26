@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.8.0-beta07";
+export const STRATEGY_VERSION = "1.8.0-beta08";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -116,6 +116,13 @@ export const DEFAULT_OPTIONS = {
     show_device_shortcut: true,
   },
   security: {
+    label: "security",
+    ignore_label: "ignore_security",
+    require_label: false,
+    include_entities: [],
+    exclude_entities: [],
+    exclude_devices: [],
+    exclude_labels: [],
     outdoor_floor_ids: [],
     outdoor_area_ids: [],
   },

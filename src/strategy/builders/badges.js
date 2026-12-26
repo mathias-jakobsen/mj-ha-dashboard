@@ -10,10 +10,9 @@ import { discoverEnergyPriceSetup } from "../helpers/energy.js";
 import {
   getEntitiesByDomain,
   getEntityRegistryEntry,
-  getHouseAlertEntities,
-  getHouseDoorWindowEntities,
   getHouseLightEntities,
   getHouseMediaEntities,
+  getHouseSecurityCollections,
   getPersonEntities,
   resolveEntityAreaId,
   resolveWeatherEntity,
@@ -241,11 +240,11 @@ export function buildHomeHeaderBadges(hass, options, language) {
   }
 
   // 9. Opt-in Security & access chip.
-  const houseLockEntities = getEntitiesByDomain(hass, "lock", options, {
-    excludedVehicleEntitySet: vehicleEntityIdSet,
-  });
-  const houseDoorWindowEntities = getHouseDoorWindowEntities(hass, options, vehicleEntityIdSet);
-  const houseAlertEntities = getHouseAlertEntities(hass, options, vehicleEntityIdSet);
+  const securityCollections = getHouseSecurityCollections(hass, options, vehicleEntityIdSet);
+  const houseLockEntities = securityCollections.locks;
+  const houseDoorWindowEntities = securityCollections.doorsWindows;
+  const houseAlertEntities = securityCollections.alerts;
+  const houseExtraSecurityEntities = securityCollections.extraEntities;
   const houseCameraEntities = getEntitiesByDomain(hass, "camera", options, {
     excludedVehicleEntitySet: vehicleEntityIdSet,
   }).filter((cameraId) => !isWeatherRadarCameraEntity(hass, cameraId, weatherDeviceIdSet));
@@ -254,7 +253,8 @@ export function buildHomeHeaderBadges(hass, options, language) {
     (houseLockEntities.length > 0 ||
       houseDoorWindowEntities.length > 0 ||
       alarmEntities.length > 0 ||
-      houseAlertEntities.length > 0) &&
+      houseAlertEntities.length > 0 ||
+      houseExtraSecurityEntities.length > 0) &&
     (allowUiCustomize || badgeOptions.show_security === true)
   ) {
     badgeEntries.push({
@@ -264,7 +264,12 @@ export function buildHomeHeaderBadges(hass, options, language) {
       locks: houseLockEntities,
       doors_windows: houseDoorWindowEntities,
       alerts: houseAlertEntities,
+      extra_entities: houseExtraSecurityEntities,
       alarms: alarmEntities,
+      tap_action: usePopups
+        ? { type: "navigate", navigationPath: "#security" }
+        : { type: "navigate", navigationPath: "security" },
+      hold_action: { type: "navigate", navigationPath: "security" },
     });
   }
 

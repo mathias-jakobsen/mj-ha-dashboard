@@ -4,6 +4,21 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.0-beta08] - 2026-12-26
+
+### Added
+- **Per-user cross-device layout sync with per-device override (`dashboard_prefs_sync.js`, `bento_editor.js`, `mj-navbar-card.js`):** Layout customizations for **Right now**, **Top chips**, **Explore**, and **Customize navigation** now sync automatically across all devices signed into the same Home Assistant user via native `frontend/get_user_data` and `frontend/set_user_data` (backed by instant `localStorage` caching and automatic one-time migration of existing local layouts). Tap the **Synced / This device** toggle inside any Edit Mode toolbar or **Customize navigation** to isolate a wall tablet or dedicated device to its own local layout.
+- **Unified `#security` popup and hybrid Home Assistant label configuration (`popups.js`, `registries.js`, `defaults.js`, `home.js`, `secondary.js`, `more.js`, `badges.js`):** Tapping **Security** (or **Security alerts** / the Security header chip) now opens a native `#security` popup featuring alarm panels, interactive lock controls, Active / All perimeter filtering, and a header link to the full **Security** view (hold still jumps straight to **Security**). Added native HA label support (`security` to force-include extra devices/entities, `ignore_security` to exclude noisy sensors, plus optional `security.require_label: true` and YAML include/exclude lists).
+- **Independent Edit Modes and tab-free `+ Add` popups for Right now vs Top chips (`mj-home-badges-card.js`, `mj-quick-launcher-card.js`, `right_now_customizer.js`, `bento_editor.js`):** **Edit** above **Right now** now edits only Right now tiles, while a subtle pencil button at the end of **Top chips** opens independent inline Top chips editing (`+ Add chip`, `Inactive`, `Synced / This device`, `Undo`, `Reset`, `Save`), each with its own dedicated tab-free `+ Add` popup.
+- **Structured documentation in `README.md`:** Added dedicated reference guides for visual on-page Edit Mode, per-user vs per-device sync, Security configuration, and all built-in Home Assistant labels (`vehicle`, `security`, `ignore_security`, `ignore_unavailable`).
+
+### Fixed
+- **Closing `+ Add` via `Done` no longer triggers Unsaved layout changes (`bento_editor.js`):** Ignored child-sheet `popstate` transitions that return straight back to the active Edit Mode history state.
+- **Live vs Edit Mode Bento size consistency (`mj-quick-launcher-card.js`):** Balanced live active tiles independently from inactive demo previews so promoted tiles (such as `2x2` Electricity) always preserve their exact live size in Edit Mode.
+- **Smooth sliding `Bento | Compact` pill animation on Right now (`mj-quick-launcher-card.js`, `bento_editor.js`):** Kept the Right now card shell mounted across style toggles and prevented hidden responsive siblings from consuming the pending tab transition rect.
+- **Centered count badge on `+ Add` pills (`bento_editor.js`):** Matched `.mj-edit-pill-count` font metrics (`11px`, `line-height: normal`) to `.chip-count` for crisp optical centering.
+- **Sharper separation of Security alerts vs Security (`registries.js`):** Restricted **Security alerts** (`alerts`) to critical safety sensors (`smoke`, `gas`, `carbon_monoxide`, `moisture`, `safety`, `tamper`, `problem`) so everyday open doors and windows surface cleanly via **Security** without duplicate red alert tiles.
+
 ## [v1.8.0-beta07] - 2026-12-26
 
 ### Added

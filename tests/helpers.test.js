@@ -2610,6 +2610,12 @@ test("Bento 2.1 helpers: weather tile 4h forecast + rain detection, optimistic t
   assert.equal(deviceBadgePrefs.hiddenIds.has("sun"), false);
   assert.deepEqual(deviceBadgePrefs.order, ["sun", "weather"]);
   resetBentoPrefs("right_now");
+  assert.equal(
+    resolveEffectiveHomeBadgesPrefs({}).hiddenIds.has("persons"),
+    true,
+    "Resetting Right now must preserve Top chips preferences"
+  );
+  resetBentoPrefs("badges");
   assert.equal(resolveEffectiveHomeBadgesPrefs({}).hiddenIds.has("persons"), false);
 
   // 5. balanceBentoGridSizes promotes a trailing unpaired auto-sized 1x1 tile to 2x1 without overriding user-sized tiles.
@@ -2718,7 +2724,9 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
   setEditModeScope(null);
   assert.equal(getActiveEditScope(), null);
   toggleEditModeScope("home");
-  assert.equal(getActiveEditScope(), "home");
+  assert.equal(getActiveEditScope(), "home_right_now");
+  toggleEditModeScope("home_chips");
+  assert.equal(getActiveEditScope(), "home_chips");
   toggleEditModeScope("explore");
   assert.equal(getActiveEditScope(), "explore");
   toggleEditModeScope("explore");
@@ -2878,4 +2886,196 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
     globalThis.window.dispatchEvent = prevDispatch;
     globalThis.CustomEvent = prevCustomEvent;
   }
+
+  // 10. Popping a child sheet (Add -> Done) back to mjEditMode must stay cleanly in Edit Mode without prompting.
+  const prevWinHistory = globalThis.window.history;
+  const listenersByType = new Map();
+  const prevAddEvt = globalThis.window.addEventListener;
+  try {
+    const mockStateHistory = {
+      state: null,
+      pushState(st) {
+        this.state = st;
+      },
+      replaceState(st) {
+        this.state = st;
+      },
+      back() {},
+    };
+    globalThis.window.history = mockStateHistory;
+    setEditModeScope("home_right_now");
+    writeBentoPrefs({ right_now_style: "compact" });
+    // Simulate closing Add dialog: history returns to { mjEditMode: "home_right_now" } and fires popstate.
+    mockStateHistory.state = { mjEditMode: "home_right_now" };
+    globalThis.window.dispatchEvent?.(new Event("popstate"));
+    assert.equal(
+      getActiveEditScope(),
+      "home_right_now",
+      "Returning from Add dialog popstate must remain in Edit Mode without exiting"
+    );
+    commitEditMode();
+    resetBentoPrefs("all");
+  } finally {
+    globalThis.window.history = prevWinHistory;
+    globalThis.window.addEventListener = prevAddEvt;
+    listenersByType.clear();
+  }
+});
+
+test("dashboard_prefs_sync: hydrates HA user data, migrates local prefs, and isolates device-only mode", async () => {
+  const {
+    DASHBOARD_USER_DATA_KEY,
+    ensureDashboardPrefsSynced,
+    flushPendingUserDataSync,
+    getPrefsSyncScope,
+    readEffectiveBentoPrefs,
+    readEffectiveNavbarRoutes,
+    resetDashboardPrefsSyncStateForTests,
+    setPrefsSyncScope,
+    writeEffectiveBentoPrefs,
+    writeEffectiveNavbarRoutes,
+  } = await import("../src/cards/shared/dashboard_prefs_sync.js");
+
+  resetDashboardPrefsSyncStateForTests();
+  globalThis.window.localStorage.clear();
+  assert.equal(getPrefsSyncScope(), "user");
+
+  // 1. Remote HA user data hydrates local cache cleanly on first sync.
+  const wsCalls = [];
+  const remoteHass = {
+    user: { id: "user_1" },
+    async callWS(msg) {
+      wsCalls.push(msg);
+      if (msg.type === "frontend/get_user_data" && msg.key === DASHBOARD_USER_DATA_KEY) {
+        return {
+          value: {
+            version: 1,
+            bento: { right_now_style: "compact", right_now_order: ["energy_price", "active_lights"] },
+            navbar_routes: ["media", "energy"],
+          },
+        };
+      }
+      return {};
+    },
+  };
+  await ensureDashboardPrefsSynced(remoteHass);
+  assert.deepEqual(readEffectiveBentoPrefs(), {
+    right_now_style: "compact",
+    right_now_order: ["energy_price", "active_lights"],
+  });
+  assert.deepEqual(readEffectiveNavbarRoutes(), ["media", "energy"]);
+
+  // 2. Switching to device-only scope clones current layout and does NOT push device edits to HA user data.
+  setPrefsSyncScope("device", remoteHass);
+  assert.equal(getPrefsSyncScope(), "device");
+  assert.equal(readEffectiveBentoPrefs().right_now_style, "compact");
+  const wsCountBeforeDeviceWrite = wsCalls.length;
+  writeEffectiveBentoPrefs({ right_now_style: "bento" }, { hass: remoteHass, flush: true });
+  writeEffectiveNavbarRoutes(["lights"], { hass: remoteHass, flush: true });
+  assert.equal(wsCalls.length, wsCountBeforeDeviceWrite, "Device-only edits must not call frontend/set_user_data");
+  assert.equal(readEffectiveBentoPrefs().right_now_style, "bento");
+  assert.deepEqual(readEffectiveNavbarRoutes(), ["lights"]);
+
+  // 3. Switching back to user scope restores synced account layout and flushes edits to frontend/set_user_data.
+  setPrefsSyncScope("user", remoteHass);
+  assert.equal(readEffectiveBentoPrefs().right_now_style, "compact");
+  assert.deepEqual(readEffectiveNavbarRoutes(), ["media", "energy"]);
+  writeEffectiveBentoPrefs({ right_now_style: "bento" }, { hass: remoteHass });
+  await flushPendingUserDataSync(remoteHass);
+  assert.ok(
+    wsCalls.some((c) => c.type === "frontend/set_user_data" && c.value?.bento?.right_now_style === "bento"),
+    "User-scoped writes must persist via frontend/set_user_data"
+  );
+
+  // 4. First-run migration: empty remote user_data seeds from existing localStorage customizations.
+  resetDashboardPrefsSyncStateForTests();
+  globalThis.window.localStorage.clear();
+  writeEffectiveBentoPrefs({ explore_style: "compact" });
+  const migrationCalls = [];
+  await ensureDashboardPrefsSynced({
+    user: { id: "user_new" },
+    async callWS(msg) {
+      migrationCalls.push(msg);
+      if (msg.type === "frontend/get_user_data") {
+        return { value: null };
+      }
+      return {};
+    },
+  });
+  assert.ok(
+    migrationCalls.some(
+      (c) => c.type === "frontend/set_user_data" && c.value?.bento?.explore_style === "compact"
+    ),
+    "First sync with empty remote user_data must migrate existing local prefs up to HA user"
+  );
+
+  resetDashboardPrefsSyncStateForTests();
+  globalThis.window.localStorage.clear();
+});
+
+test("security hybrid label discovery & #security popup: critical-only alerts, security/ignore_security labels, require_label, and popup output", async () => {
+  const { getHouseSecurityCollections, getHouseAlertEntities } = await import(
+    "../src/strategy/helpers/registries.js"
+  );
+  const { buildSecurityPopup } = await import("../src/strategy/builders/popups.js");
+
+  const hass = {
+    devices: {
+      dev_noisy: { id: "dev_noisy", labels: ["ignore_security"], disabled_by: null },
+      dev_custom: { id: "dev_custom", labels: ["security"], disabled_by: null },
+    },
+    entities: {
+      "lock.front": { entity_id: "lock.front", labels: [] },
+      "alarm_control_panel.home": { entity_id: "alarm_control_panel.home", labels: [] },
+      "binary_sensor.front_door": { entity_id: "binary_sensor.front_door", labels: [] },
+      "binary_sensor.smoke_kitchen": { entity_id: "binary_sensor.smoke_kitchen", labels: [] },
+      "binary_sensor.cabinet_door": { entity_id: "binary_sensor.cabinet_door", device_id: "dev_noisy", labels: [] },
+      "binary_sensor.mailbox_vibration": { entity_id: "binary_sensor.mailbox_vibration", device_id: "dev_custom", labels: [] },
+      "input_boolean.panic_mode": { entity_id: "input_boolean.panic_mode", labels: ["security"] },
+    },
+    states: {
+      "lock.front": { state: "locked", attributes: {} },
+      "alarm_control_panel.home": { state: "disarmed", attributes: {} },
+      "binary_sensor.front_door": { state: "on", attributes: { device_class: "door" } },
+      "binary_sensor.smoke_kitchen": { state: "off", attributes: { device_class: "smoke" } },
+      "binary_sensor.cabinet_door": { state: "on", attributes: { device_class: "door" } },
+      "binary_sensor.mailbox_vibration": { state: "off", attributes: { device_class: "vibration" } },
+      "input_boolean.panic_mode": { state: "off", attributes: {} },
+    },
+  };
+
+  // Default hybrid mode: doors separated from critical alerts, ignore_security excluded (inherited from device), security label force-included.
+  const defaultSec = getHouseSecurityCollections(hass, {});
+  assert.deepEqual(defaultSec.locks, ["lock.front"]);
+  assert.deepEqual(defaultSec.alarms, ["alarm_control_panel.home"]);
+  assert.deepEqual(defaultSec.doorsWindows, ["binary_sensor.front_door"], "Noisy cabinet_door with ignore_security device label must be excluded");
+  assert.deepEqual(defaultSec.alerts, ["binary_sensor.smoke_kitchen"], "Critical alerts must include smoke and exclude everyday doors");
+  assert.deepEqual(getHouseAlertEntities(hass, {}), ["binary_sensor.smoke_kitchen"]);
+  assert.ok(
+    defaultSec.extraEntities.includes("binary_sensor.mailbox_vibration") &&
+      defaultSec.extraEntities.includes("input_boolean.panic_mode"),
+    "Entities or devices labeled 'security' must be force-included in extraEntities"
+  );
+
+  // Strict opt-in mode (`require_label: true`): only explicitly labeled/included entities are returned.
+  const optInSec = getHouseSecurityCollections(hass, { security: { require_label: true } });
+  assert.deepEqual(optInSec.locks, []);
+  assert.deepEqual(optInSec.doorsWindows, []);
+  assert.deepEqual(optInSec.alerts, []);
+  assert.deepEqual(optInSec.extraEntities, ["binary_sensor.mailbox_vibration", "input_boolean.panic_mode"]);
+
+  // Unified #security popup includes alarm panel, mj-activity-card perimeter, and header link to full Security view.
+  const popupCard = buildSecurityPopup(hass, { navigation: { use_popups: true } }, "da", defaultSec);
+  assert.equal(popupCard?.type, "custom:mj-popup-card");
+  assert.equal(popupCard?.hash, "#security");
+  assert.equal(popupCard?.sub_buttons?.[0]?.tap_action?.navigation_path, "security");
+  assert.ok(popupCard?.cards?.some((c) => c.type === "alarm-panel" && c.entity === "alarm_control_panel.home"));
+  const activityCard = popupCard?.cards?.find((c) => c.type === "custom:mj-activity-card");
+  assert.equal(activityCard?.mode, "perimeter");
+  assert.ok(
+    activityCard?.entities?.includes("lock.front") &&
+      activityCard?.entities?.includes("binary_sensor.front_door") &&
+      activityCard?.entities?.includes("binary_sensor.smoke_kitchen") &&
+      activityCard?.entities?.includes("binary_sensor.mailbox_vibration")
+  );
 });

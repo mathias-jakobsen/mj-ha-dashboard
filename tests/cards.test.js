@@ -2100,11 +2100,11 @@ test("v1.7.0-beta02 regressions: customizer ripple/dropdown/header actions, Medi
   const navTileSource = fs.readFileSync(path.join(CARDS_DIR, "mj-nav-tile-card.js"), "utf8");
 
   assert.ok(
-    customizerSource.includes('getSegmentedTabsCss(".seg-track", ".seg-btn")') &&
-      customizerSource.includes("mj-tab-indicator") &&
-      customizerSource.includes("syncSegmentedTabIndicator(homeTabTrack, activeHomeTabButton") &&
-      customizerSource.includes("fromRect: prevHomeTabRect"),
-    "Add-items sheet must pass active DOM button + fromRect to syncSegmentedTabIndicator for smooth tab sliding"
+    editorSource.includes("mj-edit-style-track") &&
+      editorSource.includes("mj-tab-indicator") &&
+      editorSource.includes("syncSegmentedTabIndicator(styleTrack, activeStyleBtn") &&
+      !customizerSource.includes("seg-home-section"),
+    "Edit Mode Bento/Compact switcher must slide via syncSegmentedTabIndicator and Add sheets must be single-purpose without shared tabs"
   );
   assert.ok(
     editorSource.includes("triggerElement: sizeTrigger") &&
@@ -3099,8 +3099,8 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
 
   resetBentoPrefs("all");
   setShowStandbyPreviews(true);
-  setEditModeScope("home");
-  assert.equal(getActiveEditScope(), "home");
+  setEditModeScope("home_right_now");
+  assert.equal(getActiveEditScope(), "home_right_now");
 
   // 1. Right now card renders inline edit toolbar, edit overlays, and standby "When active" previews for idle contextual tiles.
   const LauncherCard = registeredElements.get("mj-quick-launcher-card");
@@ -3200,7 +3200,7 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
   launcher.disconnectedCallback();
   resetBentoPrefs("all");
 
-  // 2. Top chips card consolidates persons into one chip, shows standby chips, and renders + Add chip button.
+  // 2. Top chips card stays calm under home_right_now (with subtle edit trigger), and enters Edit Mode independently under home_chips.
   const BadgesCard = registeredElements.get("mj-home-badges-card");
   const badgesCard = new BadgesCard();
   badgesCard.setConfig({
@@ -3223,17 +3223,106 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
     },
   };
   badgesCard.connectedCallback();
+  const calmBadgesHtml = badgesCard.shadowRoot.innerHTML;
+  assert.equal(
+    calmBadgesHtml.includes('class="home-badges-strip is-editing-strip"'),
+    false,
+    "Top chips must NOT enter Edit Mode when editing Right now (independent scopes)"
+  );
+  assert.ok(
+    calmBadgesHtml.includes("mj-chip-edit-trigger") && calmBadgesHtml.includes("mdi:pencil-outline"),
+    "Top chips must expose a subtle edit trigger button when not editing"
+  );
+
+  setEditModeScope("home_chips");
+  badgesCard._render(true);
   const badgesHtml = badgesCard.shadowRoot.innerHTML;
   assert.ok(
     badgesHtml.includes("is-editing-strip") &&
+      badgesHtml.includes("mj-chip-edit-controls") &&
+      badgesHtml.includes("data-edit-toggle-sync-scope") &&
       badgesHtml.includes("Personer (2)") &&
       badgesHtml.includes('data-edit-key="persons"') &&
       badgesHtml.includes('data-edit-key="rain"') &&
       badgesHtml.includes("is-standby-preview") &&
       badgesHtml.includes("Tilføj chip"),
-    "Top chips Edit Mode must wrap strip, consolidate persons, show standby rain chip, and expose + Add chip"
+    "Top chips Edit Mode must wrap strip, consolidate persons, show standby rain chip, sync toggle, and inline controls"
   );
   badgesCard.disconnectedCallback();
+
+  // 2b. Live vs Edit Mode Bento size parity: Energy promoted to 2x2 live stays 2x2 in Edit Mode even with Inactive demos shown.
+  setEditModeScope(null);
+  resetBentoPrefs("all");
+  const parityCard = new LauncherCard();
+  const parityToolbar = new HTMLElement();
+  const parityItems = new HTMLElement();
+  parityCard.shadowRoot.querySelector = (selector) => {
+    if (selector === "[data-edit-toolbar]") return parityToolbar;
+    if (selector === "[data-launcher-items]") return parityItems;
+    return null;
+  };
+  const nowDate = new Date();
+  const slotIso = (hOffset) =>
+    new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate(), nowDate.getHours() + hOffset, 0, 0).toISOString();
+  parityCard.setConfig({
+    layout: "sidebar",
+    bento_style: "bento",
+    use_device_prefs: true,
+    items: [
+      { kind: "energy_price", entity: "sensor.spot_price" },
+      { kind: "active_media", entities: ["media_player.living"] },
+      { kind: "heating", entities: ["climate.living"] },
+      { kind: "rain_now", weather_entity: "weather.home" },
+    ],
+  });
+  parityCard.hass = {
+    language: "en",
+    entities: {},
+    devices: {},
+    areas: {},
+    states: {
+      "sensor.spot_price": {
+        state: "0.66",
+        attributes: {
+          unit_of_measurement: "DKK/kWh",
+          raw_today: [
+            { start: slotIso(0), value: 0.66 },
+            { start: slotIso(1), value: 0.85 },
+            { start: slotIso(2), value: 1.2 },
+            { start: slotIso(3), value: 0.95 },
+            { start: slotIso(4), value: 0.72 },
+          ],
+        },
+      },
+      "media_player.living": { state: "idle", attributes: {} },
+      "climate.living": { state: "heat", attributes: { hvac_action: "idle" } },
+      "weather.home": { state: "sunny", attributes: { temperature: 15 } },
+    },
+  };
+  parityCard.connectedCallback();
+  const liveEnergyTile = parityCard._resolveItems().find((it) => it.kind === "energy_price");
+  assert.equal(liveEnergyTile?.bentoSize, "2x2", "Unpaired energy_price must promote to 2x2 in live mode");
+  setEditModeScope("home_right_now");
+  setShowStandbyPreviews(true);
+  const editEnergyTile = parityCard._resolveItems().find((it) => it.kind === "energy_price");
+  assert.equal(
+    editEnergyTile?.bentoSize,
+    "2x2",
+    "Live energy_price must keep its exact 2x2 size in Edit Mode even when inactive demo tiles are visible"
+  );
+
+  // Switching Bento <-> Compact must NOT wipe shadowRoot shellSignature so sliding tab indicator animates smoothly.
+  const prevShellSig = parityCard._shellSignature;
+  writeBentoPrefs({ right_now_style: "compact" });
+  parityCard._evaluateAndRender(true);
+  assert.equal(
+    parityCard._shellSignature,
+    prevShellSig,
+    "Switching Bento <-> Compact on Right now must preserve card shell without wiping shadowRoot"
+  );
+  parityCard.disconnectedCallback();
+  setEditModeScope(null);
+  resetBentoPrefs("all");
 
   // 3. Explore card enters Edit Mode only under 'explore' scope with inline toolbar + overlays.
   setEditModeScope("explore");

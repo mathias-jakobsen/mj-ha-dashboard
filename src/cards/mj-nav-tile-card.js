@@ -45,6 +45,13 @@ import {
   writeBentoPrefs,
 } from "./shared/right_now_customizer.js";
 import {
+  PREFS_SYNC_EVENT_NAME,
+  ensureDashboardPrefsSynced,
+  isPrefsSyncedToUser,
+  readEffectiveNavbarRoutes,
+  togglePrefsSyncScope,
+} from "./shared/dashboard_prefs_sync.js";
+import {
   ATTENTION_SEEN_EVENT_NAME,
   buildWeatherAlertFingerprint,
   createAttentionSourceId,
@@ -603,6 +610,7 @@ class MjNavTileCard extends HTMLElement {
     window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.addEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
+    window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (
       this._config?.mode === "hidden_nav_grid" ||
@@ -619,6 +627,7 @@ class MjNavTileCard extends HTMLElement {
     window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.removeEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
     window.removeEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
+    window.removeEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._editControllerCleanup) {
       this._editControllerCleanup();
@@ -674,6 +683,9 @@ class MjNavTileCard extends HTMLElement {
   set hass(hass) {
     const isFirstHass = !this._hass && Boolean(hass);
     this._hass = hass;
+    if (hass && this._config?.use_device_prefs === true) {
+      void ensureDashboardPrefsSynced(hass);
+    }
     const needsLiveUpdate =
       Boolean(this._config?.live_metric) ||
       this._config?.mode === "system_status_pills" ||
@@ -1171,16 +1183,9 @@ class MjNavTileCard extends HTMLElement {
       this._config.use_device_prefs === true && getActiveEditScope() === "explore";
 
     let activeMiddleIds = defaultIds;
-    try {
-      const raw = window.localStorage?.getItem("mj_navbar_custom_routes_v1");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          activeMiddleIds = parsed.filter((id) => typeof id === "string" && id.trim().length > 0);
-        }
-      }
-    } catch {
-      // Fall back to default navbar route IDs.
+    const storedNavbarRoutes = readEffectiveNavbarRoutes();
+    if (Array.isArray(storedNavbarRoutes)) {
+      activeMiddleIds = storedNavbarRoutes;
     }
     const activeSet = new Set(activeMiddleIds);
     const unpinnedCatalog = catalog.filter((entry) => !entry?.id || !activeSet.has(entry.id));
@@ -1893,6 +1898,7 @@ class MjNavTileCard extends HTMLElement {
           hiddenCount: hiddenExploreCount,
           hasOverrides: explorePrefs.hasDeviceOverrides,
           canUndo: canUndoEditSession(),
+          isSyncedToUser: isPrefsSyncedToUser(),
         })
       : "";
     this.shadowRoot.innerHTML = `
@@ -2179,6 +2185,9 @@ class MjNavTileCard extends HTMLElement {
       bindEditToolbar(toolbarElement, {
         onStyleChange: (nextStyle) => {
           writeBentoPrefs({ ...readBentoPrefs(), explore_style: nextStyle });
+        },
+        onToggleSyncScope: () => {
+          togglePrefsSyncScope(this._hass);
         },
         onOpenAdd: () => {
           openAddItemsDialog({

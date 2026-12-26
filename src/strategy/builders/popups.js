@@ -777,6 +777,79 @@ export function buildRoomDevicesPopup(hass, areaEntry, areaDevices, options, lan
  * Builds the #security-perimeter native popup powered by custom:mj-activity-card (mode: "perimeter")
  * with Active / All filtering and native Floor -> Area grouping.
  */
+/**
+ * Builds the unified `#security` native popup for Home (triggered from Security & Security alerts tiles),
+ * combining alarm panels, locks, doors/windows, critical safety alerts, and any label-included
+ * security entities with a header action button linking to the full Security view.
+ */
+export function buildSecurityPopup(hass, options, language, securityCollections = {}) {
+  if (!isPopupsEnabled(options)) {
+    return null;
+  }
+
+  const alarms = Array.isArray(securityCollections.alarms) ? securityCollections.alarms : [];
+  const locks = Array.isArray(securityCollections.locks) ? securityCollections.locks : [];
+  const doorsWindows = Array.isArray(securityCollections.doorsWindows)
+    ? securityCollections.doorsWindows
+    : [];
+  const alerts = Array.isArray(securityCollections.alerts) ? securityCollections.alerts : [];
+  const extraEntities = Array.isArray(securityCollections.extraEntities)
+    ? securityCollections.extraEntities
+    : [];
+
+  const perimeterEntities = Array.from(
+    new Set([...locks, ...doorsWindows, ...alerts, ...extraEntities])
+  );
+  if (alarms.length === 0 && perimeterEntities.length === 0) {
+    return null;
+  }
+
+  const cardLocalization = pickCardLocalizationConfig(options);
+  const contentCards = [
+    ...alarms.map((alarmId) => ({
+      type: "alarm-panel",
+      entity: alarmId,
+      grid_options: { columns: "full" },
+    })),
+    ...(perimeterEntities.length > 0
+      ? [
+          {
+            type: "custom:mj-activity-card",
+            mode: "perimeter",
+            entities: perimeterEntities,
+            floor_order: options?.rooms?.floor_order || [],
+            language,
+            ...(cardLocalization ? { localization: cardLocalization } : {}),
+            grid_options: { columns: "full" },
+          },
+        ]
+      : []),
+  ];
+
+  return buildNativeStylePopup(
+    "#security",
+    t("views.security", language),
+    "mdi:shield-home-outline",
+    contentCards,
+    {
+      widthDesktop: "720px",
+      subButtons: [
+        {
+          name: t("energy.open_full_view", language),
+          icon: "mdi:open-in-new",
+          show_name: false,
+          show_icon: true,
+          show_background: true,
+          tap_action: {
+            action: "navigate",
+            navigation_path: "security",
+          },
+        },
+      ],
+    }
+  );
+}
+
 export function buildSecurityPerimeterPopup(hass, options, language, perimeterSafetyIds) {
   if (
     !isPopupsEnabled(options) ||

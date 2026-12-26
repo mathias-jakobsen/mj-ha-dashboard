@@ -23,10 +23,9 @@ import {
 import {
   getAllActiveDevices,
   getEntitiesByDomain,
-  getHouseAlertEntities,
-  getHouseDoorWindowEntities,
   getHouseLightEntities,
   getHouseMediaEntities,
+  getHouseSecurityCollections,
   getSystemMaintenanceCollections,
   hasEnergyView,
   resolveWeatherEntity,
@@ -86,21 +85,19 @@ export function generateMoreView(options, hass) {
     getEntitiesByDomain(hass, "humidifier", options, filterOptions).length +
     getEntitiesByDomain(hass, "water_heater", options, filterOptions).length;
 
-  const houseLockEntities = getEntitiesByDomain(hass, "lock", options, filterOptions);
+  const securityCollections = getHouseSecurityCollections(hass, options, vehicleEntityIdSet);
+  const houseLockEntities = securityCollections.locks;
   const houseCameraEntities = getEntitiesByDomain(hass, "camera", options, filterOptions);
-  const houseAlarmEntities = getEntitiesByDomain(
-    hass,
-    "alarm_control_panel",
-    options,
-    filterOptions
-  );
-  const houseAlertEntities = getHouseAlertEntities(hass, options, vehicleEntityIdSet);
-  const houseDoorWindowEntities = getHouseDoorWindowEntities(hass, options, vehicleEntityIdSet);
+  const houseAlarmEntities = securityCollections.alarms;
+  const houseAlertEntities = securityCollections.alerts;
+  const houseDoorWindowEntities = securityCollections.doorsWindows;
   const securityCount =
     houseCameraEntities.length +
     houseLockEntities.length +
     getEntitiesByDomain(hass, "valve", options, filterOptions).length +
-    houseAlertEntities.length;
+    houseDoorWindowEntities.length +
+    houseAlertEntities.length +
+    securityCollections.extraEntities.length;
 
   const houseCalendarEntities = getEntitiesByDomain(hass, "calendar", options, filterOptions);
   const houseTodoEntities = getEntitiesByDomain(hass, "todo", options, filterOptions);

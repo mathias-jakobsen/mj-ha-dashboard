@@ -65,6 +65,14 @@ import {
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
+import {
+  ensureDashboardPrefsSynced,
+  isPrefsSyncedToUser,
+  readEffectiveNavbarRoutes,
+  togglePrefsSyncScope,
+  writeEffectiveNavbarRoutes,
+} from "./shared/dashboard_prefs_sync.js";
+import { translateEditor } from "./shared/bento_editor.js";
 
 const TRANSLATIONS = {
   en: {
@@ -1036,39 +1044,12 @@ function getRouteAccentStyle(routeId) {
 }
 
 function readStoredCustomRouteIds() {
-  try {
-    const raw = window.localStorage?.getItem(CUSTOM_ROUTES_STORAGE_KEY);
-    if (!raw) {
-      return null;
-    }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return null;
-    }
-    return parsed.filter((id) => typeof id === "string" && id.trim().length > 0);
-  } catch {
-    return null;
-  }
+  return readEffectiveNavbarRoutes();
 }
 
 function writeStoredCustomRouteIds(routeIds) {
-  try {
-    if (Array.isArray(routeIds)) {
-      window.localStorage?.setItem(
-        CUSTOM_ROUTES_STORAGE_KEY,
-        JSON.stringify(routeIds.slice(0, MAX_CUSTOM_MIDDLE_ROUTES))
-      );
-    } else {
-      window.localStorage?.removeItem(CUSTOM_ROUTES_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota errors.
-  }
-  try {
-    window.dispatchEvent(new CustomEvent("mj-navbar-routes-changed"));
-  } catch {
-    // Ignore event dispatch errors.
-  }
+  const capped = Array.isArray(routeIds) ? routeIds.slice(0, MAX_CUSTOM_MIDDLE_ROUTES) : null;
+  writeEffectiveNavbarRoutes(capped, { hass: NavbarPortalManager?.lastHass || null });
 }
 
 function resolveEffectiveRoutes(config) {
@@ -2333,6 +2314,32 @@ const NavbarPortalManager = {
         const actionsSlot = document.createElement("div");
         actionsSlot.setAttribute("slot", "headerActionItems");
         actionsSlot.className = "dialog-header-actions";
+
+        const syncBtn = document.createElement("button");
+        syncBtn.type = "button";
+        syncBtn.className = "header-icon-btn";
+        syncBtn.id = "nav-cust-sync-btn";
+        const updateSyncBtnState = () => {
+          const synced = isPrefsSyncedToUser();
+          const label = translateEditor(synced ? "toolbar.sync_user" : "toolbar.sync_device", language);
+          const tip = translateEditor(
+            synced ? "toolbar.sync_user_tooltip" : "toolbar.sync_device_tooltip",
+            language
+          );
+          syncBtn.title = tip;
+          syncBtn.setAttribute("aria-label", `${label}: ${tip}`);
+          syncBtn.setAttribute("aria-pressed", synced ? "true" : "false");
+          syncBtn.style.color = synced ? "var(--primary-color, #03a9f4)" : "";
+          syncBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="${synced ? "mdi:cloud-check-outline" : "mdi:cellphone"}"></ha-icon>`;
+        };
+        updateSyncBtnState();
+        syncBtn.addEventListener("click", () => {
+          triggerHaptic("selection");
+          togglePrefsSyncScope(this.getLiveHass());
+          updateSyncBtnState();
+          this.render(true);
+        });
+        actionsSlot.appendChild(syncBtn);
 
         const resetBtn = document.createElement("button");
         resetBtn.type = "button";
@@ -6013,6 +6020,7 @@ class MjNavbarCard extends HTMLElement {
     this._hass = hass;
     if (hass) {
       NavbarPortalManager.lastHass = hass;
+      void ensureDashboardPrefsSynced(hass);
     }
     if (!this.isConnected) {
       return;

@@ -18,7 +18,6 @@ import {
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
-  getSegmentedTabsCss,
 } from "./card_styles.js";
 import {
   recordEditSessionSnapshot,
@@ -28,17 +27,23 @@ import {
 } from "./bento_editor.js";
 import { normalizeBentoSize } from "./bento_widgets.js";
 import {
+  BENTO_PREFS_EVENT_NAME,
+  BENTO_USER_CACHE_KEY,
+  readEffectiveBentoPrefs,
+  writeEffectiveBentoPrefs,
+} from "./dashboard_prefs_sync.js";
+import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
   escapeHtml,
   resolveCardLanguage,
-  syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./ui_helpers.js";
 
-export const BENTO_PREFS_STORAGE_KEY = "mj_home_bento_prefs_v1";
-export const BENTO_PREFS_EVENT_NAME = "mj-home-bento-prefs-changed";
+export const BENTO_PREFS_STORAGE_KEY = BENTO_USER_CACHE_KEY;
+export { BENTO_PREFS_EVENT_NAME };
 export const CUSTOMIZE_RIGHT_NOW_HASH = "#customize-right-now";
+export const CUSTOMIZE_TOP_CHIPS_HASH = "#customize-top-chips";
 export const CUSTOMIZE_EXPLORE_HASH = "#customize-explore";
 
 const CUSTOMIZER_COLOR_TOKENS = {
@@ -158,9 +163,9 @@ const RIGHT_NOW_PREF_KEYS = [
   "right_now_hidden",
   "right_now_tile_sizes",
   "show_quick_scenes",
-  "home_badges_order",
-  "home_badges_hidden",
 ];
+
+const HOME_BADGES_PREF_KEYS = ["home_badges_order", "home_badges_hidden"];
 
 const EXPLORE_PREF_KEYS = [
   "explore_style",
@@ -171,15 +176,14 @@ const EXPLORE_PREF_KEYS = [
 
 const TRANSLATIONS = {
   en: {
-    "dialog.add_home_title": "Add to Home",
+    "dialog.add_right_now_title": "Add to Right now",
+    "dialog.add_badges_title": "Add top chip",
     "dialog.add_explore_title": "Add to Explore",
-    "dialog.tab_right_now": "Right now",
-    "dialog.tab_header_chips": "Header chips",
-    "dialog.add_tiles_hint": "Tap any hidden or optional tile to add it to your layout.",
+    "dialog.add_tiles_hint": "Tap any hidden or optional tile to add it to Right now.",
     "dialog.add_badges_hint": "Tap any hidden or optional chip to show it at the top of Home.",
     "dialog.add_explore_hint": "Tap any hidden tile to add it back to Explore.",
     "dialog.all_tiles_visible": "All available tiles are already on your layout.",
-    "dialog.all_badges_visible": "All available header chips are already visible.",
+    "dialog.all_badges_visible": "All available top chips are already visible.",
     "dialog.add_action": "Add",
     "dialog.cat_status": "Status & overview",
     "dialog.cat_live": "Live activity",
@@ -235,11 +239,10 @@ const TRANSLATIONS = {
     "explore.vehicles": "Vehicles",
   },
   da: {
-    "dialog.add_home_title": "Tilføj til forside",
+    "dialog.add_right_now_title": "Tilføj til Lige nu",
+    "dialog.add_badges_title": "Tilføj top-chip",
     "dialog.add_explore_title": "Tilføj til Udforsk",
-    "dialog.tab_right_now": "Lige nu",
-    "dialog.tab_header_chips": "Top-chips",
-    "dialog.add_tiles_hint": "Tryk på en skjult eller valgfri flise for at tilføje den til dit layout.",
+    "dialog.add_tiles_hint": "Tryk på en skjult eller valgfri flise for at tilføje den til Lige nu.",
     "dialog.add_badges_hint": "Tryk på en skjult eller valgfri chip for at vise den øverst på forsiden.",
     "dialog.add_explore_hint": "Tryk på en skjult flise for at tilføje den til Udforsk igen.",
     "dialog.all_tiles_visible": "Alle tilgængelige fliser er allerede vist i dit layout.",
@@ -380,26 +383,17 @@ function mergeTileSizeOverrides(yamlMap, storedMap) {
 }
 
 /**
- * Safely reads device-local Bento preferences from localStorage.
+ * Safely reads effective Bento preferences from the active storage scope (user-synced or device-local).
  *
  * @returns {Object} Stored preference overrides (or empty object).
  */
 export function readBentoPrefs() {
-  try {
-    const raw = window.localStorage?.getItem(BENTO_PREFS_STORAGE_KEY);
-    if (!raw) {
-      return {};
-    }
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
+  return readEffectiveBentoPrefs();
 }
 
 /**
- * Persists device-local Bento preferences, records an Undo step when Edit Mode is active,
- * and notifies all mounted cards live.
+ * Persists effective Bento preferences (synced to HA user account or device-local),
+ * records an Undo step when Edit Mode is active, and notifies all mounted cards live.
  *
  * @param {Object} nextPrefs - Preferences object to store.
  */
@@ -408,20 +402,7 @@ export function writeBentoPrefs(nextPrefs) {
     nextPrefs && typeof nextPrefs === "object" && !Array.isArray(nextPrefs) ? nextPrefs : {};
   const previousPrefs = readBentoPrefs();
   recordEditSessionSnapshot(previousPrefs, safeObj);
-  try {
-    if (Object.keys(safeObj).length === 0) {
-      window.localStorage?.removeItem(BENTO_PREFS_STORAGE_KEY);
-    } else {
-      window.localStorage?.setItem(BENTO_PREFS_STORAGE_KEY, JSON.stringify(safeObj));
-    }
-  } catch {
-    // Ignore storage quota or private-mode errors.
-  }
-  try {
-    window.dispatchEvent(new CustomEvent(BENTO_PREFS_EVENT_NAME));
-  } catch {
-    // Ignore non-browser test environments.
-  }
+  writeEffectiveBentoPrefs(safeObj, { hass: lastKnownCustomizerContext.hass || null });
 }
 
 registerEditPrefsBridge({
@@ -430,7 +411,7 @@ registerEditPrefsBridge({
 });
 
 /**
- * Clears device-local Bento overrides for a specific scope ("right_now", "explore", or "all").
+ * Clears Bento overrides for a specific scope ("right_now", "badges", "explore", or "all").
  *
  * @param {string} [scope="all"] - Scope to reset.
  */
@@ -440,7 +421,12 @@ export function resetBentoPrefs(scope = "all") {
     return;
   }
   const current = { ...readBentoPrefs() };
-  const keysToDelete = scope === "explore" ? EXPLORE_PREF_KEYS : RIGHT_NOW_PREF_KEYS;
+  const keysToDelete =
+    scope === "explore"
+      ? EXPLORE_PREF_KEYS
+      : scope === "badges"
+        ? HOME_BADGES_PREF_KEYS
+        : RIGHT_NOW_PREF_KEYS;
   for (const key of keysToDelete) {
     delete current[key];
   }
@@ -663,6 +649,7 @@ function clearCustomizerHashIfPresent() {
   }
   if (
     window.location?.hash === CUSTOMIZE_RIGHT_NOW_HASH ||
+    window.location?.hash === CUSTOMIZE_TOP_CHIPS_HASH ||
     window.location?.hash === CUSTOMIZE_EXPLORE_HASH
   ) {
     try {
@@ -678,8 +665,8 @@ function clearCustomizerHashIfPresent() {
 }
 
 /**
- * Opens the streamlined native `<ha-adaptive-dialog>` "+ Add" sheet for restoring hidden
- * or optional tiles and header chips with one tap.
+ * Opens a dedicated, single-purpose native `<ha-adaptive-dialog>` "+ Add" sheet for restoring
+ * hidden or optional tiles ("right_now", "explore") or header chips ("badges") with one tap.
  *
  * @param {Object} [options={}] - Dialog options ({ mode, initialTab, hass, language, yamlRightNow, yamlExplore, yamlBadges, availableKinds, availableExploreRoutes, availableBadges }).
  */
@@ -691,8 +678,14 @@ export function openAddItemsDialog(options = {}) {
     return;
   }
 
-  const mode = options.mode === "explore" ? "explore" : "right_now";
+  const mode =
+    options.mode === "explore"
+      ? "explore"
+      : options.mode === "badges" || options.initialTab === "badges"
+        ? "badges"
+        : "right_now";
   const isExploreMode = mode === "explore";
+  const isBadgesMode = mode === "badges";
   const hass = options.hass || lastKnownCustomizerContext.hass;
   const language =
     options.language ||
@@ -712,7 +705,6 @@ export function openAddItemsDialog(options = {}) {
     Array.isArray(options.availableBadges) && options.availableBadges.length > 0
       ? options.availableBadges
       : lastKnownCustomizerContext.availableBadges;
-  let activeHomeTab = options.initialTab === "badges" ? "badges" : "right_now";
 
   const dialogTag = customElements.get("ha-adaptive-dialog")
     ? "ha-adaptive-dialog"
@@ -725,10 +717,12 @@ export function openAddItemsDialog(options = {}) {
     return;
   }
 
-  const dialogTitle = translate(
-    isExploreMode ? "dialog.add_explore_title" : "dialog.add_home_title",
-    language
-  );
+  const dialogTitleKey = isExploreMode
+    ? "dialog.add_explore_title"
+    : isBadgesMode
+      ? "dialog.add_badges_title"
+      : "dialog.add_right_now_title";
+  const dialogTitle = translate(dialogTitleKey, language);
   const dialogElement = document.createElement(dialogTag);
   configureAdaptiveDialog(dialogElement, { tagName: dialogTag, allowModeChange: true });
   dialogElement.hass = hass;
@@ -905,32 +899,31 @@ export function openAddItemsDialog(options = {}) {
     </button>
   `;
 
-  const renderDialogBody = (prevHomeTabRect = null) => {
+  const renderDialogBody = () => {
     const stored = readBentoPrefs();
     const rightNowPrefs = resolveEffectiveRightNowPrefs(yamlRightNow, stored);
     const explorePrefs = resolveEffectiveExplorePrefs(yamlExplore, stored);
     const badgesPrefs = resolveEffectiveHomeBadgesPrefs(yamlBadges, stored);
-    const isBadgesTab = !isExploreMode && activeHomeTab === "badges";
 
     const activeOrder = isExploreMode
       ? explorePrefs.exploreOrder
-      : isBadgesTab
+      : isBadgesMode
         ? badgesPrefs.order
         : rightNowPrefs.order;
     const activeHidden = isExploreMode
       ? explorePrefs.exploreHidden
-      : isBadgesTab
+      : isBadgesMode
         ? badgesPrefs.hiddenIds
         : rightNowPrefs.hiddenItems;
 
-    const orderedCatalog = isBadgesTab
+    const orderedCatalog = isBadgesMode
       ? resolveBadgesCatalog(activeOrder)
       : resolveItemsCatalog(activeOrder);
     const hiddenItems = orderedCatalog.filter((entry) => activeHidden.has(entry.key));
 
     let listHtml = "";
     if (hiddenItems.length === 0) {
-      const emptyKey = isBadgesTab ? "dialog.all_badges_visible" : "dialog.all_tiles_visible";
+      const emptyKey = isBadgesMode ? "dialog.all_badges_visible" : "dialog.all_tiles_visible";
       listHtml = `
         <div class="empty-state">
           <ha-icon icon="mdi:check-circle-outline"></ha-icon>
@@ -954,7 +947,7 @@ export function openAddItemsDialog(options = {}) {
 
     const hintKey = isExploreMode
       ? "dialog.add_explore_hint"
-      : isBadgesTab
+      : isBadgesMode
         ? "dialog.add_badges_hint"
         : "dialog.add_tiles_hint";
 
@@ -979,7 +972,6 @@ export function openAddItemsDialog(options = {}) {
           color: var(--secondary-text-color);
           margin: 0;
         }
-        ${getSegmentedTabsCss(".seg-track", ".seg-btn")}
         .cat-group {
           display: flex;
           flex-direction: column;
@@ -1077,56 +1069,16 @@ export function openAddItemsDialog(options = {}) {
         ${getReducedMotionCss()}
       </style>
       <div class="sheet-body">
-        ${
-          !isExploreMode
-            ? `
-              <div class="seg-track" id="seg-home-section" role="tablist">
-                <div class="mj-tab-indicator"></div>
-                <button type="button" class="seg-btn ${!isBadgesTab ? "active" : ""}" data-home-tab="right_now">
-                  <ha-ripple></ha-ripple>
-                  <span>${escapeHtml(translate("dialog.tab_right_now", language))}</span>
-                </button>
-                <button type="button" class="seg-btn ${isBadgesTab ? "active" : ""}" data-home-tab="badges">
-                  <ha-ripple></ha-ripple>
-                  <span>${escapeHtml(translate("dialog.tab_header_chips", language))}</span>
-                </button>
-              </div>
-            `
-            : ""
-        }
         <p class="sheet-hint">${escapeHtml(translate(hintKey, language))}</p>
         ${listHtml}
       </div>
     `;
 
-    const homeTabTrack = shadow.getElementById("seg-home-section");
-    const activeHomeTabButton = homeTabTrack?.querySelector(".seg-btn.active");
-    if (homeTabTrack && activeHomeTabButton) {
-      syncSegmentedTabIndicator(homeTabTrack, activeHomeTabButton, {
-        animate: Boolean(prevHomeTabRect),
-        fromRect: prevHomeTabRect,
-      });
-    }
-
     const hiddenKey = isExploreMode
       ? "explore_hidden"
-      : isBadgesTab
+      : isBadgesMode
         ? "home_badges_hidden"
         : "right_now_hidden";
-
-    shadow.querySelectorAll("[data-home-tab]").forEach((tabButton) => {
-      tabButton.addEventListener("click", () => {
-        const nextTab = tabButton.getAttribute("data-home-tab");
-        if (!nextTab || nextTab === activeHomeTab) return;
-        const previousButton = shadow.querySelector("#seg-home-section .seg-btn.active");
-        const capturedRect = previousButton
-          ? { left: previousButton.offsetLeft, width: previousButton.offsetWidth }
-          : null;
-        triggerHaptic("selection");
-        activeHomeTab = nextTab;
-        renderDialogBody(capturedRect);
-      });
-    });
 
     shadow.querySelectorAll("[data-add-key]").forEach((addButton) => {
       addButton.addEventListener("click", () => {
@@ -1185,7 +1137,11 @@ export function installRightNowCustomizerHashListener() {
     if (hash === CUSTOMIZE_RIGHT_NOW_HASH) {
       clearCustomizerHashIfPresent();
       triggerHaptic("selection");
-      toggleEditModeScope("home");
+      toggleEditModeScope("home_right_now");
+    } else if (hash === CUSTOMIZE_TOP_CHIPS_HASH) {
+      clearCustomizerHashIfPresent();
+      triggerHaptic("selection");
+      toggleEditModeScope("home_chips");
     } else if (hash === CUSTOMIZE_EXPLORE_HASH) {
       clearCustomizerHashIfPresent();
       triggerHaptic("selection");

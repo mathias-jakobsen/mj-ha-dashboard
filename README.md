@@ -8,7 +8,7 @@ A self-contained, registry-driven Home Assistant Lovelace dashboard strategy and
 - **Zero third-party HACS dependencies**: Ships 19 first-party custom cards bundled into a single minified ES module (`mj-ha-dashboard.js`), including a customizable bottom/side navigation bar (`mj-navbar-card`), native `ha-adaptive-dialog` popups (`mj-popup-card`), Music Assistant browser (`mj-music-card`), TV and standalone media player (`mj-media-player-card`), interactive weather with sun arc, exact moon phases, and hybrid rain radar (`mj-weather-card`), native To-do wrapper with dropdown list switcher (`mj-todo-card`), compact indoor activity monitor (`mj-activity-card`), live system health (`mj-system-health-card`), and more.
 - **Native-first design**: Matches Home Assistant's native tile cards, headings, 42px sliders, and light/dark themes automatically.
 - **Bilingual (English and Danish) + optional display-name localization**: Follows your Home Assistant user language automatically, and supports optional `options.localization` display-name overrides and common-term translation without renaming entities in Home Assistant.
-- **Mobile, foldable, tablet, and desktop ready**: Adaptive 2 + 1 desktop layouts, bottom navigation on mobile, side rail on desktop, per-device customizable navbar shortcuts, and a floating mini media player.
+- **Mobile, foldable, tablet, and desktop ready**: Adaptive 2 + 1 desktop layouts, bottom navigation on mobile, top bar or side rail on desktop, on-page visual Edit Mode with per-user cross-device sync (plus per-device override), and a floating mini media player.
 
 ## Installation via HACS
 
@@ -83,7 +83,7 @@ strategy:
         show_system: false # Opt-in contextual system health chip (shown only when issues exist)
         order: [] # Optional ordered list of header chip IDs
         extra_badges: [] # Optional extra entity IDs or { entity, name, icon, color, navigation_path }
-        allow_ui_customize: true # Enable per-device Header chips tab inside Customize Home
+        allow_ui_customize: true # Enable on-page Edit Mode for Home top chips
       right_now:
         style: bento # bento (multi-size 1x1/2x1/1x2/2x2 live widgets) | compact (uniform rows)
         mobile_style: null # Optional mobile override: null (inherits style) | bento | compact
@@ -93,7 +93,7 @@ strategy:
         show_quick_scenes: true # Show compact quick scenes pill row at the bottom of Right now
         auto_discover_scenes: true # Auto-discover area-less house scenes when quick_scenes is empty
         max_quick_scenes: 6 # Maximum quick scene pills displayed in Right now
-        allow_ui_customize: true # Enable per-device Customize Right now dialog on Home & More
+        allow_ui_customize: true # Enable on-page Edit Mode for Right now & Explore
       show_attention_section: true
       preheat_temp_threshold: 5 # Outside temperature threshold (C) for morning preheat
       preheat_morning_start: "05:30"
@@ -152,6 +152,13 @@ strategy:
       show_device_shortcut: true
 
     security:
+      label: security # HA label to force-include extra entities/devices in Security
+      ignore_label: ignore_security # HA label to exclude noisy entities/devices from Security & alerts
+      require_label: false # Set true for strict opt-in mode (only entities/devices with `label` or `include_entities`)
+      include_entities: [] # Optional explicit entity IDs included in Security
+      exclude_entities: [] # Optional explicit entity IDs excluded from Security
+      exclude_devices: [] # Optional explicit device IDs excluded from Security
+      exclude_labels: [] # Optional additional HA labels excluded from Security
       outdoor_floor_ids: [] # Optional floor IDs excluded from Indoor activity (floors with outdoor MDI icons are also auto-excluded)
       outdoor_area_ids: [] # Optional area IDs excluded from Indoor activity
 
@@ -261,13 +268,58 @@ Resolution priority (highest first):
 
 Applies across floors, areas, rooms, entity tiles, trend sensors, covers (`mj-cover-card`), TVs (`mj-tv-card`), media players (`mj-media-player-card`), cameras, and Security activity cards.
 
-## Per-device navigation customization
+## Customizing layouts and cross-device sync
 
-Users can customize the navigation bar directly inside the dashboard without editing YAML:
+You can customize **Home -> Right now**, **Home -> Top chips**, **More -> Explore**, and the **navigation bar** directly inside the dashboard without editing YAML:
 
-- Open **More -> Customize navigation** (`Mere -> Tilpas menu`), or **hold the More button** in the navigation bar.
-- **Home** and **More** remain pinned; choose and reorder up to **4 middle shortcuts** (`Media`, `Energy`, `Vehicles`, `Lights`, `Climate`, `Security`, `Weather`, `Calendar`, `Sensors`, `Automations`, `System`).
-- Saved per device in browser `localStorage` with a **Reset to default** button.
+### Visual on-page Edit Mode
+
+- **Right now (Home)**: Tap **Edit** above the **Right now** section to enter Edit Mode for Right now tiles.
+  - Drag tiles directly on the grid to reorder with smooth live reflow.
+  - Drag the bottom-right corner handle (or tap the top-right `Auto` / size pill) to switch between `Auto`, `1×1`, `2×1`, `1×2`, and `2×2` in **Bento** mode.
+  - Switch between **Bento** and **Compact** views, toggle **Inactive** previews on/off to plan contextual tiles (such as Rain, Media, Vehicles, or Alerts), toggle quick scenes, or open **+ Add** to restore hidden tiles.
+  - Use **Undo** (`Ctrl+Z` / `Cmd+Z`) to step back one edit at a time, **Reset** to restore YAML defaults, or **Save** to finish. Navigating away with unsaved edits pauses navigation and asks whether to **Keep editing**, **Discard changes**, or **Save changes**.
+- **Top chips (Home)**: Tap the subtle pencil icon at the end of the **Top chips** strip to enter independent Edit Mode for header chips.
+  - Drag chips to reorder, tap `×` to hide a chip, toggle **Inactive** chips, open **+ Add chip** for the full 19-chip catalog, or use **Undo**, **Reset**, and **Save**.
+- **Explore (More)**: Tap **Edit** above **Explore** on the **More** view to reorder, resize, hide, add, or switch **Bento / Compact** on Explore tiles.
+- **Navigation bar**: Open **More -> Customize navigation** (`Mere -> Tilpas menu`), or **hold the More button** in the navigation bar. **Home** and **More** remain pinned while up to **4 middle shortcuts** can be dragged to reorder or added/removed cleanly.
+
+### Per-user sync vs per-device override
+
+Layout customizations across **Right now**, **Top chips**, **Explore**, and **Customize navigation** follow a two-mode storage model:
+
+| Mode | Icon | Behavior |
+| :--- | :--- | :--- |
+| **Synced** *(default)* | Cloud check (`mdi:cloud-check-outline`) | Automatically synced to your signed-in Home Assistant user account via Home Assistant's native `frontend/user_data` store (cached in `localStorage` for instant zero-flicker startup). Edits on one phone or computer automatically appear on your other devices. |
+| **This device** | Phone (`mdi:cellphone`) | Stores an isolated layout locally on that browser/device only without touching your synced account layout (ideal for wall tablets or dedicated displays). |
+
+Tap the sync button inside any Edit Mode toolbar or the **Customize navigation** header to toggle a device between **Synced** and **This device**. Switching to **This device** starts from a copy of your current visible layout so nothing disappears unexpectedly; switching back to **Synced** immediately restores your account layout.
+
+## Configuring security and built-in Home Assistant labels
+
+### Security vs Security alerts
+
+- **Security (`security_status`)**: Always-available access and perimeter summary tracking alarm panels, locks, doors/windows, cameras, critical alerts, and any label-included entities. Turns green when all secure, orange when doors/windows are open or locks are unlocked, and red (with pulsing attention ring) on critical alerts.
+  - **Tap** opens the unified `#security` popup (alarm panels, interactive lock controls, Active / All perimeter filter, and a header button to the full **Security** view).
+  - **Hold** navigates directly to the full **Security** view.
+- **Security alerts (`alerts`)**: Contextual high-priority alert tile that surfaces only when a critical safety sensor triggers (`smoke`, `gas`, `carbon_monoxide`, `moisture`, `safety`, `tamper`, or `problem`), avoiding duplicate alerts for everyday open doors and windows.
+
+### Customizing Security with Home Assistant labels (no YAML required)
+
+By default, Security auto-discovers all visible locks, alarm panels, door/window sensors, and critical safety sensors. You can fine-tune what is included directly in **Settings -> Areas, labels & zones -> Labels** (labels work on both entities and devices, including sub-devices):
+
+- Add label **`security`** to any extra device or entity (for example a custom `binary_sensor`, `valve`, `input_boolean`, or `switch`) to include it in Security and the `#security` popup.
+- Add label **`ignore_security`** to any noisy device or entity (for example an interior cabinet or mailbox sensor) to exclude it from Security, Security alerts, and perimeter status.
+- For strict opt-in control where **only** explicitly labeled devices/entities appear in Security, set `options.security.require_label: true` in your dashboard YAML.
+
+### Built-in Home Assistant label reference
+
+| Label ID | Default option | Effect |
+| :--- | :--- | :--- |
+| `vehicle` | `vehicles.label` | Marks a device as a vehicle/EV for the Vehicles view, Home attention tiles, and exclusion from house batteries/sensors. |
+| `security` | `security.label` | Force-includes an entity or device in Security and the `#security` popup (required when `security.require_label: true`). |
+| `ignore_security` | `security.ignore_label` | Excludes an entity or device from Security status, Security alerts, and perimeter views. |
+| `ignore_unavailable` | `system.ignore_unavailable_label` | Excludes an entity or device from System health unavailable alerts. |
 
 ## Included custom cards
 

@@ -20,12 +20,19 @@ import {
 import {
   EDIT_MODE_EVENT_NAME,
   attachChipStripEditor,
+  bindEditToolbar,
+  canUndoEditSession,
+  commitEditMode,
   getActiveEditScope,
   getBentoEditorCss,
   getShowStandbyPreviews,
   mergeVisibleOrderPreservingUnlisted,
+  renderChipEditControlsHtml,
   renderChipEditOverlaysHtml,
+  toggleEditModeScope,
+  toggleShowStandbyPreviews,
   translateEditor,
+  undoLastEditStep,
 } from "./shared/bento_editor.js";
 import {
   BENTO_PREFS_EVENT_NAME,
@@ -34,9 +41,16 @@ import {
   openAddItemsDialog,
   readBentoPrefs,
   registerRightNowCustomizerContext,
+  resetBentoPrefs,
   resolveEffectiveHomeBadgesPrefs,
   writeBentoPrefs,
 } from "./shared/right_now_customizer.js";
+import {
+  PREFS_SYNC_EVENT_NAME,
+  ensureDashboardPrefsSynced,
+  isPrefsSyncedToUser,
+  togglePrefsSyncScope,
+} from "./shared/dashboard_prefs_sync.js";
 import {
   escapeHtml,
   getDeviceHierarchy,
@@ -392,6 +406,7 @@ class MjHomeBadgesCard extends HTMLElement {
     triggerCardMountFade(this);
     installRightNowCustomizerHashListener();
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
+    window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._hass) {
       this._render(true);
@@ -400,6 +415,7 @@ class MjHomeBadgesCard extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
+    window.removeEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._editControllerCleanup) {
       this._editControllerCleanup();
@@ -420,6 +436,9 @@ class MjHomeBadgesCard extends HTMLElement {
   set hass(hass) {
     const isFirst = !this._hass && Boolean(hass);
     this._hass = hass;
+    if (hass && this._config?.use_device_prefs === true) {
+      void ensureDashboardPrefsSynced(hass);
+    }
     if (!this._config) {
       return;
     }
@@ -815,7 +834,10 @@ class MjHomeBadgesCard extends HTMLElement {
       const unlocked = (entry.locks || []).filter((id) =>
         ["unlocked", "open", "jammed"].includes(String(hass.states?.[id]?.state || "").toLowerCase())
       );
-      const openDoors = (entry.doors_windows || []).filter((id) => hass.states?.[id]?.state === "on");
+      const openDoors = [
+        ...(entry.doors_windows || []),
+        ...(entry.extra_entities || []),
+      ].filter((id) => ["on", "open"].includes(String(hass.states?.[id]?.state || "").toLowerCase()));
       let label = translate("chip.security_secure", language);
       let tone = "green";
       let icon = "mdi:shield-check-outline";
@@ -846,7 +868,8 @@ class MjHomeBadgesCard extends HTMLElement {
           icon,
           tone,
           pulseDot,
-          tapAction: { type: "navigate", navigationPath: "security" },
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "security" },
+          holdAction: entry.hold_action || { type: "navigate", navigationPath: "security" },
         },
       ];
     }
@@ -1298,7 +1321,8 @@ class MjHomeBadgesCard extends HTMLElement {
       : [];
     const yamlBadges = this._config.yaml_badges || {};
     const isEditMode =
-      this._config.use_device_prefs === true && getActiveEditScope() === "home";
+      this._config.use_device_prefs === true && getActiveEditScope() === "home_chips";
+    const canEditChips = this._config.use_device_prefs === true && catalogEntries.length > 0;
 
     if (this._config.use_device_prefs === true && catalogEntries.length > 0) {
       registerRightNowCustomizerContext({
@@ -1331,14 +1355,18 @@ class MjHomeBadgesCard extends HTMLElement {
     this._primeAsyncCaches(orderedEntries);
 
     const shouldShowStandby = getShowStandbyPreviews();
+    let standbyEligibleCount = 0;
     const chips = [];
     for (const entry of orderedEntries) {
       if (isEditMode) {
         if (entry.id === "persons") {
           const personChips = this._resolveEntryChips(entry, language);
           const count = personChips.length;
-          if (count === 0 && !shouldShowStandby) {
-            continue;
+          if (count === 0) {
+            standbyEligibleCount += 1;
+            if (!shouldShowStandby) {
+              continue;
+            }
           }
           const baseLabel = entry.label || translate("badge.persons", language);
           chips.push({
@@ -1361,25 +1389,28 @@ class MjHomeBadgesCard extends HTMLElement {
             editLabel: entry.label || translate(`badge.${entry.id}`, language),
             isStandbyPreview: false,
           });
-        } else if (shouldShowStandby) {
-          const fallbackLabel = entry.label || translate(`badge.${entry.id}`, language);
-          chips.push({
-            key: `standby:${entry.id}`,
-            editKey: entry.id,
-            editLabel: fallbackLabel,
-            isTwoLine: false,
-            label: fallbackLabel,
-            icon: entry.icon || "mdi:tag-outline",
-            tone: entry.color || "neutral",
-            isStandbyPreview: true,
-          });
+        } else {
+          standbyEligibleCount += 1;
+          if (shouldShowStandby) {
+            const fallbackLabel = entry.label || translate(`badge.${entry.id}`, language);
+            chips.push({
+              key: `standby:${entry.id}`,
+              editKey: entry.id,
+              editLabel: fallbackLabel,
+              isTwoLine: false,
+              label: fallbackLabel,
+              icon: entry.icon || "mdi:tag-outline",
+              tone: entry.color || "neutral",
+              isStandbyPreview: true,
+            });
+          }
         }
       } else {
         chips.push(...this._resolveEntryChips(entry, language));
       }
     }
 
-    const sig = `${language}|${isEditMode ? 1 : 0}|${shouldShowStandby ? 1 : 0}|${hiddenChipCount}|${chips
+    const sig = `${language}|${isEditMode ? 1 : 0}|${canEditChips ? 1 : 0}|${canUndoEditSession() ? 1 : 0}|${isPrefsSyncedToUser() ? 1 : 0}|${prefs.hasDeviceOverrides ? 1 : 0}|${shouldShowStandby ? 1 : 0}|${standbyEligibleCount}|${hiddenChipCount}|${chips
       .map(
         (c) =>
           `${c.key}:${c.editKey || ""}:${c.isStandbyPreview ? 1 : 0}:${c.topLabel || ""}:${c.label}:${c.icon}:${c.tone}:${c.pictureUrl || ""}:${c.pulseDot || ""}:${c.showSoundBars ? 1 : 0}:${c.spinIcon ? 1 : 0}`
@@ -1612,22 +1643,35 @@ class MjHomeBadgesCard extends HTMLElement {
           })
           .join("")}
         ${
-          isEditMode && hiddenChipCount > 0
+          !isEditMode && canEditChips
             ? `
               <button
                 type="button"
-                class="mj-chip-add-btn"
-                id="mj-add-home-chip-btn"
+                class="mj-chip-edit-trigger"
+                id="mj-edit-home-chips-btn"
+                title="${escapeHtml(translateEditor("toolbar.edit_chips", language))}"
+                aria-label="${escapeHtml(translateEditor("toolbar.edit_chips", language))}"
               >
                 <ha-ripple></ha-ripple>
-                <ha-icon icon="mdi:plus"></ha-icon>
-                <span>${escapeHtml(translateEditor("toolbar.add_chip", language))}</span>
-                <span class="mj-edit-pill-count">${hiddenChipCount}</span>
+                <ha-icon icon="mdi:pencil-outline"></ha-icon>
               </button>
             `
             : ""
         }
       </div>
+      ${
+        isEditMode
+          ? renderChipEditControlsHtml({
+              language,
+              hiddenCount: hiddenChipCount,
+              showStandbyPreviews: shouldShowStandby,
+              standbyCount: standbyEligibleCount,
+              hasOverrides: prefs.hasDeviceOverrides,
+              canUndo: canUndoEditSession(),
+              isSyncedToUser: isPrefsSyncedToUser(),
+            })
+          : ""
+      }
     `;
 
     if (isEditMode) {
@@ -1665,24 +1709,45 @@ class MjHomeBadgesCard extends HTMLElement {
           });
         },
       });
-      this.shadowRoot.getElementById("mj-add-home-chip-btn")?.addEventListener("click", () => {
-        triggerHaptic("selection");
-        openAddItemsDialog({
-          mode: "right_now",
-          initialTab: "badges",
-          hass: this._hass,
-          language,
-          yamlBadges,
-          availableBadges: catalogEntries.map((entry) => ({
-            id: entry.id,
-            icon: entry.icon,
-            color: entry.color,
-            label: entry.label || translate(`badge.${entry.id}`, language),
-          })),
-        });
+      const editControlsEl = this.shadowRoot.querySelector(".mj-chip-edit-controls");
+      bindEditToolbar(editControlsEl, {
+        onOpenAdd: () => {
+          openAddItemsDialog({
+            mode: "badges",
+            hass: this._hass,
+            language,
+            yamlBadges,
+            availableBadges: catalogEntries.map((entry) => ({
+              id: entry.id,
+              icon: entry.icon,
+              color: entry.color,
+              label: entry.label || translate(`badge.${entry.id}`, language),
+            })),
+          });
+        },
+        onToggleStandby: () => {
+          toggleShowStandbyPreviews();
+        },
+        onToggleSyncScope: () => {
+          togglePrefsSyncScope(this._hass);
+        },
+        onUndo: () => {
+          undoLastEditStep();
+        },
+        onReset: () => {
+          resetBentoPrefs("badges");
+        },
+        onDone: () => {
+          commitEditMode();
+        },
       });
       return;
     }
+
+    this.shadowRoot.getElementById("mj-edit-home-chips-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      toggleEditModeScope("home_chips");
+    });
 
     this.shadowRoot.querySelectorAll("[data-chip-index]").forEach((btnEl) => {
       const idx = Number(btnEl.getAttribute("data-chip-index"));
