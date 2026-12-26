@@ -104,6 +104,7 @@ import {
 } from "../strategy/helpers/media_activity.js";
 import {
   createUnavailableFilterContext,
+  countGroupedUnavailableItems,
   createVehicleUnavailableMatcher,
   evaluateUnavailableCooldown,
   isVehicleEntityForUnavailable,
@@ -3225,7 +3226,10 @@ class MjQuickLauncherCard extends HTMLElement {
 
       const lowBatteryCount = lowBatteryItems.length;
       const updatesCount = updateItems.length;
-      const unavailableCount = unavailableItems.length;
+      const unavailableCount = countGroupedUnavailableItems(
+        hass,
+        unavailableItems.map((entry) => entry.entityId)
+      );
 
       this._syncUnavailableExpiryTimer(soonestUnavailableExpiryMs);
 

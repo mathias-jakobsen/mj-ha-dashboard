@@ -3115,4 +3115,19 @@ test("security hybrid label discovery & #security popup: critical-only alerts, s
       activityCard?.entities?.includes("binary_sensor.smoke_kitchen") &&
       activityCard?.entities?.includes("binary_sensor.mailbox_vibration")
   );
+
+  // countGroupedUnavailableItems collapses multi-entity offline devices to 1 while counting standalone entities individually.
+  const { countGroupedUnavailableItems } = await import("../src/strategy/helpers/system_health.js");
+  const groupedCount = countGroupedUnavailableItems(
+    {
+      entities: {
+        "sensor.cam_a": { device_id: "dev_cam" },
+        "sensor.cam_b": { device_id: "dev_cam" },
+        "binary_sensor.cam_c": { device_id: "dev_cam" },
+        "sensor.standalone_1": {},
+      },
+    },
+    ["sensor.cam_a", "sensor.cam_b", "binary_sensor.cam_c", "sensor.standalone_1"]
+  );
+  assert.equal(groupedCount, 2, "3 entities on 1 offline device + 1 standalone entity must count as 2");
 });

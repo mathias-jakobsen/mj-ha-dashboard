@@ -68,6 +68,7 @@ import {
 } from "../strategy/helpers/calendar.js";
 import { isTvAudioPassthrough } from "../strategy/helpers/media_activity.js";
 import {
+  countGroupedUnavailableItems,
   createUnavailableFilterContext,
   evaluateUnavailableCooldown,
   resolveUnavailableMinMs,
@@ -1211,7 +1212,7 @@ class MjHomeBadgesCard extends HTMLElement {
       const nowMs = Date.now();
       let lowBatteryCount = 0;
       let updatesCount = 0;
-      let offlineCount = 0;
+      const offlineEntityIds = [];
 
       for (const [entityId, st] of Object.entries(states)) {
         if (!st || excludedEntities.has(entityId)) continue;
@@ -1237,11 +1238,13 @@ class MjHomeBadgesCard extends HTMLElement {
           if (!shouldIgnoreUnavailableEntity(entityId, entityEntry, st, chain, unavailableCtx)) {
             const cooldown = evaluateUnavailableCooldown(st, unavailableMinMs, nowMs);
             if (cooldown.isEligible) {
-              offlineCount += 1;
+              offlineEntityIds.push(entityId);
             }
           }
         }
       }
+
+      const offlineCount = countGroupedUnavailableItems(hass, offlineEntityIds);
 
       const totalIssues = lowBatteryCount + updatesCount + offlineCount;
       if (totalIssues === 0) {

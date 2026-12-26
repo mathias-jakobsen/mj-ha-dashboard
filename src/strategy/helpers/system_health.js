@@ -492,3 +492,32 @@ export function shouldIgnoreUnavailableEntity(
     context
   );
 }
+
+/**
+ * Counts unavailable entities grouped by device_id so a single offline device exposing
+ * multiple entities counts as 1 unavailable item (matching Needs attention device grouping),
+ * while standalone entities without a device_id each count as 1.
+ *
+ * @param {Object|null} hass - Home Assistant state object.
+ * @param {Array<string>} entityIds - Eligible unavailable entity IDs.
+ * @returns {number} Device-grouped unavailable count.
+ */
+export function countGroupedUnavailableItems(hass, entityIds) {
+  const seenDeviceIds = new Set();
+  let count = 0;
+  for (const entityId of entityIds || []) {
+    if (!entityId) {
+      continue;
+    }
+    const deviceId = hass?.entities?.[entityId]?.device_id;
+    if (deviceId) {
+      if (!seenDeviceIds.has(deviceId)) {
+        seenDeviceIds.add(deviceId);
+        count += 1;
+      }
+    } else {
+      count += 1;
+    }
+  }
+  return count;
+}

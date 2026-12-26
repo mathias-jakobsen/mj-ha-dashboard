@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.5] - 2026-12-26
+
+### Improved
+- **Device-grouped Unavailable counts across Home and More (`system_health.js`, `mj-quick-launcher-card.js`, `mj-home-badges-card.js`, `mj-nav-tile-card.js`):** Grouped unavailable entities by `device_id` on the Home **System** tile, Home **System** header chip, and **Maintenance & tools** status pills so a single offline multi-entity device (such as a camera exposing 28 entities) counts as `1` — matching **More -> Needs attention** consistently.
+- **Exact baseline alignment between adjacent `1x2` Lights and Climate tiles (`bento_widgets.js`):** Anchored `.bento-brightness-track` cleanly along the bottom inset of active **Lights** Bento tiles (matching **MJ Area card**) so `9 on` and `21.2 °C` sit on the exact same horizontal baseline when placed side-by-side.
+- **Updated Customize navigation subtitle (`translations.js`):** Updated the **More -> Customize navigation** subtitle to **Pin and reorder navigation tabs** / **Fastgør og sortér menufaner** to reflect per-user cross-device sync.
+
 ## [v1.8.4] - 2026-12-26
 
 ### Improved

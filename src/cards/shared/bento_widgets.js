@@ -780,14 +780,25 @@ export function getBentoWidgetsCss(options = {}) {
         var(--ha-card-background, var(--card-background-color));
     }
 
-    /* Hairline brightness indicator bar on active Lights Bento tiles */
+    /* Hairline brightness indicator bar anchored cleanly along the bottom edge of active Lights
+       Bento tiles (matching mj-area-card) so adjacent 1x2 tiles share an identical text baseline */
     .bento-brightness-track {
-      width: 100%;
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 4px;
       height: 3px;
       border-radius: 999px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.14);
       overflow: hidden;
-      flex-shrink: 0;
+      pointer-events: none;
+    }
+    @container (max-width: 420px) {
+      .bento-brightness-track {
+        left: 11px;
+        right: 11px;
+        bottom: 3px;
+      }
     }
     .bento-brightness-fill {
       height: 100%;

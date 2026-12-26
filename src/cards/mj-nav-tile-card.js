@@ -70,6 +70,7 @@ import {
 } from "../strategy/helpers/energy.js";
 import {
   createUnavailableFilterContext,
+  countGroupedUnavailableItems,
   createVehicleUnavailableMatcher,
   evaluateUnavailableCooldown,
   isVehicleEntityForUnavailable,
@@ -347,7 +348,7 @@ function computeLiveSystemMetrics(hass, config) {
 
   let lowBatteryCount = 0;
   let pendingUpdatesCount = 0;
-  let unavailableCount = 0;
+  const unavailableEntityIds = [];
   let soonestUnavailableExpiryMs = 0;
   let backupLastState = null;
   let backupManagerState = null;
@@ -400,7 +401,7 @@ function computeLiveSystemMetrics(hass, config) {
     ) {
       const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
       if (cooldown.isEligible) {
-        unavailableCount += 1;
+        unavailableEntityIds.push(entityId);
       } else if (
         cooldown.expiresAtMs &&
         (soonestUnavailableExpiryMs === 0 || cooldown.expiresAtMs < soonestUnavailableExpiryMs)
@@ -439,6 +440,7 @@ function computeLiveSystemMetrics(hass, config) {
     }
   }
 
+  const unavailableCount = countGroupedUnavailableItems(hass, unavailableEntityIds);
   const hasBackupError = backupManagerState === "error";
   const isHealthyBackup = Boolean(
     backupLastState &&
