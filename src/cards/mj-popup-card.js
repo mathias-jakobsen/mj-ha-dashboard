@@ -27,6 +27,7 @@ import {
 import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
+  consumeHistoryEntryWithBack,
   dispatchNativeHassAction,
   escapeHtml,
   installBottomSheetHorizontalGuard,
@@ -269,6 +270,17 @@ class MjPopupCard extends HTMLElement {
     this._ownsHistoryEntry = false;
 
     this._boundHashCheck = () => this._syncWithLocationHash({ isInitialSync: false });
+    this._boundPopState = (popEvent) => {
+      if (this._isOpen && this._config?.hash && window.location.hash !== this._config.hash) {
+        if (!window.location.hash && typeof popEvent?.stopImmediatePropagation === "function") {
+          popEvent.stopImmediatePropagation();
+        }
+        this._ownsHistoryEntry = false;
+        this._closeInternal({ animate: true });
+        return;
+      }
+      this._syncWithLocationHash({ isInitialSync: false });
+    };
     this._boundDirectOpen = (openEvent) => {
       const requestedHash = openEvent?.detail?.hash;
       if (requestedHash && requestedHash === this._config?.hash) {
@@ -336,7 +348,7 @@ class MjPopupCard extends HTMLElement {
 
   connectedCallback() {
     window.addEventListener("hashchange", this._boundHashCheck);
-    window.addEventListener("popstate", this._boundHashCheck);
+    window.addEventListener("popstate", this._boundPopState, true);
     window.addEventListener("location-changed", this._boundHashCheck);
     window.addEventListener("mj-open-popup", this._boundDirectOpen);
     window.addEventListener("keydown", this._boundKeyDown);
@@ -346,7 +358,7 @@ class MjPopupCard extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener("hashchange", this._boundHashCheck);
-    window.removeEventListener("popstate", this._boundHashCheck);
+    window.removeEventListener("popstate", this._boundPopState, true);
     window.removeEventListener("location-changed", this._boundHashCheck);
     window.removeEventListener("mj-open-popup", this._boundDirectOpen);
     window.removeEventListener("keydown", this._boundKeyDown);
@@ -772,37 +784,6 @@ class MjPopupCard extends HTMLElement {
     this._closeInternal({ animate: true });
   }
 
-  _consumeHistoryEntryWithBack() {
-    let settled = false;
-    let fallbackTimer = null;
-    const finish = () => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      window.removeEventListener("popstate", suppressOwnPop, true);
-      window.removeEventListener("hashchange", suppressOwnPop, true);
-      if (fallbackTimer !== null) {
-        window.clearTimeout(fallbackTimer);
-        fallbackTimer = null;
-      }
-    };
-    const suppressOwnPop = (popEvent) => {
-      if (typeof popEvent?.stopImmediatePropagation === "function") {
-        popEvent.stopImmediatePropagation();
-      }
-      finish();
-    };
-    window.addEventListener("popstate", suppressOwnPop, true);
-    window.addEventListener("hashchange", suppressOwnPop, true);
-    fallbackTimer = window.setTimeout(finish, 250);
-    try {
-      window.history.back();
-    } catch {
-      finish();
-    }
-  }
-
   _clearMatchingHash() {
     if (!this._config?.hash || window.location.hash !== this._config.hash) {
       this._ownsHistoryEntry = false;
@@ -811,7 +792,7 @@ class MjPopupCard extends HTMLElement {
     const shouldPopHistory = this._ownsHistoryEntry;
     this._ownsHistoryEntry = false;
     if (shouldPopHistory) {
-      this._consumeHistoryEntryWithBack();
+      consumeHistoryEntryWithBack({ suppressHashchange: true });
       return;
     }
     const cleanUrl = `${window.location.pathname}${window.location.search}`;

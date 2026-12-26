@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.7-beta01] - 2026-12-26
+
+### Fixed
+- **Edge back-swipe navigation across Edit Mode, popups, and subviews (`ui_helpers.js`, `bento_editor.js`, `right_now_customizer.js`, `mj-navbar-card.js`, `mj-popup-card.js`, `media_player_popup.js`, `tv_remote_popup.js`):** Added a shared `consumeHistoryEntryWithBack()` helper and capture-phase `popstate` isolation across Edit Mode, **Unsaved layout changes**, **+ Add** sheets, **Customize navigation** (including long-press on **More**), hash popups, and the TV remote dialog so edge back-swipes dismiss overlays cleanly without leaking into Home Assistant's router, stranding duplicate history entries, or locking the unsaved-changes prompt.
+- **Subview back-arrow history loop (`mj-navbar-card.js`):** Updated the top-left subview back arrow to pop real browser history (`history.back()`) instead of pushing a duplicate parent entry so mixing the back arrow with screen-edge back-swipes never bounces back into previously closed subviews.
+
+### Improved
+- **Viewport edge-swipe guard during touch editing (`bento_editor.js`, `mj-navbar-card.js`):** Ignored touch drag and corner-resize starts within the left and right OS edge-swipe margins (`28 px` on tiles/rows, `20 px` on edge grips) so swiping from the side of the screen to navigate back never accidentally picks up or resizes a tile in **Right now**, **Explore**, **Top chips**, or **Customize navigation**.
+
 ## [v1.8.6] - 2026-12-26
 
 ### Improved

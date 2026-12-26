@@ -54,6 +54,7 @@ import {
   bindFadeImages,
   bindNativeDialogClose,
   configureAdaptiveDialog,
+  consumeHistoryEntryWithBack,
   escapeHtml,
   formatMediaDuration as formatDuration,
   installBottomSheetHorizontalGuard,
@@ -1231,34 +1232,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     }
     this._hasHistoryEntry = false;
     this._historyToken = "";
-
-    let settled = false;
-    let fallbackTimer = null;
-    const finish = () => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      window.removeEventListener("popstate", suppressOwnPop, true);
-      if (fallbackTimer !== null) {
-        window.clearTimeout(fallbackTimer);
-        fallbackTimer = null;
-      }
-      if (typeof onAfterPop === "function") {
-        onAfterPop();
-      }
-    };
-    const suppressOwnPop = (popEvent) => {
-      popEvent.stopImmediatePropagation();
-      finish();
-    };
-    window.addEventListener("popstate", suppressOwnPop, true);
-    fallbackTimer = window.setTimeout(finish, 250);
-    try {
-      window.history.back();
-    } catch {
-      finish();
-    }
+    consumeHistoryEntryWithBack({ onAfterPop });
   }
 
   _closeInternal({ popHistory = true, animate = true, onAfterHistoryPop = null } = {}) {

@@ -426,8 +426,9 @@ export function navigateToDashboardPath(
     replace !== null
       ? Boolean(replace)
       : Boolean(
-          window.location.hash &&
-            window.history.state?.__mjPopupHash === window.location.hash
+          (window.location.hash &&
+            window.history.state?.__mjPopupHash === window.location.hash) ||
+            window.history.state?.mjEditMode
         );
 
   if (typeof window.__mjSyncTopLevelHeader === "function") {
@@ -447,6 +448,84 @@ export function navigateToDashboardPath(
     })
   );
   return true;
+}
+
+/**
+ * Pops one history entry created by a first-party dialog or Edit Mode while suppressing
+ * the resulting asynchronous `popstate` (and optional `hashchange`) event so Home Assistant's
+ * router and sibling modals do not treat programmatic cleanup as a user Back navigation.
+ *
+ * @param {{ suppressHashchange?: boolean, timeoutMs?: number }} [options={}]
+ */
+export function consumeHistoryEntryWithBack({
+  suppressHashchange = false,
+  timeoutMs = 260,
+  onAfterPop = null,
+} = {}) {
+  if (typeof window === "undefined" || typeof window.history?.back !== "function") {
+    if (typeof onAfterPop === "function") {
+      onAfterPop();
+    }
+    return;
+  }
+  let settled = false;
+  let fallbackTimer = null;
+  let hashTrailTimer = null;
+
+  const finish = () => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    window.removeEventListener?.("popstate", suppressOwnPop, true);
+    if (suppressHashchange) {
+      window.removeEventListener?.("hashchange", suppressOwnHash, true);
+    }
+    if (fallbackTimer !== null) {
+      globalThis.clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
+    if (hashTrailTimer !== null) {
+      globalThis.clearTimeout(hashTrailTimer);
+      hashTrailTimer = null;
+    }
+    if (typeof onAfterPop === "function") {
+      onAfterPop();
+    }
+  };
+
+  const suppressOwnHash = (hashEvent) => {
+    if (typeof hashEvent?.stopImmediatePropagation === "function") {
+      hashEvent.stopImmediatePropagation();
+    }
+    finish();
+  };
+
+  const suppressOwnPop = (popEvent) => {
+    if (typeof popEvent?.stopImmediatePropagation === "function") {
+      popEvent.stopImmediatePropagation();
+    }
+    if (!suppressHashchange) {
+      finish();
+      return;
+    }
+    window.removeEventListener?.("popstate", suppressOwnPop, true);
+    if (hashTrailTimer !== null) {
+      globalThis.clearTimeout(hashTrailTimer);
+    }
+    hashTrailTimer = globalThis.setTimeout(finish, 60);
+  };
+
+  window.addEventListener?.("popstate", suppressOwnPop, true);
+  if (suppressHashchange) {
+    window.addEventListener?.("hashchange", suppressOwnHash, true);
+  }
+  fallbackTimer = globalThis.setTimeout(finish, timeoutMs);
+  try {
+    window.history.back();
+  } catch {
+    finish();
+  }
 }
 
 /**

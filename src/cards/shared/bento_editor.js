@@ -30,6 +30,7 @@ import {
 import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
+  consumeHistoryEntryWithBack,
   escapeHtml,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
@@ -43,6 +44,34 @@ export const TOUCH_DRAG_HOLD_DELAY_MS = 450;
 export const TOUCH_HOLD_CANCEL_DISTANCE_PX = 8;
 export const HANDLE_DRAG_START_DISTANCE_PX = 4;
 export const MOUSE_DRAG_START_DISTANCE_PX = 6;
+export const TOUCH_EDGE_SWIPE_GUARD_PX = 28;
+export const TOUCH_HANDLE_EDGE_GUARD_PX = 20;
+
+/**
+ * Returns true when a touch starts inside the OS left/right edge-swipe navigation margin
+ * so Android/iOS back gestures always take precedence over Edit Mode drag or resize.
+ *
+ * @param {number} clientX - Viewport touch X coordinate.
+ * @param {number} viewportWidth - Current viewport width (`window.innerWidth`).
+ * @param {number} [edgeInsetPx=TOUCH_EDGE_SWIPE_GUARD_PX] - Edge inset in CSS pixels.
+ * @returns {boolean}
+ */
+export function isTouchInViewportEdgeZone(
+  clientX,
+  viewportWidth,
+  edgeInsetPx = TOUCH_EDGE_SWIPE_GUARD_PX
+) {
+  if (
+    !Number.isFinite(clientX) ||
+    !Number.isFinite(viewportWidth) ||
+    !Number.isFinite(edgeInsetPx) ||
+    edgeInsetPx <= 0 ||
+    viewportWidth <= edgeInsetPx * 2
+  ) {
+    return false;
+  }
+  return clientX <= edgeInsetPx || clientX >= viewportWidth - edgeInsetPx;
+}
 
 const EDITOR_TRANSLATIONS = {
   en: {
@@ -146,6 +175,7 @@ let editUndoStack = [];
 let isRestoringEditSnapshot = false;
 let isBouncingBackNavigation = false;
 let activeUnsavedDialog = null;
+let activeUnsavedDialogClose = null;
 let lastEditLanguage = "en";
 let lastEditHass = null;
 const pendingStyleTabRectByScope = new Map();
@@ -447,6 +477,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
     }
     if (activeUnsavedDialog === dialogElement) {
       activeUnsavedDialog = null;
+      activeUnsavedDialogClose = null;
     }
   };
 
@@ -488,6 +519,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
   bindNativeDialogClose(dialogElement, finalizeRemoval, { tagName: dialogTag });
   document.body.appendChild(dialogElement);
   activeUnsavedDialog = dialogElement;
+  activeUnsavedDialogClose = closePrompt;
   window.requestAnimationFrame(() => {
     try {
       dialogElement.open = true;
@@ -586,14 +618,30 @@ function handleGlobalKeyDown(keyboardEvent) {
   }
 }
 
-function handleGlobalPopState() {
+function handleGlobalPopState(popEvent) {
   if (!activeEditScope) {
     return;
   }
   // Closing a child modal (such as the "+ Add" sheet) pops its own history entry and returns
-  // straight back to our active Edit Mode history state — stay cleanly in Edit Mode without prompting.
+  // straight back to our active Edit Mode history state — stay cleanly in Edit Mode and let
+  // the child modal's capture listener close itself and stop propagation.
   if (typeof window !== "undefined" && window.history?.state?.mjEditMode === activeEditScope) {
     didPushEditHistory = true;
+    return;
+  }
+  if (typeof popEvent?.stopImmediatePropagation === "function") {
+    popEvent.stopImmediatePropagation();
+  }
+  if (activeUnsavedDialog) {
+    // Swiping back while the Unsaved layout changes dialog is open dismisses the prompt
+    // cleanly ("Keep editing") and preserves the Edit Mode history guard.
+    try {
+      window.history.pushState({ mjEditMode: activeEditScope }, "");
+      didPushEditHistory = true;
+    } catch {
+      // Ignore restricted history APIs.
+    }
+    activeUnsavedDialogClose?.();
     return;
   }
   didPushEditHistory = false;
@@ -663,7 +711,7 @@ function ensureGlobalListeners() {
   }
   isGlobalListenersInstalled = true;
   window.addEventListener("keydown", handleGlobalKeyDown);
-  window.addEventListener("popstate", handleGlobalPopState);
+  window.addEventListener("popstate", handleGlobalPopState, true);
   window.addEventListener("location-changed", handleGlobalLocationChanged);
   window.addEventListener("beforeunload", handleGlobalBeforeUnload);
 }
@@ -736,7 +784,7 @@ export function setEditModeScope(nextScope, options = {}) {
     if (normalizedScope && !previousScope) {
       editModeEntryPathname = window.location?.pathname || "";
       try {
-        if (window.history.state?.mjEditMode) {
+        if (window.history.state?.mjEditMode || window.history.state?.__mjPopupHash) {
           window.history.replaceState({ mjEditMode: normalizedScope }, "");
         } else {
           window.history.pushState({ mjEditMode: normalizedScope }, "");
@@ -755,11 +803,7 @@ export function setEditModeScope(nextScope, options = {}) {
       editModeEntryPathname = "";
       if (!options.fromPopState && didPushEditHistory && window.history.state?.mjEditMode) {
         didPushEditHistory = false;
-        try {
-          window.history.back();
-        } catch {
-          // Ignore restricted history APIs.
-        }
+        consumeHistoryEntryWithBack();
       } else {
         didPushEditHistory = false;
       }
@@ -2479,6 +2523,16 @@ export function attachBentoGridEditor({
         if (startEvent.button !== 0 || isDisposed) {
           return;
         }
+        if (
+          startEvent.pointerType === "touch" &&
+          isTouchInViewportEdgeZone(
+            startEvent.clientX,
+            window.innerWidth || 0,
+            TOUCH_HANDLE_EDGE_GUARD_PX
+          )
+        ) {
+          return;
+        }
         if (startEvent.pointerType !== "touch" && startEvent.cancelable) {
           startEvent.preventDefault();
         }
@@ -2823,6 +2877,16 @@ function attachHybridDragReorder({
       const activePointerId = startEvent.pointerId;
       const isHandlePress = Boolean(startEvent.target?.closest?.("[data-edit-drag-handle]"));
       const isTouchPointer = startEvent.pointerType === "touch";
+      if (
+        isTouchPointer &&
+        isTouchInViewportEdgeZone(
+          startEvent.clientX,
+          window.innerWidth || 0,
+          isHandlePress ? TOUCH_HANDLE_EDGE_GUARD_PX : TOUCH_EDGE_SWIPE_GUARD_PX
+        )
+      ) {
+        return;
+      }
       const startX = startEvent.clientX;
       const startY = startEvent.clientY;
       let latestClientX = startX;

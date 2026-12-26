@@ -35,6 +35,7 @@ import {
 import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
+  consumeHistoryEntryWithBack,
   escapeHtml,
   resolveCardLanguage,
   triggerHaptic,
@@ -752,7 +753,11 @@ export function openAddItemsDialog(options = {}) {
       window.clearTimeout(cleanupTimer);
       cleanupTimer = null;
     }
-    window.removeEventListener("popstate", onPopState);
+    window.removeEventListener("popstate", onPopState, true);
+    if (didPushHistory && window.history.state?.mjRightNowAddSheet) {
+      didPushHistory = false;
+      consumeHistoryEntryWithBack();
+    }
     if (dialogElement.parentNode) {
       dialogElement.parentNode.removeChild(dialogElement);
     }
@@ -773,17 +778,18 @@ export function openAddItemsDialog(options = {}) {
       // Ignore closed state errors.
     }
     if (!fromPopState && didPushHistory && window.history.state?.mjRightNowAddSheet) {
-      try {
-        window.history.back();
-      } catch {
-        // Ignore restricted history APIs.
-      }
+      didPushHistory = false;
+      consumeHistoryEntryWithBack();
     }
     cleanupTimer = window.setTimeout(finalizeRemoval, 360);
   };
 
-  const onPopState = () => {
-    if (!isClosing) {
+  const onPopState = (popEvent) => {
+    if (!isClosing && didPushHistory && !window.history.state?.mjRightNowAddSheet) {
+      didPushHistory = false;
+      if (typeof popEvent?.stopImmediatePropagation === "function") {
+        popEvent.stopImmediatePropagation();
+      }
       closeDialog(true);
     }
   };
@@ -1104,7 +1110,7 @@ export function openAddItemsDialog(options = {}) {
   } catch {
     didPushHistory = false;
   }
-  window.addEventListener("popstate", onPopState);
+  window.addEventListener("popstate", onPopState, true);
 
   activeDialogState = { dialogElement, closeDialog };
   window.requestAnimationFrame(() => {

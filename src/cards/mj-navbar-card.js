@@ -59,6 +59,7 @@ import {
   bindFadeImages,
   bindNativeDialogClose,
   configureAdaptiveDialog,
+  consumeHistoryEntryWithBack,
   escapeHtml,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
@@ -76,8 +77,11 @@ import {
   HANDLE_DRAG_START_DISTANCE_PX,
   MOUSE_DRAG_START_DISTANCE_PX,
   TOUCH_DRAG_HOLD_DELAY_MS,
+  TOUCH_EDGE_SWIPE_GUARD_PX,
+  TOUCH_HANDLE_EDGE_GUARD_PX,
   TOUCH_HOLD_CANCEL_DISTANCE_PX,
   findScrollableAncestor,
+  isTouchInViewportEdgeZone,
   resolveVerticalListDropTargetIndex,
   translateEditor,
 } from "./shared/bento_editor.js";
@@ -1211,8 +1215,10 @@ const NavbarPortalManager = {
   lastRenderedPathname: "",
   lastBasePath: "",
   routeHistory: [],
+  isSyntheticRouteHistory: false,
   lastLayoutClearanceArgs: null,
   customizerOpen: false,
+  customizerHistoryMode: null,
   customizerDialogEl: null,
   customizerBodyEl: null,
   customizerCloseTimer: null,
@@ -1717,14 +1723,34 @@ const NavbarPortalManager = {
         }
         this.observePanel(false);
         this.measurePanelBounds();
+        if (event?.type === "popstate" && this.customizerOpen) {
+          const poppedHashCustomizer =
+            this.customizerHistoryMode === "hash" &&
+            window.location.hash !== CUSTOMIZE_NAVBAR_HASH;
+          const poppedStateCustomizer =
+            this.customizerHistoryMode === "state" &&
+            !window.history.state?.__mjNavbarCustomizer;
+          const poppedFallbackCustomizer =
+            this.customizerHistoryMode === null &&
+            window.location.hash !== CUSTOMIZE_NAVBAR_HASH;
+          if (poppedHashCustomizer || poppedStateCustomizer || poppedFallbackCustomizer) {
+            if (typeof event.stopImmediatePropagation === "function") {
+              event.stopImmediatePropagation();
+            }
+            this.closeCustomizerDialog({ fromPopState: true });
+            return;
+          }
+        }
         if (window.location.hash === CUSTOMIZE_NAVBAR_HASH && !this.customizerOpen) {
-          this.customizerOpen = true;
-          this.render(true);
+          this.openCustomizerDialog({ fromHash: true });
           return;
         }
-        if (window.location.hash !== CUSTOMIZE_NAVBAR_HASH && this.customizerOpen) {
-          this.customizerOpen = false;
-          this.render(true);
+        if (
+          window.location.hash !== CUSTOMIZE_NAVBAR_HASH &&
+          this.customizerOpen &&
+          this.customizerHistoryMode === "hash"
+        ) {
+          this.closeCustomizerDialog({ fromPopState: true });
           return;
         }
         this.render(false);
@@ -2220,6 +2246,7 @@ const NavbarPortalManager = {
 
     if (isTopLevelNavbarView) {
       this.routeHistory = [normalizedPath];
+      this.isSyntheticRouteHistory = false;
     } else {
       const history = this.routeHistory;
       const top = history[history.length - 1];
@@ -2229,6 +2256,7 @@ const NavbarPortalManager = {
         } else {
           if (history.length === 0) {
             history.push(homePath);
+            this.isSyntheticRouteHistory = true;
           }
           history.push(normalizedPath);
           if (history.length > 24) {
@@ -2341,7 +2369,23 @@ const NavbarPortalManager = {
                       this.getLiveHass()
                     );
                   }
-                  navigateToDashboardPath(targetBackPath, { haptic: "selection" });
+                  if (!this.isSyntheticRouteHistory && window.history.length > 1) {
+                    triggerHaptic("selection");
+                    if (typeof window.__mjHomeSaveScroll === "function") {
+                      window.__mjHomeSaveScroll();
+                    }
+                    try {
+                      window.history.back();
+                    } catch {
+                      navigateToDashboardPath(targetBackPath, { replace: true });
+                    }
+                  } else {
+                    this.isSyntheticRouteHistory = false;
+                    navigateToDashboardPath(targetBackPath, {
+                      replace: true,
+                      haptic: "selection",
+                    });
+                  }
                 }
               } else if (this.lastBasePath) {
                 const currentSlug = (window.location.pathname || "")
@@ -2382,14 +2426,71 @@ const NavbarPortalManager = {
     }
   },
 
-  closeCustomizerDialog() {
-    this.customizerOpen = false;
+  openCustomizerDialog({ fromHash = false } = {}) {
+    if (this.customizerOpen) {
+      return;
+    }
+    this.customizerOpen = true;
+    if (fromHash || window.location.hash === CUSTOMIZE_NAVBAR_HASH) {
+      this.customizerHistoryMode =
+        window.history.state?.__mjPopupHash === CUSTOMIZE_NAVBAR_HASH ? "hash" : null;
+    } else {
+      try {
+        const existingState =
+          window.history.state && typeof window.history.state === "object"
+            ? window.history.state
+            : {};
+        window.history.pushState(
+          { ...existingState, __mjNavbarCustomizer: true },
+          "",
+          window.location.href
+        );
+        this.customizerHistoryMode = "state";
+      } catch {
+        this.customizerHistoryMode = null;
+      }
+    }
+    this.render(true);
+  },
+
+  consumeCustomizerHistoryEntry() {
+    const mode = this.customizerHistoryMode;
+    this.customizerHistoryMode = null;
+    if (mode === "hash") {
+      if (window.location.hash === CUSTOMIZE_NAVBAR_HASH) {
+        if (window.history.state?.__mjPopupHash === CUSTOMIZE_NAVBAR_HASH) {
+          consumeHistoryEntryWithBack({ suppressHashchange: true });
+        } else {
+          window.history.replaceState(
+            null,
+            "",
+            `${window.location.pathname}${window.location.search}`
+          );
+        }
+      }
+      return;
+    }
+    if (mode === "state") {
+      if (window.history.state?.__mjNavbarCustomizer) {
+        consumeHistoryEntryWithBack();
+      }
+      return;
+    }
     if (window.location.hash === CUSTOMIZE_NAVBAR_HASH) {
       window.history.replaceState(
-        window.history.state,
+        null,
         "",
         `${window.location.pathname}${window.location.search}`
       );
+    }
+  },
+
+  closeCustomizerDialog({ fromPopState = false } = {}) {
+    this.customizerOpen = false;
+    if (fromPopState) {
+      this.customizerHistoryMode = null;
+    } else {
+      this.consumeCustomizerHistoryEntry();
     }
     this.teardownCustomizerDialog(true);
     this.render(true);
@@ -2534,13 +2635,12 @@ const NavbarPortalManager = {
           if (this.customizerDialogEl !== dialogEl) {
             return;
           }
+          const wasOpen = this.customizerOpen;
           this.customizerOpen = false;
-          if (window.location.hash === CUSTOMIZE_NAVBAR_HASH) {
-            window.history.replaceState(
-              window.history.state,
-              "",
-              `${window.location.pathname}${window.location.search}`
-            );
+          if (wasOpen) {
+            this.consumeCustomizerHistoryEntry();
+          } else {
+            this.customizerHistoryMode = null;
           }
           dialogEl.remove();
           this.customizerDialogEl = null;
@@ -2749,10 +2849,22 @@ const NavbarPortalManager = {
           .filter(Boolean);
 
       // Prevent enclosing <ha-adaptive-dialog> / <ha-bottom-sheet> swipe-to-dismiss
-      // from hijacking touch drags inside the sortable list.
+      // from hijacking touch drags inside the sortable list, while keeping OS screen-edge
+      // back swipes completely unblocked.
       sortableList.addEventListener(
         "touchstart",
         (touchEvent) => {
+          const firstTouch = touchEvent.touches?.[0];
+          if (
+            firstTouch &&
+            isTouchInViewportEdgeZone(
+              firstTouch.clientX,
+              window.innerWidth || 0,
+              TOUCH_HANDLE_EDGE_GUARD_PX
+            )
+          ) {
+            return;
+          }
           if (touchEvent.target?.closest?.("[data-nav-drag-handle]")) {
             touchEvent.stopPropagation();
           }
@@ -2814,6 +2926,16 @@ const NavbarPortalManager = {
           const activePointerId = startEvent.pointerId;
           const isHandle = Boolean(startEvent.target?.closest?.("[data-nav-drag-handle]"));
           const isTouch = startEvent.pointerType === "touch";
+          if (
+            isTouch &&
+            isTouchInViewportEdgeZone(
+              startEvent.clientX,
+              window.innerWidth || 0,
+              isHandle ? TOUCH_HANDLE_EDGE_GUARD_PX : TOUCH_EDGE_SWIPE_GUARD_PX
+            )
+          ) {
+            return;
+          }
           const startX = startEvent.clientX;
           const startY = startEvent.clientY;
           let latestClientX = startX;
@@ -3232,8 +3354,10 @@ const NavbarPortalManager = {
       this.lastBasePath = basePath;
     }
     const pathname = window.location.pathname || "/";
-    if (window.location.hash === CUSTOMIZE_NAVBAR_HASH && effective.canCustomize) {
+    if (window.location.hash === CUSTOMIZE_NAVBAR_HASH && effective.canCustomize && !this.customizerOpen) {
       this.customizerOpen = true;
+      this.customizerHistoryMode =
+        window.history.state?.__mjPopupHash === CUSTOMIZE_NAVBAR_HASH ? "hash" : null;
     }
 
     // Protect an active pop-in animation from being interrupted by unrelated hass ticks on the same route.
@@ -3259,6 +3383,7 @@ const NavbarPortalManager = {
       this.volumeOpen = false;
       this.groupOpen = false;
       this.customizerOpen = false;
+      this.customizerHistoryMode = null;
       this.teardownCustomizerDialog(false);
       if (typeof this.closeSwitcherDropdown === "function") {
         const closeFn = this.closeSwitcherDropdown;
@@ -5148,7 +5273,7 @@ const NavbarPortalManager = {
           .nav-cust-drag-handle {
             width: 30px;
             height: 40px;
-            margin-left: -4px;
+            margin-left: 0;
           }
         }
         .nav-cust-row.is-add-row {
@@ -5358,8 +5483,7 @@ const NavbarPortalManager = {
               this.navHoldTimer = null;
               holdTriggered = true;
               triggerHaptic("medium");
-              this.customizerOpen = true;
-              this.render(true);
+              this.openCustomizerDialog({ fromHash: false });
             }, 520);
           });
           buttonEl.addEventListener("pointerup", cancelNavHold);

@@ -3201,3 +3201,78 @@ test("bento_editor: resolveVerticalListDropTargetIndex prevents ping-pong oscill
   assert.equal(resolveVerticalListDropTargetIndex([{ top: 0, bottom: 54 }], 0, 200), 0);
   assert.equal(resolveVerticalListDropTargetIndex([], 0, 50), 0);
 });
+
+test("edge-swipe guard & consumeHistoryEntryWithBack: blocks screen-edge touch drags and suppresses programmatic popstate", async () => {
+  const {
+    TOUCH_EDGE_SWIPE_GUARD_PX,
+    TOUCH_HANDLE_EDGE_GUARD_PX,
+    isTouchInViewportEdgeZone,
+  } = await import("../src/cards/shared/bento_editor.js");
+  const { consumeHistoryEntryWithBack } = await import("../src/cards/shared/ui_helpers.js");
+
+  assert.ok(TOUCH_EDGE_SWIPE_GUARD_PX >= 24 && TOUCH_EDGE_SWIPE_GUARD_PX <= 36);
+  assert.ok(TOUCH_HANDLE_EDGE_GUARD_PX >= 16 && TOUCH_HANDLE_EDGE_GUARD_PX <= TOUCH_EDGE_SWIPE_GUARD_PX);
+
+  // Left and right viewport edges on a 390px mobile screen must be protected for OS edge back-swipe.
+  assert.equal(isTouchInViewportEdgeZone(0, 390), true);
+  assert.equal(isTouchInViewportEdgeZone(24, 390), true);
+  assert.equal(isTouchInViewportEdgeZone(28, 390), true);
+  assert.equal(isTouchInViewportEdgeZone(29, 390), false);
+  assert.equal(isTouchInViewportEdgeZone(195, 390), false);
+  assert.equal(isTouchInViewportEdgeZone(361, 390), false);
+  assert.equal(isTouchInViewportEdgeZone(362, 390), true);
+  assert.equal(isTouchInViewportEdgeZone(390, 390), true);
+
+  // Narrower handle inset still protects extreme edges while allowing grips near the card margin.
+  assert.equal(isTouchInViewportEdgeZone(18, 390, TOUCH_HANDLE_EDGE_GUARD_PX), true);
+  assert.equal(isTouchInViewportEdgeZone(24, 390, TOUCH_HANDLE_EDGE_GUARD_PX), false);
+  assert.equal(isTouchInViewportEdgeZone(372, 390, TOUCH_HANDLE_EDGE_GUARD_PX), true);
+
+  // Invalid or ultra-narrow widths fail open safely.
+  assert.equal(isTouchInViewportEdgeZone(Number.NaN, 390), false);
+  assert.equal(isTouchInViewportEdgeZone(10, 40), false);
+
+  // consumeHistoryEntryWithBack suppresses the resulting popstate and invokes onAfterPop.
+  let backCalls = 0;
+  let afterPopCalls = 0;
+  let suppressedEvent = false;
+  const originalWindow = globalThis.window;
+  const listeners = new Map();
+  globalThis.window = {
+    history: {
+      back() {
+        backCalls += 1;
+        const popListeners = [...(listeners.get("popstate") || [])];
+        for (const fn of popListeners) {
+          fn({
+            stopImmediatePropagation() {
+              suppressedEvent = true;
+            },
+          });
+        }
+      },
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  };
+  try {
+    consumeHistoryEntryWithBack({
+      onAfterPop: () => {
+        afterPopCalls += 1;
+      },
+    });
+    assert.equal(backCalls, 1);
+    assert.equal(suppressedEvent, true);
+    assert.equal(afterPopCalls, 1);
+    assert.equal(listeners.get("popstate")?.size || 0, 0, "popstate suppressor must clean up after firing");
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});

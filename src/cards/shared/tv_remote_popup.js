@@ -45,6 +45,7 @@ import {
   bindFadeImages,
   bindNativeDialogClose,
   configureAdaptiveDialog,
+  consumeHistoryEntryWithBack,
   escapeHtml,
   installBottomSheetHorizontalGuard,
   navigateToDashboardPath,
@@ -285,7 +286,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     this._hasHistoryEntry = false;
     this._historyToken = "";
 
-    this._boundPopState = () => {
+    this._boundPopState = (popEvent) => {
       if (!this._isOpen || !this._hasHistoryEntry) {
         return;
       }
@@ -294,6 +295,9 @@ class MjTvRemoteDialogElement extends HTMLElement {
       }
       this._hasHistoryEntry = false;
       this._historyToken = "";
+      if (typeof popEvent?.stopImmediatePropagation === "function") {
+        popEvent.stopImmediatePropagation();
+      }
       this._closeInternal({ popHistory: false, animate: true });
     };
     this._boundLocationClose = () => {
@@ -475,33 +479,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     }
     this._hasHistoryEntry = false;
     this._historyToken = "";
-    let settled = false;
-    let fallbackTimer = null;
-    const finish = () => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      window.removeEventListener("popstate", suppressOwnPop, true);
-      if (fallbackTimer !== null) {
-        window.clearTimeout(fallbackTimer);
-        fallbackTimer = null;
-      }
-      if (typeof onAfterPop === "function") {
-        onAfterPop();
-      }
-    };
-    const suppressOwnPop = (popEvent) => {
-      popEvent.stopImmediatePropagation();
-      finish();
-    };
-    window.addEventListener("popstate", suppressOwnPop, true);
-    fallbackTimer = window.setTimeout(finish, 250);
-    try {
-      window.history.back();
-    } catch {
-      finish();
-    }
+    consumeHistoryEntryWithBack({ onAfterPop });
   }
 
   _closeDropdown() {

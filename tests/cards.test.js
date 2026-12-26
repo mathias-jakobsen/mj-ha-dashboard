@@ -3616,11 +3616,70 @@ test("touch drag stability: Customize navigation prevents FLIP ping-pong and Rig
       source.includes("TOUCH_DRAG_HOLD_DELAY_MS") &&
         source.includes("TOUCH_HOLD_CANCEL_DISTANCE_PX") &&
         source.includes("HANDLE_DRAG_START_DISTANCE_PX") &&
+        source.includes("TOUCH_EDGE_SWIPE_GUARD_PX") &&
+        source.includes("isTouchInViewportEdgeZone(") &&
         source.includes("hasPendingScrollChanged") &&
         source.includes("onPendingScroll") &&
         source.includes("onSecondaryPointerDown") &&
         source.includes("activePointerId"),
-      `${label} must use shared touch drag constants, scroll/multi-touch hold cancellation, and pointerId filtering`
+      `${label} must use shared touch drag constants, viewport edge-swipe guard, scroll/multi-touch hold cancellation, and pointerId filtering`
     );
   }
+});
+
+test("back-swipe & history consistency: shared consumeHistoryEntryWithBack and capture-phase popstate isolation across Edit Mode and popups", () => {
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const editorSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8");
+  const customizerSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "right_now_customizer.js"), "utf8");
+  const popupCardSource = fs.readFileSync(path.join(CARDS_DIR, "mj-popup-card.js"), "utf8");
+  const mediaPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "media_player_popup.js"), "utf8");
+  const tvPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "tv_remote_popup.js"), "utf8");
+
+  // All dialogs and Edit Mode reuse consumeHistoryEntryWithBack from ui_helpers.js.
+  for (const [label, source] of [
+    ["mj-navbar-card.js", navbarSource],
+    ["bento_editor.js", editorSource],
+    ["right_now_customizer.js", customizerSource],
+    ["mj-popup-card.js", popupCardSource],
+    ["media_player_popup.js", mediaPopupSource],
+    ["tv_remote_popup.js", tvPopupSource],
+  ]) {
+    assert.ok(
+      source.includes("consumeHistoryEntryWithBack("),
+      `${label} must use shared consumeHistoryEntryWithBack() for programmatic history cleanup`
+    );
+  }
+
+  // Edit Mode captures popstate and dismisses Unsaved layout changes cleanly on second back-swipe.
+  assert.ok(
+    editorSource.includes('window.addEventListener("popstate", handleGlobalPopState, true)') &&
+      editorSource.includes("activeUnsavedDialogClose?.()"),
+    "bento_editor.js must handle popstate in capture phase and close activeUnsavedDialog on back-swipe"
+  );
+
+  // + Add sheet captures popstate and pops its own history entry even on native swipe-down dismissal.
+  assert.ok(
+    customizerSource.includes('window.addEventListener("popstate", onPopState, true)') &&
+      customizerSource.includes("stopImmediatePropagation"),
+    "right_now_customizer.js must isolate popstate in capture phase"
+  );
+
+  // Customize navigation tracks history mode for both #customize-navbar and More long-press,
+  // and top-left subview back arrow pops real browser history instead of pushing a back-loop.
+  assert.ok(
+    navbarSource.includes("customizerHistoryMode") &&
+      navbarSource.includes("openCustomizerDialog(") &&
+      navbarSource.includes("consumeCustomizerHistoryEntry(") &&
+      navbarSource.includes("isSyntheticRouteHistory") &&
+      navbarSource.includes("window.history.back()"),
+    "mj-navbar-card.js must manage Customize navigation history cleanly and use history.back() on real subview back-arrow navigation"
+  );
+
+  // Hash popups and TV remote capture popstate and isolate propagation.
+  assert.ok(
+    popupCardSource.includes('window.addEventListener("popstate", this._boundPopState, true)') &&
+      popupCardSource.includes("popEvent?.stopImmediatePropagation") &&
+      tvPopupSource.includes("popEvent?.stopImmediatePropagation"),
+    "mj-popup-card.js and tv_remote_popup.js must capture and isolate popstate on back-swipe"
+  );
 });
