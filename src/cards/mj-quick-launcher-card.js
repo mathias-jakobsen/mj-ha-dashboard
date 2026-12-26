@@ -39,9 +39,12 @@ import {
   bindEditToolbar,
   getActiveEditScope,
   getBentoEditorCss,
+  getShowStandbyPreviews,
+  mergeVisibleOrderPreservingUnlisted,
   renderEditToolbarHtml,
   renderTileEditOverlaysHtml,
   setEditModeScope,
+  toggleShowStandbyPreviews,
   translateEditor,
 } from "./shared/bento_editor.js";
 import {
@@ -3588,6 +3591,8 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     const isEditMode = this._isHomeEditModeActive();
+    const shouldShowStandby = getShowStandbyPreviews();
+    let standbyEligibleCount = 0;
     const resolvedItems = [];
 
     for (let itemIndex = 0; itemIndex < rawItems.length; itemIndex += 1) {
@@ -3617,6 +3622,18 @@ class MjQuickLauncherCard extends HTMLElement {
             ...dynamicItem,
           });
         } else if (isEditMode) {
+          standbyEligibleCount += 1;
+          if (!shouldShowStandby) {
+            if (dynamicItem && shouldHydrateEmptyDemo) {
+              resolvedItems.push({
+                index: resolvedItems.length,
+                kind: rawItem.kind,
+                itemKey: `${rawItem.kind}:${rawItem.entity || itemIndex}`,
+                ...dynamicItem,
+              });
+            }
+            continue;
+          }
           const demoTile = buildDemoRightNowTile(rawItem.kind, language);
           if (demoTile) {
             resolvedItems.push({
@@ -3805,6 +3822,7 @@ class MjQuickLauncherCard extends HTMLElement {
       }
     }
 
+    this._lastStandbyEligibleCount = standbyEligibleCount;
     return orderedItems;
   }
 
@@ -3921,7 +3939,7 @@ class MjQuickLauncherCard extends HTMLElement {
       )
       .join("|");
     const scenesDigest = quickScenes.map((scene) => `${scene.entityId}:${scene.name}:${scene.icon}`).join(",");
-    return `${language}#${this._config.layout}#${isBentoActive ? 1 : 0}#${isEditMode ? 1 : 0}#${prefs.hasDeviceOverrides ? 1 : 0}#${prefs.hiddenItems.size}#${prefs.showQuickScenes ? 1 : 0}#${this._config.card_surface ? 1 : 0}#${stateDigest}#${scenesDigest}`;
+    return `${language}#${this._config.layout}#${isBentoActive ? 1 : 0}#${isEditMode ? 1 : 0}#${getShowStandbyPreviews() ? 1 : 0}#${this._lastStandbyEligibleCount || 0}#${prefs.hasDeviceOverrides ? 1 : 0}#${prefs.hiddenItems.size}#${prefs.showQuickScenes ? 1 : 0}#${this._config.card_surface ? 1 : 0}#${stateDigest}#${scenesDigest}`;
   }
 
   _pulseActionButton(buttonElement) {
@@ -4946,6 +4964,8 @@ class MjQuickLauncherCard extends HTMLElement {
           style: isBentoActive ? "bento" : "compact",
           showQuickScenes: effectivePrefs.showQuickScenes,
           hasQuickScenesOption,
+          showStandbyPreviews: getShowStandbyPreviews(),
+          standbyCount: this._lastStandbyEligibleCount || 0,
           hiddenCount,
           hasOverrides: effectivePrefs.hasDeviceOverrides,
         });
@@ -4953,6 +4973,9 @@ class MjQuickLauncherCard extends HTMLElement {
         bindEditToolbar(toolbarSlot, {
           onStyleChange: (nextStyle) => {
             writeBentoPrefs({ ...readBentoPrefs(), right_now_style: nextStyle });
+          },
+          onToggleStandby: () => {
+            toggleShowStandbyPreviews();
           },
           onToggleScenes: () => {
             writeBentoPrefs({
@@ -5065,9 +5088,19 @@ class MjQuickLauncherCard extends HTMLElement {
           writeBentoPrefs({ ...prev, right_now_tile_sizes: nextSizes });
         },
         onReorderCommit: (nextVisibleOrder) => {
+          const allAvailableKinds = (Array.isArray(this._config.items) ? this._config.items : [])
+            .map((entry) => (entry && typeof entry === "object" ? entry.kind : null))
+            .filter(Boolean);
+          const baseOrder =
+            effectivePrefs.order.length > 0 ? effectivePrefs.order : allAvailableKinds;
+          const mergedOrder = mergeVisibleOrderPreservingUnlisted(
+            baseOrder,
+            nextVisibleOrder,
+            hiddenKeysList
+          );
           writeBentoPrefs({
             ...readBentoPrefs(),
-            right_now_order: [...nextVisibleOrder, ...hiddenKeysList],
+            right_now_order: mergedOrder,
           });
         },
       });

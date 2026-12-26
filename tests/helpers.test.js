@@ -2636,10 +2636,14 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
     computeReorderedKeys,
     computeSnappedBentoSize,
     getActiveEditScope,
+    getShowStandbyPreviews,
+    mergeVisibleOrderPreservingUnlisted,
     resolveDropTargetKey,
     setEditModeScope,
+    setShowStandbyPreviews,
     shouldAllowGridSwap,
     toggleEditModeScope,
+    toggleShowStandbyPreviews,
   } = await import("../src/cards/shared/bento_editor.js");
 
   // 1. Key reordering preserves hidden keys after visible order.
@@ -2755,5 +2759,21 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
     }),
     true,
     "Must allow intentional swap-back after moving >= 32px toward the tile center"
+  );
+
+  // 7. Standby previews toggle and unlisted-key order preservation.
+  assert.equal(getShowStandbyPreviews(), true);
+  toggleShowStandbyPreviews();
+  assert.equal(getShowStandbyPreviews(), false);
+  setShowStandbyPreviews(true);
+  assert.equal(getShowStandbyPreviews(), true);
+  assert.deepEqual(
+    mergeVisibleOrderPreservingUnlisted(
+      ["active_lights", "active_media", "energy_price", "heating", "indoor_climate"],
+      ["active_lights", "heating", "energy_price", "indoor_climate"],
+      ["covers"]
+    ),
+    ["active_lights", "active_media", "heating", "energy_price", "indoor_climate", "covers"],
+    "Reordering active tiles while inactive previews are hidden must preserve inactive tiles in place"
   );
 });

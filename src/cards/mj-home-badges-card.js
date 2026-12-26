@@ -22,6 +22,8 @@ import {
   attachChipStripEditor,
   getActiveEditScope,
   getBentoEditorCss,
+  getShowStandbyPreviews,
+  mergeVisibleOrderPreservingUnlisted,
   renderChipEditOverlaysHtml,
   translateEditor,
 } from "./shared/bento_editor.js";
@@ -1328,12 +1330,16 @@ class MjHomeBadgesCard extends HTMLElement {
 
     this._primeAsyncCaches(orderedEntries);
 
+    const shouldShowStandby = getShowStandbyPreviews();
     const chips = [];
     for (const entry of orderedEntries) {
       if (isEditMode) {
         if (entry.id === "persons") {
           const personChips = this._resolveEntryChips(entry, language);
           const count = personChips.length;
+          if (count === 0 && !shouldShowStandby) {
+            continue;
+          }
           const baseLabel = entry.label || translate("badge.persons", language);
           chips.push({
             key: `edit:persons:${count}`,
@@ -1355,7 +1361,7 @@ class MjHomeBadgesCard extends HTMLElement {
             editLabel: entry.label || translate(`badge.${entry.id}`, language),
             isStandbyPreview: false,
           });
-        } else {
+        } else if (shouldShowStandby) {
           const fallbackLabel = entry.label || translate(`badge.${entry.id}`, language);
           chips.push({
             key: `standby:${entry.id}`,
@@ -1373,7 +1379,7 @@ class MjHomeBadgesCard extends HTMLElement {
       }
     }
 
-    const sig = `${language}|${isEditMode ? 1 : 0}|${hiddenChipCount}|${chips
+    const sig = `${language}|${isEditMode ? 1 : 0}|${shouldShowStandby ? 1 : 0}|${hiddenChipCount}|${chips
       .map(
         (c) =>
           `${c.key}:${c.editKey || ""}:${c.isStandbyPreview ? 1 : 0}:${c.topLabel || ""}:${c.label}:${c.icon}:${c.tone}:${c.pictureUrl || ""}:${c.pulseDot || ""}:${c.showSoundBars ? 1 : 0}:${c.spinIcon ? 1 : 0}`
@@ -1644,9 +1650,18 @@ class MjHomeBadgesCard extends HTMLElement {
           writeBentoPrefs({ ...readBentoPrefs(), home_badges_hidden: Array.from(nextHidden) });
         },
         onReorderCommit: (nextVisibleOrder) => {
+          const baseOrder =
+            prefs.order.length > 0
+              ? prefs.order
+              : orderedEntries.map((entry) => entry.id);
+          const mergedOrder = mergeVisibleOrderPreservingUnlisted(
+            baseOrder,
+            nextVisibleOrder,
+            hiddenKeysList
+          );
           writeBentoPrefs({
             ...readBentoPrefs(),
-            home_badges_order: [...nextVisibleOrder, ...hiddenKeysList],
+            home_badges_order: mergedOrder,
           });
         },
       });

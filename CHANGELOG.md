@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.0-beta05] - 2026-12-26
+
+### Added
+- **Toggle for inactive dynamic previews in Edit Mode (`bento_editor.js`, `mj-quick-launcher-card.js`, `mj-home-badges-card.js`):** Added an **Inactive** (**Inaktive**) toggle chip with a live count badge to the Home Edit Mode toolbar so you can hide idle contextual demo tiles and header chips to inspect your exact current live setup, or show them again to plan dynamic tiles — while preserving the saved order of hidden inactive items whenever you reorder active ones.
+
 ## [v1.8.0-beta04] - 2026-12-26
 
 ### Fixed

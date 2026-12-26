@@ -31,6 +31,7 @@ const EDITOR_TRANSLATIONS = {
     "toolbar.bento": "Bento",
     "toolbar.compact": "Compact",
     "toolbar.scenes": "Scenes",
+    "toolbar.standby": "Inactive",
     "toolbar.add": "Add",
     "toolbar.add_chip": "Add chip",
     "toolbar.reset": "Reset to defaults",
@@ -53,6 +54,7 @@ const EDITOR_TRANSLATIONS = {
     "toolbar.bento": "Bento",
     "toolbar.compact": "Kompakt",
     "toolbar.scenes": "Scener",
+    "toolbar.standby": "Inaktive",
     "toolbar.add": "Tilføj",
     "toolbar.add_chip": "Tilføj chip",
     "toolbar.reset": "Nulstil til standard",
@@ -87,6 +89,7 @@ export function translateEditor(translationKey, language = "en", parameters = {}
 // ---------------------------------------------------------------------------
 
 let activeEditScope = null; // null | "home" | "explore"
+let shouldShowStandbyPreviews = true;
 let editModeEntryPathname = "";
 let didPushEditHistory = false;
 let isGlobalListenersInstalled = false;
@@ -98,12 +101,42 @@ function dispatchEditModeChanged() {
   try {
     window.dispatchEvent(
       new CustomEvent(EDIT_MODE_EVENT_NAME, {
-        detail: { scope: activeEditScope },
+        detail: { scope: activeEditScope, showStandbyPreviews: shouldShowStandbyPreviews },
       })
     );
   } catch {
     // Ignore non-browser test environments.
   }
+}
+
+/**
+ * Returns whether inactive contextual demo previews should be shown during Edit Mode.
+ *
+ * @returns {boolean}
+ */
+export function getShowStandbyPreviews() {
+  return shouldShowStandbyPreviews;
+}
+
+/**
+ * Updates whether inactive contextual demo previews are visible in Edit Mode and notifies cards.
+ *
+ * @param {boolean} nextVisible - Whether to show inactive previews.
+ */
+export function setShowStandbyPreviews(nextVisible) {
+  const normalized = Boolean(nextVisible);
+  if (normalized === shouldShowStandbyPreviews) {
+    return;
+  }
+  shouldShowStandbyPreviews = normalized;
+  dispatchEditModeChanged();
+}
+
+/**
+ * Toggles visibility of inactive contextual demo previews in Edit Mode.
+ */
+export function toggleShowStandbyPreviews() {
+  setShowStandbyPreviews(!shouldShowStandbyPreviews);
 }
 
 function handleGlobalKeyDown(keyboardEvent) {
@@ -235,6 +268,67 @@ export function computeReorderedKeys(visibleKeys, hiddenKeys, draggedKey, target
   safeVisible.splice(fromIndex, 1);
   safeVisible.splice(toIndex, 0, draggedKey);
   return [...safeVisible, ...safeHidden];
+}
+
+/**
+ * Merges a newly reordered subset of visible keys back into the full stored order while
+ * preserving the relative slots of any unlisted (e.g. currently hidden standby) keys.
+ *
+ * @param {Array<string>} previousOrder - Existing full key order.
+ * @param {Array<string>} nextVisibleOrder - Newly ordered visible keys.
+ * @param {Array<string>} [hiddenKeys=[]] - Explicitly user-hidden keys appended at the end.
+ * @returns {Array<string>} Merged complete order array without duplicates.
+ */
+export function mergeVisibleOrderPreservingUnlisted(
+  previousOrder,
+  nextVisibleOrder,
+  hiddenKeys = []
+) {
+  const safePrev = Array.isArray(previousOrder) ? previousOrder : [];
+  const safeVisible = Array.isArray(nextVisibleOrder) ? nextVisibleOrder : [];
+  const safeHidden = Array.isArray(hiddenKeys) ? hiddenKeys : [];
+
+  const visibleSet = new Set(safeVisible);
+  const hiddenSet = new Set(safeHidden);
+  const merged = [];
+  const emitted = new Set();
+  let visibleCursor = 0;
+
+  for (const existingKey of safePrev) {
+    if (!existingKey || emitted.has(existingKey) || hiddenSet.has(existingKey)) {
+      continue;
+    }
+    if (visibleSet.has(existingKey)) {
+      while (visibleCursor < safeVisible.length && emitted.has(safeVisible[visibleCursor])) {
+        visibleCursor += 1;
+      }
+      if (visibleCursor < safeVisible.length) {
+        const nextKey = safeVisible[visibleCursor];
+        merged.push(nextKey);
+        emitted.add(nextKey);
+        visibleCursor += 1;
+      }
+    } else {
+      merged.push(existingKey);
+      emitted.add(existingKey);
+    }
+  }
+
+  for (const remainingVisible of safeVisible) {
+    if (remainingVisible && !emitted.has(remainingVisible)) {
+      merged.push(remainingVisible);
+      emitted.add(remainingVisible);
+    }
+  }
+
+  for (const hiddenKey of safeHidden) {
+    if (hiddenKey && !emitted.has(hiddenKey)) {
+      merged.push(hiddenKey);
+      emitted.add(hiddenKey);
+    }
+  }
+
+  return merged;
 }
 
 /**
@@ -934,12 +1028,15 @@ export function renderEditToolbarHtml({
   style = "bento",
   showQuickScenes = true,
   hasQuickScenesOption = false,
+  showStandbyPreviews = true,
+  standbyCount = 0,
   hiddenCount = 0,
   hasOverrides = false,
 } = {}) {
   const isHomeScope = scope === "home";
   const isBento = style !== "compact";
   const addLabel = translateEditor("toolbar.add", language);
+  const standbyLabel = translateEditor("toolbar.standby", language);
   const resetLabel = translateEditor("toolbar.reset", language);
   const doneLabel = translateEditor("toolbar.done", language);
 
@@ -966,6 +1063,23 @@ export function renderEditToolbarHtml({
             <span>${escapeHtml(translateEditor("toolbar.compact", language))}</span>
           </button>
         </div>
+        ${
+          isHomeScope && standbyCount > 0
+            ? `
+              <button
+                type="button"
+                class="filter-chip mj-edit-pill ${showStandbyPreviews ? "active" : ""}"
+                data-edit-toggle-standby
+                aria-pressed="${showStandbyPreviews ? "true" : "false"}"
+              >
+                <ha-ripple></ha-ripple>
+                <ha-icon icon="${showStandbyPreviews ? "mdi:eye-outline" : "mdi:eye-off-outline"}"></ha-icon>
+                <span class="filter-chip-label">${escapeHtml(standbyLabel)}</span>
+                <span class="chip-count">${standbyCount}</span>
+              </button>
+            `
+            : ""
+        }
         ${
           isHomeScope && hasQuickScenesOption
             ? `
@@ -1031,6 +1145,11 @@ export function bindEditToolbar(toolbarContainer, callbacks = {}) {
       triggerHaptic("selection");
       callbacks.onStyleChange?.(nextStyle);
     });
+  });
+
+  toolbarContainer.querySelector("[data-edit-toggle-standby]")?.addEventListener("click", () => {
+    triggerHaptic("selection");
+    callbacks.onToggleStandby?.();
   });
 
   toolbarContainer.querySelector("[data-edit-toggle-scenes]")?.addEventListener("click", () => {

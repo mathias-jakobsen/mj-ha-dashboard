@@ -3090,10 +3090,15 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
 });
 
 test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbars, standby previews, and edit overlays cleanly", async () => {
-  const { setEditModeScope, getActiveEditScope } = await import("../src/cards/shared/bento_editor.js");
+  const {
+    setEditModeScope,
+    getActiveEditScope,
+    setShowStandbyPreviews,
+  } = await import("../src/cards/shared/bento_editor.js");
   const { resetBentoPrefs, writeBentoPrefs } = await import("../src/cards/shared/right_now_customizer.js");
 
   resetBentoPrefs("all");
+  setShowStandbyPreviews(true);
   setEditModeScope("home");
   assert.equal(getActiveEditScope(), "home");
 
@@ -3132,9 +3137,10 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
   assert.ok(
     toolbarSlot.innerHTML.includes("mj-edit-toolbar") &&
       toolbarSlot.innerHTML.includes("filter-chip mj-edit-pill") &&
+      toolbarSlot.innerHTML.includes("Inaktive") &&
       toolbarSlot.innerHTML.includes("Færdig") &&
       toolbarSlot.innerHTML.includes("Tilføj"),
-    "Right now Edit Mode must render the localized inline edit toolbar with native filter-chip pills"
+    "Right now Edit Mode must render the localized inline edit toolbar with Inactive toggle and native filter-chip pills"
   );
   assert.ok(
     itemsSlot.innerHTML.includes("is-standby-preview") &&
@@ -3146,6 +3152,22 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
       itemsSlot.innerHTML.includes("mj-edit-hide-btn"),
     "Right now Edit Mode must render realistic demo Bento widgets for idle contextual tiles with drag, hide, size pill, and corner resize overlays"
   );
+
+  // Toggling Inactive previews off shows only currently active live tiles while keeping the toggle chip visible.
+  setShowStandbyPreviews(false);
+  launcher._evaluateAndRender(true);
+  assert.equal(
+    itemsSlot.innerHTML.includes("is-standby-preview"),
+    false,
+    "Turning Inactive previews off must hide idle contextual demo tiles so users see their current live setup"
+  );
+  assert.ok(
+    toolbarSlot.innerHTML.includes("data-edit-toggle-standby") &&
+      toolbarSlot.innerHTML.includes("mdi:eye-off-outline"),
+    "Inactive toggle must remain visible in the toolbar with eye-off icon so users can turn previews back on"
+  );
+  setShowStandbyPreviews(true);
+  launcher._evaluateAndRender(true);
 
   // Light-mode safety & zero dark-only #1c1c1c fallback in bento_editor.js.
   const editorSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8");
