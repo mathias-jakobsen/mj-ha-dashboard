@@ -1951,8 +1951,8 @@ class MjNavTileCard extends HTMLElement {
           --mdc-icon-size: 24px;
         }
         ha-card.hidden-nav-tile.is-featured .tile-title {
-          font-size: 15px;
-          font-weight: 600;
+          font-size: 14px;
+          font-weight: 500;
         }
         .featured-right {
           display: flex;
@@ -1961,9 +1961,9 @@ class MjNavTileCard extends HTMLElement {
           flex-shrink: 0;
         }
         .featured-value {
-          font-size: 22px;
+          font-size: 14px;
           font-weight: 600;
-          line-height: 1;
+          line-height: 1.22;
           color: var(--primary-text-color);
           font-variant-numeric: tabular-nums;
           white-space: nowrap;
@@ -1989,9 +1989,6 @@ class MjNavTileCard extends HTMLElement {
           ha-card.hidden-nav-tile.is-featured {
             padding: 12px;
             gap: 12px;
-          }
-          .featured-value {
-            font-size: 20px;
           }
         }
         ${getNativeRippleSurfaceCss("ha-card.hidden-nav-tile", { hoverOpacity: "0.05", pressedOpacity: "0.12" })}

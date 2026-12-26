@@ -148,10 +148,14 @@ export function getBentoWidgetsCss(options = {}) {
       min-width: 0;
       gap: 2px;
     }
+    /* Unified 3-step Native Home Assistant typography scale across all Bento sizes:
+       1. Primary title / metric: 14px (weight 500 for names/phrases, 600 + tabular-nums for numeric metrics)
+       2. Secondary / row text:   12px (weight 400 for subtitles, 500 for row labels)
+       3. Pills / badges / meta:  11px (weight 600) */
     .bento-kpi {
-      font-size: 18px;
+      font-size: 14px;
       font-weight: 600;
-      line-height: 1.12;
+      line-height: 1.22;
       color: var(--primary-text-color);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
@@ -159,12 +163,12 @@ export function getBentoWidgetsCss(options = {}) {
       text-overflow: ellipsis;
     }
     .bento-kpi.compact {
-      font-size: 15px;
-      line-height: 1.18;
+      font-size: 14px;
+      line-height: 1.22;
     }
     .bento-title {
       font-size: 14px;
-      font-weight: 600;
+      font-weight: 500;
       line-height: 1.22;
       color: var(--primary-text-color);
       font-variant-numeric: tabular-nums;
@@ -297,7 +301,7 @@ export function getBentoWidgetsCss(options = {}) {
       height: 28px;
       padding: 0 12px;
       border-radius: 999px;
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 600;
       line-height: normal;
       white-space: nowrap;
@@ -402,9 +406,9 @@ export function getBentoWidgetsCss(options = {}) {
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
     }
     .bento-media-hero-title {
-      font-size: 14.5px;
-      font-weight: 600;
-      line-height: 1.25;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.22;
       color: var(--primary-text-color);
       white-space: nowrap;
       overflow: hidden;
@@ -826,7 +830,7 @@ export function getBentoWidgetsCss(options = {}) {
       box-sizing: border-box;
       border-radius: 999px;
       font-size: 11px;
-      font-weight: 500;
+      font-weight: 600;
       line-height: normal;
       white-space: nowrap;
       max-width: 100%;
@@ -899,6 +903,9 @@ export function getBentoWidgetsCss(options = {}) {
       white-space: nowrap;
       min-width: 0;
     }
+    .bento-status-row-left.tone-green ha-icon {
+      color: var(--success-color, #4caf50);
+    }
     .bento-status-row-left.tone-red ha-icon {
       color: var(--error-color, #f44336);
     }
@@ -912,7 +919,7 @@ export function getBentoWidgetsCss(options = {}) {
       color: var(--state-light-active-color, #ffc107);
     }
     .bento-status-row-count {
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 600;
       line-height: 1;
       color: var(--secondary-text-color);
@@ -1065,7 +1072,7 @@ export function getBentoWidgetsCss(options = {}) {
       min-width: 0;
     }
     .bento-weather-meta-line {
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 400;
       line-height: 1.25;
       color: var(--secondary-text-color);
@@ -1150,12 +1157,6 @@ export function getBentoWidgetsCss(options = {}) {
       white-space: nowrap;
     }
     @container (max-width: 380px) {
-      .bento-kpi {
-        font-size: 17px;
-      }
-      .bento-kpi.compact {
-        font-size: 14.5px;
-      }
       .bento-top-left {
         gap: 8px;
       }
@@ -1198,8 +1199,8 @@ export function getBentoWidgetsCss(options = {}) {
     }
     .bento-room-val {
       color: var(--secondary-text-color);
-      font-size: 11.5px;
-      font-weight: 500;
+      font-size: 11px;
+      font-weight: 600;
       white-space: nowrap;
       flex-shrink: 0;
       font-variant-numeric: tabular-nums;

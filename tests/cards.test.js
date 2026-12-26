@@ -3472,13 +3472,18 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
   const subOccurrences = weatherAlert2x2Html.split("Local area").length - 1;
   assert.equal(subOccurrences, 1, "Weather warning 2x2 must never duplicate its header subtitle");
 
-  // Typography hierarchy (Forslag A): 18px reserved KPI, 15px compact numeric KPI, 14px phrase titles & labels,
+  // Strict 3-step Native Home Assistant typography scale (14px / 12px / 11px) across all Bento & Explore tiles,
   // plus multi-vehicle Bento status rows replacing oversized fallback text.
+  const kpiRule = widgetsCss.match(/\.bento-kpi\s*\{[\s\S]*?\}/)?.[0] || "";
+  const titleRule = widgetsCss.match(/\.bento-title\s*\{[\s\S]*?\}/)?.[0] || "";
+  const labelRule = widgetsCss.match(/\.bento-label\s*\{[\s\S]*?\}/)?.[0] || "";
+  const heroTitleRule = widgetsCss.match(/\.bento-media-hero-title\s*\{[\s\S]*?\}/)?.[0] || "";
   assert.ok(
-    widgetsCss.includes(".bento-title") &&
-      widgetsCss.includes("font-size: 18px;") &&
-      widgetsCss.includes("font-size: 15px;"),
-    "Bento typography must define calm 18px numeric KPI, 15px compact KPI, and 14px .bento-title / .bento-label"
+    kpiRule.includes("font-size: 14px;") &&
+      titleRule.includes("font-size: 14px;") &&
+      labelRule.includes("font-size: 14px;") &&
+      heroTitleRule.includes("font-size: 14px;"),
+    "All Bento primary titles and KPI metrics must follow the unified 14px Native Home Assistant scale"
   );
   const multiVehicleHtml = renderBentoTileInnerHtml({
     item: {

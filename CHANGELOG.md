@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.4] - 2026-12-26
+
+### Improved
+- **Unified 3-step Native Home Assistant typography scale across all tiles (`bento_widgets.js`, `mj-nav-tile-card.js`):** Standardized every Bento tile size (`1x1`, `2x1`, `1x2`, `2x2`) and Explore card to a single calm 3-step type scale matching Home Assistant's native room and tile cards — `14px` for all primary titles and numeric metrics (`font-weight: 500` for names/phrases, `600` + `tabular-nums` for numeric values like Lights `9 on`, Electricity `0.57 DKK/kWh`, Indoor climate `21.4 °C`, Weather, and featured Explore values), `12px` for all subtitles, rows, and metadata, and `11px` for all inline pills, badges, and row counts.
+
 ## [v1.8.3] - 2026-12-26
 
 ### Improved
