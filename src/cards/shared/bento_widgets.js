@@ -149,9 +149,9 @@ export function getBentoWidgetsCss(options = {}) {
       gap: 2px;
     }
     .bento-kpi {
-      font-size: 20px;
+      font-size: 18px;
       font-weight: 600;
-      line-height: 1.1;
+      line-height: 1.12;
       color: var(--primary-text-color);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
@@ -159,19 +159,30 @@ export function getBentoWidgetsCss(options = {}) {
       text-overflow: ellipsis;
     }
     .bento-kpi.compact {
-      font-size: 17px;
+      font-size: 15px;
+      line-height: 1.18;
+    }
+    .bento-title {
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.22;
+      color: var(--primary-text-color);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .bento-label {
-      font-size: 13px;
+      font-size: 14px;
       font-weight: 500;
-      line-height: 1.2;
+      line-height: 1.22;
       color: var(--primary-text-color);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .bento-sub {
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 400;
       line-height: 1.25;
       color: var(--secondary-text-color);
@@ -1139,8 +1150,11 @@ export function getBentoWidgetsCss(options = {}) {
       white-space: nowrap;
     }
     @container (max-width: 380px) {
+      .bento-kpi {
+        font-size: 17px;
+      }
       .bento-kpi.compact {
-        font-size: 15.5px;
+        font-size: 14.5px;
       }
       .bento-top-left {
         gap: 8px;

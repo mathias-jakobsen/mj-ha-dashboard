@@ -980,7 +980,7 @@ export function renderBentoTileInnerHtml({
         ${controlsHtml}
       </div>
       <div class="bento-metric-block">
-        <span class="bento-kpi compact">${escapeHtml(item.subtitle)}</span>
+        <span class="bento-title">${escapeHtml(item.subtitle)}</span>
         <span class="bento-sub">${escapeHtml(widget.roomsPreview || item.name)}</span>
       </div>
     `;
@@ -1038,7 +1038,7 @@ export function renderBentoTileInnerHtml({
         </div>
       </div>
       <div class="bento-metric-block">
-        <span class="bento-kpi compact">${escapeHtml(widget.kpiText || item.subtitle || item.name)}</span>
+        <span class="bento-title">${escapeHtml(widget.kpiText || item.subtitle || item.name)}</span>
         <span class="bento-sub">${escapeHtml(widget.metaText || item.name)}</span>
       </div>
     `;
@@ -1090,7 +1090,7 @@ export function renderBentoTileInnerHtml({
         ${chevronHtml}
       </div>
       <div class="bento-metric-block">
-        <span class="bento-kpi compact">${escapeHtml(item.subtitle || item.name)}</span>
+        <span class="bento-title">${escapeHtml(item.subtitle || item.name)}</span>
         ${
           isWide && Array.isArray(widget.chips) && widget.chips.length > 0
             ? renderChipsHtml(widget.chips, 3)
@@ -1190,7 +1190,7 @@ export function renderBentoTileInnerHtml({
           </div>
         </div>
         <div class="bento-metric-block">
-          <span class="bento-kpi compact">${escapeHtml(item.name)}</span>
+          <span class="bento-title">${escapeHtml(item.name)}</span>
           <span class="bento-sub">${escapeHtml(item.subtitle)}</span>
         </div>
       `;
@@ -1281,6 +1281,26 @@ export function renderBentoTileInnerHtml({
         </div>
       </div>
       ${listBodyHtml}
+    `;
+  }
+
+  if (isTall && widget?.type === "vehicle_multi") {
+    const vehicleRows = Array.isArray(widget.rows) ? widget.rows : [];
+    return `
+      <div class="bento-top-row">
+        <div class="bento-top-left">
+          <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
+            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+          </span>
+          <span class="bento-label">${escapeHtml(item.name)}</span>
+        </div>
+        ${chevronHtml}
+      </div>
+      ${
+        vehicleRows.length > 0
+          ? renderStatusRowsHtml(vehicleRows, isWide ? 3 : 2)
+          : `<div class="bento-metric-block"><span class="bento-title">${escapeHtml(item.subtitle || item.name)}</span></div>`
+      }
     `;
   }
 
@@ -1377,7 +1397,7 @@ export function renderBentoTileInnerHtml({
         </div>
       </div>
       <div class="bento-metric-block">
-        <span class="bento-kpi compact">${escapeHtml(item.subtitle)}</span>
+        <span class="bento-title">${escapeHtml(item.subtitle)}</span>
         <span class="bento-sub">${escapeHtml(item.name)}</span>
       </div>
     `;
@@ -1480,7 +1500,7 @@ export function renderBentoTileInnerHtml({
         </div>
       </div>
       <div class="bento-metric-block">
-        <span class="bento-kpi compact">${escapeHtml(widget.kpiText || item.subtitle)}</span>
+        <span class="bento-title">${escapeHtml(widget.kpiText || item.subtitle)}</span>
         <span class="bento-sub">${escapeHtml(
           isWide && widget.rangeText
             ? `${item.name} · ${widget.rangeText}`
@@ -1502,7 +1522,7 @@ export function renderBentoTileInnerHtml({
         ${chevronHtml}
       </div>
       <div class="bento-metric-block">
-        <span class="bento-kpi compact">${escapeHtml(item.subtitle || item.name)}</span>
+        <span class="bento-title">${escapeHtml(item.subtitle || item.name)}</span>
         <span class="bento-sub">${escapeHtml(widget.lastTriggeredText || item.name)}</span>
       </div>
     `;
@@ -1517,7 +1537,7 @@ export function renderBentoTileInnerHtml({
       ${chevronHtml}
     </div>
     <div class="bento-metric-block">
-      <span class="bento-kpi compact">${escapeHtml(item.subtitle || item.name)}</span>
+      <span class="bento-title">${escapeHtml(item.subtitle || item.name)}</span>
       <span class="bento-sub">${escapeHtml(item.subtitle ? item.name : "")}</span>
     </div>
   `;

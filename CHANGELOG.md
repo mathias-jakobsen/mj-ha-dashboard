@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.3] - 2026-12-26
+
+### Improved
+- **Calm, unified Bento typography hierarchy (`bento_widgets.js`, `bento_renderers.js`):** Harmonized tall Bento tile headers (`.bento-label`) to Home Assistant's native `14px` title scale and `.bento-sub` to `12px`, introduced a dedicated `14px` `.bento-title` for status phrases and fallback tiles (eliminating oversized, truncated text inside `1x2` tiles), refined `.bento-kpi.compact` (e.g. electricity prices and battery percentages) to `15px`, and reserved `.bento-kpi` at a calmer `18px` strictly for short numeric metrics (`21.4 °C`, `9 on`).
+- **Multi-vehicle Bento status rows (`mj-quick-launcher-card.js`, `bento_renderers.js`):** When 2 or more vehicles need attention simultaneously (such as one charging and another with an active ETA), `1x2` and `2x2` **Vehicles** tiles now render each vehicle on its own compact status row (matching **System** and **Heating**) instead of falling back to an oversized concatenated sentence.
+
 ## [v1.8.2] - 2026-12-26
 
 ### Improved

@@ -2064,16 +2064,47 @@ class MjQuickLauncherCard extends HTMLElement {
             lockEntityId: firstMatch.lockId || null,
             rightText: telemetryParts.slice(0, 2).join(" · "),
           };
-        } else if (firstMatch.lockId) {
+        } else if (firstMatch.lockId || Number.isFinite(rawBattery)) {
           vehicleBentoWidget = {
             type: "vehicle_active",
             batteryPercent: Number.isFinite(rawBattery) ? Math.round(rawBattery) : null,
             targetPercent: Number.isFinite(rawLimitMax) ? Math.round(rawLimitMax) : null,
-            isCharging: false,
-            lockEntityId: firstMatch.lockId,
+            isCharging: isChargingMatch,
+            lockEntityId: firstMatch.lockId || null,
             rightText: "",
           };
         }
+      } else {
+        const vehicleRows = attentionMatches.slice(0, 3).map((entry) => {
+          const entrySpec = entry.vehicleSpec;
+          const rawEntryBattery =
+            entrySpec.battery && isEntityVisible(hass, entrySpec.battery, excludedSet)
+              ? Number(hass.states[entrySpec.battery]?.state)
+              : Number.NaN;
+          const isChargingEntry = entry.reason === translate("live.vehicle_charging", language);
+          const shortStatus =
+            isChargingEntry && Number.isFinite(rawEntryBattery)
+              ? `${Math.round(rawEntryBattery)}%`
+              : entry.reason;
+          const rowTone =
+            entry.color === "red"
+              ? "red"
+              : entry.color === "orange"
+                ? "orange"
+                : entry.color === "green"
+                  ? "green"
+                  : "blue";
+          return {
+            icon: entrySpec.icon || "mdi:car-electric",
+            label: entrySpec.name,
+            count: shortStatus,
+            tone: rowTone,
+          };
+        });
+        vehicleBentoWidget = {
+          type: "vehicle_multi",
+          rows: vehicleRows,
+        };
       }
 
       return {

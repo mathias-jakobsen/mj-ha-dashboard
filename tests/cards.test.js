@@ -3471,4 +3471,41 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
   );
   const subOccurrences = weatherAlert2x2Html.split("Local area").length - 1;
   assert.equal(subOccurrences, 1, "Weather warning 2x2 must never duplicate its header subtitle");
+
+  // Typography hierarchy (Forslag A): 18px reserved KPI, 15px compact numeric KPI, 14px phrase titles & labels,
+  // plus multi-vehicle Bento status rows replacing oversized fallback text.
+  assert.ok(
+    widgetsCss.includes(".bento-title") &&
+      widgetsCss.includes("font-size: 18px;") &&
+      widgetsCss.includes("font-size: 15px;"),
+    "Bento typography must define calm 18px numeric KPI, 15px compact KPI, and 14px .bento-title / .bento-label"
+  );
+  const multiVehicleHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "2 vehicles",
+      subtitle: "Charging · ETA 16:15",
+      icon: "mdi:car-electric",
+      bentoSize: "1x2",
+      bentoWidget: {
+        type: "vehicle_multi",
+        rows: [
+          { icon: "mdi:car-electric", label: "Car A", count: "78%", tone: "green" },
+          { icon: "mdi:car-electric", label: "Car B", count: "ETA 16:15", tone: "blue" },
+        ],
+      },
+    },
+    accent: { iconBg: "rgba(76,175,80,0.16)", fg: "#4caf50" },
+  });
+  assert.ok(
+    multiVehicleHtml.includes("bento-status-row") &&
+      multiVehicleHtml.includes("Car A") &&
+      multiVehicleHtml.includes("78%") &&
+      multiVehicleHtml.includes("ETA 16:15"),
+    "Multi-vehicle 1x2/2x2 tiles must render clean per-vehicle status rows instead of oversized fallback text"
+  );
+  assert.equal(
+    multiVehicleHtml.includes("bento-kpi"),
+    false,
+    "Multi-vehicle status tile must not blow up phrases with .bento-kpi"
+  );
 });
