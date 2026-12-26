@@ -32,6 +32,7 @@ import {
 import { renderBentoTileInnerHtml } from "./shared/bento_renderers.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import { resolveTvVolumeTarget } from "./shared/music_playback.js";
+import { buildDemoRightNowTile } from "./shared/bento_demo.js";
 import {
   EDIT_MODE_EVENT_NAME,
   attachBentoGridEditor,
@@ -3587,25 +3588,6 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     const isEditMode = this._isHomeEditModeActive();
-    const standbyDefaultSizes = {
-      active_lights: "1x2",
-      active_media: "2x2",
-      energy_price: "1x2",
-      calendar: "2x2",
-      weather_now: "2x2",
-      rain_now: "2x1",
-      vehicles_attention: "2x1",
-      vehicle_preheat: "2x1",
-      heating: "1x2",
-      covers: "1x2",
-      cameras: "2x2",
-      weather_alerts: "2x1",
-      alerts: "2x1",
-      indoor_air: "2x1",
-      active_appliances: "2x1",
-      system_attention: "2x1",
-    };
-
     const resolvedItems = [];
 
     for (let itemIndex = 0; itemIndex < rawItems.length; itemIndex += 1) {
@@ -3619,7 +3601,15 @@ class MjQuickLauncherCard extends HTMLElement {
           continue;
         }
         const dynamicItem = this._resolveDynamicItem(rawItem, language, excludedSet);
-        if (dynamicItem) {
+        const shouldHydrateEmptyDemo =
+          isEditMode &&
+          dynamicItem &&
+          ((rawItem.kind === "calendar" &&
+            (!dynamicItem.bentoWidget?.events || dynamicItem.bentoWidget.events.length === 0)) ||
+            (rawItem.kind === "todo_list" &&
+              (!dynamicItem.bentoWidget?.items || dynamicItem.bentoWidget.items.length === 0)));
+
+        if (dynamicItem && !shouldHydrateEmptyDemo) {
           resolvedItems.push({
             index: resolvedItems.length,
             kind: rawItem.kind,
@@ -3627,22 +3617,35 @@ class MjQuickLauncherCard extends HTMLElement {
             ...dynamicItem,
           });
         } else if (isEditMode) {
-          const catalogEntry = resolveRightNowCatalogEntry(rawItem.kind, language);
-          if (catalogEntry) {
+          const demoTile = buildDemoRightNowTile(rawItem.kind, language);
+          if (demoTile) {
             resolvedItems.push({
               index: resolvedItems.length,
               kind: rawItem.kind,
               itemKey: `${rawItem.kind}:standby`,
-              name: catalogEntry.label,
-              subtitle: translateEditor("tile.when_active", language),
-              icon: catalogEntry.icon,
-              color: catalogEntry.color,
-              isActive: false,
+              ...demoTile,
               isStandbyPreview: true,
-              defaultBentoSize: standbyDefaultSizes[rawItem.kind] || "1x1",
               tapAction: null,
               holdAction: null,
             });
+          } else {
+            const catalogEntry = resolveRightNowCatalogEntry(rawItem.kind, language);
+            if (catalogEntry) {
+              resolvedItems.push({
+                index: resolvedItems.length,
+                kind: rawItem.kind,
+                itemKey: `${rawItem.kind}:standby`,
+                name: catalogEntry.label,
+                subtitle: translateEditor("tile.when_active", language),
+                icon: catalogEntry.icon,
+                color: catalogEntry.color,
+                isActive: false,
+                isStandbyPreview: true,
+                defaultBentoSize: "1x1",
+                tapAction: null,
+                holdAction: null,
+              });
+            }
           }
         }
         continue;
@@ -4490,41 +4493,25 @@ class MjQuickLauncherCard extends HTMLElement {
           const isTallTile = sizeToken === "1x2" || sizeToken === "2x2";
           const bentoSizeClass = isBentoActive ? `bento-${sizeToken}` : sizeToken === "2x1" ? "tile-wide" : "";
           const tintedClass =
-            isBentoActive && isTallTile && !item.isActive && !item.isStandbyPreview && item.color !== "neutral"
+            isBentoActive && isTallTile && !item.isActive && item.color !== "neutral"
               ? "bento-tinted"
               : "";
           const compactChevronHtml =
             !isEditMode && this._doesItemNavigateAway(item)
               ? `<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>`
               : "";
-          const standbyTagHtml = item.isStandbyPreview
-            ? `<span class="mj-edit-standby-tag">${escapeHtml(translateEditor("tile.when_active", language))}</span>`
-            : "";
-          const innerHtml =
-            isBentoActive && !item.isStandbyPreview
-              ? this._renderBentoTileBody(item, accent, language)
-              : isTallTile && item.isStandbyPreview
-                ? `
-                  <div class="bento-top-row">
-                    <span class="tile-icon-badge" style="background: ${accent.iconBg}; color: ${accent.fg};">
-                      <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
-                    </span>
-                  </div>
-                  <div class="bento-metric-block">
-                    <span class="bento-label">${escapeHtml(item.name)}</span>
-                    ${standbyTagHtml}
-                  </div>
-                `
-                : `
-                  <span class="tile-icon-badge" style="background: ${accent.iconBg}; color: ${accent.fg};">
-                    <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
-                  </span>
-                  <span class="tile-text" style="flex:1 1 auto;">
-                    <span class="grid-title">${escapeHtml(item.name)}</span>
-                    ${item.isStandbyPreview ? standbyTagHtml : item.subtitle ? `<span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>` : ""}
-                  </span>
-                  ${compactChevronHtml}
-                `;
+          const innerHtml = isBentoActive
+            ? this._renderBentoTileBody(item, accent, language)
+            : `
+              <span class="tile-icon-badge" style="background: ${accent.iconBg}; color: ${accent.fg};">
+                <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+              </span>
+              <span class="tile-text" style="flex:1 1 auto;">
+                <span class="grid-title">${escapeHtml(item.name)}</span>
+                ${item.subtitle ? `<span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>` : ""}
+              </span>
+              ${compactChevronHtml}
+            `;
           const editKey = item.kind || item.itemKey;
           const editOverlaysHtml = isEditMode
             ? renderTileEditOverlaysHtml({
@@ -4532,27 +4519,42 @@ class MjQuickLauncherCard extends HTMLElement {
                 label: item.name,
                 sizeToken,
                 isUserSized: Boolean(item.isUserSized),
+                isStandbyPreview: Boolean(item.isStandbyPreview),
                 showSizeControls: isBentoActive,
                 language,
               })
             : "";
           const editClasses = isEditMode
-            ? `is-editing ${item.isStandbyPreview ? "is-standby-preview" : ""}`
+            ? `is-editing ${!isBentoActive ? "is-compact-edit" : ""} ${item.isStandbyPreview ? "is-standby-preview" : ""}`
             : "";
-          const editAttr = isEditMode ? `data-edit-key="${escapeHtml(editKey)}"` : "";
+          if (isEditMode) {
+            return `
+              <div
+                role="group"
+                tabindex="0"
+                class="launcher-tile ${item.isActive ? "active" : ""} ${bentoSizeClass} ${tintedClass} ${editClasses}"
+                data-item-index="${item.index}"
+                data-bento-size="${sizeToken}"
+                data-edit-key="${escapeHtml(editKey)}"
+                style="${bentoAccentVars}${activeStyle}"
+                aria-label="${escapeHtml(item.name)}"
+              >
+                <div class="tile-content-wrap" style="display:contents;">${innerHtml}</div>
+                ${editOverlaysHtml}
+              </div>
+            `;
+          }
           return `
             <button
               type="button"
-              class="launcher-tile ${item.isActive ? "active" : ""} ${bentoSizeClass} ${tintedClass} ${enterClass} ${attentionClass} ${editClasses}"
+              class="launcher-tile ${item.isActive ? "active" : ""} ${bentoSizeClass} ${tintedClass} ${enterClass} ${attentionClass}"
               data-item-index="${item.index}"
               data-bento-size="${sizeToken}"
-              ${editAttr}
               style="${bentoAccentVars}${activeStyle}${attentionRingStyle}"
               aria-pressed="${item.isActive ? "true" : "false"}"
             >
               <ha-ripple></ha-ripple>
               ${innerHtml}
-              ${editOverlaysHtml}
             </button>
           `;
         }
@@ -5010,6 +5012,7 @@ class MjQuickLauncherCard extends HTMLElement {
 
     if (isEditMode && itemsContainer) {
       const hiddenKeysList = Array.from(effectivePrefs.hiddenItems);
+      const itemByEditKey = new Map(items.map((item) => [item.kind || item.itemKey, item]));
       this._editControllerCleanup = attachBentoGridEditor({
         shadowRoot: this.shadowRoot,
         gridElement: itemsContainer,
@@ -5038,6 +5041,18 @@ class MjQuickLauncherCard extends HTMLElement {
             [sizeKey]: selectedSize,
           };
           writeBentoPrefs({ ...prev, right_now_tile_sizes: nextSizes });
+        },
+        onResizePreview: (tileElement, sizeKey, previewSize) => {
+          if (!isBentoActive) return;
+          const targetItem = itemByEditKey.get(sizeKey);
+          const contentWrap = tileElement.querySelector(".tile-content-wrap");
+          if (!targetItem || !contentWrap) return;
+          const accent = ACCENT_STYLES[targetItem.color] || ACCENT_STYLES.primary;
+          contentWrap.innerHTML = this._renderBentoTileBody(
+            { ...targetItem, bentoSize: previewSize },
+            accent,
+            language
+          );
         },
         onResizeCommit: (sizeKey, snappedSize) => {
           const prev = readBentoPrefs();

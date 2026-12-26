@@ -4,6 +4,18 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.0-beta02] - 2026-12-26
+
+### Added
+- **Realistic demo previews during Edit Mode (`bento_demo.js`):** Idle contextual tiles and empty Calendar / To-do tiles now render rich localized demo Bento widgets (such as a 3-row Calendar agenda, active Media deck, hourly Rain strip, EV charging bar, Heating rooms, and System rows) marked with a subtle **Demo · When active** badge so you can visually judge `1x1`, `2x1`, `1x2`, and `2x2` layouts in real time.
+
+### Improved
+- **Smooth elastic corner resizing & live Bento morphing:** Dragging a tile's curved bottom-right corner handle now displays a smooth elastic preview frame following the pointer, live-morphs the tile's Bento widget content as it snaps across `1x1` / `2x1` / `1x2` / `2x2` with a spring-popping size indicator and `240 ms` FLIP sibling transitions, and settles cleanly into the snapped slot on release.
+- **Native Light & Dark Edit Mode polish:** Replaced dark-only fallbacks on tile edit pills and remove badges with proper Home Assistant theme tokens, switched Edit Mode toolbar buttons to native rounded `.filter-chip` pills (eliminating hover ripple overflow across the toolbar), moved Home Header chip remove buttons cleanly to the right side so chip icons are never obscured, and reserved safe right-side padding on edited tiles so controls never overlap text or inline actions.
+
+### Fixed
+- **First-click size dropdown auto-closing:** Switched Edit Mode tiles and chips from nested `<button>` elements to accessible `<div>` containers, suppressed focus-scroll on size pill `pointerdown`, and paused live `set hass` re-renders while the size menu is open so the size dropdown stays open reliably on the very first click.
+
 ## [v1.8.0-beta01] - 2026-12-26
 
 ### Added

@@ -2144,6 +2144,7 @@ class MjNavTileCard extends HTMLElement {
                           label: entry.title || editKey,
                           sizeToken,
                           isUserSized: Boolean(entry.isUserSized),
+                          isStandbyPreview: false,
                           showSizeControls: isBentoMode,
                           language,
                         })
@@ -2151,18 +2152,16 @@ class MjNavTileCard extends HTMLElement {
 
                   return `
                     <ha-card
-                      class="hidden-nav-tile ${extraClasses} ${isEditMode ? "is-editing" : ""}"
+                      class="hidden-nav-tile ${extraClasses} ${isEditMode ? `is-editing ${!isBentoMode ? "is-compact-edit" : ""}` : ""}"
                       style="${inlineStyle}"
                       data-nav-path="${escapeHtml(entry.navigation_path || "")}"
                       data-bento-size="${sizeToken}"
                       ${isEditMode && editKey ? `data-edit-key="${escapeHtml(editKey)}"` : ""}
-                      role="button"
+                      role="${isEditMode ? "group" : "button"}"
                       tabindex="0"
                       aria-label="${escapeHtml(entry.title || "")}"
                     >
-                      <ha-ripple></ha-ripple>
-                      ${cardInnerHtml}
-                      ${editOverlaysHtml}
+                      ${isEditMode ? `<div class="tile-content-wrap" style="display:contents;">${cardInnerHtml}</div>${editOverlaysHtml}` : `<ha-ripple></ha-ripple>${cardInnerHtml}`}
                     </ha-card>
                   `;
                 })
@@ -2203,6 +2202,9 @@ class MjNavTileCard extends HTMLElement {
 
       const gridElement = this.shadowRoot.querySelector(".hidden-nav-grid");
       const hiddenKeysList = Array.from(explorePrefs.exploreHidden);
+      const entryByEditKey = new Map(
+        visibleEntries.map((entry, idx) => [entry.id || entry.navigation_path || "", { entry, idx }])
+      );
       this._editControllerCleanup = attachBentoGridEditor({
         shadowRoot: this.shadowRoot,
         gridElement,
@@ -2231,6 +2233,38 @@ class MjNavTileCard extends HTMLElement {
             [sizeKey]: selectedSize,
           };
           writeBentoPrefs({ ...prev, explore_tile_sizes: nextSizes });
+        },
+        onResizePreview: (tileElement, sizeKey, previewSize) => {
+          if (!isBentoMode) return;
+          const record = entryByEditKey.get(sizeKey);
+          const contentWrap = tileElement.querySelector(".tile-content-wrap");
+          if (!record || !contentWrap) return;
+          const { entry, idx } = record;
+          const colorSpec = COLOR_TOKENS[entry.color] || COLOR_TOKENS.primary;
+          contentWrap.innerHTML = renderBentoTileInnerHtml({
+            item: {
+              name: entry.title || "",
+              subtitle: entry.subtitle || "",
+              icon: entry.icon || "mdi:chevron-right",
+              bentoSize: previewSize,
+              bentoWidget: entry.bentoWidget,
+            },
+            accent: {
+              iconBg: colorSpec.bg,
+              fg: colorSpec.fg,
+            },
+            showChevron: false,
+            lightsOffActionName: "explore_lights_off",
+            lightsOffTarget: String(idx),
+            labels: {
+              allOff: translate("explore.lights_turn_off", language),
+              play: translate("explore.media_play", language),
+              pause: translate("explore.media_pause", language),
+              sparklineAria: translate("explore.energy_sparkline_aria", language),
+              now: translate("explore.now", language),
+              calendarEmpty: translate("explore.calendar_empty", language),
+            },
+          });
         },
         onResizeCommit: (sizeKey, snappedSize) => {
           const prev = readBentoPrefs();

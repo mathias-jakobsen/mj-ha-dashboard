@@ -6,10 +6,10 @@
  * - Global edit-mode scope coordinator (`"home"` | `"explore"` | `null`) with
  *   Escape / browser Back / view navigation cleanup.
  * - Pure, unit-testable reorder & spatial corner-resize geometry helpers.
- * - Native Plus Edit Mode CSS (calm dashed/tinted borders, top-left remove badge,
- *   frosted top-right drag/size pill cluster, iOS 18-inspired curved bottom-right
- *   corner resize grip, and dimmed standby "When active" previews).
- * - Hybrid pointer drag-and-drop with live FLIP sibling reflow + curved corner resize.
+ * - Native Plus Edit Mode CSS (Light & Dark theme safe, native filter-chip toolbar,
+ *   non-overlapping top-right frosted controls, clean inline chip controls,
+ *   iOS 18-inspired curved bottom-right corner resize grip with elastic preview frame).
+ * - Hybrid pointer drag-and-drop with live FLIP sibling reflow + smooth corner resize.
  */
 
 import {
@@ -36,6 +36,7 @@ const EDITOR_TRANSLATIONS = {
     "toolbar.reset": "Reset to defaults",
     "toolbar.done": "Done",
     "tile.when_active": "When active",
+    "tile.demo_badge": "Demo · When active",
     "tile.hide": "Hide {name}",
     "tile.drag": "Drag to reorder {name}",
     "tile.resize": "Drag to resize {name}",
@@ -57,6 +58,7 @@ const EDITOR_TRANSLATIONS = {
     "toolbar.reset": "Nulstil til standard",
     "toolbar.done": "Færdig",
     "tile.when_active": "Når aktiv",
+    "tile.demo_badge": "Demo · Når aktiv",
     "tile.hide": "Skjul {name}",
     "tile.drag": "Træk for at flytte {name}",
     "tile.resize": "Træk for at ændre størrelse på {name}",
@@ -333,12 +335,12 @@ export function resolveDropTargetKey(itemRects, draggedKey, pointerX, pointerY) 
 }
 
 // ---------------------------------------------------------------------------
-// Shared Native Plus Edit Mode CSS
+// Shared Native Plus Edit Mode CSS (100% Light & Dark theme safe)
 // ---------------------------------------------------------------------------
 
 export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelector = ".home-chip" } = {}) {
   return `
-    /* Inline Edit Mode toolbar */
+    /* Calm, native-matched inline Edit Mode toolbar */
     .mj-edit-toolbar {
       display: flex;
       flex-wrap: wrap;
@@ -348,9 +350,11 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       padding: 8px 10px;
       margin-bottom: 10px;
       box-sizing: border-box;
-      border-radius: 14px;
-      background: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, var(--ha-card-background, var(--card-background-color)));
-      border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 24%, var(--divider-color, rgba(127, 127, 127, 0.2)));
+      border-radius: var(--ha-card-border-radius, 12px);
+      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
+      border: var(--ha-card-border-width, 1px) solid
+        var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+      box-shadow: var(--ha-card-box-shadow, none);
     }
     .mj-edit-toolbar-group {
       display: inline-flex;
@@ -365,10 +369,9 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     .mj-edit-style-switch {
       display: inline-flex;
       align-items: center;
-      padding: 2px;
+      padding: 3px;
       border-radius: 999px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
-      border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1);
       gap: 2px;
     }
     .mj-edit-style-opt {
@@ -379,7 +382,7 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       background: transparent;
       color: var(--secondary-text-color);
       height: 28px;
-      padding: 0 10px;
+      padding: 0 11px;
       border-radius: 999px;
       font-family: inherit;
       font-size: 12px;
@@ -390,46 +393,52 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       align-items: center;
       justify-content: center;
       -webkit-tap-highlight-color: transparent;
-      transition: background-color 140ms ease, color 140ms ease;
+      transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
     }
+    ${getNativeRippleSurfaceCss(".mj-edit-style-opt", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
     .mj-edit-style-opt.is-active {
-      background: var(--ha-card-background, var(--card-background-color));
+      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
       color: var(--primary-text-color);
       font-weight: 600;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
     }
-    ${getFilterChipCss({ selector: ".mj-edit-pill", height: "32px", fontSize: "12px", iconSize: "15px" })}
-    .mj-edit-pill {
-      padding: 0 11px;
+    ${getFilterChipCss()}
+    .filter-chip.mj-edit-pill {
+      height: 32px;
+      padding: 0 12px;
+      font-size: 12.5px;
       gap: 5px;
     }
-    .mj-edit-pill:has(> ha-icon:first-child) {
-      padding: 0 11px 0 9px;
+    .filter-chip.mj-edit-pill:has(> ha-icon:first-child) {
+      padding: 0 12px 0 9px;
     }
-    .mj-edit-pill.is-done {
+    .filter-chip.mj-edit-pill ha-icon {
+      --mdc-icon-size: 16px;
+    }
+    .filter-chip.mj-edit-pill.is-done {
       background: var(--primary-color, #03a9f4);
       border-color: var(--primary-color, #03a9f4);
       color: var(--text-primary-color, #ffffff);
       font-weight: 600;
-      --mj-ripple-color: #ffffff;
+      --ha-ripple-color: #ffffff;
     }
-    .mj-edit-pill.is-add {
-      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+    .filter-chip.mj-edit-pill.is-add {
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
       border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.34);
       color: var(--primary-color, #03a9f4);
       font-weight: 600;
-      --mj-ripple-color: var(--primary-color, #03a9f4);
+      --ha-ripple-color: var(--primary-color, #03a9f4);
     }
-    .mj-edit-pill.is-add:disabled {
-      opacity: 0.45;
+    .filter-chip.mj-edit-pill.is-add:disabled {
+      opacity: 0.42;
       pointer-events: none;
     }
     .mj-edit-pill-count {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-width: 17px;
-      height: 17px;
+      min-width: 18px;
+      height: 18px;
       padding: 0 5px;
       box-sizing: border-box;
       border-radius: 999px;
@@ -473,30 +482,38 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     ${tileSelector}.is-editing {
       overflow: visible !important;
       cursor: grab;
-      border: 1.5px dashed color-mix(in srgb, var(--primary-color, #03a9f4) 46%, var(--divider-color, rgba(127, 127, 127, 0.3))) !important;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+      border: 1.5px dashed color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--divider-color, rgba(127, 127, 127, 0.28))) !important;
       transform: none !important;
     }
     ${tileSelector}.is-editing > ha-ripple {
       display: none !important;
     }
+    /* Reserve space so top-right edit cluster never overlaps tile titles or headers */
+    ${tileSelector}.is-editing:not(.bento-1x2):not(.bento-2x2) {
+      padding-right: 84px !important;
+    }
+    ${tileSelector}.is-editing.is-compact-edit:not(.bento-1x2):not(.bento-2x2) {
+      padding-right: 40px !important;
+    }
+    ${tileSelector}.is-editing .bento-top-row,
+    ${tileSelector}.is-editing .bento-media-hero-top {
+      padding-right: 76px;
+      box-sizing: border-box;
+    }
     ${tileSelector}.is-editing .bento-inline-action,
+    ${tileSelector}.is-editing .bento-actions-row,
+    ${tileSelector}.is-editing .bento-media-transport-group {
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
     ${tileSelector}.is-editing .mj-slider-track {
       pointer-events: none !important;
-      opacity: 0.55;
     }
     ${tileSelector}.is-editing.is-standby-preview {
-      opacity: 0.78;
       border-style: dashed !important;
-      background:
-        repeating-linear-gradient(
-          -45deg,
-          rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.025) 0,
-          rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.025) 6px,
-          transparent 6px,
-          transparent 12px
-        ),
-        var(--ha-card-background, var(--card-background-color)) !important;
+    }
+    ${tileSelector}.is-editing.is-standby-preview > :not(.mj-edit-hide-btn):not(.mj-edit-tile-cluster):not(.mj-edit-resize-handle):not(.mj-edit-demo-pill) {
+      opacity: 0.78;
     }
     ${tileSelector}.is-dragging-source {
       opacity: 0.24 !important;
@@ -504,64 +521,72 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.08) !important;
     }
     ${tileSelector}.is-resizing-source {
-      border: 2px solid var(--primary-color, #03a9f4) !important;
-      box-shadow: 0 0 0 3px rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+      border: 1.5px solid var(--primary-color, #03a9f4) !important;
       z-index: 6;
     }
 
-    /* Top-left circular remove ("-") badge */
+    /* Top-left circular remove ("-") badge on tiles (Light & Dark theme safe) */
     .mj-edit-hide-btn {
       position: absolute;
       top: -8px;
       left: -8px;
-      z-index: 8;
+      z-index: 9;
       width: 22px;
       height: 22px;
       padding: 0;
       border-radius: 50%;
-      border: 2px solid var(--primary-background-color, var(--ha-card-background, #1c1c1c));
-      background: var(--secondary-text-color, #757575);
-      color: var(--primary-background-color, #ffffff);
+      border: 1.5px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.3)));
+      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
+      color: var(--secondary-text-color);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
       --mdc-icon-size: 14px;
       -webkit-tap-highlight-color: transparent;
-      transition: transform 100ms ease, background-color 120ms ease;
+      transition: transform 100ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease;
     }
     .mj-edit-hide-btn:hover {
       background: var(--error-color, #f44336);
+      border-color: var(--error-color, #f44336);
       color: #ffffff;
     }
     .mj-edit-hide-btn:active {
       transform: scale(0.9);
     }
 
-    /* Frosted top-right drag + size micro-cluster on tiles */
+    /* Light/Dark safe frosted top-right drag + size micro-cluster on tiles */
     .mj-edit-tile-cluster {
       position: absolute;
-      top: 5px;
-      right: 5px;
-      z-index: 7;
+      top: 6px;
+      right: 6px;
+      z-index: 8;
       display: inline-flex;
       align-items: center;
       height: 24px;
       border-radius: 999px;
-      background: color-mix(in srgb, var(--ha-card-background, #1c1c1c) 86%, transparent);
+      background: color-mix(
+        in srgb,
+        var(--ha-card-background, var(--card-background-color, var(--primary-background-color))) 94%,
+        transparent
+      );
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
-      border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.18);
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
       overflow: hidden;
+    }
+    ${tileSelector}.is-editing:not(.bento-1x2):not(.bento-2x2) .mj-edit-tile-cluster {
+      top: 50%;
+      transform: translateY(-50%);
     }
     .mj-edit-drag-handle {
       appearance: none;
       border: none;
       background: transparent;
       color: var(--secondary-text-color);
-      width: 24px;
+      width: 22px;
       height: 24px;
       padding: 0;
       display: inline-flex;
@@ -569,7 +594,7 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       justify-content: center;
       cursor: grab;
       touch-action: none;
-      --mdc-icon-size: 15px;
+      --mdc-icon-size: 14px;
       flex-shrink: 0;
     }
     .mj-edit-drag-handle:active {
@@ -581,11 +606,11 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       overflow: hidden;
       appearance: none;
       border: none;
-      border-left: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.16);
+      border-left: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
       background: transparent;
       color: var(--primary-text-color);
       height: 24px;
-      padding: 0 6px 0 7px;
+      padding: 0 5px 0 6px;
       display: inline-flex;
       align-items: center;
       gap: 2px;
@@ -610,7 +635,7 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       position: absolute;
       right: -3px;
       bottom: -3px;
-      z-index: 8;
+      z-index: 9;
       width: 30px;
       height: 30px;
       padding: 0;
@@ -623,22 +648,42 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       cursor: nwse-resize;
       touch-action: none;
       -webkit-tap-highlight-color: transparent;
-      opacity: 0.82;
-      transition: opacity 120ms ease, transform 120ms ease;
+      opacity: 0.78;
+      transition: opacity 140ms ease, transform 140ms ease;
     }
     .mj-edit-resize-handle:hover,
     .mj-edit-resize-handle:active {
       opacity: 1;
-      transform: scale(1.08);
+      transform: scale(1.1);
     }
     .mj-edit-resize-handle svg {
-      width: 18px;
-      height: 18px;
+      width: 17px;
+      height: 17px;
       display: block;
-      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
     }
 
-    /* Standby ("When active") subtle badge */
+    /* Subtle Demo / When active indicator pill on standby preview tiles & chips */
+    .mj-edit-demo-pill {
+      position: absolute;
+      left: 16px;
+      top: -9px;
+      z-index: 8;
+      display: inline-flex;
+      align-items: center;
+      height: 18px;
+      padding: 0 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1;
+      letter-spacing: 0.01em;
+      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.28)));
+      color: var(--secondary-text-color);
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
     .mj-edit-standby-tag {
       display: inline-flex;
       align-items: center;
@@ -649,65 +694,84 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       font-weight: 600;
       line-height: 1;
       letter-spacing: 0.01em;
-      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.12);
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1);
       color: var(--secondary-text-color);
       white-space: nowrap;
       flex-shrink: 0;
     }
 
-    /* Calm Native Plus Edit Mode chip state */
+    /* Calm Native Plus Edit Mode chip state (clean inline controls, zero icon overlap) */
     .is-editing-strip {
       flex-wrap: wrap !important;
-      padding: 8px 4px 4px 8px !important;
-      gap: 10px 8px !important;
+      padding: 4px 0 !important;
+      gap: 8px !important;
     }
     ${chipSelector}.is-editing {
-      overflow: visible !important;
+      overflow: hidden !important;
       cursor: grab;
-      border: 1.5px dashed color-mix(in srgb, var(--primary-color, #03a9f4) 46%, var(--divider-color, rgba(127, 127, 127, 0.3))) !important;
-      padding-right: 6px !important;
+      border: 1.5px dashed color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--divider-color, rgba(127, 127, 127, 0.28))) !important;
+      padding: 0 6px 0 6px !important;
+      gap: 6px !important;
       transform: none !important;
     }
     ${chipSelector}.is-editing > ha-ripple {
       display: none !important;
     }
     ${chipSelector}.is-editing.is-standby-preview {
-      opacity: 0.72;
+      opacity: 0.78;
     }
     ${chipSelector}.is-dragging-source {
       opacity: 0.22 !important;
       border: 1.5px dashed var(--primary-color, #03a9f4) !important;
     }
-    ${chipSelector}.is-editing .mj-edit-hide-btn {
-      top: -7px;
-      left: -7px;
-      width: 20px;
-      height: 20px;
-      --mdc-icon-size: 12px;
-    }
     .mj-chip-drag-grip {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 20px;
+      width: 18px;
       height: 24px;
-      margin-left: 2px;
       color: var(--secondary-text-color);
-      opacity: 0.75;
+      opacity: 0.65;
       cursor: grab;
       touch-action: none;
       --mdc-icon-size: 15px;
       flex-shrink: 0;
+    }
+    .mj-chip-remove-btn {
+      appearance: none;
+      border: none;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      margin-left: 2px;
+      border-radius: 50%;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.09);
+      color: var(--secondary-text-color);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      --mdc-icon-size: 13px;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 120ms ease, color 120ms ease, transform 90ms ease;
+    }
+    .mj-chip-remove-btn:hover {
+      background: var(--error-color, #f44336);
+      color: #ffffff;
+    }
+    .mj-chip-remove-btn:active {
+      transform: scale(0.9);
     }
     .mj-chip-add-btn {
       position: relative;
       overflow: hidden;
       appearance: none;
       height: 36px;
-      padding: 0 13px 0 10px;
+      padding: 0 12px 0 10px;
       border-radius: 999px;
-      border: 1.5px dashed rgba(var(--rgb-primary-color, 3, 169, 244), 0.48);
-      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.1);
+      border: 1.5px dashed rgba(var(--rgb-primary-color, 3, 169, 244), 0.44);
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.09);
       color: var(--primary-color, #03a9f4);
       font-family: inherit;
       font-size: 12.5px;
@@ -718,13 +782,13 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       cursor: pointer;
       white-space: nowrap;
       flex-shrink: 0;
-      --mdc-icon-size: 17px;
-      --mj-ripple-color: var(--primary-color, #03a9f4);
+      --mdc-icon-size: 16px;
+      --ha-ripple-color: var(--primary-color, #03a9f4);
       -webkit-tap-highlight-color: transparent;
     }
     ${getNativeRippleSurfaceCss(".mj-chip-add-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
 
-    /* Floating drag ghost + live resize HUD */
+    /* Floating drag ghost + elastic resize preview frame + live resize HUD */
     .mj-drag-ghost {
       position: fixed;
       left: 0;
@@ -733,13 +797,26 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       pointer-events: none !important;
       margin: 0 !important;
       box-sizing: border-box;
-      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.32), 0 0 0 2px var(--primary-color, #03a9f4) !important;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.24), 0 0 0 2px var(--primary-color, #03a9f4) !important;
       opacity: 0.96;
       will-change: transform;
     }
     .mj-drag-ghost .mj-edit-hide-btn,
     .mj-drag-ghost .mj-edit-resize-handle {
       opacity: 0.4;
+    }
+    .mj-resize-preview-frame {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 9998;
+      pointer-events: none;
+      box-sizing: border-box;
+      border-radius: var(--ha-card-border-radius, 12px);
+      border: 2px solid var(--primary-color, #03a9f4);
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.11);
+      box-shadow: 0 8px 24px rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
+      will-change: transform, width, height, opacity;
     }
     .mj-resize-hud {
       position: fixed;
@@ -755,14 +832,20 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       font-weight: 700;
       line-height: 1;
       font-variant-numeric: tabular-nums;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
       transform: translate3d(-9999px, -9999px, 0);
+      transition: scale 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .mj-resize-hud.is-pop {
+      scale: 1.15;
     }
 
     @media (prefers-reduced-motion: reduce) {
       .mj-edit-hide-btn,
       .mj-edit-resize-handle,
-      .mj-edit-style-opt {
+      .mj-edit-style-opt,
+      .mj-chip-remove-btn,
+      .mj-resize-hud {
         transition: none !important;
       }
     }
@@ -816,13 +899,13 @@ export function renderEditToolbarHtml({
             ? `
               <button
                 type="button"
-                class="mj-edit-pill ${showQuickScenes ? "active" : ""}"
+                class="filter-chip mj-edit-pill ${showQuickScenes ? "active" : ""}"
                 data-edit-toggle-scenes
                 aria-pressed="${showQuickScenes ? "true" : "false"}"
               >
                 <ha-ripple></ha-ripple>
                 <ha-icon icon="mdi:palette-outline"></ha-icon>
-                <span>${escapeHtml(translateEditor("toolbar.scenes", language))}</span>
+                <span class="filter-chip-label">${escapeHtml(translateEditor("toolbar.scenes", language))}</span>
               </button>
             `
             : ""
@@ -831,13 +914,13 @@ export function renderEditToolbarHtml({
       <div class="mj-edit-toolbar-group is-end">
         <button
           type="button"
-          class="mj-edit-pill is-add"
+          class="filter-chip mj-edit-pill is-add"
           data-edit-open-add
           ${hiddenCount === 0 ? "disabled" : ""}
         >
           <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:plus"></ha-icon>
-          <span>${escapeHtml(addLabel)}</span>
+          <span class="filter-chip-label">${escapeHtml(addLabel)}</span>
           ${hiddenCount > 0 ? `<span class="mj-edit-pill-count">${hiddenCount}</span>` : ""}
         </button>
         <button
@@ -853,12 +936,12 @@ export function renderEditToolbarHtml({
         </button>
         <button
           type="button"
-          class="mj-edit-pill is-done"
+          class="filter-chip mj-edit-pill is-done"
           data-edit-done
         >
           <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:check"></ha-icon>
-          <span>${escapeHtml(doneLabel)}</span>
+          <span class="filter-chip-label">${escapeHtml(doneLabel)}</span>
         </button>
       </div>
     </div>
@@ -900,7 +983,7 @@ export function bindEditToolbar(toolbarContainer, callbacks = {}) {
 }
 
 /**
- * Renders the top-left remove button, top-right frosted drag/size cluster,
+ * Renders the top-left remove button, optional demo badge, top-right frosted drag/size cluster,
  * and bottom-right curved corner resize grip for a tile in Edit Mode.
  */
 export function renderTileEditOverlaysHtml({
@@ -908,6 +991,7 @@ export function renderTileEditOverlaysHtml({
   label,
   sizeToken = "1x1",
   isUserSized = false,
+  isStandbyPreview = false,
   showSizeControls = true,
   language = "en",
 }) {
@@ -917,15 +1001,19 @@ export function renderTileEditOverlaysHtml({
   const sizeBadgeText = translateEditor(displaySizeKey, language);
 
   return `
-    <span
+    <button
+      type="button"
       class="mj-edit-hide-btn"
-      role="button"
-      tabindex="0"
       data-edit-hide="${safeKey}"
       aria-label="${escapeHtml(translateEditor("tile.hide", language, { name: label || key }))}"
     >
       <ha-icon icon="mdi:minus"></ha-icon>
-    </span>
+    </button>
+    ${
+      isStandbyPreview
+        ? `<span class="mj-edit-demo-pill">${escapeHtml(translateEditor("tile.demo_badge", language))}</span>`
+        : ""
+    }
     <span class="mj-edit-tile-cluster">
       <span
         class="mj-edit-drag-handle"
@@ -937,10 +1025,9 @@ export function renderTileEditOverlaysHtml({
       ${
         showSizeControls
           ? `
-            <span
+            <button
+              type="button"
               class="mj-edit-size-pill ${isUserSized ? "is-custom-size" : ""}"
-              role="button"
-              tabindex="0"
               data-edit-size-trigger="${safeKey}"
               aria-haspopup="listbox"
               aria-expanded="false"
@@ -949,7 +1036,7 @@ export function renderTileEditOverlaysHtml({
               <ha-ripple></ha-ripple>
               <span>${escapeHtml(sizeBadgeText)}</span>
               <ha-icon icon="mdi:chevron-down"></ha-icon>
-            </span>
+            </button>
           `
           : ""
       }
@@ -978,22 +1065,12 @@ export function renderTileEditOverlaysHtml({
 }
 
 /**
- * Renders the top-left remove button and inline drag grip for a Home header chip in Edit Mode.
+ * Renders the leading drag grip and trailing circular remove button for a Home header chip
+ * in Edit Mode so the chip icon is never obscured.
  */
 export function renderChipEditOverlaysHtml({ key, label, language = "en" }) {
   const safeKey = escapeHtml(key);
   return {
-    removeBadgeHtml: `
-      <span
-        class="mj-edit-hide-btn"
-        role="button"
-        tabindex="0"
-        data-edit-hide="${safeKey}"
-        aria-label="${escapeHtml(translateEditor("tile.hide", language, { name: label || key }))}"
-      >
-        <ha-icon icon="mdi:minus"></ha-icon>
-      </span>
-    `,
     dragGripHtml: `
       <span
         class="mj-chip-drag-grip"
@@ -1002,6 +1079,16 @@ export function renderChipEditOverlaysHtml({ key, label, language = "en" }) {
       >
         <ha-icon icon="mdi:drag-vertical"></ha-icon>
       </span>
+    `,
+    removeButtonHtml: `
+      <button
+        type="button"
+        class="mj-chip-remove-btn"
+        data-edit-hide="${safeKey}"
+        aria-label="${escapeHtml(translateEditor("tile.hide", language, { name: label || key }))}"
+      >
+        <ha-icon icon="mdi:close"></ha-icon>
+      </button>
     `,
   };
 }
@@ -1028,7 +1115,7 @@ function captureItemRects(container, itemSelector) {
   return rectMap;
 }
 
-function playFlipTransition(container, itemSelector, previousRects, skipKey = "") {
+function playFlipTransition(container, itemSelector, previousRects, skipKey = "", durationMs = 220) {
   if (prefersReducedMotion() || previousRects.size === 0) {
     return;
   }
@@ -1057,18 +1144,28 @@ function playFlipTransition(container, itemSelector, previousRects, skipKey = ""
     return;
   }
 
-  // Force layout flush so the inverted transforms are committed before animating back to 0.
+  // Force layout flush so inverted transforms commit before animating smoothly back to 0.
   void container.offsetHeight;
   for (const itemElement of elementsToAnimate) {
-    itemElement.style.transition = "transform 180ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1))";
+    itemElement.style.transition = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
     itemElement.style.transform = "";
     const cleanup = () => {
       itemElement.style.transition = "";
       itemElement.removeEventListener("transitionend", cleanup);
     };
     itemElement.addEventListener("transitionend", cleanup, { once: true });
-    window.setTimeout(cleanup, 230);
+    window.setTimeout(cleanup, durationMs + 60);
   }
+}
+
+function createFixedPositioner(shadowRoot, element) {
+  element.style.transform = "translate3d(0, 0, 0)";
+  shadowRoot.appendChild(element);
+  const baseRect = element.getBoundingClientRect();
+  return {
+    offsetX: baseRect.left,
+    offsetY: baseRect.top,
+  };
 }
 
 function createFloatingGhost(shadowRoot, sourceElement, sourceRect) {
@@ -1077,18 +1174,10 @@ function createFloatingGhost(shadowRoot, sourceElement, sourceRect) {
   ghostElement.classList.add("mj-drag-ghost");
   ghostElement.style.width = `${sourceRect.width}px`;
   ghostElement.style.height = `${sourceRect.height}px`;
-  ghostElement.style.transform = "translate3d(0, 0, 0)";
-  shadowRoot.appendChild(ghostElement);
-
-  // Measure offset in case an ancestor establishes a containing block for position:fixed.
-  const baseRect = ghostElement.getBoundingClientRect();
-  const baseOffsetX = baseRect.left;
-  const baseOffsetY = baseRect.top;
+  const { offsetX, offsetY } = createFixedPositioner(shadowRoot, ghostElement);
 
   const positionGhost = (viewportLeft, viewportTop) => {
-    const targetX = viewportLeft - baseOffsetX;
-    const targetY = viewportTop - baseOffsetY;
-    ghostElement.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale(1.03)`;
+    ghostElement.style.transform = `translate3d(${viewportLeft - offsetX}px, ${viewportTop - offsetY}px, 0) scale(1.03)`;
   };
 
   positionGhost(sourceRect.left, sourceRect.top);
@@ -1131,8 +1220,8 @@ function collectCurrentVisibleOrder(container, itemSelector) {
 // ---------------------------------------------------------------------------
 
 /**
- * Attaches hybrid drag-and-drop reorder, curved corner resize, size dropdown menu,
- * remove button, and keyboard reorder handlers to a Bento grid container in Edit Mode.
+ * Attaches hybrid drag-and-drop reorder, smooth elastic curved-corner resize,
+ * size dropdown menu, remove button, and keyboard reorder handlers to a Bento grid.
  *
  * @returns {Function} Cleanup function removing active gestures, timers, and menus.
  */
@@ -1147,6 +1236,7 @@ export function attachBentoGridEditor({
   onHide,
   onSizeSelect,
   onReorderCommit,
+  onResizePreview,
   onResizeCommit,
 }) {
   if (!shadowRoot || !gridElement) {
@@ -1170,6 +1260,7 @@ export function attachBentoGridEditor({
     const key = hideButton.getAttribute("data-edit-hide");
     if (!key) return;
     hideButton.addEventListener("pointerdown", (pointerEvent) => {
+      pointerEvent.preventDefault();
       pointerEvent.stopPropagation();
     });
     const runHide = (event) => {
@@ -1180,19 +1271,15 @@ export function attachBentoGridEditor({
       onHide?.(key);
     };
     hideButton.addEventListener("click", runHide);
-    hideButton.addEventListener("keydown", (keyboardEvent) => {
-      if (keyboardEvent.key === "Enter" || keyboardEvent.key === " ") {
-        runHide(keyboardEvent);
-      }
-    });
   });
 
-  // 2. Size pill dropdown buttons
+  // 2. Size pill dropdown buttons (prevents focus-scroll and pauses live hass re-renders while open)
   if (showSizeControls) {
     gridElement.querySelectorAll("[data-edit-size-trigger]").forEach((sizeTrigger) => {
       const key = sizeTrigger.getAttribute("data-edit-size-trigger");
       if (!key) return;
       sizeTrigger.addEventListener("pointerdown", (pointerEvent) => {
+        pointerEvent.preventDefault();
         pointerEvent.stopPropagation();
       });
       const openSizeMenu = (event) => {
@@ -1205,6 +1292,7 @@ export function attachBentoGridEditor({
         const currentSize = isUserSized
           ? normalizeBentoSize(tileElement?.getAttribute("data-bento-size"))
           : "auto";
+        onGestureStateChange?.(true);
         activeDropdownClose = openTopLayerDropdownMenu({
           hostElement,
           triggerElement: sizeTrigger,
@@ -1219,23 +1307,20 @@ export function attachBentoGridEditor({
           })),
           onSelect: (selectedSize) => {
             activeDropdownClose = null;
+            onGestureStateChange?.(false);
             onSizeSelect?.(key, selectedSize);
           },
           onClose: () => {
             activeDropdownClose = null;
+            onGestureStateChange?.(false);
           },
         });
       };
       sizeTrigger.addEventListener("click", openSizeMenu);
-      sizeTrigger.addEventListener("keydown", (keyboardEvent) => {
-        if (keyboardEvent.key === "Enter" || keyboardEvent.key === " ") {
-          openSizeMenu(keyboardEvent);
-        }
-      });
     });
   }
 
-  // 3. Curved bottom-right corner resize gesture
+  // 3. Curved bottom-right corner resize gesture with smooth elastic preview frame + FLIP
   if (showSizeControls) {
     gridElement.querySelectorAll("[data-edit-resize-handle]").forEach((resizeHandle) => {
       const key = resizeHandle.getAttribute("data-edit-resize-handle");
@@ -1264,30 +1349,45 @@ export function attachBentoGridEditor({
         const gridColsCount = gridStyle.gridTemplateColumns
           ? gridStyle.gridTemplateColumns.split(" ").filter(Boolean).length
           : 2;
+        const maxCols = Math.min(2, Math.max(1, gridColsCount));
         const colWidth =
           startCols === 2 ? Math.max(60, (tileRect.width - gapPx) / 2) : tileRect.width;
         const rowHeight =
           startRows === 2 ? Math.max(44, (tileRect.height - rowGapPx) / 2) : tileRect.height;
 
+        const minFrameW = colWidth * 0.85;
+        const maxFrameW = maxCols >= 2 ? colWidth * 2 + gapPx + 14 : colWidth + 14;
+        const minFrameH = rowHeight * 0.85;
+        const maxFrameH = rowHeight * 2 + rowGapPx + 14;
+
         const startX = startEvent.clientX;
         const startY = startEvent.clientY;
         let currentSnappedSize = startSize;
+        let hudPopTimer = null;
 
         tileElement.classList.add("is-resizing-source");
         onGestureStateChange?.(true);
         triggerHaptic("light");
 
+        // Elastic preview frame anchored to tile's top-left corner.
+        const previewFrame = document.createElement("div");
+        previewFrame.className = "mj-resize-preview-frame";
+        const framePos = createFixedPositioner(shadowRoot, previewFrame);
+        const updatePreviewFrame = (left, top, width, height) => {
+          previewFrame.style.transform = `translate3d(${left - framePos.offsetX}px, ${top - framePos.offsetY}px, 0)`;
+          previewFrame.style.width = `${Math.round(width)}px`;
+          previewFrame.style.height = `${Math.round(height)}px`;
+        };
+        updatePreviewFrame(tileRect.left, tileRect.top, tileRect.width, tileRect.height);
+
         const resizeHud = document.createElement("div");
         resizeHud.className = "mj-resize-hud";
         resizeHud.textContent = translateEditor(`size.${currentSnappedSize}`, language);
-        shadowRoot.appendChild(resizeHud);
-        const hudBaseRect = resizeHud.getBoundingClientRect();
-        const hudOffsetX = hudBaseRect.left;
-        const hudOffsetY = hudBaseRect.top;
+        const hudPos = createFixedPositioner(shadowRoot, resizeHud);
 
         const positionHud = (clientX, clientY) => {
-          const hudX = Math.max(8, Math.min(window.innerWidth - 64, clientX - 24)) - hudOffsetX;
-          const hudY = Math.max(8, clientY - 40) - hudOffsetY;
+          const hudX = Math.max(8, Math.min(window.innerWidth - 64, clientX - 24)) - hudPos.offsetX;
+          const hudY = Math.max(8, clientY - 40) - hudPos.offsetY;
           resizeHud.style.transform = `translate3d(${hudX}px, ${hudY}px, 0)`;
         };
         positionHud(startX, startY);
@@ -1299,28 +1399,48 @@ export function attachBentoGridEditor({
         }
 
         const onPointerMove = (moveEvent) => {
+          const deltaX = moveEvent.clientX - startX;
+          const deltaY = moveEvent.clientY - startY;
+
+          // Smooth elastic clamping for the live preview frame.
+          const rawW = tileRect.width + deltaX;
+          const rawH = tileRect.height + deltaY;
+          const clampedW = Math.max(minFrameW, Math.min(maxFrameW, rawW));
+          const clampedH = Math.max(minFrameH, Math.min(maxFrameH, rawH));
+          const liveTileRect = tileElement.getBoundingClientRect();
+          updatePreviewFrame(liveTileRect.left, liveTileRect.top, clampedW, clampedH);
+          positionHud(moveEvent.clientX, moveEvent.clientY);
+
           const nextSize = computeSnappedBentoSize({
             startSize,
-            deltaX: moveEvent.clientX - startX,
-            deltaY: moveEvent.clientY - startY,
+            deltaX,
+            deltaY,
             colWidth,
             rowHeight,
-            maxCols: Math.min(2, Math.max(1, gridColsCount)),
+            maxCols,
           });
-          positionHud(moveEvent.clientX, moveEvent.clientY);
 
           if (nextSize !== currentSnappedSize) {
             const beforeRects = captureItemRects(gridElement, itemSelector);
             tileElement.classList.remove("bento-1x1", "bento-2x1", "bento-1x2", "bento-2x2");
             tileElement.classList.add(`bento-${nextSize}`);
             tileElement.setAttribute("data-bento-size", nextSize);
+            onResizePreview?.(tileElement, key, nextSize);
             const sizePillLabel = tileElement.querySelector(".mj-edit-size-pill > span");
             if (sizePillLabel) {
               sizePillLabel.textContent = translateEditor(`size.${nextSize}`, language);
             }
-            playFlipTransition(gridElement, itemSelector, beforeRects);
+            playFlipTransition(gridElement, itemSelector, beforeRects, "", 240);
             currentSnappedSize = nextSize;
             resizeHud.textContent = translateEditor(`size.${currentSnappedSize}`, language);
+            if (!prefersReducedMotion()) {
+              resizeHud.classList.add("is-pop");
+              if (hudPopTimer !== null) window.clearTimeout(hudPopTimer);
+              hudPopTimer = window.setTimeout(() => {
+                hudPopTimer = null;
+                resizeHud.classList.remove("is-pop");
+              }, 160);
+            }
             triggerHaptic("selection");
           }
         };
@@ -1329,11 +1449,31 @@ export function attachBentoGridEditor({
           window.removeEventListener("pointermove", onPointerMove);
           window.removeEventListener("pointerup", onPointerUp);
           window.removeEventListener("pointercancel", onPointerCancel);
+          if (hudPopTimer !== null) {
+            window.clearTimeout(hudPopTimer);
+            hudPopTimer = null;
+          }
           tileElement.classList.remove("is-resizing-source");
           resizeHud.remove();
           activeCleanup = null;
+
+          const settledRect = tileElement.getBoundingClientRect();
+          if (!prefersReducedMotion() && previewFrame.isConnected) {
+            previewFrame.style.transition =
+              "transform 180ms cubic-bezier(0.22, 1, 0.36, 1), width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease";
+            updatePreviewFrame(settledRect.left, settledRect.top, settledRect.width, settledRect.height);
+            previewFrame.style.opacity = "0";
+            window.setTimeout(() => previewFrame.remove(), 190);
+          } else {
+            previewFrame.remove();
+          }
+
           onGestureStateChange?.(false);
-          if (commitChanges && (currentSnappedSize !== startSize || !tileElement.querySelector(".mj-edit-size-pill")?.classList.contains("is-custom-size"))) {
+          if (
+            commitChanges &&
+            (currentSnappedSize !== startSize ||
+              !tileElement.querySelector(".mj-edit-size-pill")?.classList.contains("is-custom-size"))
+          ) {
             onResizeCommit?.(key, currentSnappedSize);
           }
         };
@@ -1392,19 +1532,14 @@ export function attachChipStripEditor({
     const key = hideButton.getAttribute("data-edit-hide");
     if (!key) return;
     hideButton.addEventListener("pointerdown", (pointerEvent) => {
+      pointerEvent.preventDefault();
       pointerEvent.stopPropagation();
     });
-    const runHide = (event) => {
+    hideButton.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
       triggerHaptic("selection");
       onHide?.(key);
-    };
-    hideButton.addEventListener("click", runHide);
-    hideButton.addEventListener("keydown", (keyboardEvent) => {
-      if (keyboardEvent.key === "Enter" || keyboardEvent.key === " ") {
-        runHide(keyboardEvent);
-      }
     });
   });
 
@@ -1477,7 +1612,6 @@ function attachHybridDragReorder({
       if (startEvent.button !== 0 || isDisposed) {
         return;
       }
-      // Ignore presses on dedicated action controls (hide, size pill, corner resize).
       if (
         startEvent.target?.closest?.(
           "[data-edit-hide], [data-edit-size-trigger], [data-edit-resize-handle]"
@@ -1532,7 +1666,6 @@ function attachHybridDragReorder({
         if (!hasStartedDrag) {
           if (isTouchPointer && !isHandlePress) {
             if (Math.hypot(deltaX, deltaY) > 8) {
-              // User is scrolling the page; cancel touch lift cleanly.
               cleanupSession(false);
             }
             return;
@@ -1552,7 +1685,6 @@ function attachHybridDragReorder({
           moveEvent.clientY - grabOffsetY
         );
 
-        // Throttle swap checks slightly to prevent rapid oscillation when crossing tile edges.
         const nowMs = Date.now();
         if (nowMs - lastSwapAtMs < 65) {
           return;
@@ -1587,7 +1719,7 @@ function attachHybridDragReorder({
         if (didMove) {
           lastSwapAtMs = nowMs;
           hasOrderChanged = true;
-          playFlipTransition(containerElement, itemSelector, beforeRects, itemKey);
+          playFlipTransition(containerElement, itemSelector, beforeRects, itemKey, 200);
           triggerHaptic("selection");
         }
       };
@@ -1638,7 +1770,6 @@ function attachHybridDragReorder({
         }
         beginDragSession(startX, startY);
       } else if (isTouchPointer) {
-        // Hybrid mobile lift: 200ms hold starts drag while quick swipe scrolls the page.
         touchLiftTimer = window.setTimeout(() => {
           touchLiftTimer = null;
           beginDragSession(startX, startY);

@@ -3131,18 +3131,33 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
   launcher.connectedCallback();
   assert.ok(
     toolbarSlot.innerHTML.includes("mj-edit-toolbar") &&
+      toolbarSlot.innerHTML.includes("filter-chip mj-edit-pill") &&
       toolbarSlot.innerHTML.includes("Færdig") &&
       toolbarSlot.innerHTML.includes("Tilføj"),
-    "Right now Edit Mode must render the localized inline edit toolbar"
+    "Right now Edit Mode must render the localized inline edit toolbar with native filter-chip pills"
   );
   assert.ok(
     itemsSlot.innerHTML.includes("is-standby-preview") &&
-      itemsSlot.innerHTML.includes("Når aktiv") &&
+      itemsSlot.innerHTML.includes("Demo · Når aktiv") &&
+      itemsSlot.innerHTML.includes("Morgenakustik") &&
       itemsSlot.innerHTML.includes('data-edit-key="active_media"') &&
       itemsSlot.innerHTML.includes("mj-edit-resize-handle") &&
       itemsSlot.innerHTML.includes("mj-edit-size-pill") &&
       itemsSlot.innerHTML.includes("mj-edit-hide-btn"),
-    "Right now Edit Mode must synthesize standby previews for idle contextual tiles and render drag, hide, size pill, and corner resize overlays"
+    "Right now Edit Mode must render realistic demo Bento widgets for idle contextual tiles with drag, hide, size pill, and corner resize overlays"
+  );
+
+  // Light-mode safety & zero dark-only #1c1c1c fallback in bento_editor.js.
+  const editorSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8");
+  assert.equal(
+    editorSource.includes("#1c1c1c"),
+    false,
+    "bento_editor.js must never hardcode dark-only #1c1c1c fallbacks that break Light mode"
+  );
+  assert.ok(
+    editorSource.includes("mj-resize-preview-frame") &&
+      editorSource.includes("onResizePreview?.("),
+    "bento_editor.js must render elastic resize preview frame and invoke onResizePreview for live Bento morphing"
   );
 
   // Hiding all tiles keeps card visible in Edit Mode with empty recovery hint.

@@ -1571,22 +1571,36 @@ class MjHomeBadgesCard extends HTMLElement {
                 })
               : null;
             const ariaLabel = chip.isTwoLine ? `${chip.topLabel}: ${chip.label}` : chip.label;
+            if (isEditMode) {
+              return `
+                <div
+                  class="home-chip ${chip.isTwoLine ? "is-two-line" : ""} is-editing ${chip.isStandbyPreview ? "is-standby-preview" : ""}"
+                  data-chip-index="${idx}"
+                  data-edit-key="${escapeHtml(chip.editKey || chip.key)}"
+                  role="listitem"
+                  tabindex="0"
+                  aria-label="${escapeHtml(ariaLabel)}"
+                >
+                  ${editOverlays.dragGripHtml}
+                  ${leadingHtml}
+                  ${labelHtml}
+                  ${standbyTagHtml}
+                  ${editOverlays.removeButtonHtml}
+                </div>
+              `;
+            }
             return `
               <button
                 type="button"
-                class="home-chip ${chip.isTwoLine ? "is-two-line" : ""} ${isEditMode ? "is-editing" : ""} ${chip.isStandbyPreview ? "is-standby-preview" : ""}"
+                class="home-chip ${chip.isTwoLine ? "is-two-line" : ""}"
                 data-chip-index="${idx}"
-                ${isEditMode ? `data-edit-key="${escapeHtml(chip.editKey || chip.key)}"` : ""}
                 role="listitem"
                 aria-label="${escapeHtml(ariaLabel)}"
               >
                 <ha-ripple></ha-ripple>
-                ${editOverlays ? editOverlays.removeBadgeHtml : ""}
                 ${leadingHtml}
                 ${labelHtml}
-                ${standbyTagHtml}
                 ${pulseDotHtml}
-                ${editOverlays ? editOverlays.dragGripHtml : ""}
               </button>
             `;
           })

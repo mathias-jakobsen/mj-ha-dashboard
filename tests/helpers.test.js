@@ -2711,4 +2711,15 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
   toggleEditModeScope("explore");
   assert.equal(getActiveEditScope(), null);
   globalThis.window?.removeEventListener?.(EDIT_MODE_EVENT_NAME, listener);
+
+  // 5. Realistic demo widget generator provides rich EN & DA payloads for standby/empty tiles.
+  const { buildDemoRightNowTile } = await import("../src/cards/shared/bento_demo.js");
+  const demoCalendarDa = buildDemoRightNowTile("calendar", "da");
+  assert.equal(demoCalendarDa?.bentoWidget?.type, "calendar");
+  assert.equal(demoCalendarDa?.bentoWidget?.events?.length, 3);
+  const demoMediaEn = buildDemoRightNowTile("active_media", "en");
+  assert.equal(demoMediaEn?.bentoWidget?.type, "active_media");
+  assert.equal(demoMediaEn?.bentoWidget?.players?.length, 2);
+  const demoRainDa = buildDemoRightNowTile("rain_now", "da");
+  assert.equal(demoRainDa?.bentoWidget?.hourlySlots?.length, 4);
 });
