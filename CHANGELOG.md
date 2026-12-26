@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.7.2] - 2026-12-26
+
+### Improved
+- **Restored full-width tablet Home layout (`home.js`):** Restored the full-width 4-column **Right now** top grid above 4-rooms-per-row **Floors & Areas** on tablets (`< 1024px`) to eliminate empty right-column space beneath **Right now**, while keeping the balanced 2+1 desktop layout (`>= 1024px`) with **Floors & Areas** on the left and **Right now** on the right.
+
 ## [v1.7.1] - 2026-12-26
 
 ### Improved

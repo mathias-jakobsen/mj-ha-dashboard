@@ -1,13 +1,11 @@
 /**
- * Unified Home view (v13): Calm, dynamic Home with 3-tier responsive mobile/tablet/desktop layout.
- * - Phone (<= 767px, 1 col): Frameless custom:mj-quick-launcher-card (layout: "grid", column_span: 3)
- *   at the top above Floors & Areas (column_span: 1, 2 room cards per row).
- * - Tablet (768px - 1119px, 2 cols): Balanced 1 + 1 side-by-side layout:
- *   - Left (column_span: 1): Floors & Areas (2 room cards per row).
- *   - Right (column_span: 1): Dedicated "Right now" live overview Bento sidebar.
- * - Desktop (>= 1120px, 3 cols): Balanced 2 + 1 layout:
+ * Unified Home view (v14): Calm, dynamic Home with responsive mobile/tablet top-strip + desktop 2+1 layout.
+ * - Mobile & tablet (< 1024px): Frameless custom:mj-quick-launcher-card (layout: "grid", column_span: 3)
+ *   positioned at the top (4-col Bento grid on tablet, 2-col on phone) above full-width Floors & Areas
+ *   (4 room cards per row on tablet, 2 per row on phone) — eliminating empty right-column whitespace.
+ * - Desktop (>= 1024px): Balanced 2 + 1 layout:
  *   - Left (column_span: 2): Consolidated Floors & Areas (4 room cards per row) in HA's exact registry order.
- *   - Right (column_span: 1): Dedicated "Right now" live overview Bento sidebar.
+ *   - Right (column_span: 1): Dedicated "Right now" live overview Bento sidebar (layout: "sidebar").
  * - Short-tap opens focused native popups (#active-lights, #active-media, #energy, #covers, #cameras, #vehicle-preheat, #system-attention);
  *   long-press executes direct actions (turn off all lights, pause media, close/open blinds, lock vehicle, full view).
  */
@@ -552,7 +550,7 @@ export function generateHomeView(options, hass) {
     ? {
         type: "grid",
         column_span: 3,
-        visibility: [screenCondition("(max-width: 767px)")],
+        visibility: [screenCondition("(max-width: 1023px)")],
         cards: [
           buildSectionHeading(t("sections.right_now", language), "mdi:lightning-bolt-outline", {
             badges: rightNowHeadingBadges,
@@ -570,35 +568,17 @@ export function generateHomeView(options, hass) {
       }
     : null;
 
-  const floorsAreasCards = buildFloorsAreasCards(hass, options, language);
-  const floorsAreasSections = hasLauncherItems
-    ? [
-        {
-          type: "grid",
-          column_span: 1,
-          visibility: [screenCondition("(max-width: 1119px)")],
-          cards: floorsAreasCards,
-        },
-        {
-          type: "grid",
-          column_span: 2,
-          visibility: [screenCondition("(min-width: 1120px)")],
-          cards: floorsAreasCards,
-        },
-      ]
-    : [
-        {
-          type: "grid",
-          column_span: 3,
-          cards: floorsAreasCards,
-        },
-      ];
+  const floorsAreasSection = {
+    type: "grid",
+    column_span: hasLauncherItems ? 2 : 3,
+    cards: buildFloorsAreasCards(hass, options, language),
+  };
 
   const desktopLauncherSection = hasLauncherItems
     ? {
         type: "grid",
         column_span: 1,
-        visibility: [screenCondition("(min-width: 768px)")],
+        visibility: [screenCondition("(min-width: 1024px)")],
         cards: [
           buildSectionHeading(t("sections.right_now", language), "mdi:lightning-bolt-outline", {
             badges: rightNowHeadingBadges,
@@ -651,7 +631,7 @@ export function generateHomeView(options, hass) {
     badges: buildHomeHeaderBadges(hass, options, language),
     sections: [
       mobileLauncherSection,
-      ...floorsAreasSections,
+      floorsAreasSection,
       desktopLauncherSection,
       overlayFooterSection,
     ].filter(Boolean),
