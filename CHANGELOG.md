@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.6-beta03] - 2026-12-26
+
+### Fixed
+- **Missing 3rd status row (Updates) on `1x2` System tile (`bento_renderers.js`, `bento_widgets.js`):** Increased `1x2` status-row capacity from 2 to 3 rows (and 4 on `2x2`, with a `+N` header pill if overflow ever occurs) and added compact `.bento-status-rows.is-dense` vertical spacing so **Low battery**, **Unavailable**, and **Updates** all appear together inside `1x2` **System** tiles without silently dropping the third row.
+
 ## [v1.8.6-beta02] - 2026-12-26
 
 ### Improved

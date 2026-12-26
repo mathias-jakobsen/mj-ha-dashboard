@@ -887,6 +887,9 @@ export function getBentoWidgetsCss(options = {}) {
       width: 100%;
       min-width: 0;
     }
+    .bento-status-rows.is-dense {
+      gap: 3px;
+    }
     .bento-status-row {
       display: flex;
       align-items: center;
@@ -896,6 +899,10 @@ export function getBentoWidgetsCss(options = {}) {
       border-radius: 8px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
       min-width: 0;
+    }
+    .bento-status-rows.is-dense .bento-status-row {
+      padding: 2.5px 7px;
+      border-radius: 7px;
     }
     .bento-status-row-left {
       display: flex;

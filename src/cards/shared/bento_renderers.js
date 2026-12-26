@@ -39,8 +39,9 @@ function renderStatusRowsHtml(rows, maxRows = 3) {
   if (safe.length === 0) {
     return "";
   }
+  const denseClass = safe.length >= 3 ? "is-dense" : "";
   return `
-    <div class="bento-status-rows">
+    <div class="bento-status-rows ${denseClass}">
       ${safe
         .map((row) => {
           const toneClass = row.tone ? `tone-${escapeHtml(row.tone)}` : "";
@@ -1298,7 +1299,7 @@ export function renderBentoTileInnerHtml({
       </div>
       ${
         vehicleRows.length > 0
-          ? renderStatusRowsHtml(vehicleRows, isWide ? 3 : 2)
+          ? renderStatusRowsHtml(vehicleRows, 3)
           : `<div class="bento-metric-block"><span class="bento-title">${escapeHtml(item.subtitle || item.name)}</span></div>`
       }
     `;
@@ -1454,8 +1455,10 @@ export function renderBentoTileInnerHtml({
         : "";
     const alertDotToneClass =
       widget.badgeTone === "red" || widget.type === "alerts" ? "is-red" : "is-orange";
+    const maxStatusRows = isWide ? 4 : 3;
+    const overflowRowCount = hasRows ? Math.max(0, widget.issueRows.length - maxStatusRows) : 0;
     const bodyHtml = hasRows
-      ? renderStatusRowsHtml(widget.issueRows, isWide ? 3 : 2)
+      ? renderStatusRowsHtml(widget.issueRows, maxStatusRows)
       : isWide && descriptionText && hasChips
         ? `<p class="bento-alert-desc">${escapeHtml(descriptionText)}</p>${renderChipsHtml(widget.chips, 4)}`
         : hasChips
@@ -1477,6 +1480,7 @@ export function renderBentoTileInnerHtml({
           </div>
         </div>
         <div class="bento-actions-row">
+          ${overflowRowCount > 0 ? `<span class="bento-pill-tag"><span>+${overflowRowCount}</span></span>` : ""}
           ${!hasRows && widget.badgeText ? `<span class="bento-mini-chip tone-${escapeHtml(widget.badgeTone || "orange")}"><span class="bento-live-dot ${alertDotToneClass}"></span><span>${escapeHtml(widget.badgeText)}</span></span>` : ""}
           ${chevronHtml}
         </div>

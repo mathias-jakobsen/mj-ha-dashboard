@@ -3517,6 +3517,33 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
     false,
     "Multi-vehicle status tile must not blow up phrases with .bento-kpi"
   );
+
+  // 1x2 System tile must show all 3 active categories (Low battery, Unavailable, Updates) with dense row spacing
+  // instead of silently dropping the 3rd row, and surface +N badge if 4+ rows exist.
+  const system1x2Html = renderBentoTileInnerHtml({
+    item: {
+      name: "System",
+      subtitle: "3 issues",
+      icon: "mdi:alert-circle-outline",
+      bentoSize: "1x2",
+      bentoWidget: {
+        type: "system_attention",
+        issueRows: [
+          { icon: "mdi:battery-alert", label: "Low battery", count: "1", tone: "red" },
+          { icon: "mdi:cloud-off-outline", label: "Unavailable", count: "1", tone: "orange" },
+          { icon: "mdi:update", label: "Updates", count: "1", tone: "blue" },
+        ],
+      },
+    },
+    accent: { iconBg: "rgba(244,67,54,0.16)", fg: "#f44336" },
+  });
+  assert.ok(
+    system1x2Html.includes("bento-status-rows is-dense") &&
+      system1x2Html.includes("Low battery") &&
+      system1x2Html.includes("Unavailable") &&
+      system1x2Html.includes("Updates"),
+    "1x2 System tile must display all 3 active status rows (Low battery, Unavailable, Updates) cleanly"
+  );
 });
 
 test("mj-navbar-card: decouples nav and media layers (no hover-like flash on pause) and keeps sliding indicator synced on mobile-to-tablet resize", () => {
