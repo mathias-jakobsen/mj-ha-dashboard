@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.0-beta07] - 2026-12-26
+
+### Added
+- **Blocking navigation guard with 3-option Unsaved Changes dialog (`ui_helpers.js`, `bento_editor.js`):** Leaving Edit Mode with unsaved layout changes now pauses dashboard navigation before switching views (and bounces back cleanly on Home Assistant left-sidebar clicks), presenting **Keep editing**, **Discard changes**, and **Save changes** in a mobile-friendly `<ha-adaptive-dialog>` and automatically resuming the pending route once you choose Save or Discard.
+- **Drag-and-drop reordering in Customize navigation (`mj-navbar-card.js`):** Replaced the up/down arrows on pinned navigation tabs with smooth pointer drag-and-drop reordering (`mdi:drag-vertical` handle + live FLIP reflow + keyboard `Alt+ArrowUp/Down`) and tonal `+ Add` row pills matching **Add to Home / Explore**.
+- **Attention ring on Rain & Security alerts + calm Bento micro-animations (`mj-quick-launcher-card.js`, `bento_renderers.js`, `bento_widgets.js`):** Wired **Rain & precipitation** (and urgent **Security** alerts) into the `attention_seen` pulsing ring system, and added subtle GPU-composited animations (`prefers-reduced-motion` safe) for active robot vacuums/mowers (gentle glide), urgent alert live dots, EV charging/preheat pulse, active rain live dot, and calm radial glow breathing for active Lights and cheapest Electricity windows.
+
+### Improved
+- **Bento tile visual parity & Indoor climate separation (`mj-quick-launcher-card.js`, `bento_renderers.js`):** Kept **Indoor climate** consistently calm `teal` with a warm-red heating pill in `1x2`/`2x2` (eliminating visual collision with active red **Heating** tiles), upgraded **Cameras** to the standard 36 px circular icon badge, and fixed optical `<span>` centering on **Rain** `1x2` chips.
+- **Unified Sentence case typography across Customize popups (`mj-navbar-card.js`, `right_now_customizer.js`, `bento_editor.js`):** Removed `text-transform: uppercase` from **Customize navigation** section headings and aligned padding, hint sizes, and action buttons across all Customize dialogs.
+
 ## [v1.8.0-beta06] - 2026-12-26
 
 ### Added

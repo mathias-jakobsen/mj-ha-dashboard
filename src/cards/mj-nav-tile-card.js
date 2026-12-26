@@ -1748,6 +1748,7 @@ class MjNavTileCard extends HTMLElement {
             bentoWidget = {
               type: "energy_price",
               formattedPrice,
+              isCheapNow: isCheap,
               slots,
               axisSummary: summarizeSparklineSlots(slots),
             };

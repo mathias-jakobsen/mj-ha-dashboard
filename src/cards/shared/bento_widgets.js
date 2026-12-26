@@ -663,6 +663,34 @@ export function getBentoWidgetsCss(options = {}) {
         opacity: 1;
       }
     }
+    @keyframes mjApplianceGlide {
+      0%, 100% {
+        transform: translateX(-1.5px);
+      }
+      50% {
+        transform: translateX(1.5px);
+      }
+    }
+    @keyframes mjIconSoftPulse {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 0.88;
+      }
+      50% {
+        transform: scale(1.07);
+        opacity: 1;
+      }
+    }
+    @keyframes mjBadgeSoftGlow {
+      0%, 100% {
+        opacity: 0.16;
+        transform: scale(0.96);
+      }
+      50% {
+        opacity: 0.42;
+        transform: scale(1.06);
+      }
+    }
     ${getSoundIndicatorCss(".mj-sound-bars")}
     .bento-icon-flame ha-icon {
       animation: mjFlameBreath 2.8s ease-in-out infinite;
@@ -672,6 +700,24 @@ export function getBentoWidgetsCss(options = {}) {
     }
     .bento-icon-rain ha-icon {
       animation: mjRainPulse 2.4s ease-in-out infinite;
+    }
+    .bento-icon-glide ha-icon {
+      animation: mjApplianceGlide 2.6s ease-in-out infinite;
+    }
+    .bento-icon-pulse ha-icon {
+      animation: mjIconSoftPulse 2.4s ease-in-out infinite;
+    }
+    .bento-icon-glow {
+      position: relative;
+    }
+    .bento-icon-glow::before {
+      content: "";
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      background: var(--bento-accent-bg, rgba(var(--rgb-primary-color, 3, 169, 244), 0.18));
+      pointer-events: none;
+      animation: mjBadgeSoftGlow 3.4s ease-in-out infinite;
     }
     .bento-live-dot {
       display: block;
@@ -685,6 +731,12 @@ export function getBentoWidgetsCss(options = {}) {
     }
     .bento-live-dot.is-red {
       background: var(--error-color, #f44336);
+    }
+    .bento-live-dot.is-orange {
+      background: var(--warning-color, #ff9800);
+    }
+    .bento-live-dot.is-blue {
+      background: var(--info-color, #03a9f4);
     }
     .bento-live-dot.is-green {
       background: var(--success-color, #4caf50);
@@ -1132,6 +1184,9 @@ export function getBentoWidgetsCss(options = {}) {
       .bento-icon-flame ha-icon,
       .bento-icon-fan ha-icon,
       .bento-icon-rain ha-icon,
+      .bento-icon-glide ha-icon,
+      .bento-icon-pulse ha-icon,
+      .bento-icon-glow::before,
       .bento-live-dot,
       .bento-skel-bar,
       .bento-skel-dot {

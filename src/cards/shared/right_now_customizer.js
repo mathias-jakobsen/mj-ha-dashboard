@@ -974,8 +974,8 @@ export function openAddItemsDialog(options = {}) {
           box-sizing: border-box;
         }
         .sheet-hint {
-          font-size: 12.5px;
-          line-height: 1.35;
+          font-size: 13px;
+          line-height: 1.4;
           color: var(--secondary-text-color);
           margin: 0;
         }
@@ -986,9 +986,9 @@ export function openAddItemsDialog(options = {}) {
           gap: 6px;
         }
         .cat-label {
-          font-size: 11.5px;
+          font-size: 12px;
           font-weight: 600;
-          letter-spacing: 0.02em;
+          letter-spacing: 0.01em;
           color: var(--secondary-text-color);
           padding-left: 2px;
         }

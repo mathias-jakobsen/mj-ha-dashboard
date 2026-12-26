@@ -2819,4 +2819,63 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
   assert.equal(getActiveEditScope(), null);
   assert.deepEqual(readBentoPrefs(), { right_now_style: "compact" });
   resetBentoPrefs("all");
+
+  // 9. setNavigationGuard pauses non-hash route changes until proceed() is called, while allowing #hash popups.
+  const { navigateToDashboardPath, setNavigationGuard } = await import(
+    "../src/cards/shared/ui_helpers.js"
+  );
+  const prevHistory = globalThis.window.history;
+  const prevLocation = globalThis.window.location;
+  const prevDispatch = globalThis.window.dispatchEvent;
+  const prevCustomEvent = globalThis.CustomEvent;
+  const guardHistoryCalls = [];
+  const guardLocation = { pathname: "/mj-home/home", search: "", hash: "" };
+  try {
+    globalThis.CustomEvent = class TestCustomEvent {
+      constructor(type, init = {}) {
+        this.type = type;
+        this.detail = init.detail;
+      }
+    };
+    globalThis.window.location = guardLocation;
+    globalThis.window.history = {
+      state: null,
+      pushState(state, _title, url) {
+        guardHistoryCalls.push({ op: "push", state, url });
+      },
+      replaceState(state, _title, url) {
+        guardHistoryCalls.push({ op: "replace", state, url });
+      },
+    };
+    globalThis.window.dispatchEvent = () => true;
+
+    let interceptedUrl = "";
+    let resumeFn = null;
+    setNavigationGuard((targetUrl, proceed) => {
+      interceptedUrl = targetUrl;
+      resumeFn = proceed;
+      return true;
+    });
+    const blockedResult = navigateToDashboardPath("/mj-home/media");
+    assert.equal(blockedResult, false, "Navigation guard returning true must pause route change");
+    assert.equal(interceptedUrl, "/mj-home/media");
+    assert.equal(typeof resumeFn, "function", "Navigation guard must receive a resume proceed() closure");
+    assert.equal(guardHistoryCalls.length, 0, "Blocked navigation must not mutate window.history");
+
+    const hashResult = navigateToDashboardPath("#weather");
+    assert.equal(hashResult, true, "Hash popups must not be blocked by route navigation guard");
+    assert.equal(guardHistoryCalls.length, 1);
+    assert.equal(guardHistoryCalls[0].url, "/mj-home/home#weather");
+
+    // Calling proceed() bypasses the guard and completes the deferred navigation.
+    const resumedResult = resumeFn();
+    assert.equal(resumedResult, true, "Calling proceed() must complete deferred navigation");
+    assert.equal(guardHistoryCalls.at(-1)?.url, "/mj-home/media");
+  } finally {
+    setNavigationGuard(null);
+    globalThis.window.history = prevHistory;
+    globalThis.window.location = prevLocation;
+    globalThis.window.dispatchEvent = prevDispatch;
+    globalThis.CustomEvent = prevCustomEvent;
+  }
 });

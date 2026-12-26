@@ -26,7 +26,9 @@ import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
   escapeHtml,
+  navigateToDashboardPath,
   openTopLayerDropdownMenu,
+  setNavigationGuard,
   syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./ui_helpers.js";
@@ -46,6 +48,7 @@ const EDITOR_TRANSLATIONS = {
     "toolbar.done": "Save",
     "unsaved.title": "Unsaved layout changes",
     "unsaved.body": "You have modified your layout while editing. Do you want to save or discard your changes?",
+    "unsaved.keep_editing": "Keep editing",
     "unsaved.discard": "Discard changes",
     "unsaved.save": "Save changes",
     "tile.when_active": "When active",
@@ -74,6 +77,7 @@ const EDITOR_TRANSLATIONS = {
     "toolbar.done": "Gem",
     "unsaved.title": "Ugemte layout-ændringer",
     "unsaved.body": "Du har lavet ændringer i dit layout. Vil du gemme ændringerne eller fortryde dem?",
+    "unsaved.keep_editing": "Fortsæt redigering",
     "unsaved.discard": "Fortryd ændringer",
     "unsaved.save": "Gem ændringer",
     "tile.when_active": "Når aktiv",
@@ -117,6 +121,7 @@ let initialSessionPrefs = null;
 let initialSessionSerialized = "";
 let editUndoStack = [];
 let isRestoringEditSnapshot = false;
+let isBouncingBackNavigation = false;
 let activeUnsavedDialog = null;
 let lastEditLanguage = "en";
 let lastEditHass = null;
@@ -259,9 +264,10 @@ function clearEditSessionHistory() {
   pendingStyleTabRectByScope.clear();
 }
 
-function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {}) {
+function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, onResolved } = {}) {
   if (typeof document === "undefined") {
     commitEditMode({ fromPopState: isFromNavigation });
+    onProceed?.();
     onResolved?.("save");
     return;
   }
@@ -276,6 +282,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
 
   if (!dialogTag) {
     commitEditMode({ fromPopState: isFromNavigation });
+    onProceed?.();
     onResolved?.("save");
     return;
   }
@@ -283,6 +290,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
   const language = lastEditLanguage || "en";
   const titleText = translateEditor("unsaved.title", language);
   const bodyText = translateEditor("unsaved.body", language);
+  const keepEditingText = translateEditor("unsaved.keep_editing", language);
   const discardText = translateEditor("unsaved.discard", language);
   const saveText = translateEditor("unsaved.save", language);
 
@@ -293,7 +301,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
   }
   dialogElement.headerTitle = titleText;
   dialogElement.setAttribute("header-title", titleText);
-  dialogElement.style.setProperty("--ha-dialog-max-width", "420px");
+  dialogElement.style.setProperty("--ha-dialog-max-width", "440px");
   dialogElement.style.setProperty("--dialog-content-padding", "0");
 
   const hostElement = document.createElement("div");
@@ -311,12 +319,12 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
         display: flex;
         flex-direction: column;
         gap: 18px;
-        padding: 8px 20px 20px;
+        padding: 4px 16px 20px;
         box-sizing: border-box;
       }
       .unsaved-message {
         margin: 0;
-        font-size: 14px;
+        font-size: 13.5px;
         line-height: 1.45;
         color: var(--secondary-text-color);
       }
@@ -332,10 +340,10 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
         overflow: hidden;
         appearance: none;
         height: 38px;
-        padding: 0 16px;
+        padding: 0 15px;
         border-radius: 999px;
         font-family: inherit;
-        font-size: 13.5px;
+        font-size: 13px;
         font-weight: 600;
         line-height: 1;
         cursor: pointer;
@@ -343,7 +351,14 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
         align-items: center;
         justify-content: center;
         gap: 6px;
+        white-space: nowrap;
         -webkit-tap-highlight-color: transparent;
+      }
+      .unsaved-btn.is-keep {
+        background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+        border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+        color: var(--primary-text-color);
+        margin-right: auto;
       }
       .unsaved-btn.is-discard {
         background: rgba(var(--rgb-error-color, 244, 67, 54), 0.12);
@@ -357,12 +372,29 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
         color: var(--text-primary-color, #ffffff);
         --ha-ripple-color: #ffffff;
       }
+      @media (max-width: 520px) {
+        .unsaved-actions {
+          flex-direction: column-reverse;
+          align-items: stretch;
+        }
+        .unsaved-btn {
+          width: 100%;
+          height: 42px;
+        }
+        .unsaved-btn.is-keep {
+          margin-right: 0;
+        }
+      }
       ${getNativeRippleSurfaceCss(".unsaved-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
       ${getReducedMotionCss()}
     </style>
     <div class="unsaved-body">
       <p class="unsaved-message">${escapeHtml(bodyText)}</p>
       <div class="unsaved-actions">
+        <button type="button" class="unsaved-btn is-keep" id="unsaved-keep-btn">
+          <ha-ripple></ha-ripple>
+          <span>${escapeHtml(keepEditingText)}</span>
+        </button>
         <button type="button" class="unsaved-btn is-discard" id="unsaved-discard-btn">
           <ha-ripple></ha-ripple>
           <span>${escapeHtml(discardText)}</span>
@@ -378,7 +410,6 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
   dialogElement.appendChild(hostElement);
 
   let isClosing = false;
-  let resolvedChoice = null;
   let cleanupTimer = null;
 
   const finalizeRemoval = () => {
@@ -392,19 +423,13 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
     if (activeUnsavedDialog === dialogElement) {
       activeUnsavedDialog = null;
     }
-    if (!resolvedChoice && isFromNavigation) {
-      // User already left the page and dismissed the prompt; commit cleanly so Edit Mode exits.
-      commitEditMode({ fromPopState: true });
-      onResolved?.("save");
-    }
   };
 
-  const closePrompt = (choice) => {
+  const closePrompt = () => {
     if (isClosing) {
       return;
     }
     isClosing = true;
-    resolvedChoice = choice;
     try {
       dialogElement.open = false;
     } catch {
@@ -413,17 +438,25 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
     cleanupTimer = window.setTimeout(finalizeRemoval, 320);
   };
 
+  shadow.getElementById("unsaved-keep-btn")?.addEventListener("click", () => {
+    triggerHaptic("selection");
+    closePrompt();
+    onResolved?.("keep");
+  });
+
   shadow.getElementById("unsaved-discard-btn")?.addEventListener("click", () => {
     triggerHaptic("medium");
     discardEditSessionChanges({ fromPopState: isFromNavigation });
-    closePrompt("discard");
+    closePrompt();
+    onProceed?.();
     onResolved?.("discard");
   });
 
   shadow.getElementById("unsaved-save-btn")?.addEventListener("click", () => {
     triggerHaptic("selection");
     commitEditMode({ fromPopState: isFromNavigation });
-    closePrompt("save");
+    closePrompt();
+    onProceed?.();
     onResolved?.("save");
   });
 
@@ -441,17 +474,19 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onResolved } = {})
 
 /**
  * Requests exiting Edit Mode: exits immediately if no changes were made, otherwise prompts
- * with a native `<ha-adaptive-dialog>` to Save or Discard changes.
+ * with a native `<ha-adaptive-dialog>` to Keep editing, Discard changes, or Save changes.
  */
-export function requestExitEditMode({ isFromNavigation = false } = {}) {
+export function requestExitEditMode({ isFromNavigation = false, onProceed = null } = {}) {
   if (!activeEditScope) {
+    onProceed?.();
     return;
   }
   if (!hasUnsavedEditChanges()) {
     setEditModeScope(null, { fromPopState: isFromNavigation });
+    onProceed?.();
     return;
   }
-  openUnsavedChangesDialog({ isFromNavigation });
+  openUnsavedChangesDialog({ isFromNavigation, onProceed });
 }
 
 function dispatchEditModeChanged() {
@@ -546,13 +581,41 @@ function handleGlobalPopState() {
 }
 
 function handleGlobalLocationChanged() {
-  if (!activeEditScope || typeof window === "undefined") {
+  if (!activeEditScope || isBouncingBackNavigation || typeof window === "undefined") {
     return;
   }
   const currentPathname = window.location?.pathname || "";
   if (editModeEntryPathname && currentPathname && currentPathname !== editModeEntryPathname) {
-    didPushEditHistory = false;
-    requestExitEditMode({ isFromNavigation: true });
+    if (!hasUnsavedEditChanges()) {
+      didPushEditHistory = false;
+      setEditModeScope(null, { fromPopState: true });
+      return;
+    }
+    // External HA sidebar navigation bypassed navigateToDashboardPath(): bounce right back
+    // to the edited view until the user picks Keep editing, Discard, or Save.
+    const pendingExternalUrl = `${currentPathname}${window.location?.search || ""}`;
+    isBouncingBackNavigation = true;
+    try {
+      window.history.replaceState({ mjEditMode: activeEditScope }, "", editModeEntryPathname);
+      didPushEditHistory = true;
+      window.dispatchEvent(
+        new CustomEvent("location-changed", {
+          detail: { replace: true },
+          bubbles: true,
+          composed: true,
+        })
+      );
+    } catch {
+      // Ignore restricted history APIs.
+    } finally {
+      isBouncingBackNavigation = false;
+    }
+    openUnsavedChangesDialog({
+      isFromNavigation: true,
+      onProceed: () => {
+        navigateToDashboardPath(pendingExternalUrl, { _bypassGuard: true });
+      },
+    });
   }
 }
 
@@ -606,7 +669,18 @@ export function setEditModeScope(nextScope, options = {}) {
     initialSessionSerialized = stableSerializePrefs(currentSnapshot);
     editUndoStack = [];
     pendingStyleTabRectByScope.clear();
+    setNavigationGuard((targetUrl, proceed) => {
+      if (!activeEditScope || !hasUnsavedEditChanges()) {
+        return false;
+      }
+      if (targetUrl === editModeEntryPathname) {
+        return false;
+      }
+      openUnsavedChangesDialog({ isFromNavigation: true, onProceed: proceed });
+      return true;
+    });
   } else if (!normalizedScope && previousScope) {
+    setNavigationGuard(null);
     clearEditSessionHistory();
   }
 

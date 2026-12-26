@@ -42,6 +42,7 @@ import {
   resolveTvVolumeTarget,
 } from "./shared/music_playback.js";
 import {
+  HA_FONT_FAMILY,
   getDialogHeaderActionCss,
   getImageFadeCss,
   getMotionTokensCss,
@@ -2324,6 +2325,7 @@ const NavbarPortalManager = {
         dialogEl.headerTitle = titleText;
         dialogEl.width = "medium";
         dialogEl.flexcontent = true;
+        dialogEl.style.setProperty("--dialog-content-padding", "0");
         if (hass) {
           dialogEl.hass = hass;
         }
@@ -2471,36 +2473,33 @@ const NavbarPortalManager = {
             <span>${escapeHtml(translate("nav.pinned", language))}</span>
           </span>
         </div>
-        ${effective.middleIds
-          .map((routeId, idx) => {
-            const entry = effective.availableById.get(routeId);
-            if (!entry) return "";
-            return `
-              <div class="nav-cust-row">
-                <span class="nav-cust-row-left">
-                  <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(routeId)}">
-                    <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+        <div class="nav-cust-sortable" id="nav-cust-sortable">
+          ${effective.middleIds
+            .map((routeId) => {
+              const entry = effective.availableById.get(routeId);
+              if (!entry) return "";
+              return `
+                <div class="nav-cust-row is-draggable" data-nav-drag-id="${escapeHtml(routeId)}" tabindex="0">
+                  <span class="nav-cust-row-left">
+                    <span class="nav-cust-drag-handle" data-nav-drag-handle="${escapeHtml(routeId)}" aria-hidden="true">
+                      <ha-icon icon="mdi:drag-vertical"></ha-icon>
+                    </span>
+                    <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(routeId)}">
+                      <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                    </span>
+                    <span class="nav-cust-row-label">${escapeHtml(entry.label)}</span>
                   </span>
-                  <span>${escapeHtml(entry.label)}</span>
-                </span>
-                <span class="nav-cust-row-actions">
-                  <button type="button" class="nav-cust-icon-btn" data-nav-move-up="${idx}" ${idx === 0 ? "disabled" : ""} title="${escapeHtml(translate("nav.move_up", language))}">
-                    <ha-ripple></ha-ripple>
-                    <ha-icon icon="mdi:chevron-up"></ha-icon>
-                  </button>
-                  <button type="button" class="nav-cust-icon-btn" data-nav-move-down="${idx}" ${idx === effective.middleIds.length - 1 ? "disabled" : ""} title="${escapeHtml(translate("nav.move_down", language))}">
-                    <ha-ripple></ha-ripple>
-                    <ha-icon icon="mdi:chevron-down"></ha-icon>
-                  </button>
-                  <button type="button" class="nav-cust-icon-btn" data-nav-remove="${escapeHtml(routeId)}" title="${escapeHtml(translate("nav.remove", language))}">
-                    <ha-ripple></ha-ripple>
-                    <ha-icon icon="mdi:close"></ha-icon>
-                  </button>
-                </span>
-              </div>
-            `;
-          })
-          .join("")}
+                  <span class="nav-cust-row-actions">
+                    <button type="button" class="nav-cust-icon-btn" data-nav-remove="${escapeHtml(routeId)}" title="${escapeHtml(translate("nav.remove", language))}" aria-label="${escapeHtml(translate("nav.remove", language))}">
+                      <ha-ripple></ha-ripple>
+                      <ha-icon icon="mdi:close"></ha-icon>
+                    </button>
+                  </span>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
         <div class="nav-cust-row is-locked">
           <span class="nav-cust-row-left">
             <span class="nav-cust-icon-badge" style="${getRouteAccentStyle("more")}">
@@ -2524,18 +2523,19 @@ const NavbarPortalManager = {
               ${unselectedRoutes
                 .map(
                   (entry) => `
-                    <div class="nav-cust-row">
+                    <button type="button" class="nav-cust-row is-add-row" data-nav-add="${escapeHtml(entry.id)}" ${canAddMore ? "" : "disabled"} aria-label="${escapeHtml(`${translate("nav.add", language)}: ${entry.label}`)}">
+                      <ha-ripple></ha-ripple>
                       <span class="nav-cust-row-left">
                         <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(entry.id)}">
                           <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
                         </span>
-                        <span>${escapeHtml(entry.label)}</span>
+                        <span class="nav-cust-row-label">${escapeHtml(entry.label)}</span>
                       </span>
-                      <button type="button" class="nav-cust-icon-btn primary" data-nav-add="${escapeHtml(entry.id)}" ${canAddMore ? "" : "disabled"} title="${escapeHtml(translate("nav.add", language))}">
-                        <ha-ripple></ha-ripple>
+                      <span class="nav-cust-add-pill">
                         <ha-icon icon="mdi:plus"></ha-icon>
-                      </button>
-                    </div>
+                        <span>${escapeHtml(translate("nav.add", language))}</span>
+                      </span>
+                    </button>
                   `
                 )
                 .join("")}
@@ -2557,7 +2557,11 @@ const NavbarPortalManager = {
       });
     });
     this.customizerBodyEl.querySelectorAll("[data-nav-remove]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("pointerdown", (pointerEvent) => {
+        pointerEvent.stopPropagation();
+      });
+      btn.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
         const routeId = btn.getAttribute("data-nav-remove");
         if (!routeId) {
           return;
@@ -2567,32 +2571,192 @@ const NavbarPortalManager = {
         this.render(true);
       });
     });
-    this.customizerBodyEl.querySelectorAll("[data-nav-move-up]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.getAttribute("data-nav-move-up"));
-        if (idx <= 0 || idx >= effective.middleIds.length) {
-          return;
-        }
-        triggerHaptic("selection");
-        const nextIds = [...effective.middleIds];
-        [nextIds[idx - 1], nextIds[idx]] = [nextIds[idx], nextIds[idx - 1]];
-        writeStoredCustomRouteIds(nextIds);
-        this.render(true);
+
+    const sortableList = this.customizerBodyEl.querySelector("#nav-cust-sortable");
+    if (sortableList) {
+      const reducedMotion = Boolean(
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+      );
+      const getCurrentOrder = () =>
+        Array.from(sortableList.querySelectorAll("[data-nav-drag-id]"))
+          .map((row) => row.getAttribute("data-nav-drag-id"))
+          .filter(Boolean);
+
+      sortableList.querySelectorAll("[data-nav-drag-id]").forEach((rowEl) => {
+        const routeId = rowEl.getAttribute("data-nav-drag-id");
+        if (!routeId) return;
+
+        rowEl.addEventListener("contextmenu", (ev) => ev.preventDefault());
+        rowEl.addEventListener("keydown", (keyEvent) => {
+          if (keyEvent.target !== rowEl) return;
+          if (keyEvent.key === "Delete" || keyEvent.key === "Backspace") {
+            keyEvent.preventDefault();
+            triggerHaptic("light");
+            writeStoredCustomRouteIds(effective.middleIds.filter((id) => id !== routeId));
+            this.render(true);
+            return;
+          }
+          if (!keyEvent.altKey) return;
+          const dir =
+            keyEvent.key === "ArrowUp" ? -1 : keyEvent.key === "ArrowDown" ? 1 : 0;
+          if (!dir) return;
+          const ids = getCurrentOrder();
+          const idx = ids.indexOf(routeId);
+          const nextIdx = idx + dir;
+          if (idx < 0 || nextIdx < 0 || nextIdx >= ids.length) return;
+          keyEvent.preventDefault();
+          const nextIds = [...ids];
+          [nextIds[idx], nextIds[nextIdx]] = [nextIds[nextIdx], nextIds[idx]];
+          triggerHaptic("selection");
+          writeStoredCustomRouteIds(nextIds);
+          this.render(true);
+        });
+
+        rowEl.addEventListener("pointerdown", (startEvent) => {
+          if (startEvent.button !== 0) return;
+          if (startEvent.target?.closest?.("[data-nav-remove]")) return;
+          const isHandle = Boolean(startEvent.target?.closest?.("[data-nav-drag-handle]"));
+          const isTouch = startEvent.pointerType === "touch";
+          const startX = startEvent.clientX;
+          const startY = startEvent.clientY;
+          let isDragging = false;
+          let didReorder = false;
+          let liftTimer = null;
+          let ghostEl = null;
+          let ghostOffsetX = 0;
+          let ghostOffsetY = 0;
+          let grabOffsetY = 0;
+          let rowLeft = 0;
+
+          const startDrag = (clientY) => {
+            if (isDragging) return;
+            isDragging = true;
+            triggerHaptic(isTouch ? "medium" : "light");
+            const rect = rowEl.getBoundingClientRect();
+            rowLeft = rect.left;
+            grabOffsetY = clientY - rect.top;
+            ghostEl = rowEl.cloneNode(true);
+            ghostEl.classList.add("nav-cust-drag-ghost");
+            ghostEl.style.width = `${rect.width}px`;
+            ghostEl.style.height = `${rect.height}px`;
+            ghostEl.style.transform = "translate3d(0, 0, 0)";
+            this.shadowRoot.appendChild(ghostEl);
+            const baseRect = ghostEl.getBoundingClientRect();
+            ghostOffsetX = baseRect.left;
+            ghostOffsetY = baseRect.top;
+            ghostEl.style.transform = `translate3d(${rowLeft - ghostOffsetX}px, ${clientY - grabOffsetY - ghostOffsetY}px, 0) scale(1.02)`;
+            rowEl.classList.add("is-dragging-source");
+            try {
+              rowEl.setPointerCapture(startEvent.pointerId);
+            } catch {
+              // Ignore unsupported pointer capture.
+            }
+          };
+
+          const onMove = (moveEvent) => {
+            const dy = moveEvent.clientY - startY;
+            const dx = moveEvent.clientX - startX;
+            if (!isDragging) {
+              if (isTouch && !isHandle) {
+                if (Math.hypot(dx, dy) > 10) {
+                  finishDrag(false);
+                }
+                return;
+              }
+              if (Math.hypot(dx, dy) < (isHandle ? 2 : 5)) {
+                return;
+              }
+              startDrag(moveEvent.clientY);
+            }
+            if (moveEvent.cancelable) {
+              moveEvent.preventDefault();
+            }
+            if (ghostEl) {
+              ghostEl.style.transform = `translate3d(${rowLeft - ghostOffsetX}px, ${moveEvent.clientY - grabOffsetY - ghostOffsetY}px, 0) scale(1.02)`;
+            }
+            const siblings = Array.from(sortableList.querySelectorAll("[data-nav-drag-id]"));
+            const targetRow = siblings.find((candidate) => {
+              if (candidate === rowEl) return false;
+              const r = candidate.getBoundingClientRect();
+              return moveEvent.clientY >= r.top && moveEvent.clientY <= r.bottom;
+            });
+            if (!targetRow) return;
+
+            const prevRects = new Map();
+            if (!reducedMotion) {
+              siblings.forEach((sib) => {
+                if (sib !== rowEl) prevRects.set(sib, sib.getBoundingClientRect());
+              });
+            }
+            const dragIdx = siblings.indexOf(rowEl);
+            const targetIdx = siblings.indexOf(targetRow);
+            if (dragIdx < targetIdx) {
+              targetRow.after(rowEl);
+            } else {
+              targetRow.before(rowEl);
+            }
+            didReorder = true;
+            triggerHaptic("selection");
+            if (!reducedMotion) {
+              prevRects.forEach((beforeRect, sib) => {
+                const afterRect = sib.getBoundingClientRect();
+                const deltaY = beforeRect.top - afterRect.top;
+                if (Math.abs(deltaY) < 1) return;
+                sib.style.transition = "none";
+                sib.style.transform = `translate3d(0, ${deltaY}px, 0)`;
+                void sib.offsetHeight;
+                sib.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+                sib.style.transform = "";
+                window.setTimeout(() => {
+                  sib.style.transition = "";
+                }, 220);
+              });
+            }
+          };
+
+          const onTouchMove = (ev) => {
+            if (isDragging && ev.cancelable) ev.preventDefault();
+          };
+
+          const finishDrag = (shouldCommit) => {
+            if (liftTimer !== null) {
+              window.clearTimeout(liftTimer);
+              liftTimer = null;
+            }
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("touchmove", onTouchMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onCancel);
+            if (isDragging) {
+              rowEl.classList.remove("is-dragging-source");
+              ghostEl?.remove();
+              ghostEl = null;
+              if (shouldCommit && didReorder) {
+                writeStoredCustomRouteIds(getCurrentOrder());
+                this.render(true);
+              }
+            }
+          };
+
+          const onUp = () => finishDrag(true);
+          const onCancel = () => finishDrag(false);
+          window.addEventListener("pointermove", onMove, { passive: false });
+          window.addEventListener("touchmove", onTouchMove, { passive: false });
+          window.addEventListener("pointerup", onUp);
+          window.addEventListener("pointercancel", onCancel);
+
+          if (isHandle) {
+            if (startEvent.cancelable) startEvent.preventDefault();
+            startDrag(startY);
+          } else if (isTouch) {
+            liftTimer = window.setTimeout(() => {
+              liftTimer = null;
+              startDrag(startY);
+            }, 180);
+          }
+        });
       });
-    });
-    this.customizerBodyEl.querySelectorAll("[data-nav-move-down]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.getAttribute("data-nav-move-down"));
-        if (idx < 0 || idx >= effective.middleIds.length - 1) {
-          return;
-        }
-        triggerHaptic("selection");
-        const nextIds = [...effective.middleIds];
-        [nextIds[idx], nextIds[idx + 1]] = [nextIds[idx + 1], nextIds[idx]];
-        writeStoredCustomRouteIds(nextIds);
-        this.render(true);
-      });
-    });
+    }
   },
 
   registerHost(hostElement) {
@@ -4487,32 +4651,34 @@ const NavbarPortalManager = {
         .nav-cust-body {
           display: flex;
           flex-direction: column;
-          gap: 12px;
-          padding: 4px 0 max(8px, env(safe-area-inset-bottom, 0px));
+          gap: 14px;
+          padding: 4px 16px max(20px, env(safe-area-inset-bottom, 0px));
+          box-sizing: border-box;
           color: var(--primary-text-color);
+          font-family: ${HA_FONT_FAMILY};
         }
         .nav-customizer-dialog .nav-cust-body {
-          padding: 12px 16px;
+          padding: 12px 16px 20px;
           overflow-y: auto;
         }
         .nav-cust-hint {
           font-size: 13px;
           color: var(--secondary-text-color);
-          line-height: 1.45;
+          line-height: 1.4;
         }
         .nav-cust-section-row {
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-          margin-top: 4px;
+          margin-top: 2px;
         }
         .nav-cust-section-title {
           font-size: 12px;
           font-weight: 600;
-          text-transform: uppercase;
-          letter-spacing: 0.4px;
+          letter-spacing: 0.01em;
           color: var(--secondary-text-color);
+          padding-left: 2px;
         }
         .nav-cust-counter {
           font-size: 11.5px;
@@ -4523,12 +4689,15 @@ const NavbarPortalManager = {
           color: var(--primary-color, #03a9f4);
           font-variant-numeric: tabular-nums;
         }
-        .nav-cust-list {
+        .nav-cust-list,
+        .nav-cust-sortable {
           display: flex;
           flex-direction: column;
           gap: 6px;
         }
         .nav-cust-row {
+          position: relative;
+          overflow: hidden;
           display: flex;
           align-items: center;
           justify-content: space-between;
@@ -4539,6 +4708,77 @@ const NavbarPortalManager = {
           border-radius: 14px;
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+          color: var(--primary-text-color);
+          font-family: inherit;
+        }
+        .nav-cust-row.is-draggable {
+          cursor: grab;
+          user-select: none;
+          -webkit-user-select: none;
+          -webkit-touch-callout: none;
+        }
+        .nav-cust-row.is-dragging-source {
+          opacity: 0.25;
+          border: 1.5px dashed var(--primary-color, #03a9f4);
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.08);
+        }
+        .nav-cust-drag-ghost {
+          position: fixed;
+          left: 0;
+          top: 0;
+          z-index: 10002;
+          pointer-events: none;
+          margin: 0;
+          background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
+          border: 1.5px solid var(--primary-color, #03a9f4);
+          box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+          opacity: 0.96;
+        }
+        .nav-cust-drag-handle {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 22px;
+          height: 32px;
+          margin-right: -4px;
+          color: var(--secondary-text-color);
+          opacity: 0.7;
+          cursor: grab;
+          touch-action: none;
+          --mdc-icon-size: 18px;
+          flex-shrink: 0;
+        }
+        .nav-cust-row.is-add-row {
+          appearance: none;
+          width: 100%;
+          text-align: left;
+          cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+          transition: transform 90ms ease;
+        }
+        .nav-cust-row.is-add-row:disabled {
+          opacity: 0.45;
+          cursor: default;
+          pointer-events: none;
+        }
+        ${getNativeRippleSurfaceCss(".nav-cust-row.is-add-row", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+        .nav-cust-row.is-add-row:active:not(:disabled) {
+          transform: scale(0.985);
+        }
+        .nav-cust-add-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          height: 28px;
+          padding: 0 10px 0 8px;
+          border-radius: 999px;
+          font-size: 12px;
+          font-weight: 600;
+          line-height: 1;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-color, #03a9f4);
+          --mdc-icon-size: 15px;
+          flex-shrink: 0;
         }
         .nav-cust-row.is-locked {
           background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.025);
@@ -4549,8 +4789,15 @@ const NavbarPortalManager = {
           align-items: center;
           gap: 12px;
           min-width: 0;
+          flex: 1 1 auto;
           font-size: 14px;
           font-weight: 500;
+        }
+        .nav-cust-row-label {
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          min-width: 0;
         }
         .nav-cust-icon-badge {
           width: 36px;

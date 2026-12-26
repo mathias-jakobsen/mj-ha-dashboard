@@ -1542,11 +1542,19 @@ class MjQuickLauncherCard extends HTMLElement {
           ? {
               type: "energy_price",
               formattedPrice,
+              isCheapNow: isInCheapestWindow || levelValue === "low",
               label: translate("live.energy_price", language),
               slots: sparklineSlots,
               axisSummary,
             }
-          : null,
+          : {
+              type: "energy_price",
+              formattedPrice,
+              isCheapNow: isInCheapestWindow || levelValue === "low",
+              label: translate("live.energy_price", language),
+              slots: [],
+              axisSummary: null,
+            },
         tapAction: {
           type: "navigate",
           navigationPath: rawItem.navigation_path || "#energy",
@@ -2364,9 +2372,9 @@ class MjQuickLauncherCard extends HTMLElement {
       return {
         name: rawItem.name || translate("live.indoor_climate", language),
         subtitle: [tempText, humidityText].filter(Boolean).join(" · "),
-        icon: heatingCount > 0 ? "mdi:fire" : "mdi:home-thermometer-outline",
-        color: heatingCount > 0 ? "red" : "teal",
-        isActive: heatingCount > 0,
+        icon: "mdi:home-thermometer-outline",
+        color: "teal",
+        isActive: false,
         defaultBentoSize: "1x1",
         bentoWidget: {
           type: "indoor_climate",
@@ -2468,6 +2476,10 @@ class MjQuickLauncherCard extends HTMLElement {
         });
       }
 
+      const securityAlertFingerprint =
+        activeAlerts.length > 0 ? [...activeAlerts].sort().join(",") : "";
+      registerActiveAttention("security_status", securityAlertFingerprint, this._attentionSourceId);
+
       return {
         name: rawItem.name || translate("live.security_status", language),
         subtitle,
@@ -2475,6 +2487,8 @@ class MjQuickLauncherCard extends HTMLElement {
         color,
         isActive,
         defaultBentoSize: "1x1",
+        attentionKey: securityAlertFingerprint ? "security_status" : "",
+        attentionFingerprint: securityAlertFingerprint,
         bentoWidget: {
           type: "security_status",
           detailText: openNames.join(", ") || translate("live.security_status", language),
@@ -2614,8 +2628,11 @@ class MjQuickLauncherCard extends HTMLElement {
       const forecastSummary = resolveWeatherTileForecast(hass, weatherId, { maxHours: 4 });
       const rain = forecastSummary.rainSummary;
       if (!rain.isRainingNow && !rain.isRainSoon) {
+        registerActiveAttention("rain_now", "", this._attentionSourceId);
         return null;
       }
+      const rainAttentionFingerprint = `${rain.isRainingNow ? "now" : "soon"}:${rain.isSnow ? "snow" : "rain"}:${rain.startsAtTime || ""}`;
+      registerActiveAttention("rain_now", rainAttentionFingerprint, this._attentionSourceId);
       const isSnow = rain.isSnow;
       const titleKey = rain.isRainingNow
         ? isSnow
@@ -2650,9 +2667,12 @@ class MjQuickLauncherCard extends HTMLElement {
         color: "blue",
         isActive: rain.isRainingNow,
         defaultBentoSize: "2x1",
+        attentionKey: "rain_now",
+        attentionFingerprint: rainAttentionFingerprint,
         bentoWidget: {
           type: "rain_now",
           isRainingNow: rain.isRainingNow,
+          isRainSoon: rain.isRainSoon,
           intensityBadge: intensityText,
           hourlySlots: rain.wetHours,
         },

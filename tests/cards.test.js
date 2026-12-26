@@ -3263,4 +3263,107 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
   exploreCard.disconnectedCallback();
   setEditModeScope(null);
   resetBentoPrefs("all");
+
+  // 4. Phase 2 polish: Cameras circular icon badge, Indoor climate teal + red heating pill,
+  //    Rain 1x2 optical span + attention ring, micro-animations, and Customize navigation parity.
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const { getBentoWidgetsCss } = await import("../src/cards/shared/bento_widgets.js");
+  const camerasHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Cameras",
+      subtitle: "2/2 live",
+      icon: "mdi:cctv",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "cameras",
+        hasActivity: false,
+        cameras: [{ entityId: "camera.front", name: "Front", isOnline: true, pictureUrl: "", hasActivity: false }],
+      },
+    },
+    accent: { iconBg: "rgba(63,81,181,0.16)", fg: "#3f51b5" },
+  });
+  assert.ok(
+    camerasHtml.includes('class="tile-icon-badge"'),
+    "Cameras 2x2 header must use the standard 36px circular tile-icon-badge"
+  );
+
+  const climateHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Indoor climate",
+      subtitle: "21.3 °C · 52%",
+      icon: "mdi:home-thermometer-outline",
+      bentoSize: "1x2",
+      bentoWidget: {
+        type: "indoor_climate",
+        tempText: "21.3 °C",
+        humidityText: "52%",
+        heatingLabel: "1 active",
+        isHeating: true,
+      },
+    },
+    accent: { iconBg: "rgba(38,166,154,0.18)", fg: "#26a69a" },
+  });
+  assert.ok(
+    climateHtml.includes("bento-mini-chip tone-red"),
+    "Indoor climate heating badge must use warm red (tone-red)"
+  );
+
+  const rainTallHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Rain now",
+      subtitle: "Continuing · 1.4 mm/h",
+      icon: "mdi:weather-rainy",
+      bentoSize: "1x2",
+      bentoWidget: {
+        type: "rain_now",
+        isRainingNow: true,
+        isRainSoon: false,
+        intensityBadge: "1.4 mm/h",
+        hourlySlots: [],
+      },
+    },
+    accent: { iconBg: "rgba(3,169,244,0.16)", fg: "#03a9f4" },
+  });
+  assert.ok(
+    rainTallHtml.includes("bento-live-dot is-blue") &&
+      rainTallHtml.includes("<span>1.4 mm/h</span>"),
+    "Rain 1x2 must wrap intensity text in <span> and show a pulsing blue live dot when raining now"
+  );
+
+  const vacuumHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Robot vacuum",
+      subtitle: "Cleaning",
+      icon: "mdi:robot-vacuum",
+      bentoSize: "1x1",
+      bentoWidget: { type: "active_appliances", isFan: false },
+    },
+    accent: { iconBg: "rgba(76,175,80,0.16)", fg: "#4caf50" },
+  });
+  assert.ok(
+    vacuumHtml.includes("bento-icon-glide"),
+    "Running non-fan appliances (vacuums/mowers) must apply the subtle bento-icon-glide animation"
+  );
+
+  const widgetsCss = getBentoWidgetsCss();
+  assert.ok(
+    widgetsCss.includes("mjApplianceGlide") &&
+      widgetsCss.includes("mjIconSoftPulse") &&
+      widgetsCss.includes("mjBadgeSoftGlow") &&
+      widgetsCss.includes(".bento-icon-glow::before"),
+    "bento_widgets CSS must define GPU-composited micro-animations with reduced-motion suppression"
+  );
+
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navSectionRule = navbarSource.match(/\.nav-cust-section-title\s*\{[\s\S]*?\}/)?.[0] || "";
+  assert.equal(
+    navSectionRule.includes("text-transform: uppercase"),
+    false,
+    "Customize navigation section headings must follow Sentence case without text-transform: uppercase"
+  );
+  assert.ok(
+    navbarSource.includes("nav-cust-drag-handle") &&
+      navbarSource.includes("nav-cust-add-pill"),
+    "Customize navigation must expose drag-and-drop handles and tonal + Add pills matching Add to Home"
+  );
 });

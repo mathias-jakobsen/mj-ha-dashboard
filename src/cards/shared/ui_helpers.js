@@ -352,6 +352,19 @@ export function resolveDashboardRouteUrl(navigationPath) {
   return `${dashboardPrefix}/${rawPath}`;
 }
 
+let activeNavigationGuard = null;
+
+/**
+ * Registers or clears an optional navigation guard invoked before non-hash route changes
+ * executed via `navigateToDashboardPath()`. Returning `true` pauses navigation until the
+ * guard invokes the provided `proceed()` callback.
+ *
+ * @param {((targetUrl: string, proceed: Function) => boolean)|null} guardFn - Guard callback or null.
+ */
+export function setNavigationGuard(guardFn) {
+  activeNavigationGuard = typeof guardFn === "function" ? guardFn : null;
+}
+
 /**
  * Navigates to a Home Assistant route or `#hash` popup using Home Assistant's native
  * `location-changed` CustomEvent contract (`detail: { replace }`) while preserving
@@ -359,11 +372,24 @@ export function resolveDashboardRouteUrl(navigationPath) {
  */
 export function navigateToDashboardPath(
   navigationPath,
-  { replace = null, saveScroll = true, haptic = false } = {}
+  { replace = null, saveScroll = true, haptic = false, _bypassGuard = false } = {}
 ) {
   const targetUrl = resolveDashboardRouteUrl(navigationPath);
   if (!targetUrl) {
     return false;
+  }
+  if (!targetUrl.startsWith("#") && !_bypassGuard && typeof activeNavigationGuard === "function") {
+    const isBlocked = activeNavigationGuard(targetUrl, () =>
+      navigateToDashboardPath(navigationPath, {
+        replace,
+        saveScroll,
+        haptic,
+        _bypassGuard: true,
+      })
+    );
+    if (isBlocked) {
+      return false;
+    }
   }
   if (haptic) {
     triggerHaptic(typeof haptic === "string" ? haptic : "selection");
