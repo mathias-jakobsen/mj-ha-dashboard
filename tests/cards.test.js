@@ -3514,3 +3514,42 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
     "Multi-vehicle status tile must not blow up phrases with .bento-kpi"
   );
 });
+
+test("mj-navbar-card: decouples nav and media layers (no hover-like flash on pause) and keeps sliding indicator synced on mobile-to-tablet resize", () => {
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+
+  assert.ok(
+    navbarSource.includes('id="mj-navbar-media-layer"') &&
+      navbarSource.includes('id="mj-navbar-nav-layer"') &&
+      !navbarSource.includes('id="mj-navbar-main-layer"'),
+    "Navbar portal must isolate mini media player and nav bar in separate DOM layers so media updates never rebuild <nav>"
+  );
+
+  assert.ok(
+    navbarSource.includes("lastNavRenderSignature") &&
+      navbarSource.includes("lastMediaRenderSignature") &&
+      navbarSource.includes("shouldRebuildNav") &&
+      navbarSource.includes("shouldRebuildMedia"),
+    "Navbar render must track nav and media signatures independently so pausing media never touches the nav DOM"
+  );
+
+  assert.ok(
+    navbarSource.includes('${hasSelectedRoute ? " has-sliding-indicator" : ""}'),
+    "Initial <nav> markup must include has-sliding-indicator when a route is selected to prevent double-stacked blue background flash"
+  );
+
+  assert.ok(
+    navbarSource.includes("syncActiveIndicator({ animate: false })") &&
+      navbarSource.includes("observeNavShell(") &&
+      navbarSource.includes("navShellResizeObserver") &&
+      navbarSource.includes('"orientationchange"') &&
+      navbarSource.includes("visualViewport?.addEventListener"),
+    "Navbar must resync the active sliding indicator in-place on resize, ResizeObserver, transitionend, and orientation/viewport changes"
+  );
+
+  assert.equal(
+    navbarSource.includes("this.panelLeft") || navbarSource.includes("this.panelWidth"),
+    false,
+    "observePanel ResizeObserver must compare this.panelRect.left/width rather than undefined panelLeft/panelWidth"
+  );
+});

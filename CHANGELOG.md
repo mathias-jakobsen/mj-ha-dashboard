@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.6-beta01] - 2026-12-26
+
+### Fixed
+- **Navbar sliding indicator on foldable and viewport transitions:** Realigned the active navigation pill in-place whenever the navigation bar resizes, changes orientation, or finishes a width transition (such as unfolding a foldable phone from mobile to tablet layout), and fixed panel bounds change tracking so the active highlight always stays locked onto the active item.
+- **Navbar active item flash when pausing the mini player:** Isolated the floating Now Playing mini player and the navigation bar into independent portal DOM layers with separate render signatures, and pre-applied the sliding-indicator class on initial navigation markup so pausing, playing, or updating media never rebuilds the navigation bar or flashes a double-stacked highlight on the active tab.
+
 ## [v1.8.5] - 2026-12-26
 
 ### Improved

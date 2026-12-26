@@ -1155,13 +1155,17 @@ const NavbarPortalManager = {
   shadowRoot: null,
   styleEl: null,
   exitLayerEl: null,
-  mainLayerEl: null,
+  drawerLayerEl: null,
+  mediaLayerEl: null,
+  navLayerEl: null,
   stylesInstalled: false,
   activeHosts: new Set(),
   currentHost: null,
   lastHass: null,
   hasRenderedWithHass: false,
   resizeObserver: null,
+  navShellResizeObserver: null,
+  observedNavShellEl: null,
   sidebarMutationObserver: null,
   themeMutationObserver: null,
   colorSchemeMediaQuery: null,
@@ -1171,7 +1175,9 @@ const NavbarPortalManager = {
   layoutTrackRafId: null,
   layoutTrackUntil: 0,
   listenersInstalled: false,
-  lastRenderSignature: "",
+  lastNavRenderSignature: "",
+  lastMediaRenderSignature: "",
+  lastNavPositionInlineStyle: "",
   lastThemeKey: "",
   panelRect: { left: 0, width: window.innerWidth },
   headerRect: { top: 0, height: 56 },
@@ -1639,7 +1645,7 @@ const NavbarPortalManager = {
     this.bindGroupDrawerEvents(ctx.primaryPlayer, ctx.language, ctx.hass, ctx.host);
     const groupBtnEl = this.shadowRoot?.getElementById("media-group-btn");
     groupBtnEl?.classList.add("media-btn-active");
-    this.lastRenderSignature = "";
+    this.lastMediaRenderSignature = "";
   },
 
   dismissGroupDrawerInPlace() {
@@ -1660,7 +1666,7 @@ const NavbarPortalManager = {
     if (groupBtnEl && !groupBtnEl.querySelector(".btn-mini-badge")) {
       groupBtnEl.classList.remove("media-btn-active");
     }
-    this.lastRenderSignature = "";
+    this.lastMediaRenderSignature = "";
   },
 
   ensurePortal() {
@@ -1673,13 +1679,15 @@ const NavbarPortalManager = {
         <style id="mj-navbar-styles"></style>
         <div id="mj-navbar-exit-layer"></div>
         <div id="mj-navbar-drawer-layer"></div>
-        <div id="mj-navbar-main-layer"></div>
+        <div id="mj-navbar-media-layer"></div>
+        <div id="mj-navbar-nav-layer"></div>
         <div id="mj-navbar-customizer-layer"></div>
       `;
       this.styleEl = this.shadowRoot.getElementById("mj-navbar-styles");
       this.exitLayerEl = this.shadowRoot.getElementById("mj-navbar-exit-layer");
       this.drawerLayerEl = this.shadowRoot.getElementById("mj-navbar-drawer-layer");
-      this.mainLayerEl = this.shadowRoot.getElementById("mj-navbar-main-layer");
+      this.mediaLayerEl = this.shadowRoot.getElementById("mj-navbar-media-layer");
+      this.navLayerEl = this.shadowRoot.getElementById("mj-navbar-nav-layer");
       this.customizerLayerEl = this.shadowRoot.getElementById("mj-navbar-customizer-layer");
       this.stylesInstalled = false;
       document.body.appendChild(this.portalEl);
@@ -1687,7 +1695,8 @@ const NavbarPortalManager = {
     if (!this.listenersInstalled) {
       this.listenersInstalled = true;
       const onLocationOrResize = (event) => {
-        const isResize = event?.type === "resize";
+        const isResize =
+          event?.type === "resize" || event?.type === "orientationchange";
         if (!isResize && this.lastBasePath) {
           this.syncDynamicSubviewBackPath(
             window.location.pathname || "/",
@@ -1710,7 +1719,7 @@ const NavbarPortalManager = {
         }
         this.render(false);
         if (isResize || event?.type === "location-changed") {
-          this.startLayoutTransitionTracking(isResize ? 180 : 280);
+          this.startLayoutTransitionTracking(isResize ? 320 : 280);
         }
       };
       const onSidebarAction = () => {
@@ -1759,6 +1768,8 @@ const NavbarPortalManager = {
       window.addEventListener("popstate", onLocationOrResize, true);
       window.addEventListener("hashchange", onLocationOrResize, true);
       window.addEventListener("resize", onLocationOrResize);
+      window.addEventListener("orientationchange", onLocationOrResize);
+      window.visualViewport?.addEventListener?.("resize", onLocationOrResize);
       window.__mjSyncTopLevelHeader = (targetPath) => {
         if (!this.lastBasePath) {
           return;
@@ -1848,13 +1859,14 @@ const NavbarPortalManager = {
     if (typeof ResizeObserver === "function") {
       if (!this.resizeObserver) {
         this.resizeObserver = new ResizeObserver(() => {
-          const prevLeft = this.panelLeft;
-          const prevWidth = this.panelWidth;
+          const prevLeft = this.panelRect.left;
+          const prevWidth = this.panelRect.width;
           this.measurePanelBounds();
-          const boundsChanged = this.panelLeft !== prevLeft || this.panelWidth !== prevWidth;
+          const boundsChanged =
+            this.panelRect.left !== prevLeft || this.panelRect.width !== prevWidth;
           this.render(false);
           if (boundsChanged) {
-            this.startLayoutTransitionTracking(180);
+            this.startLayoutTransitionTracking(320);
           }
         });
       }
@@ -1895,6 +1907,135 @@ const NavbarPortalManager = {
     if (shouldMeasure) {
       this.measurePanelBounds();
     }
+  },
+
+  disconnectNavShellObserver() {
+    if (this.navShellResizeObserver) {
+      this.navShellResizeObserver.disconnect();
+      this.navShellResizeObserver = null;
+    }
+    this.observedNavShellEl = null;
+  },
+
+  observeNavShell(navShellElement) {
+    if (!navShellElement) {
+      this.disconnectNavShellObserver();
+      return;
+    }
+    if (this.observedNavShellEl === navShellElement) {
+      return;
+    }
+    this.observedNavShellEl = navShellElement;
+    if (typeof ResizeObserver === "function") {
+      if (!this.navShellResizeObserver) {
+        this.navShellResizeObserver = new ResizeObserver(() => {
+          this.syncActiveIndicator({ animate: false });
+        });
+      } else {
+        this.navShellResizeObserver.disconnect();
+      }
+      this.navShellResizeObserver.observe(navShellElement);
+    }
+    if (!navShellElement.__mjIndicatorTransitionBound) {
+      navShellElement.__mjIndicatorTransitionBound = true;
+      navShellElement.addEventListener(
+        "transitionend",
+        (transitionEvent) => {
+          if (transitionEvent.target === navShellElement) {
+            this.syncActiveIndicator({ animate: false });
+          }
+        },
+        { passive: true }
+      );
+    }
+  },
+
+  syncActiveIndicator({ animate = false, previousSnapshot = null } = {}) {
+    const navShellElement = this.shadowRoot?.getElementById("mj-nav-shell");
+    const navIndicatorElement = this.shadowRoot?.getElementById("mj-nav-indicator");
+    if (!navShellElement || !navIndicatorElement) {
+      return;
+    }
+
+    const isDesktopTop = navShellElement.classList.contains("desktop-top");
+    const modeClass = this.lastIndicatorModeClass || "";
+    const selectedButton = navShellElement.querySelector(".nav-btn.selected");
+    const targetElement = selectedButton
+      ? isDesktopTop
+        ? selectedButton
+        : selectedButton.querySelector(".icon-pill") || selectedButton
+      : null;
+
+    if (!selectedButton || !targetElement) {
+      navShellElement.classList.remove("has-sliding-indicator");
+      navIndicatorElement.classList.remove("is-visible");
+      this.lastActiveIndicatorTarget = null;
+      return;
+    }
+
+    const shellRect = navShellElement.getBoundingClientRect();
+    const targetRect = targetElement.getBoundingClientRect();
+    if (!(targetRect.width > 0 && targetRect.height > 0)) {
+      navShellElement.classList.remove("has-sliding-indicator");
+      navIndicatorElement.classList.remove("is-visible");
+      return;
+    }
+
+    const nextRouteId = selectedButton.getAttribute("data-route-id") || "";
+    const nextRect = {
+      modeClass,
+      routeId: nextRouteId,
+      left: targetRect.left - shellRect.left - (navShellElement.clientLeft || 0),
+      top: targetRect.top - shellRect.top - (navShellElement.clientTop || 0),
+      width: targetRect.width,
+      height: targetRect.height,
+    };
+
+    navShellElement.classList.add("has-sliding-indicator");
+
+    if (!animate) {
+      const previousTarget = this.lastActiveIndicatorTarget;
+      const isAlreadyAligned =
+        Boolean(previousTarget) &&
+        navIndicatorElement.classList.contains("is-visible") &&
+        previousTarget.modeClass === nextRect.modeClass &&
+        previousTarget.routeId === nextRect.routeId &&
+        Math.abs(previousTarget.left - nextRect.left) < 0.5 &&
+        Math.abs(previousTarget.top - nextRect.top) < 0.5 &&
+        Math.abs(previousTarget.width - nextRect.width) < 0.5 &&
+        Math.abs(previousTarget.height - nextRect.height) < 0.5;
+      if (isAlreadyAligned) {
+        return;
+      }
+    }
+
+    const canSlide =
+      animate &&
+      Boolean(previousSnapshot) &&
+      previousSnapshot.modeClass === modeClass &&
+      Boolean(previousSnapshot.routeId) &&
+      Boolean(nextRouteId) &&
+      previousSnapshot.routeId !== nextRouteId;
+
+    if (canSlide) {
+      navIndicatorElement.classList.add("no-anim", "is-visible");
+      navIndicatorElement.style.width = `${previousSnapshot.width.toFixed(1)}px`;
+      navIndicatorElement.style.height = `${previousSnapshot.height.toFixed(1)}px`;
+      navIndicatorElement.style.transform = `translate3d(${previousSnapshot.left.toFixed(1)}px, ${previousSnapshot.top.toFixed(1)}px, 0)`;
+      void navIndicatorElement.offsetWidth;
+      navIndicatorElement.classList.remove("no-anim");
+      navIndicatorElement.style.width = `${nextRect.width.toFixed(1)}px`;
+      navIndicatorElement.style.height = `${nextRect.height.toFixed(1)}px`;
+      navIndicatorElement.style.transform = `translate3d(${nextRect.left.toFixed(1)}px, ${nextRect.top.toFixed(1)}px, 0)`;
+    } else {
+      navIndicatorElement.classList.add("no-anim", "is-visible");
+      navIndicatorElement.style.width = `${nextRect.width.toFixed(1)}px`;
+      navIndicatorElement.style.height = `${nextRect.height.toFixed(1)}px`;
+      navIndicatorElement.style.transform = `translate3d(${nextRect.left.toFixed(1)}px, ${nextRect.top.toFixed(1)}px, 0)`;
+      void navIndicatorElement.offsetWidth;
+      navIndicatorElement.classList.remove("no-anim");
+    }
+    this.lastActiveIndicatorTarget = nextRect;
   },
 
   measurePanelBounds() {
@@ -2807,7 +2948,10 @@ const NavbarPortalManager = {
         this.unmountHideTimer = null;
         if (this.activeHosts.size === 0 && this.portalEl) {
           this.portalEl.style.display = "none";
-          this.lastRenderSignature = "";
+          this.lastNavRenderSignature = "";
+          this.lastMediaRenderSignature = "";
+          this.lastNavPositionInlineStyle = "";
+          this.lastActiveIndicatorTarget = null;
           this.lastHass = null;
           this.hasRenderedWithHass = false;
           this.volumeOpen = false;
@@ -2821,6 +2965,7 @@ const NavbarPortalManager = {
           this.clearExitLayer();
           this.clearMediaTimers();
           this.stopLayoutTransitionTracking();
+          this.disconnectNavShellObserver();
           if (this.resizeObserver) {
             this.resizeObserver.disconnect();
             this.resizeObserver = null;
@@ -2926,7 +3071,11 @@ const NavbarPortalManager = {
     const isInsideDashboard = !basePath || pathname === basePath || pathname.startsWith(`${basePath}/`);
     if (!isInsideDashboard || routes.length === 0) {
       this.portalEl.style.display = "none";
-      this.lastRenderSignature = "";
+      this.lastNavRenderSignature = "";
+      this.lastMediaRenderSignature = "";
+      this.lastNavPositionInlineStyle = "";
+      this.lastActiveIndicatorTarget = null;
+      this.disconnectNavShellObserver();
       this.volumeOpen = false;
       this.groupOpen = false;
       this.customizerOpen = false;
@@ -3163,7 +3312,7 @@ const NavbarPortalManager = {
       }
     }
 
-    const signature = [
+    const navSignature = [
       language,
       themeKey,
       pathname,
@@ -3172,11 +3321,32 @@ const NavbarPortalManager = {
       isDesktopTopCompact ? 1 : 0,
       mobileMode,
       showLabels ? 1 : 0,
+      effective.canCustomize ? 1 : 0,
       this.customizerOpen ? 1 : 0,
       effective.middleIds.join(","),
-      mediaSig,
-      evaluatedRoutes.map((r) => `${r.url}:${r.selected ? 1 : 0}:${r.hasBadge ? 1 : 0}:${r.label}`).join("|"),
+      evaluatedRoutes
+        .map(
+          (route) =>
+            `${route.id}:${route.url}:${route.icon}:${route.selected ? 1 : 0}:${route.hasBadge ? 1 : 0}:${route.label}`
+        )
+        .join("|"),
     ].join("#");
+
+    const mediaRenderSignature = [
+      language,
+      themeKey,
+      isDesktop ? "D" : "M",
+      desktopPosition,
+      mobileMode,
+      isMediaRoute ? 1 : 0,
+      mediaSig,
+    ].join("#");
+
+    const mediaPositionClass = isDesktop
+      ? "media-desktop"
+      : mobileMode === "floating"
+        ? "media-mobile-floating"
+        : "media-mobile-docked";
 
     // Update spacer / side padding on all active host views even when portal DOM signature is unchanged.
     const hasExpandedMediaBar = Boolean(primaryPlayer) && !this.mediaMinimized;
@@ -3185,40 +3355,79 @@ const NavbarPortalManager = {
       activeHost._applyLayoutClearance(isDesktop, desktopPosition, mobileMode, hasExpandedMediaBar);
     }
 
-    if (!force && signature === this.lastRenderSignature) {
-      // Update coordinates in-place so sidebar toggles and window resizes track smoothly at 60fps
-      // without destroying and rebuilding the portal DOM on every pixel change.
-      const existingNavEl = this.shadowRoot?.getElementById("mj-nav-shell");
-      if (existingNavEl) {
-        existingNavEl.style.cssText = positionInlineStyle;
+    const existingNavShellEl = this.shadowRoot?.getElementById("mj-nav-shell") || null;
+    const shouldRebuildNav = !existingNavShellEl || navSignature !== this.lastNavRenderSignature;
+    const shouldRebuildMedia =
+      mediaRenderSignature !== this.lastMediaRenderSignature ||
+      (Boolean(force) && Boolean(this.lastMediaTransition || this.lastSwipeDirection));
+    const shouldSyncCustomizer = Boolean(force) || shouldRebuildNav;
+
+    const applyMediaBoxCoordinates = () => {
+      if (!mediaPositionProps) {
+        return;
       }
-      if (mediaPositionProps) {
-        const applyBoxCoords = (element, useDrawerBottom = false) => {
-          if (!element) return;
-          element.style.left = mediaPositionProps.left;
-          element.style.right = mediaPositionProps.right;
-          element.style.width = mediaPositionProps.width;
-          const nextBottom = useDrawerBottom ? mediaPositionProps.drawerBottom : mediaPositionProps.bottom;
-          if (nextBottom) {
-            element.style.bottom = nextBottom;
-          } else {
-            element.style.removeProperty("bottom");
-          }
-        };
-        applyBoxCoords(this.shadowRoot?.getElementById("media-pill"), false);
-        applyBoxCoords(this.shadowRoot?.getElementById("media-swipe-hint"), false);
-        applyBoxCoords(this.shadowRoot?.getElementById("media-group-drawer"), true);
-        const fabEl = this.shadowRoot?.getElementById("media-fab");
-        if (fabEl) {
-          fabEl.style.left = mediaPositionProps.fabRight ? "" : mediaPositionProps.left;
-          fabEl.style.right = mediaPositionProps.fabRight || mediaPositionProps.right;
-          if (mediaPositionProps.bottom) {
-            fabEl.style.bottom = mediaPositionProps.bottom;
-          } else {
-            fabEl.style.removeProperty("bottom");
-          }
+      const applyBoxCoords = (element, useDrawerBottom = false) => {
+        if (!element) return;
+        element.style.left = mediaPositionProps.left;
+        element.style.right = mediaPositionProps.right;
+        element.style.width = mediaPositionProps.width;
+        const nextBottom = useDrawerBottom ? mediaPositionProps.drawerBottom : mediaPositionProps.bottom;
+        if (nextBottom) {
+          element.style.bottom = nextBottom;
+        } else {
+          element.style.removeProperty("bottom");
+        }
+      };
+      applyBoxCoords(this.shadowRoot?.getElementById("media-pill"), false);
+      applyBoxCoords(this.shadowRoot?.getElementById("media-swipe-hint"), false);
+      applyBoxCoords(this.shadowRoot?.getElementById("media-group-drawer"), true);
+      const fabEl = this.shadowRoot?.getElementById("media-fab");
+      if (fabEl) {
+        fabEl.style.left = mediaPositionProps.fabRight ? "" : mediaPositionProps.left;
+        fabEl.style.right = mediaPositionProps.fabRight || mediaPositionProps.right;
+        if (mediaPositionProps.bottom) {
+          fabEl.style.bottom = mediaPositionProps.bottom;
+        } else {
+          fabEl.style.removeProperty("bottom");
         }
       }
+    };
+
+    const refreshGroupDrawerContext = () => {
+      if (primaryPlayer && !this.mediaMinimized) {
+        this.lastGroupDrawerContext = {
+          primaryPlayer,
+          groupDrawerStyle,
+          positionClass: mediaPositionClass,
+          language,
+          hass,
+          host,
+        };
+      } else {
+        this.lastGroupDrawerContext = null;
+      }
+    };
+
+    const syncExistingNavShellInPlace = () => {
+      if (!existingNavShellEl) {
+        return;
+      }
+      if (this.lastNavPositionInlineStyle !== positionInlineStyle) {
+        existingNavShellEl.style.cssText = positionInlineStyle;
+        this.lastNavPositionInlineStyle = positionInlineStyle;
+      }
+      this.observeNavShell(existingNavShellEl);
+      this.syncActiveIndicator({ animate: false });
+    };
+
+    this.lastRenderedPathname = pathname;
+
+    if (!shouldRebuildNav && !shouldRebuildMedia && !shouldSyncCustomizer && this.stylesInstalled) {
+      // Update coordinates in-place so sidebar toggles, fold/unfold transitions, and window resizes
+      // track smoothly at 60fps without destroying and rebuilding the portal DOM.
+      syncExistingNavShellInPlace();
+      applyMediaBoxCoordinates();
+      refreshGroupDrawerContext();
       if (hasStatesLoaded) {
         this.hadActiveMedia = hasActiveMedia;
       }
@@ -3227,8 +3436,6 @@ const NavbarPortalManager = {
       this.syncProgressTicker(primaryPlayer);
       return;
     }
-    this.lastRenderSignature = signature;
-    this.lastRenderedPathname = pathname;
 
     const modeClass = isDesktop
       ? desktopPosition === "top"
@@ -3244,88 +3451,86 @@ const NavbarPortalManager = {
         ? "mobile-floating"
         : "mobile-docked";
 
-    const prevHadActiveMedia = this.hadActiveMedia;
-    const prevWasOnMediaRoute = this.wasOnMediaRoute;
-    const wasMediaPillVisible = this.wasMediaPillVisible;
-    const wasMediaFabVisible = this.wasMediaFabVisible;
-    const wasGroupDrawerOpen = this.wasGroupDrawerOpen;
-    const isMediaExiting =
-      !primaryPlayer &&
-      ((prevHadActiveMedia && !hasActiveMedia) || (!prevWasOnMediaRoute && isMediaRoute));
-    const shouldAnimatePillExit = wasMediaPillVisible && isMediaExiting;
-    const shouldAnimateFabExit = wasMediaFabVisible && isMediaExiting;
-    const shouldAnimateAppear =
-      hasStatesLoaded &&
-      !wasMediaPillVisible &&
-      !wasMediaFabVisible &&
-      ((!prevHadActiveMedia && hasActiveMedia) ||
-        (prevWasOnMediaRoute && !isMediaRoute && hasActiveMedia));
-    const isGroupDrawerNowOpen = Boolean(
+    let mediaOverlayHtml = "";
+    let groupDrawerHtml = "";
+    let isGroupDrawerNowOpen = Boolean(
       primaryPlayer && !this.mediaMinimized && this.groupOpen && primaryPlayer.canGroup
     );
 
-    if (primaryPlayer) {
-      this.clearExitLayer(".pill-exit-out, .fab-exit-out");
-      if (shouldAnimateAppear) {
-        this.appearAnimUntil = Date.now() + 350;
+    if (shouldRebuildMedia) {
+      const prevHadActiveMedia = this.hadActiveMedia;
+      const prevWasOnMediaRoute = this.wasOnMediaRoute;
+      const wasMediaPillVisible = this.wasMediaPillVisible;
+      const wasMediaFabVisible = this.wasMediaFabVisible;
+      const wasGroupDrawerOpen = this.wasGroupDrawerOpen;
+      const isMediaExiting =
+        !primaryPlayer &&
+        ((prevHadActiveMedia && !hasActiveMedia) || (!prevWasOnMediaRoute && isMediaRoute));
+      const shouldAnimatePillExit = wasMediaPillVisible && isMediaExiting;
+      const shouldAnimateFabExit = wasMediaFabVisible && isMediaExiting;
+      const shouldAnimateAppear =
+        hasStatesLoaded &&
+        !wasMediaPillVisible &&
+        !wasMediaFabVisible &&
+        ((!prevHadActiveMedia && hasActiveMedia) ||
+          (prevWasOnMediaRoute && !isMediaRoute && hasActiveMedia));
+
+      if (primaryPlayer) {
+        this.clearExitLayer(".pill-exit-out, .fab-exit-out");
+        if (shouldAnimateAppear) {
+          this.appearAnimUntil = Date.now() + 350;
+          if (this.appearAnimTimer !== null) {
+            window.clearTimeout(this.appearAnimTimer);
+          }
+          this.appearAnimTimer = window.setTimeout(() => {
+            this.appearAnimTimer = null;
+            this.appearAnimUntil = 0;
+            if (this.pendingDeferredRender && !this.isDraggingVolume && !this.isSwipingMedia) {
+              this.pendingDeferredRender = false;
+              this.render(false);
+            }
+          }, 360);
+        }
+      } else {
+        this.appearAnimUntil = 0;
         if (this.appearAnimTimer !== null) {
           window.clearTimeout(this.appearAnimTimer);
-        }
-        this.appearAnimTimer = window.setTimeout(() => {
           this.appearAnimTimer = null;
-          this.appearAnimUntil = 0;
-          if (this.pendingDeferredRender && !this.isDraggingVolume && !this.isSwipingMedia) {
-            this.pendingDeferredRender = false;
-            this.render(false);
+        }
+        if (shouldAnimatePillExit) {
+          const existingPillEl = this.shadowRoot.getElementById("media-pill");
+          if (existingPillEl) {
+            this.spawnExitAnimation(
+              existingPillEl,
+              "pill-exit-out",
+              ["slide-in-right", "slide-in-left", "pill-expand-in", "pill-appear-in"],
+              240
+            );
           }
-        }, 360);
-      }
-    } else {
-      this.appearAnimUntil = 0;
-      if (this.appearAnimTimer !== null) {
-        window.clearTimeout(this.appearAnimTimer);
-        this.appearAnimTimer = null;
-      }
-      if (shouldAnimatePillExit) {
-        const existingPillEl = this.shadowRoot.getElementById("media-pill");
-        if (existingPillEl) {
-          this.spawnExitAnimation(
-            existingPillEl,
-            "pill-exit-out",
-            ["slide-in-right", "slide-in-left", "pill-expand-in", "pill-appear-in"],
-            240
-          );
+        }
+        if (shouldAnimateFabExit) {
+          const existingFabEl = this.shadowRoot.getElementById("media-fab");
+          if (existingFabEl) {
+            this.spawnExitAnimation(existingFabEl, "fab-exit-out", ["fab-pop-in"], 220);
+          }
         }
       }
-      if (shouldAnimateFabExit) {
-        const existingFabEl = this.shadowRoot.getElementById("media-fab");
-        if (existingFabEl) {
-          this.spawnExitAnimation(existingFabEl, "fab-exit-out", ["fab-pop-in"], 220);
+
+      if (wasGroupDrawerOpen && !isGroupDrawerNowOpen) {
+        const existingDrawerEl = this.shadowRoot.getElementById("media-group-drawer");
+        if (existingDrawerEl) {
+          this.spawnExitAnimation(existingDrawerEl, "drawer-pop-out", ["drawer-pop-in"], 175);
         }
       }
-    }
 
-    if (wasGroupDrawerOpen && !isGroupDrawerNowOpen) {
-      const existingDrawerEl = this.shadowRoot.getElementById("media-group-drawer");
-      if (existingDrawerEl) {
-        this.spawnExitAnimation(existingDrawerEl, "drawer-pop-out", ["drawer-pop-in"], 175);
-      }
-    }
-
-    let mediaOverlayHtml = "";
-    let groupDrawerHtml = "";
-    this.lastGroupDrawerContext = null;
-    if (primaryPlayer) {
-      const volumeIcon = primaryPlayer.isMuted
-        ? "mdi:volume-off"
-        : primaryPlayer.volumePercent > 50
-          ? "mdi:volume-high"
-          : "mdi:volume-medium";
-      const positionClass = isDesktop
-        ? "media-desktop"
-        : mobileMode === "floating"
-          ? "media-mobile-floating"
-          : "media-mobile-docked";
+      this.lastGroupDrawerContext = null;
+      if (primaryPlayer) {
+        const volumeIcon = primaryPlayer.isMuted
+          ? "mdi:volume-off"
+          : primaryPlayer.volumePercent > 50
+            ? "mdi:volume-high"
+            : "mdi:volume-medium";
+        const positionClass = mediaPositionClass;
 
       if (this.mediaMinimized) {
         const fabAnimClass =
@@ -3618,6 +3823,7 @@ const NavbarPortalManager = {
           `;
         }
       }
+    }
     }
 
     if (!this.stylesInstalled && this.styleEl) {
@@ -4871,41 +5077,40 @@ const NavbarPortalManager = {
       this.stylesInstalled = true;
     }
 
-    this.syncCustomizerDialog(config, effective, routes, language, hass);
+    if (shouldSyncCustomizer) {
+      this.syncCustomizerDialog(config, effective, routes, language, hass);
+    }
 
-    // Snapshot previous active pill geometry before DOM rebuild so the indicator glides smoothly to the new route.
-    let previousIndicatorSnapshot = this.lastActiveIndicatorTarget || null;
-    const prevShellEl = this.shadowRoot?.getElementById("mj-nav-shell");
-    if (prevShellEl) {
-      const prevSelectedBtn = prevShellEl.querySelector(".nav-btn.selected");
-      if (prevSelectedBtn) {
-        const prevIsTop = prevShellEl.classList.contains("desktop-top");
-        const prevTargetEl = prevIsTop
-          ? prevSelectedBtn
-          : prevSelectedBtn.querySelector(".icon-pill") || prevSelectedBtn;
-        const prevShellRect = prevShellEl.getBoundingClientRect();
-        const prevTargetRect = prevTargetEl.getBoundingClientRect();
-        if (prevTargetRect.width > 0 && prevTargetRect.height > 0) {
-          previousIndicatorSnapshot = {
-            modeClass: this.lastIndicatorModeClass || modeClass,
-            routeId: prevSelectedBtn.getAttribute("data-route-id") || "",
-            left: prevTargetRect.left - prevShellRect.left - (prevShellEl.clientLeft || 0),
-            top: prevTargetRect.top - prevShellRect.top - (prevShellEl.clientTop || 0),
-            width: prevTargetRect.width,
-            height: prevTargetRect.height,
-          };
+    if (shouldRebuildNav) {
+      // Snapshot previous active pill geometry before DOM rebuild so the indicator glides smoothly to the new route.
+      let previousIndicatorSnapshot = this.lastActiveIndicatorTarget || null;
+      const prevShellEl = this.shadowRoot?.getElementById("mj-nav-shell");
+      if (prevShellEl) {
+        const prevSelectedBtn = prevShellEl.querySelector(".nav-btn.selected");
+        if (prevSelectedBtn) {
+          const prevIsTop = prevShellEl.classList.contains("desktop-top");
+          const prevTargetEl = prevIsTop
+            ? prevSelectedBtn
+            : prevSelectedBtn.querySelector(".icon-pill") || prevSelectedBtn;
+          const prevShellRect = prevShellEl.getBoundingClientRect();
+          const prevTargetRect = prevTargetEl.getBoundingClientRect();
+          if (prevTargetRect.width > 0 && prevTargetRect.height > 0) {
+            previousIndicatorSnapshot = {
+              modeClass: this.lastIndicatorModeClass || modeClass,
+              routeId: prevSelectedBtn.getAttribute("data-route-id") || "",
+              left: prevTargetRect.left - prevShellRect.left - (prevShellEl.clientLeft || 0),
+              top: prevTargetRect.top - prevShellRect.top - (prevShellEl.clientTop || 0),
+              width: prevTargetRect.width,
+              height: prevTargetRect.height,
+            };
+          }
         }
       }
-    }
 
-    if (this.drawerLayerEl) {
-      this.drawerLayerEl.innerHTML = groupDrawerHtml;
-    }
-
-    if (this.mainLayerEl) {
-      this.mainLayerEl.innerHTML = `
-      ${mediaOverlayHtml}
-      <nav class="nav-shell ${modeClass}" id="mj-nav-shell" style="${positionInlineStyle}" aria-label="Dashboard navigation">
+      const hasSelectedRoute = evaluatedRoutes.some((route) => route.selected);
+      if (this.navLayerEl) {
+        this.navLayerEl.innerHTML = `
+      <nav class="nav-shell ${modeClass}${hasSelectedRoute ? " has-sliding-indicator" : ""}" id="mj-nav-shell" style="${positionInlineStyle}" aria-label="Dashboard navigation">
         <span class="nav-active-indicator" id="mj-nav-indicator" aria-hidden="true"></span>
         ${evaluatedRoutes
           .map(
@@ -4933,77 +5138,97 @@ const NavbarPortalManager = {
           .join("")}
       </nav>
     `;
+      }
+
+      this.lastNavRenderSignature = navSignature;
+      this.lastNavPositionInlineStyle = positionInlineStyle;
+      this.lastIndicatorModeClass = modeClass;
+      const navShellEl = this.shadowRoot?.getElementById("mj-nav-shell");
+      this.observeNavShell(navShellEl);
+      this.syncActiveIndicator({ animate: true, previousSnapshot: previousIndicatorSnapshot });
+
+      this.shadowRoot.querySelectorAll(".nav-btn").forEach((buttonEl) => {
+        const routeId = buttonEl.getAttribute("data-route-id");
+        let holdTriggered = false;
+        const cancelNavHold = () => {
+          if (this.navHoldTimer !== null) {
+            window.clearTimeout(this.navHoldTimer);
+            this.navHoldTimer = null;
+          }
+        };
+
+        if (routeId === "more" && effective.canCustomize) {
+          buttonEl.addEventListener("pointerdown", (pointerEvent) => {
+            if (pointerEvent.pointerType === "mouse" && pointerEvent.button !== 0) {
+              return;
+            }
+            holdTriggered = false;
+            cancelNavHold();
+            this.navHoldTimer = window.setTimeout(() => {
+              this.navHoldTimer = null;
+              holdTriggered = true;
+              triggerHaptic("medium");
+              this.customizerOpen = true;
+              this.render(true);
+            }, 520);
+          });
+          buttonEl.addEventListener("pointerup", cancelNavHold);
+          buttonEl.addEventListener("pointercancel", cancelNavHold);
+          buttonEl.addEventListener("pointerleave", cancelNavHold);
+          buttonEl.addEventListener("contextmenu", (ctxEvent) => ctxEvent.preventDefault());
+        }
+
+        buttonEl.addEventListener("click", (clickEvent) => {
+          if (holdTriggered) {
+            clickEvent.preventDefault();
+            holdTriggered = false;
+            return;
+          }
+          const targetUrl = buttonEl.getAttribute("data-url");
+          if (!targetUrl) {
+            return;
+          }
+          triggerHaptic("selection");
+          const cleanCurrent = (window.location.pathname || "").replace(/\/+$/, "");
+          const cleanTarget = targetUrl.replace(/\/+$/, "");
+          if (cleanCurrent === cleanTarget && !window.location.hash) {
+            scrollDashboardToTop();
+            return;
+          }
+          // Pre-emptively sync header state before HA switches views so subview back arrows never flash.
+          this.syncDynamicSubviewBackPath(targetUrl, basePath, effective, hass);
+          navigateToDashboardPath(targetUrl);
+        });
+      });
+    } else {
+      syncExistingNavShellInPlace();
     }
 
-    this.lastIndicatorModeClass = modeClass;
-    const navShellEl = this.shadowRoot?.getElementById("mj-nav-shell");
-    const navIndicatorEl = this.shadowRoot?.getElementById("mj-nav-indicator");
-    if (navShellEl && navIndicatorEl) {
-      const nextSelectedBtn = navShellEl.querySelector(".nav-btn.selected");
-      const nextTargetEl = nextSelectedBtn
-        ? isDesktopTop
-          ? nextSelectedBtn
-          : nextSelectedBtn.querySelector(".icon-pill") || nextSelectedBtn
-        : null;
-      if (nextSelectedBtn && nextTargetEl) {
-        const nextShellRect = navShellEl.getBoundingClientRect();
-        const nextTargetRect = nextTargetEl.getBoundingClientRect();
-        if (nextTargetRect.width > 0 && nextTargetRect.height > 0) {
-          const nextRouteId = nextSelectedBtn.getAttribute("data-route-id") || "";
-          const nextRect = {
-            modeClass,
-            routeId: nextRouteId,
-            left: nextTargetRect.left - nextShellRect.left - (navShellEl.clientLeft || 0),
-            top: nextTargetRect.top - nextShellRect.top - (navShellEl.clientTop || 0),
-            width: nextTargetRect.width,
-            height: nextTargetRect.height,
-          };
-          navShellEl.classList.add("has-sliding-indicator");
-          const canSlide =
-            Boolean(previousIndicatorSnapshot) &&
-            previousIndicatorSnapshot.modeClass === modeClass &&
-            Boolean(previousIndicatorSnapshot.routeId) &&
-            Boolean(nextRouteId) &&
-            previousIndicatorSnapshot.routeId !== nextRouteId;
-          if (canSlide) {
-            navIndicatorEl.classList.add("no-anim", "is-visible");
-            navIndicatorEl.style.width = `${previousIndicatorSnapshot.width.toFixed(1)}px`;
-            navIndicatorEl.style.height = `${previousIndicatorSnapshot.height.toFixed(1)}px`;
-            navIndicatorEl.style.transform = `translate3d(${previousIndicatorSnapshot.left.toFixed(1)}px, ${previousIndicatorSnapshot.top.toFixed(1)}px, 0)`;
-            void navIndicatorEl.offsetWidth;
-            navIndicatorEl.classList.remove("no-anim");
-            navIndicatorEl.style.width = `${nextRect.width.toFixed(1)}px`;
-            navIndicatorEl.style.height = `${nextRect.height.toFixed(1)}px`;
-            navIndicatorEl.style.transform = `translate3d(${nextRect.left.toFixed(1)}px, ${nextRect.top.toFixed(1)}px, 0)`;
-          } else {
-            navIndicatorEl.classList.add("no-anim", "is-visible");
-            navIndicatorEl.style.width = `${nextRect.width.toFixed(1)}px`;
-            navIndicatorEl.style.height = `${nextRect.height.toFixed(1)}px`;
-            navIndicatorEl.style.transform = `translate3d(${nextRect.left.toFixed(1)}px, ${nextRect.top.toFixed(1)}px, 0)`;
-            void navIndicatorEl.offsetWidth;
-            navIndicatorEl.classList.remove("no-anim");
-          }
-          this.lastActiveIndicatorTarget = nextRect;
-        }
-      } else {
-        navShellEl.classList.remove("has-sliding-indicator");
-        navIndicatorEl.classList.remove("is-visible");
-        this.lastActiveIndicatorTarget = null;
+    if (shouldRebuildMedia) {
+      if (this.drawerLayerEl) {
+        this.drawerLayerEl.innerHTML = groupDrawerHtml;
       }
+      if (this.mediaLayerEl) {
+        this.mediaLayerEl.innerHTML = mediaOverlayHtml;
+      }
+      this.lastMediaRenderSignature = mediaRenderSignature;
+      this.wasMediaPillVisible = Boolean(primaryPlayer) && !this.mediaMinimized;
+      this.wasMediaFabVisible = Boolean(primaryPlayer) && this.mediaMinimized;
+      this.wasGroupDrawerOpen = isGroupDrawerNowOpen;
+    } else {
+      applyMediaBoxCoordinates();
+      refreshGroupDrawerContext();
     }
 
     if (hasStatesLoaded) {
       this.hadActiveMedia = hasActiveMedia;
     }
     this.wasOnMediaRoute = isMediaRoute;
-    this.wasMediaPillVisible = Boolean(primaryPlayer) && !this.mediaMinimized;
-    this.wasMediaFabVisible = Boolean(primaryPlayer) && this.mediaMinimized;
-    this.wasGroupDrawerOpen = isGroupDrawerNowOpen;
 
     this.syncPausedExpiryTimer(rawPlayingPlayers);
     this.syncProgressTicker(primaryPlayer);
 
-    if (primaryPlayer) {
+    if (shouldRebuildMedia && primaryPlayer) {
       if (this.mediaMinimized) {
         this.shadowRoot.getElementById("media-fab")?.addEventListener("click", () => {
           triggerHaptic("selection");
@@ -5860,60 +6085,6 @@ const NavbarPortalManager = {
         }
       }
     }
-
-    this.shadowRoot.querySelectorAll(".nav-btn").forEach((buttonEl) => {
-      const routeId = buttonEl.getAttribute("data-route-id");
-      let holdTriggered = false;
-      const cancelNavHold = () => {
-        if (this.navHoldTimer !== null) {
-          window.clearTimeout(this.navHoldTimer);
-          this.navHoldTimer = null;
-        }
-      };
-
-      if (routeId === "more" && effective.canCustomize) {
-        buttonEl.addEventListener("pointerdown", (pointerEvent) => {
-          if (pointerEvent.pointerType === "mouse" && pointerEvent.button !== 0) {
-            return;
-          }
-          holdTriggered = false;
-          cancelNavHold();
-          this.navHoldTimer = window.setTimeout(() => {
-            this.navHoldTimer = null;
-            holdTriggered = true;
-            triggerHaptic("medium");
-            this.customizerOpen = true;
-            this.render(true);
-          }, 520);
-        });
-        buttonEl.addEventListener("pointerup", cancelNavHold);
-        buttonEl.addEventListener("pointercancel", cancelNavHold);
-        buttonEl.addEventListener("pointerleave", cancelNavHold);
-        buttonEl.addEventListener("contextmenu", (ctxEvent) => ctxEvent.preventDefault());
-      }
-
-      buttonEl.addEventListener("click", (clickEvent) => {
-        if (holdTriggered) {
-          clickEvent.preventDefault();
-          holdTriggered = false;
-          return;
-        }
-        const targetUrl = buttonEl.getAttribute("data-url");
-        if (!targetUrl) {
-          return;
-        }
-        triggerHaptic("selection");
-        const cleanCurrent = (window.location.pathname || "").replace(/\/+$/, "");
-        const cleanTarget = targetUrl.replace(/\/+$/, "");
-        if (cleanCurrent === cleanTarget && !window.location.hash) {
-          scrollDashboardToTop();
-          return;
-        }
-        // Pre-emptively sync header state before HA switches views so subview back arrows never flash.
-        this.syncDynamicSubviewBackPath(targetUrl, basePath, effective, hass);
-        navigateToDashboardPath(targetUrl);
-      });
-    });
   },
 };
 
