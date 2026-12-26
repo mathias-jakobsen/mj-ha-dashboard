@@ -997,7 +997,7 @@ class MjHomeBadgesCard extends HTMLElement {
           isTwoLine: false,
           label: translate("chip.heating_active", language, { count: heatingCount }),
           icon: "mdi:fire",
-          tone: "orange",
+          tone: "red",
           tapAction: { type: "navigate", navigationPath: "climate" },
         },
       ];

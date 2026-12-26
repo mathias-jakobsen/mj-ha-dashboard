@@ -1675,7 +1675,7 @@ class MjQuickLauncherCard extends HTMLElement {
             .filter(Boolean)
             .join(" · "),
           icon: "mdi:fire",
-          color: "orange",
+          color: "red",
           isActive: true,
           bentoWidget: heatingBentoWidget,
           tapAction: {
@@ -1692,7 +1692,7 @@ class MjQuickLauncherCard extends HTMLElement {
         name: rawItem.name || translate("live.heating", language),
         subtitle: translate("live.heating_rooms_count", language, { count: heatingIds.length }),
         icon: "mdi:fire",
-        color: "orange",
+        color: "red",
         isActive: true,
         bentoWidget: heatingBentoWidget,
         tapAction: {
@@ -2360,7 +2360,7 @@ class MjQuickLauncherCard extends HTMLElement {
         name: rawItem.name || translate("live.indoor_climate", language),
         subtitle: [tempText, humidityText].filter(Boolean).join(" · "),
         icon: heatingCount > 0 ? "mdi:fire" : "mdi:home-thermometer-outline",
-        color: heatingCount > 0 ? "orange" : "teal",
+        color: heatingCount > 0 ? "red" : "teal",
         isActive: heatingCount > 0,
         defaultBentoSize: "1x1",
         bentoWidget: {

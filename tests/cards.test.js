@@ -3154,6 +3154,11 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
     false,
     "bento_editor.js must never hardcode dark-only #1c1c1c fallbacks that break Light mode"
   );
+  assert.equal(
+    editorSource.includes("transform: none !important"),
+    false,
+    "bento_editor.js must never apply transform: none !important on .is-editing (breaks floating drag ghost and FLIP animations)"
+  );
   assert.ok(
     editorSource.includes("mj-resize-preview-frame") &&
       editorSource.includes("onResizePreview?.("),

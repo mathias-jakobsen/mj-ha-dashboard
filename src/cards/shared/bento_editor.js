@@ -290,7 +290,8 @@ export function computeSnappedBentoSize({
 
 /**
  * Resolves the target item key under `(pointerX, pointerY)` across mixed-size 2D Bento grids
- * or wrapped horizontal chip strips. Checks direct bounding-box hit first, then nearest center.
+ * or wrapped horizontal chip strips. Uses an inner core hit-box for targets larger than the
+ * dragged element to prevent accidental edge swaps, with nearest-center fallback.
  *
  * @param {Array<{ key: string, left: number, right: number, top: number, bottom: number }>} itemRects - Measured rects.
  * @param {string} draggedKey - Key currently being dragged.
@@ -303,7 +304,12 @@ export function resolveDropTargetKey(itemRects, draggedKey, pointerX, pointerY) 
     return null;
   }
 
-  // 1. Direct hit test first (most accurate for mixed-size Bento tiles).
+  const draggedRect = itemRects.find((rect) => rect.key === draggedKey);
+  const draggedArea = draggedRect
+    ? Math.max(1, (draggedRect.right - draggedRect.left) * (draggedRect.bottom - draggedRect.top))
+    : 0;
+
+  // 1. Direct hit test first (with gentle core inset when dragging a small tile onto a larger one).
   for (const rect of itemRects) {
     if (
       pointerX >= rect.left &&
@@ -311,11 +317,29 @@ export function resolveDropTargetKey(itemRects, draggedKey, pointerX, pointerY) 
       pointerY >= rect.top &&
       pointerY <= rect.bottom
     ) {
-      return rect.key === draggedKey ? null : rect.key;
+      if (rect.key === draggedKey) {
+        return null;
+      }
+      const targetW = rect.right - rect.left;
+      const targetH = rect.bottom - rect.top;
+      const targetArea = Math.max(1, targetW * targetH);
+      if (draggedArea > 0 && targetArea > draggedArea * 1.45) {
+        const insetX = Math.min(18, targetW * 0.12);
+        const insetY = Math.min(18, targetH * 0.12);
+        if (
+          pointerX < rect.left + insetX ||
+          pointerX > rect.right - insetX ||
+          pointerY < rect.top + insetY ||
+          pointerY > rect.bottom - insetY
+        ) {
+          return null;
+        }
+      }
+      return rect.key;
     }
   }
 
-  // 2. Fallback to nearest tile/chip center within a generous proximity radius.
+  // 2. Fallback to nearest tile/chip center within a reasonable proximity radius.
   let bestKey = null;
   let bestDistanceSq = Number.POSITIVE_INFINITY;
   for (const rect of itemRects) {
@@ -332,6 +356,49 @@ export function resolveDropTargetKey(itemRects, draggedKey, pointerX, pointerY) 
     return null;
   }
   return bestKey;
+}
+
+/**
+ * Anti-ping-pong guard for mixed-size Bento grids: prevents immediately swapping back with
+ * the tile that just traded places when the pointer remains inside the larger tile's new box.
+ *
+ * @param {Object} params - Guard state.
+ * @param {string|null} params.targetKey - Candidate drop target key.
+ * @param {{ left: number, right: number, top: number, bottom: number }|null} params.targetRect - Candidate rect.
+ * @param {string|null} params.lastSwappedKey - Key most recently swapped with.
+ * @param {boolean} params.hasLeftLastSwapped - Whether pointer left `lastSwappedKey` since the swap.
+ * @param {number} params.lastSwapX - Pointer X at the previous swap.
+ * @param {number} params.lastSwapY - Pointer Y at the previous swap.
+ * @param {number} params.pointerX - Current pointer X.
+ * @param {number} params.pointerY - Current pointer Y.
+ * @returns {boolean} True when swapping is intentional and safe.
+ */
+export function shouldAllowGridSwap({
+  targetKey,
+  targetRect,
+  lastSwappedKey,
+  hasLeftLastSwapped,
+  lastSwapX,
+  lastSwapY,
+  pointerX,
+  pointerY,
+}) {
+  if (!targetKey || !targetRect) {
+    return false;
+  }
+  if (!lastSwappedKey || targetKey !== lastSwappedKey || hasLeftLastSwapped) {
+    return true;
+  }
+  const moveDx = pointerX - lastSwapX;
+  const moveDy = pointerY - lastSwapY;
+  if (Math.hypot(moveDx, moveDy) < 32) {
+    return false;
+  }
+  const targetCenterX = (targetRect.left + targetRect.right) / 2;
+  const targetCenterY = (targetRect.top + targetRect.bottom) / 2;
+  const toCenterX = targetCenterX - lastSwapX;
+  const toCenterY = targetCenterY - lastSwapY;
+  return moveDx * toCenterX + moveDy * toCenterY > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -478,12 +545,17 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       box-sizing: border-box;
     }
 
-    /* Calm Native Plus Edit Mode tile state */
+    /* Calm Native Plus Edit Mode tile state (never use transform:!important so FLIP & ghost animate cleanly) */
     ${tileSelector}.is-editing {
       overflow: visible !important;
       cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
       border: 1.5px dashed color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--divider-color, rgba(127, 127, 127, 0.28))) !important;
-      transform: none !important;
+    }
+    ${tileSelector}.is-editing:active {
+      transform: none;
     }
     ${tileSelector}.is-editing > ha-ripple {
       display: none !important;
@@ -601,6 +673,14 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       cursor: grabbing;
       color: var(--primary-color, #03a9f4);
     }
+    @media (pointer: coarse) {
+      .mj-edit-drag-handle {
+        width: 28px;
+      }
+      .mj-chip-drag-grip {
+        width: 24px;
+      }
+    }
     .mj-edit-size-pill {
       position: relative;
       overflow: hidden;
@@ -709,10 +789,15 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     ${chipSelector}.is-editing {
       overflow: hidden !important;
       cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
       border: 1.5px dashed color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--divider-color, rgba(127, 127, 127, 0.28))) !important;
       padding: 0 6px 0 6px !important;
       gap: 6px !important;
-      transform: none !important;
+    }
+    ${chipSelector}.is-editing:active {
+      transform: none;
     }
     ${chipSelector}.is-editing > ha-ripple {
       display: none !important;
@@ -1172,16 +1257,41 @@ function createFloatingGhost(shadowRoot, sourceElement, sourceRect) {
   const ghostElement = sourceElement.cloneNode(true);
   ghostElement.classList.remove("is-dragging-source");
   ghostElement.classList.add("mj-drag-ghost");
+  ghostElement.style.transition = "none";
   ghostElement.style.width = `${sourceRect.width}px`;
   ghostElement.style.height = `${sourceRect.height}px`;
   const { offsetX, offsetY } = createFixedPositioner(shadowRoot, ghostElement);
 
-  const positionGhost = (viewportLeft, viewportTop) => {
-    ghostElement.style.transform = `translate3d(${viewportLeft - offsetX}px, ${viewportTop - offsetY}px, 0) scale(1.03)`;
+  const positionGhost = (viewportLeft, viewportTop, scale = 1.03) => {
+    ghostElement.style.transform = `translate3d(${viewportLeft - offsetX}px, ${viewportTop - offsetY}px, 0) scale(${scale})`;
   };
 
-  positionGhost(sourceRect.left, sourceRect.top);
+  positionGhost(sourceRect.left, sourceRect.top, 1.03);
   return { ghostElement, positionGhost };
+}
+
+function findScrollableAncestor(element) {
+  let current = element;
+  while (current) {
+    if (current instanceof HTMLElement) {
+      const style = window.getComputedStyle(current);
+      const overflowY = style.overflowY;
+      if (
+        (overflowY === "auto" || overflowY === "scroll") &&
+        current.scrollHeight > current.clientHeight + 4
+      ) {
+        return current;
+      }
+    }
+    if (current.parentNode) {
+      current = current.parentNode;
+    } else if (current.host) {
+      current = current.host;
+    } else {
+      break;
+    }
+  }
+  return document.scrollingElement || document.documentElement;
 }
 
 function reorderDomElement(container, itemSelector, draggedKey, targetKey) {
@@ -1608,6 +1718,11 @@ function attachHybridDragReorder({
       onReorderCommit?.(nextOrder);
     });
 
+    // Suppress mobile long-press context menu while holding to drag
+    itemElement.addEventListener("contextmenu", (contextEvent) => {
+      contextEvent.preventDefault();
+    });
+
     itemElement.addEventListener("pointerdown", (startEvent) => {
       if (startEvent.button !== 0 || isDisposed) {
         return;
@@ -1624,13 +1739,48 @@ function attachHybridDragReorder({
       const isTouchPointer = startEvent.pointerType === "touch";
       const startX = startEvent.clientX;
       const startY = startEvent.clientY;
+      let latestClientX = startX;
+      let latestClientY = startY;
       let hasStartedDrag = false;
       let hasOrderChanged = false;
       let touchLiftTimer = null;
+      let autoScrollRaf = null;
       let ghostController = null;
       let grabOffsetX = 0;
       let grabOffsetY = 0;
-      let lastSwapAtMs = 0;
+      let swapCooldownUntilMs = 0;
+      let lastSwappedKey = null;
+      let hasLeftLastSwapped = true;
+      let lastSwapX = 0;
+      let lastSwapY = 0;
+      let prevOverscroll = "";
+      const scrollContainer = findScrollableAncestor(containerElement);
+
+      const stopAutoScroll = () => {
+        if (autoScrollRaf !== null) {
+          window.cancelAnimationFrame(autoScrollRaf);
+          autoScrollRaf = null;
+        }
+      };
+
+      const stepAutoScroll = () => {
+        if (!hasStartedDrag || isDisposed) {
+          autoScrollRaf = null;
+          return;
+        }
+        const edgeThreshold = 72;
+        const viewportH = window.innerHeight || 0;
+        let scrollDelta = 0;
+        if (latestClientY < edgeThreshold) {
+          scrollDelta = -Math.ceil(((edgeThreshold - latestClientY) / edgeThreshold) * 10);
+        } else if (viewportH > 0 && latestClientY > viewportH - edgeThreshold) {
+          scrollDelta = Math.ceil(((latestClientY - (viewportH - edgeThreshold)) / edgeThreshold) * 10);
+        }
+        if (scrollDelta !== 0 && scrollContainer) {
+          scrollContainer.scrollTop += scrollDelta;
+        }
+        autoScrollRaf = window.requestAnimationFrame(stepAutoScroll);
+      };
 
       const beginDragSession = (currentClientX, currentClientY) => {
         if (hasStartedDrag || isDisposed) {
@@ -1641,6 +1791,11 @@ function attachHybridDragReorder({
         onGestureStateChange?.(true);
         triggerHaptic(isTouchPointer ? "medium" : "light");
 
+        prevOverscroll = document.documentElement?.style?.overscrollBehavior || "";
+        if (document.documentElement?.style) {
+          document.documentElement.style.overscrollBehavior = "none";
+        }
+
         const sourceRect = itemElement.getBoundingClientRect();
         grabOffsetX = currentClientX - sourceRect.left;
         grabOffsetY = currentClientY - sourceRect.top;
@@ -1649,8 +1804,10 @@ function attachHybridDragReorder({
         itemElement.classList.add("is-dragging-source");
         ghostController.positionGhost(
           currentClientX - grabOffsetX,
-          currentClientY - grabOffsetY
+          currentClientY - grabOffsetY,
+          1.03
         );
+        autoScrollRaf = window.requestAnimationFrame(stepAutoScroll);
 
         try {
           itemElement.setPointerCapture(startEvent.pointerId);
@@ -1660,12 +1817,14 @@ function attachHybridDragReorder({
       };
 
       const onPointerMove = (moveEvent) => {
-        const deltaX = moveEvent.clientX - startX;
-        const deltaY = moveEvent.clientY - startY;
+        latestClientX = moveEvent.clientX;
+        latestClientY = moveEvent.clientY;
+        const deltaX = latestClientX - startX;
+        const deltaY = latestClientY - startY;
 
         if (!hasStartedDrag) {
           if (isTouchPointer && !isHandlePress) {
-            if (Math.hypot(deltaX, deltaY) > 8) {
+            if (Math.hypot(deltaX, deltaY) > 12) {
               cleanupSession(false);
             }
             return;
@@ -1673,7 +1832,7 @@ function attachHybridDragReorder({
           if (Math.hypot(deltaX, deltaY) < (isHandlePress ? 2 : 6)) {
             return;
           }
-          beginDragSession(moveEvent.clientX, moveEvent.clientY);
+          beginDragSession(latestClientX, latestClientY);
         }
 
         if (moveEvent.cancelable) {
@@ -1681,43 +1840,70 @@ function attachHybridDragReorder({
         }
 
         ghostController?.positionGhost(
-          moveEvent.clientX - grabOffsetX,
-          moveEvent.clientY - grabOffsetY
+          latestClientX - grabOffsetX,
+          latestClientY - grabOffsetY,
+          1.03
         );
 
         const nowMs = Date.now();
-        if (nowMs - lastSwapAtMs < 65) {
+        if (nowMs < swapCooldownUntilMs) {
           return;
         }
 
         const measuredRects = [];
+        const rectByKey = new Map();
         containerElement.querySelectorAll(itemSelector).forEach((candidate) => {
           const candidateKey = candidate.getAttribute("data-edit-key");
           if (!candidateKey) return;
           const rect = candidate.getBoundingClientRect();
-          measuredRects.push({
+          const entry = {
             key: candidateKey,
             left: rect.left,
             right: rect.right,
             top: rect.top,
             bottom: rect.bottom,
-          });
+          };
+          measuredRects.push(entry);
+          rectByKey.set(candidateKey, entry);
         });
 
         const targetKey = resolveDropTargetKey(
           measuredRects,
           itemKey,
-          moveEvent.clientX,
-          moveEvent.clientY
+          latestClientX,
+          latestClientY
         );
+        if (lastSwappedKey && targetKey !== lastSwappedKey) {
+          hasLeftLastSwapped = true;
+        }
         if (!targetKey) {
+          return;
+        }
+
+        const targetRect = rectByKey.get(targetKey) || null;
+        if (
+          !shouldAllowGridSwap({
+            targetKey,
+            targetRect,
+            lastSwappedKey,
+            hasLeftLastSwapped,
+            lastSwapX,
+            lastSwapY,
+            pointerX: latestClientX,
+            pointerY: latestClientY,
+          })
+        ) {
           return;
         }
 
         const beforeRects = captureItemRects(containerElement, itemSelector);
         const didMove = reorderDomElement(containerElement, itemSelector, itemKey, targetKey);
         if (didMove) {
-          lastSwapAtMs = nowMs;
+          swapCooldownUntilMs = nowMs + 220;
+          lastSwappedKey = targetKey;
+          hasLeftLastSwapped = false;
+          lastSwapX = latestClientX;
+          lastSwapY = latestClientY;
           hasOrderChanged = true;
           playFlipTransition(containerElement, itemSelector, beforeRects, itemKey, 200);
           triggerHaptic("selection");
@@ -1735,6 +1921,7 @@ function attachHybridDragReorder({
           window.clearTimeout(touchLiftTimer);
           touchLiftTimer = null;
         }
+        stopAutoScroll();
         window.removeEventListener("pointermove", onPointerMove);
         window.removeEventListener("touchmove", onTouchMove);
         window.removeEventListener("pointerup", onPointerUp);
@@ -1743,13 +1930,37 @@ function attachHybridDragReorder({
           activeSessionCleanup = null;
         }
         if (hasStartedDrag) {
-          itemElement.classList.remove("is-dragging-source");
-          ghostController?.ghostElement?.remove();
+          if (document.documentElement?.style) {
+            document.documentElement.style.overscrollBehavior = prevOverscroll;
+          }
+          const finalOrder =
+            shouldCommit && hasOrderChanged
+              ? collectCurrentVisibleOrder(containerElement, itemSelector)
+              : null;
+          const settledGhost = ghostController;
           ghostController = null;
-          onGestureStateChange?.(false);
-          if (shouldCommit && hasOrderChanged) {
-            const finalOrder = collectCurrentVisibleOrder(containerElement, itemSelector);
-            onReorderCommit?.(finalOrder);
+
+          if (settledGhost && !prefersReducedMotion() && shouldCommit && settledGhost.ghostElement.isConnected) {
+            const landRect = itemElement.getBoundingClientRect();
+            settledGhost.ghostElement.style.transition =
+              "transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease";
+            settledGhost.positionGhost(landRect.left, landRect.top, 1);
+            settledGhost.ghostElement.style.opacity = "0.95";
+            window.setTimeout(() => {
+              settledGhost.ghostElement.remove();
+              itemElement.classList.remove("is-dragging-source");
+              onGestureStateChange?.(false);
+              if (finalOrder) {
+                onReorderCommit?.(finalOrder);
+              }
+            }, 165);
+          } else {
+            settledGhost?.ghostElement?.remove();
+            itemElement.classList.remove("is-dragging-source");
+            onGestureStateChange?.(false);
+            if (finalOrder) {
+              onReorderCommit?.(finalOrder);
+            }
           }
         }
       };
@@ -1772,7 +1983,7 @@ function attachHybridDragReorder({
       } else if (isTouchPointer) {
         touchLiftTimer = window.setTimeout(() => {
           touchLiftTimer = null;
-          beginDragSession(startX, startY);
+          beginDragSession(latestClientX, latestClientY);
         }, 200);
       }
     });

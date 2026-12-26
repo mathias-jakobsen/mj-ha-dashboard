@@ -2638,6 +2638,7 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
     getActiveEditScope,
     resolveDropTargetKey,
     setEditModeScope,
+    shouldAllowGridSwap,
     toggleEditModeScope,
   } = await import("../src/cards/shared/bento_editor.js");
 
@@ -2722,4 +2723,37 @@ test("bento_editor: reorders keys, snaps corner resize deltas, resolves 2D drop 
   assert.equal(demoMediaEn?.bentoWidget?.players?.length, 2);
   const demoRainDa = buildDemoRightNowTile("rain_now", "da");
   assert.equal(demoRainDa?.bentoWidget?.hourlySlots?.length, 4);
+  const demoHeating = buildDemoRightNowTile("heating", "da");
+  assert.equal(demoHeating?.color, "red", "Heating demo tile must use warm red distinct from amber Lights");
+
+  // 6. Anti-ping-pong mixed-size swap guard blocks oscillation right after swapping with a taller tile.
+  const tallRect = { key: "media", left: 0, right: 310, top: 0, bottom: 120 };
+  assert.equal(
+    shouldAllowGridSwap({
+      targetKey: "media",
+      targetRect: tallRect,
+      lastSwappedKey: "media",
+      hasLeftLastSwapped: false,
+      lastSwapX: 150,
+      lastSwapY: 95,
+      pointerX: 152,
+      pointerY: 96,
+    }),
+    false,
+    "Must block immediate swap-back when pointer barely moved inside the newly swapped taller tile"
+  );
+  assert.equal(
+    shouldAllowGridSwap({
+      targetKey: "media",
+      targetRect: tallRect,
+      lastSwappedKey: "media",
+      hasLeftLastSwapped: false,
+      lastSwapX: 150,
+      lastSwapY: 110,
+      pointerX: 150,
+      pointerY: 55,
+    }),
+    true,
+    "Must allow intentional swap-back after moving >= 32px toward the tile center"
+  );
 });

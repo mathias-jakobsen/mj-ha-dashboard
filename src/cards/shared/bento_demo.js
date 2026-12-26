@@ -295,8 +295,8 @@ export function buildDemoRightNowTile(kind, language = "en") {
     return {
       name: demoText("heating.title", language),
       subtitle: demoText("heating.sub", language),
-      icon: "mdi:thermostat",
-      color: "orange",
+      icon: "mdi:fire",
+      color: "red",
       isActive: false,
       defaultBentoSize: "1x2",
       bentoWidget: {

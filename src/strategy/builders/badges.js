@@ -332,7 +332,7 @@ export function buildHomeHeaderBadges(hass, options, language) {
     badgeEntries.push({
       id: "heating",
       icon: "mdi:fire",
-      color: "orange",
+      color: "red",
       entities: houseClimateEntities,
     });
   }

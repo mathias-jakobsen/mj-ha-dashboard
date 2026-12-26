@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.0-beta03] - 2026-12-26
+
+### Fixed
+- **Floating drag ghost jumping to top-left & missing drag animations (`bento_editor.js`):** Removed `transform: none !important` from Edit Mode tiles and chips, which previously overrode both the floating drag ghost's viewport transform (pinning it to `(0, 0)`) and every sibling FLIP reflow transition during drag and resize.
+- **Mixed-size tile drag oscillation & touch drag reliability (`bento_editor.js`):** Added an anti-ping-pong swap guard (`shouldAllowGridSwap`) with FLIP settle cooldown, inner-core hit-testing when dragging smaller tiles across larger `1x2`/`2x2` tiles, smooth drop-settle animation, viewport edge auto-scroll, wider touch drag handles on coarse pointers, and long-press context-menu suppression.
+
+### Improved
+- **Distinct warm red accent for Heating (`mj-quick-launcher-card.js`, `mj-home-badges-card.js`, `bento_demo.js`, `badges.js`):** Switched active Heating tiles, active heating state on Indoor climate, and the Heating header chip from orange to warm red (`red`, matching Explore Climate and room heating badges) so Heating stands out clearly from golden-amber Lights.
+
 ## [v1.8.0-beta02] - 2026-12-26
 
 ### Added
