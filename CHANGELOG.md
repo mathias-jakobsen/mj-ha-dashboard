@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.8.0-beta09] - 2026-12-26
+
+### Fixed
+- **Automatic exclusion of weather warnings from Security (`weather.js`, `registries.js`):** Excluded weather alert `binary_sensor` entities (such as Dynamic Weather, MeteoAlarm, DMI, DWD, NWS, CAP-attributed sensors, and `device_class: safety` siblings of `weather.*` devices) from house Security, Security alerts, `#security` popup, and perimeter/safety discovery automatically so meteorological warnings appear only in Weather and Weather warnings without requiring manual `ignore_security` labels.
+
 ## [v1.8.0-beta08] - 2026-12-26
 
 ### Added

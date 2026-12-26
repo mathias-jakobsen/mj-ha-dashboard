@@ -10,7 +10,11 @@ import {
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "./system_health.js";
-import { resolveUserDefaultWeatherEntity } from "./weather.js";
+import {
+  collectWeatherDeviceIdSet,
+  isWeatherAlertEntity,
+  resolveUserDefaultWeatherEntity,
+} from "./weather.js";
 
 const CRITICAL_ALERT_BINARY_DEVICE_CLASSES = new Set([
   "moisture",
@@ -872,6 +876,7 @@ export function getHouseSecurityCollections(hass, options, excludedVehicleEntity
   );
 
   const allBinarySensors = getEntitiesByDomain(hass, "binary_sensor", options, filterOptions);
+  const weatherDeviceIds = collectWeatherDeviceIdSet(hass);
   const doorsWindows = [];
   const alerts = [];
   const extraEntities = [];
@@ -879,8 +884,9 @@ export function getHouseSecurityCollections(hass, options, excludedVehicleEntity
 
   for (const entityId of allBinarySensors) {
     const deviceClass = String(hass?.states?.[entityId]?.attributes?.device_class || "").toLowerCase();
-    const isDoorWindow = DOOR_WINDOW_DEVICE_CLASSES.has(deviceClass);
-    const isCriticalAlert = CRITICAL_ALERT_BINARY_DEVICE_CLASSES.has(deviceClass);
+    const isWeatherWarning = isWeatherAlertEntity(hass, entityId, options, weatherDeviceIds);
+    const isDoorWindow = !isWeatherWarning && DOOR_WINDOW_DEVICE_CLASSES.has(deviceClass);
+    const isCriticalAlert = !isWeatherWarning && CRITICAL_ALERT_BINARY_DEVICE_CLASSES.has(deviceClass);
     const decision = evaluateSecurityPolicy(hass, entityId, policy, {
       isAutoCandidate: isDoorWindow || isCriticalAlert,
     });
@@ -954,9 +960,13 @@ export function getHouseDoorWindowEntities(hass, options, excludedVehicleEntityS
  * @returns {Array<string>} Safety/motion binary_sensor entity IDs.
  */
 export function getHouseSafetyMotionEntities(hass, options, excludedVehicleEntitySet = null) {
+  const weatherDeviceIds = collectWeatherDeviceIdSet(hass);
   return getEntitiesByDomain(hass, "binary_sensor", options, {
     excludedVehicleEntitySet,
   }).filter((entityId) => {
+    if (isWeatherAlertEntity(hass, entityId, options, weatherDeviceIds)) {
+      return false;
+    }
     const deviceClass = hass?.states?.[entityId]?.attributes?.device_class;
     return SAFETY_MOTION_DEVICE_CLASSES.has(deviceClass);
   });

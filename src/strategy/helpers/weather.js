@@ -499,6 +499,50 @@ function isWeatherAlertCandidate(
   return false;
 }
 
+/**
+ * Collects device IDs that own any `weather.*` entity in Home Assistant.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @returns {Set<string>} Set of weather device IDs.
+ */
+export function collectWeatherDeviceIdSet(hass) {
+  const weatherDeviceIds = new Set();
+  for (const entityId of Object.keys(hass?.states || {})) {
+    if (!entityId.startsWith("weather.")) {
+      continue;
+    }
+    const deviceId = hass.entities?.[entityId]?.device_id;
+    if (deviceId) {
+      weatherDeviceIds.add(deviceId);
+    }
+  }
+  return weatherDeviceIds;
+}
+
+/**
+ * Returns true when an entity is a weather warning / weather alert sensor or binary_sensor
+ * (e.g. Dynamic Weather, MeteoAlarm, DMI, DWD, NWS, CAP-attributed, or sibling of a `weather.*` device)
+ * so home security and safety discovery never mixes meteorological warnings into house security.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Entity ID to test.
+ * @param {Object} [options={}] - Merged strategy options.
+ * @param {Set<string>|null} [cachedWeatherDeviceIds=null] - Optional precomputed weather device IDs.
+ * @returns {boolean}
+ */
+export function isWeatherAlertEntity(hass, entityId, options = {}, cachedWeatherDeviceIds = null) {
+  const weatherDeviceIds = cachedWeatherDeviceIds || collectWeatherDeviceIdSet(hass);
+  const explicitAlertIds = new Set();
+  const locations = Array.isArray(options?.weather?.locations) ? options.weather.locations : [];
+  for (const locationEntry of locations) {
+    if (Array.isArray(locationEntry?.alert_entities)) {
+      locationEntry.alert_entities.forEach((id) => explicitAlertIds.add(id));
+    }
+  }
+  const vehicleLabel = String(options?.vehicles?.label || "vehicle").trim().toLowerCase();
+  return isWeatherAlertCandidate(hass, entityId, weatherDeviceIds, explicitAlertIds, vehicleLabel);
+}
+
 function resolveAlertLanguage(hass, preferredLanguage = null) {
   const documentLanguage =
     typeof document !== "undefined" ? document.documentElement?.lang : "";

@@ -3023,6 +3023,7 @@ test("security hybrid label discovery & #security popup: critical-only alerts, s
     devices: {
       dev_noisy: { id: "dev_noisy", labels: ["ignore_security"], disabled_by: null },
       dev_custom: { id: "dev_custom", labels: ["security"], disabled_by: null },
+      dev_weather: { id: "dev_weather", labels: [], disabled_by: null },
     },
     entities: {
       "lock.front": { entity_id: "lock.front", labels: [] },
@@ -3032,6 +3033,19 @@ test("security hybrid label discovery & #security popup: critical-only alerts, s
       "binary_sensor.cabinet_door": { entity_id: "binary_sensor.cabinet_door", device_id: "dev_noisy", labels: [] },
       "binary_sensor.mailbox_vibration": { entity_id: "binary_sensor.mailbox_vibration", device_id: "dev_custom", labels: [] },
       "input_boolean.panic_mode": { entity_id: "input_boolean.panic_mode", labels: ["security"] },
+      "weather.home": { entity_id: "weather.home", device_id: "dev_weather", platform: "dynamic_weather", labels: [] },
+      "binary_sensor.home_weather_warning": {
+        entity_id: "binary_sensor.home_weather_warning",
+        device_id: "dev_weather",
+        platform: "dynamic_weather",
+        translation_key: "weather_warning",
+        labels: [],
+      },
+      "binary_sensor.meteoalarm_region": {
+        entity_id: "binary_sensor.meteoalarm_region",
+        platform: "meteoalarm",
+        labels: [],
+      },
     },
     states: {
       "lock.front": { state: "locked", attributes: {} },
@@ -3041,15 +3055,18 @@ test("security hybrid label discovery & #security popup: critical-only alerts, s
       "binary_sensor.cabinet_door": { state: "on", attributes: { device_class: "door" } },
       "binary_sensor.mailbox_vibration": { state: "off", attributes: { device_class: "vibration" } },
       "input_boolean.panic_mode": { state: "off", attributes: {} },
+      "weather.home": { state: "cloudy", attributes: {} },
+      "binary_sensor.home_weather_warning": { state: "on", attributes: { device_class: "safety" } },
+      "binary_sensor.meteoalarm_region": { state: "on", attributes: { device_class: "safety" } },
     },
   };
 
-  // Default hybrid mode: doors separated from critical alerts, ignore_security excluded (inherited from device), security label force-included.
+  // Default hybrid mode: doors separated from critical alerts, weather warnings auto-excluded, ignore_security excluded (inherited from device), security label force-included.
   const defaultSec = getHouseSecurityCollections(hass, {});
   assert.deepEqual(defaultSec.locks, ["lock.front"]);
   assert.deepEqual(defaultSec.alarms, ["alarm_control_panel.home"]);
   assert.deepEqual(defaultSec.doorsWindows, ["binary_sensor.front_door"], "Noisy cabinet_door with ignore_security device label must be excluded");
-  assert.deepEqual(defaultSec.alerts, ["binary_sensor.smoke_kitchen"], "Critical alerts must include smoke and exclude everyday doors");
+  assert.deepEqual(defaultSec.alerts, ["binary_sensor.smoke_kitchen"], "Critical alerts must include smoke and exclude everyday doors and weather warnings");
   assert.deepEqual(getHouseAlertEntities(hass, {}), ["binary_sensor.smoke_kitchen"]);
   assert.ok(
     defaultSec.extraEntities.includes("binary_sensor.mailbox_vibration") &&
