@@ -4,6 +4,28 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.0.0-beta01] - 2026-12-27
+
+### Added
+- **Music Assistant 2.0 browser upgrades:** Added **Start radio** (`radio_mode: true`) to Library and Search action menus, **Library sorting** (`Recently played`, `Recently added`, `Most played`, `Name (A-Z)`, and `Random`), **Load more** pagination (`offset`) beyond the first 24 items, an **Audiobooks** category in Library and Search, visual favorite heart badges on Library and Search items, a **Manage in Music Assistant** menu shortcut, and smooth touch/keyboard drag-and-drop speaker reordering in the Speakers tab.
+- **Expanded per-user cross-device preference sync (v2):** Extended Home Assistant `frontend/user_data` syncing (with per-device override) beyond Bento layouts and Navigation to also sync Music speaker order, Library view mode and sort order, selected To-do list, and Energy price chart view/range/window preferences across devices.
+- **Live house power & energy section on Energy view:** Surfaced discovered house power and energy sensors in a dedicated **Power & energy** trend-tile section alongside the electricity price chart instead of hiding them as an empty-state fallback.
+- **Build-time CSS/HTML template minification:** Added a zero-dependency esbuild template minifier (`scripts/build.mjs`) that strips template-literal CSS whitespace and comments during bundling, trimming the single-file HACS bundle by ~200 KB (~12%) while keeping source modules readable.
+
+### Improved
+- **Unified memoized system health scanning & hot-path optimization:** Consolidated 5 duplicated `hass.states` system-attention loops into a single `WeakMap`-memoized evaluator, added persistent stylesheet shells (`renderWithPersistentStyle`) to Area, Top chips, Automations, Devices, and Sensors cards so live state updates no longer tear down and re-parse `<style>` blocks, throttled `mj-todo-card`, gated sensor metric updates by state-object identity, scoped Room context updates to active tabs, paused background media progress tickers when `document.hidden`, and disconnected detached tab-indicator `ResizeObserver`s.
+- **Modular architecture & shared-first deduplication:** Extracted stylesheets and pure weather astronomy/meteorology calculations from the 5 largest cards into focused `src/cards/shared/` modules (`weather_astronomy.js`, `weather_card_styles.js`, `music_card_styles.js`, `energy_price_styles.js`, `navbar_styles.js`, `quick_launcher_styles.js`), consolidated shared color, artwork-cache, dialog-detection, toast, and device-hierarchy helpers, pruned 62 unused strategy translation keys and dead exports, and hardened `scripts/validate.py` and card-contract unit tests.
+- **Light-mode parity, localization, and accessibility:** Removed dark-only CSS color fallbacks in popup and navbar fallbacks, removed the darkened hover border on Area cards and uppercase CSS transforms in Music queue headers, un-nested interactive `<button>` controls inside `role="button"` headers, added missing `aria-label` and `role="tab"` attributes, localized all Energy price card editor labels and dropdown options across card editors in English and Danish, replaced hardcoded outdoor room-name keywords in Weather with generic icon/ID discovery, and updated `README.md` to document all 22 cards and current options.
+
+### Fixed
+- **Vehicle battery exclusion in Home and Explore system metrics:** Fixed a two-argument mismatch calling `createVehicleUnavailableMatcher` in Right now and Explore tiles that previously caused custom vehicle labels and device exclusions to be ignored.
+- **Music & media popup edge cases:** Fixed stale queue data falsely highlighting the favorite heart in the media player popup, added `auto_play: true` and departed-speaker history cleanup to popup `transfer_queue`/`unjoin`, aligned popup TV volume routing with shared `resolveTvVolumeTarget`, adopted `smartPlayOrPauseSpeaker` across Media player, Navbar mini player, and Right now tiles, passed `speaker.supportsPause` cleanly in Music card, and added multi-user `username` support to library fallback resume.
+- **Energy price card defaults & language priority:** Removed hardcoded personal/integration entity IDs from `mj-energy-price-card` `getStubConfig()` and aligned its language resolution order with `hass.locale.language` before `hass.language`.
+
+### Breaking changes
+- **Legacy system detail routes gated on `use_popups: false`:** `system_updates` and `system_unavailable` fallback subviews are now registered only when `options.navigation.use_popups` is `false` (default popup navigation uses `#system-updates` and `#system-unavailable` on More).
+- **Removed deprecated unused YAML options:** Removed unused `options.localization.devices` and `options.home.right_now.mobile_style` defaults (existing YAML containing those keys is safely ignored without errors).
+
 ## [v1.9.0-beta02] - 2026-12-27
 
 ### Improved

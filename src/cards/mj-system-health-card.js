@@ -15,20 +15,15 @@ import {
   getReducedMotionCss,
   getSharedKeyframesCss,
 } from "./shared/card_styles.js";
-import {
-  createUnavailableFilterContext,
-  createVehicleUnavailableMatcher,
-  evaluateUnavailableCooldown,
-  isVehicleEntityForUnavailable,
-  resolveUnavailableMinMs,
-  shouldIgnoreUnavailableEntity,
-} from "../strategy/helpers/system_health.js";
+import { evaluateSystemAttentionSnapshot } from "../strategy/helpers/system_health.js";
 import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import {
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
   navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
+  resolveDeviceDisplayName,
+  stripAreaPrefix,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -124,56 +119,6 @@ function navigateToTarget(navigationPath) {
     navigationPath,
     preservePopupHistory ? { replace: false } : {}
   );
-}
-
-function resolveEntityAreaId(hass, entityId) {
-  const entityEntry = hass?.entities?.[entityId];
-  if (entityEntry?.area_id) {
-    return entityEntry.area_id;
-  }
-  const deviceChain = getDeviceChain(hass, entityEntry?.device_id);
-  for (const deviceEntry of deviceChain) {
-    if (deviceEntry.area_id) {
-      return deviceEntry.area_id;
-    }
-  }
-  return null;
-}
-
-function stripAreaPrefix(rawName, areaName = "") {
-  let text = String(rawName || "").trim();
-  if (!text) {
-    return "";
-  }
-  if (areaName) {
-    const areaLower = areaName.trim().toLowerCase();
-    const textLower = text.toLowerCase();
-    if (textLower.startsWith(areaLower) && text.length > areaLower.length) {
-      const stripped = text
-        .slice(areaLower.length)
-        .replace(/^[\s\-–—·:]+/, "")
-        .trim();
-      if (stripped.length >= 2) {
-        text = stripped.charAt(0).toUpperCase() + stripped.slice(1);
-      }
-    }
-  }
-  return text;
-}
-
-function resolveDeviceDisplayName(deviceChain) {
-  if (!Array.isArray(deviceChain) || deviceChain.length === 0) {
-    return "";
-  }
-  const directDevice = deviceChain[0];
-  const rootDevice = deviceChain[deviceChain.length - 1];
-  return (
-    rootDevice?.name_by_user ||
-    rootDevice?.name ||
-    directDevice?.name_by_user ||
-    directDevice?.name ||
-    ""
-  ).trim();
 }
 
 function resolveEntityDisplayName(hass, entityId, areaName = "", deviceChain = []) {
@@ -494,154 +439,55 @@ class MjSystemHealthCard extends HTMLElement {
     const needUpdates = mode === "attention" || mode === "updates";
     const needBatteries = mode === "attention";
     const needUnavailable = mode === "attention" || mode === "unavailable";
-    const lowThreshold = Number(config.low_battery_threshold ?? 20);
-    const checkUpdates = needUpdates && config.show_updates !== false;
-    const checkUnavailable = needUnavailable && config.show_unavailable !== false;
-    const minUnavailableMs = resolveUnavailableMinMs(config);
-    const nowMs = Date.now();
-    const unavailableContext = checkUnavailable
-      ? createUnavailableFilterContext(hass, config)
-      : null;
-    const vehicleMatcher = needBatteries ? createVehicleUnavailableMatcher(config) : null;
 
-    const excludedEntities = new Set(config.excluded_entities || []);
-    const excludedDevices = new Set(config.excluded_devices || []);
-    const excludedAreas = new Set(config.excluded_areas || []);
-    const excludedLabels = new Set(config.excluded_labels || []);
+    const snapshot = evaluateSystemAttentionSnapshot(hass, config);
 
-    const updates = [];
-    const lowBatteries = [];
-    const unavailable = [];
-    let soonestUnavailableExpiryMs = 0;
-    let backupErrorEntity = null;
+    const updates = needUpdates
+      ? snapshot.updateEntries.map((entry) => ({
+          entityId: entry.entityId,
+          displayName: resolveEntityDisplayName(
+            hass,
+            entry.entityId,
+            entry.areaName,
+            entry.deviceChain
+          ),
+          areaId: entry.areaId,
+          areaName: entry.areaName,
+          installedVersion: entry.stateObject?.attributes?.installed_version || "",
+          latestVersion: entry.stateObject?.attributes?.latest_version || "",
+          inProgress: Boolean(entry.stateObject?.attributes?.in_progress),
+          picture: entry.stateObject?.attributes?.entity_picture || "",
+        }))
+      : [];
 
-    for (const [entityId, stateObject] of Object.entries(hass?.states || {})) {
-      if (excludedEntities.has(entityId)) {
-        continue;
-      }
-      const currentState = stateObject?.state;
-      const deviceClass = stateObject?.attributes?.device_class;
-      const isCandidateUpdate = checkUpdates && entityId.startsWith("update.") && currentState === "on";
-      const isCandidateBattery =
-        needBatteries &&
-        deviceClass === "battery" &&
-        (entityId.startsWith("sensor.") || entityId.startsWith("binary_sensor."));
-      const isCandidateUnavailable = checkUnavailable && currentState === "unavailable";
-      const isCandidateBackup =
-        mode === "attention" &&
-        entityId.startsWith("sensor.") &&
-        entityId.includes("backup") &&
-        entityId.includes("manager_state") &&
-        currentState === "error";
-      if (
-        !isCandidateUpdate &&
-        !isCandidateBattery &&
-        !isCandidateUnavailable &&
-        !isCandidateBackup
-      ) {
-        continue;
-      }
+    const lowBatteries = needBatteries
+      ? snapshot.lowBatteryEntries.map((entry) => ({
+          entityId: entry.entityId,
+          displayName: resolveBatteryDisplayName(
+            hass,
+            entry.entityId,
+            entry.areaName,
+            entry.deviceChain
+          ),
+          areaId: entry.areaId,
+          areaName: entry.areaName,
+          level: entry.level,
+          icon:
+            entry.level !== null
+              ? resolveBatteryIcon(entry.level, false)
+              : "mdi:battery-alert",
+        }))
+      : [];
 
-      const entityEntry = hass.entities?.[entityId];
-      if (
-        entityEntry &&
-        (entityEntry.hidden === true ||
-          entityEntry.hidden_by != null ||
-          entityEntry.disabled_by != null)
-      ) {
-        continue;
-      }
-      const deviceChain = getDeviceChain(hass, entityEntry?.device_id);
-      if (deviceChain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
-        continue;
-      }
-      const areaId =
-        entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
-      if (areaId && excludedAreas.has(areaId)) {
-        continue;
-      }
-      if (excludedLabels.size > 0) {
-        const allLabels = [
-          ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
-          ...deviceChain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : [])),
-        ];
-        if (allLabels.some((labelId) => excludedLabels.has(labelId))) {
-          continue;
-        }
-      }
-
-      const areaName = areaId && hass?.areas?.[areaId]?.name ? hass.areas[areaId].name : "";
-      const areaIcon = areaId && hass?.areas?.[areaId]?.icon ? hass.areas[areaId].icon : "";
-      const displayName = resolveEntityDisplayName(hass, entityId, areaName, deviceChain);
-      const batteryDisplayName = isCandidateBattery
-        ? resolveBatteryDisplayName(hass, entityId, areaName, deviceChain)
-        : displayName;
-
-      if (isCandidateUpdate) {
-        const installedVersion = stateObject?.attributes?.installed_version || "";
-        const latestVersion = stateObject?.attributes?.latest_version || "";
-        const inProgress = Boolean(stateObject?.attributes?.in_progress);
-        updates.push({
-          entityId,
-          displayName,
-          areaId,
-          areaName,
-          installedVersion,
-          latestVersion,
-          inProgress,
-          picture: stateObject?.attributes?.entity_picture || "",
-        });
-      }
-
-      if (
-        isCandidateBattery &&
-        !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
-      ) {
-        if (entityId.startsWith("sensor.")) {
-          const trimmedVal = String(currentState ?? "").trim();
-          const numericLevel = trimmedVal !== "" ? Number(trimmedVal) : Number.NaN;
-          if (!Number.isNaN(numericLevel) && numericLevel <= lowThreshold) {
-            lowBatteries.push({
-              entityId,
-              displayName: batteryDisplayName,
-              areaId,
-              areaName,
-              level: Math.round(numericLevel),
-              icon: resolveBatteryIcon(numericLevel, false),
-            });
-          }
-        } else if (entityId.startsWith("binary_sensor.") && currentState === "on") {
-          lowBatteries.push({
-            entityId,
-            displayName: batteryDisplayName,
-            areaId,
-            areaName,
-            level: null,
-            icon: "mdi:battery-alert",
-          });
-        }
-      }
-
-      if (
-        isCandidateUnavailable &&
-        !shouldIgnoreUnavailableEntity(
-          entityId,
-          entityEntry,
-          stateObject,
-          deviceChain,
-          unavailableContext
-        )
-      ) {
-        const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
-        if (cooldown.isEligible) {
+    const unavailable = needUnavailable
+      ? snapshot.unavailableEntries.map((entry) => {
+          const deviceChain = entry.deviceChain;
           // Resolve effective parent device so child sub-devices in the same area group cleanly.
           let effectiveDevice = deviceChain[0] || null;
           if (effectiveDevice && deviceChain.length > 1) {
             const parentDevice = deviceChain[deviceChain.length - 1];
             const parentArea =
-              deviceChain
-                .slice(1)
-                .find((dev) => dev.area_id)?.area_id || null;
+              deviceChain.slice(1).find((dev) => dev.area_id)?.area_id || null;
             if (!effectiveDevice.area_id || effectiveDevice.area_id === parentArea) {
               effectiveDevice = parentDevice;
             }
@@ -649,37 +495,42 @@ class MjSystemHealthCard extends HTMLElement {
           const rawDeviceName = effectiveDevice
             ? String(effectiveDevice.name_by_user || effectiveDevice.name || "").trim()
             : "";
-          const deviceName = rawDeviceName ? stripAreaPrefix(rawDeviceName, areaName) || rawDeviceName : "";
-          unavailable.push({
-            entityId,
+          const deviceName = rawDeviceName
+            ? stripAreaPrefix(rawDeviceName, entry.areaName) || rawDeviceName
+            : "";
+          return {
+            entityId: entry.entityId,
             deviceId: effectiveDevice?.id || null,
             deviceName,
-            displayName,
-            areaId,
-            areaName,
-            areaIcon,
-            icon: resolveEntityIcon(hass, entityId, "mdi:cloud-off-outline"),
-          });
-        } else if (
-          cooldown.expiresAtMs &&
-          (soonestUnavailableExpiryMs === 0 || cooldown.expiresAtMs < soonestUnavailableExpiryMs)
-        ) {
-          soonestUnavailableExpiryMs = cooldown.expiresAtMs;
-        }
-      }
+            displayName: resolveEntityDisplayName(
+              hass,
+              entry.entityId,
+              entry.areaName,
+              deviceChain
+            ),
+            areaId: entry.areaId,
+            areaName: entry.areaName,
+            areaIcon: entry.areaIcon,
+            icon: resolveEntityIcon(hass, entry.entityId, "mdi:cloud-off-outline"),
+          };
+        })
+      : [];
 
-      if (
-        entityId.startsWith("sensor.") &&
-        entityId.includes("backup") &&
-        entityId.includes("manager_state") &&
-        currentState === "error"
-      ) {
-        backupErrorEntity = {
-          entityId,
-          displayName,
-        };
-      }
-    }
+    const soonestUnavailableExpiryMs = needUnavailable
+      ? snapshot.soonestUnavailableExpiryMs
+      : 0;
+    const backupErrorEntity =
+      mode === "attention" && snapshot.backupErrorEntity
+        ? {
+            entityId: snapshot.backupErrorEntity,
+            displayName: resolveEntityDisplayName(
+              hass,
+              snapshot.backupErrorEntity,
+              "",
+              getDeviceChain(hass, hass?.entities?.[snapshot.backupErrorEntity]?.device_id)
+            ),
+          }
+        : null;
 
     updates.sort((a, b) => a.displayName.localeCompare(b.displayName));
     lowBatteries.sort((a, b) => {

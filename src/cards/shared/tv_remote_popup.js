@@ -46,6 +46,7 @@ import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
+  detectNativeDialogTag as detectSharedNativeDialogTag,
   escapeHtml,
   installBottomSheetHorizontalGuard,
   navigateToDashboardPath,
@@ -189,13 +190,7 @@ function translate(translationKey, language = "en") {
 }
 
 function detectNativeDialogTag() {
-  if (typeof customElements === "undefined") {
-    return null;
-  }
-  if (customElements.get("ha-adaptive-dialog")) {
-    return "ha-adaptive-dialog";
-  }
-  return null;
+  return detectSharedNativeDialogTag({ allowLegacyDialog: false });
 }
 
 function getLiveHomeAssistantObject(fallbackHass = null) {
@@ -2728,11 +2723,11 @@ class MjTvRemoteDialogElement extends HTMLElement {
         <div style="font-size:18px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(snap.displayName)}</div>
       </div>
       <div class="dialog-header-actions">
-        <button type="button" class="header-icon-btn" id="fallback-more-btn">
+        <button type="button" class="header-icon-btn" id="fallback-more-btn" aria-label="${escapeHtml(translate("menu.more_actions", snap.language))}">
           <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:dots-vertical"></ha-icon>
         </button>
-        <button type="button" class="header-icon-btn" id="fallback-close-btn">
+        <button type="button" class="header-icon-btn" id="fallback-close-btn" aria-label="${escapeHtml(translate("action.close", snap.language))}">
           <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:close"></ha-icon>
         </button>

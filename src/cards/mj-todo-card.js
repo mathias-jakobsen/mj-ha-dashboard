@@ -14,6 +14,12 @@ import {
   getSkeletonCss,
 } from "./shared/card_styles.js";
 import {
+  CARD_PREFS_EVENT_NAME,
+  ensureDashboardPrefsSynced,
+  readEffectiveCardPref,
+  writeEffectiveCardPref,
+} from "./shared/dashboard_prefs_sync.js";
+import {
   escapeHtml,
   loadSharedCardHelpers,
   openTopLayerDropdownMenu,
@@ -57,6 +63,10 @@ function translate(key, language, replacements = {}) {
 }
 
 function readStoredSelectedList() {
+  const synced = readEffectiveCardPref("todo_selected_list");
+  if (typeof synced === "string" && synced) {
+    return synced;
+  }
   try {
     return window.localStorage?.getItem(SELECTED_LIST_STORAGE_KEY) || "";
   } catch {
@@ -64,16 +74,8 @@ function readStoredSelectedList() {
   }
 }
 
-function writeStoredSelectedList(entityId) {
-  try {
-    if (entityId) {
-      window.localStorage?.setItem(SELECTED_LIST_STORAGE_KEY, entityId);
-    } else {
-      window.localStorage?.removeItem(SELECTED_LIST_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota errors
-  }
+function writeStoredSelectedList(entityId, hass = null) {
+  writeEffectiveCardPref("todo_selected_list", entityId || null, { hass });
 }
 
 function getCardHelpers() {
@@ -148,12 +150,33 @@ class MjTodoCard extends HTMLElement {
 
   connectedCallback() {
     triggerCardMountFade(this);
+    if (!this._boundCardPrefsSync) {
+      this._boundCardPrefsSync = () => {
+        const nextList = readStoredSelectedList();
+        if (nextList && nextList !== this._selectedEntityId) {
+          this._selectedEntityId = nextList;
+          this._lastHeaderSig = "";
+          if (this.isConnected && this._hass) {
+            this._syncCard();
+          }
+        }
+      };
+    }
+    window.addEventListener(CARD_PREFS_EVENT_NAME, this._boundCardPrefsSync);
     if (this._hass) {
+      void ensureDashboardPrefsSynced(this._hass);
       this._syncCard();
     }
   }
 
   disconnectedCallback() {
+    if (this._boundCardPrefsSync) {
+      window.removeEventListener(CARD_PREFS_EVENT_NAME, this._boundCardPrefsSync);
+    }
+    if (this._hassThrottleTimer !== null) {
+      window.clearTimeout(this._hassThrottleTimer);
+      this._hassThrottleTimer = null;
+    }
     if (this._closeMenuFn) {
       this._closeMenuFn();
       this._closeMenuFn = null;
@@ -165,9 +188,22 @@ class MjTodoCard extends HTMLElement {
     if (this._nativeCardEl) {
       this._nativeCardEl.hass = hass;
     }
-    if (this.isConnected) {
-      this._syncCard();
+    if (!this.isConnected) {
+      return;
     }
+    if (!this._lastHeaderSig) {
+      this._syncCard();
+      return;
+    }
+    if (this._hassThrottleTimer !== null) {
+      return;
+    }
+    this._hassThrottleTimer = window.setTimeout(() => {
+      this._hassThrottleTimer = null;
+      if (this.isConnected && this._hass) {
+        this._syncCard();
+      }
+    }, 250);
   }
 
   getCardSize() {
@@ -188,13 +224,19 @@ class MjTodoCard extends HTMLElement {
     if (Array.isArray(this._config.entities) && this._config.entities.length > 0) {
       return this._config.entities.filter((entityId) => Boolean(this._hass.states[entityId]));
     }
-    return Object.keys(this._hass.states)
+    if (this._cachedTodoStatesRef === this._hass.states && Array.isArray(this._cachedTodoLists)) {
+      return this._cachedTodoLists;
+    }
+    const discovered = Object.keys(this._hass.states)
       .filter((entityId) => entityId.startsWith("todo."))
       .sort((a, b) => {
         const nameA = this._hass.states[a]?.attributes?.friendly_name || a;
         const nameB = this._hass.states[b]?.attributes?.friendly_name || b;
         return nameA.localeCompare(nameB);
       });
+    this._cachedTodoStatesRef = this._hass.states;
+    this._cachedTodoLists = discovered;
+    return discovered;
   }
 
   _resolveSelectedEntity(availableLists) {
@@ -300,8 +342,10 @@ class MjTodoCard extends HTMLElement {
     const nativeSlot = this.shadowRoot.getElementById("native-todo-slot");
 
     if (!selectedEntityId) {
+      const emptySig = `empty:${language}`;
       if (switcherBar) switcherBar.hidden = true;
-      if (nativeSlot) {
+      if (nativeSlot && this._lastHeaderSig !== emptySig) {
+        this._lastHeaderSig = emptySig;
         nativeSlot.innerHTML = `<ha-card><div class="empty-state">${escapeHtml(translate("todo.no_lists", language))}</div></ha-card>`;
       }
       this._nativeCardEl = null;
@@ -390,7 +434,7 @@ class MjTodoCard extends HTMLElement {
               }
               triggerHaptic("light");
               this._selectedEntityId = chosenEntityId;
-              writeStoredSelectedList(chosenEntityId);
+              writeStoredSelectedList(chosenEntityId, this._hass);
               this._lastHeaderSig = "";
               this._syncCard();
             },

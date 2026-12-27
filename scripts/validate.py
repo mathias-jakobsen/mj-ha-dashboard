@@ -20,29 +20,39 @@ HACS_DEP_RE = re.compile(
 QUERY_IMPORT_RE = re.compile(r"\.js\?v=\d+")
 IMPORT_RE = re.compile(r'import\s+(?:[\s\S]*?\s+from\s+)?["\'](\.[^"\']+)["\']')
 STRATEGY_VERSION_RE = re.compile(r'STRATEGY_VERSION\s*=\s*["\']([^"\']+)["\']')
-TRANSLATION_KEY_RE = re.compile(r'^\s*"([^"]+)":', re.MULTILINE)
+TRANSLATION_KEY_RE = re.compile(r'^\s*(?:"([^"]+)"|([a-zA-Z0-9_.-]+))\s*:', re.MULTILINE)
+TRANSLATION_BLOCK_RE = re.compile(
+    r"(?:export\s+)?const\s+([A-Z0-9_]*(?:TRANSLATIONS|STRINGS))\s*=\s*\{\s*(en|da):\s*\{([\s\S]*?)\n\s*\},\s*(en|da):\s*\{([\s\S]*?)\n\s*\},?\s*\};"
+)
+UPPERCASE_CSS_RE = re.compile(r"text-transform\s*:\s*uppercase", re.IGNORECASE)
+DARK_ONLY_FALLBACK_RE = re.compile(
+    r"var\(\s*--(?:primary-background-color\s*,\s*#(?:0|1|2)|primary-text-color\s*,\s*#fff)",
+    re.IGNORECASE,
+)
 
 
 def check_en_da_parity(src: str):
-    """Verifies matching en/da keys inside any const TRANSLATIONS = { en: {...}, da: {...} } block."""
-    match = re.search(
-        r"(?:export\s+)?const\s+TRANSLATIONS\s*=\s*\{\s*en:\s*\{([\s\S]*?)\n\s*\},\s*da:\s*\{([\s\S]*?)\n\s*\},?\s*\};",
-        src,
-    )
-    if not match:
-        return None
-    en_keys = set(TRANSLATION_KEY_RE.findall(match.group(1)))
-    da_keys = set(TRANSLATION_KEY_RE.findall(match.group(2)))
-    missing_da = sorted(en_keys - da_keys)
-    missing_en = sorted(da_keys - en_keys)
-    if missing_da or missing_en:
-        parts = []
-        if missing_da:
-            parts.append(f"missing in da: {', '.join(missing_da[:5])}")
-        if missing_en:
-            parts.append(f"missing in en: {', '.join(missing_en[:5])}")
-        return "; ".join(parts)
-    return None
+    """Verifies matching en/da keys inside any *_TRANSLATIONS or *_STRINGS block in any order."""
+    issues = []
+    for match in TRANSLATION_BLOCK_RE.finditer(src):
+        block_name, lang_a, body_a, lang_b, body_b = match.groups()
+        if lang_a == lang_b:
+            issues.append(f"{block_name}: duplicate '{lang_a}' block")
+            continue
+        keys_a = {m.group(1) or m.group(2) for m in TRANSLATION_KEY_RE.finditer(body_a)}
+        keys_b = {m.group(1) or m.group(2) for m in TRANSLATION_KEY_RE.finditer(body_b)}
+        en_keys = keys_a if lang_a == "en" else keys_b
+        da_keys = keys_b if lang_a == "en" else keys_a
+        missing_da = sorted(en_keys - da_keys)
+        missing_en = sorted(da_keys - en_keys)
+        if missing_da or missing_en:
+            parts = []
+            if missing_da:
+                parts.append(f"missing in da: {', '.join(missing_da[:5])}")
+            if missing_en:
+                parts.append(f"missing in en: {', '.join(missing_en[:5])}")
+            issues.append(f"{block_name}: {'; '.join(parts)}")
+    return "; ".join(issues) if issues else None
 
 
 def check_js_balance(src: str):
@@ -197,6 +207,11 @@ def main() -> int:
             errors.append(f"{rel}: Third-party HACS reference detected: {HACS_DEP_RE.findall(text)}")
         if QUERY_IMPORT_RE.search(text):
             errors.append(f"{rel}: Legacy ?v= query string found in source")
+        if str(rel).startswith("src/cards/"):
+            if UPPERCASE_CSS_RE.search(text):
+                errors.append(f"{rel}: Prohibited 'text-transform: uppercase' detected (use Sentence case)")
+            if DARK_ONLY_FALLBACK_RE.search(text):
+                errors.append(f"{rel}: Dark-only CSS fallback color detected")
         parity_err = check_en_da_parity(text)
         if parity_err:
             errors.append(f"{rel}: Translation parity error: {parity_err}")
@@ -205,18 +220,41 @@ def main() -> int:
             if not target.exists():
                 errors.append(f"{rel}: Broken relative import '{match.group(1)}'")
 
-    # 3. Ensure every card in src/cards is imported in src/strategy/main.js
-    main_js = (SRC_DIR / "strategy" / "main.js").read_text(encoding="utf-8")
-    for card_file in sorted((SRC_DIR / "cards").glob("*.js")):
+    # 3. Validate main.js size & card registration + README parity
+    main_js_path = SRC_DIR / "strategy" / "main.js"
+    main_js = main_js_path.read_text(encoding="utf-8")
+    main_line_count = len(main_js.splitlines())
+    if main_line_count >= 100:
+        errors.append(f"src/strategy/main.js must stay under 100 lines (currently {main_line_count})")
+
+    readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    card_files = sorted((SRC_DIR / "cards").glob("mj-*-card.js"))
+    for card_file in card_files:
         if card_file.name not in main_js:
             errors.append(f"src/strategy/main.js does not import {card_file.name}")
+        tag_name = card_file.stem
+        if f"custom:{tag_name}" not in readme_text:
+            errors.append(f"README.md does not document custom:{tag_name}")
+
+    # 4. Emoji guard on documentation, manifests, and tests
+    extra_text_files = [
+        ROOT / "README.md",
+        ROOT / "CHANGELOG.md",
+        ROOT / "hacs.json",
+        ROOT / "package.json",
+        *sorted((ROOT / "tests").glob("*.js")),
+        *sorted((ROOT / "tests").glob("*.py")),
+    ]
+    for doc_file in extra_text_files:
+        if doc_file.exists() and EMOJI_RE.search(doc_file.read_text(encoding="utf-8")):
+            errors.append(f"{doc_file.relative_to(ROOT)}: Emoji character detected")
 
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
 
-    print(f"Validated {len(js_files)} JS modules, hacs.json, and package.json: ALL CHECKS PASSED")
+    print(f"Validated {len(js_files)} JS modules, README ({len(card_files)} cards), hacs.json, and package.json: ALL CHECKS PASSED")
     return 0
 
 

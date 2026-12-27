@@ -38,6 +38,7 @@ import {
   escapeHtml,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
   triggerCardMountFade,
@@ -293,6 +294,9 @@ class MjDevicesCard extends HTMLElement {
     if (!this._lastRenderSignature) {
       this._lastRenderSignature = this._computeRenderSignature();
       this._render();
+      return;
+    }
+    if (!this.isConnected) {
       return;
     }
     if (this._hassThrottleTimer !== null) {
@@ -976,7 +980,7 @@ class MjDevicesCard extends HTMLElement {
       `
       : "";
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -996,7 +1000,10 @@ class MjDevicesCard extends HTMLElement {
         .wrapper {
           display: flex;
           flex-direction: column;
-          gap: ${this._config.embedded ? "10px" : "14px"};
+          gap: 14px;
+        }
+        .wrapper.is-embedded {
+          gap: 10px;
         }
         .card-title {
           font-size: 16px;
@@ -1258,12 +1265,15 @@ class MjDevicesCard extends HTMLElement {
         }
         ${getReducedMotionCss()}
       </style>
-      <div class="wrapper">
+    `;
+    const bodyMarkup = `
+      <div class="wrapper ${this._config.embedded ? "is-embedded" : ""}">
         ${titleText ? `<div class="card-title">${escapeHtml(titleText)}</div>` : ""}
         ${filterBarHtml}
         <div class="results-container ${this._animateNextResults ? "filter-fade" : ""}">${bodyHtml}</div>
       </div>
     `;
+    renderWithPersistentStyle(this.shadowRoot, "mj-devices-root", styleMarkup, bodyMarkup);
     this._animateNextResults = false;
 
     if (this._stripOverflowCleanup) {

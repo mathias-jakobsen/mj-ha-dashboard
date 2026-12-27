@@ -36,7 +36,6 @@ import {
   discoverGroupablePeers,
   extractPlayableQueueItem,
   findFavoriteCurrentSongButton,
-  findSameAreaPassthroughVolumeTarget,
   formatExternalQueueNotice,
   isExternalPlaybackSource,
   isQueueUnavailableForExternalPlayback,
@@ -46,6 +45,7 @@ import {
   recordLastPlayedMusic,
   resolveMediaEntityAreaId as resolveEntityAreaId,
   resolveMediaPlayerIcon as resolvePlayerIcon,
+  resolveTvVolumeTarget,
   smartPlayOrPauseSpeaker,
 } from "./music_playback.js";
 import {
@@ -55,10 +55,12 @@ import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
+  detectNativeDialogTag,
   escapeHtml,
   formatMediaDuration as formatDuration,
   installBottomSheetHorizontalGuard,
   navigateToDashboardPath,
+  normalizeComparableText,
   openTopLayerDropdownMenu,
   resolveCardLanguage,
   syncSegmentedTabIndicator,
@@ -222,12 +224,6 @@ function translate(translationKey, language = "en", parameters = {}) {
   return resolved;
 }
 
-function normalizeComparableText(rawText) {
-  return String(rawText ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9æøå]+/g, "");
-}
-
 function extractQueueItemImage(item) {
   if (!item || typeof item !== "object") {
     return "";
@@ -306,16 +302,6 @@ function doesQueueMatchSnapshot(queueData, snap) {
     }
   }
   return true;
-}
-
-function detectNativeDialogTag() {
-  if (customElements.get("ha-adaptive-dialog")) {
-    return "ha-adaptive-dialog";
-  }
-  if (customElements.get("ha-dialog")) {
-    return "ha-dialog";
-  }
-  return null;
 }
 
 function resolveDashboardMediaRoute() {
@@ -454,16 +440,6 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           border-top-color: #ffffff;
           animation: mjSpin 720ms linear infinite;
           box-sizing: border-box;
-        }
-        .mp-stage-power {
-          position: absolute;
-          top: 4px;
-          right: 4px;
-        }
-        .mp-stage-fav {
-          position: absolute;
-          top: 4px;
-          left: 4px;
         }
         .mp-icon-btn.is-favorited {
           background: rgba(233, 30, 99, 0.16);
@@ -982,9 +958,9 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         }
         .mp-queue-label {
           font-size: 11px;
-          font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.4px;
+          font-size: 12px;
+          font-weight: 600;
+          letter-spacing: 0.1px;
           color: var(--secondary-text-color);
           margin: 4px 2px 2px;
         }
@@ -1477,7 +1453,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       };
       if (this._progressInterval === null) {
         this._progressInterval = window.setInterval(() => {
-          if (!this._isOpen || !this._activeProgressMeta || this._isDraggingSlider) {
+          if (document.hidden || !this._isOpen || !this._activeProgressMeta || this._isDraggingSlider) {
             return;
           }
           const elapsed = this._activeProgressMeta.mediaPositionUpdatedAt
@@ -2132,13 +2108,14 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     let volumeFeatures = features;
     let volumeTargetLabel = "";
     if ((isActive || isIdle) && isTv) {
-      const passthroughTargetId = findSameAreaPassthroughVolumeTarget(hass, entityId);
-      if (passthroughTargetId && hass?.states?.[passthroughTargetId]) {
-        volumeEntityId = passthroughTargetId;
-        volumeStateObject = hass.states[passthroughTargetId];
+      const resolvedVolumeTarget = resolveTvVolumeTarget(hass, entityId);
+      const targetId = resolvedVolumeTarget?.entityId;
+      if (targetId && targetId !== entityId && hass?.states?.[targetId]) {
+        volumeEntityId = targetId;
+        volumeStateObject = hass.states[targetId];
         volumeFeatures = Number(volumeStateObject.attributes?.supported_features || 0);
         volumeTargetLabel =
-          volumeStateObject.attributes?.friendly_name || passthroughTargetId;
+          volumeStateObject.attributes?.friendly_name || targetId;
       }
     }
 
@@ -2353,6 +2330,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const queueCurrentFavorited =
       isMusicAssistant &&
       this._queueEntityId === groupLeaderId &&
+      doesQueueMatchSnapshot(this._queueData, { isPlaying, mediaTitle }) &&
       this._queueData?.current_item?.media_item?.favorite === true;
     const isExternalSource = isExternalPlaybackSource({
       isTv,
@@ -3287,40 +3265,9 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       });
     }
 
-    root.querySelector("#mp-fav-btn")?.addEventListener("click", async (event) => {
-      event.stopPropagation();
-      if (!snap.favoriteButtonId) {
-        return;
-      }
-      const favBtnEl = event.currentTarget;
-      triggerHaptic("selection");
-      favBtnEl.classList.add("is-favorited", "fav-pop");
-      const iconEl = favBtnEl.querySelector("ha-icon");
-      if (iconEl) {
-        iconEl.setAttribute("icon", "mdi:heart");
-      }
-      const ok = await pressFavoriteCurrentSong(
-        this._getLiveHass(),
-        snap.favoriteButtonId,
-        snap.trackFavKey
-      );
-      if (!ok && this._isOpen) {
-        favBtnEl.classList.remove("is-favorited", "fav-pop");
-        if (iconEl) {
-          iconEl.setAttribute("icon", "mdi:heart-outline");
-        }
-        this._showToast(translate("toast.favorite_error", snap.language));
-      }
-    });
-
     root.querySelector("#mp-power-on-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
       this._getLiveHass()?.callService("media_player", "turn_on", { entity_id: snap.entityId });
-    });
-
-    root.querySelector("#mp-power-off-btn")?.addEventListener("click", () => {
-      triggerHaptic("light");
-      this._getLiveHass()?.callService("media_player", "turn_off", { entity_id: snap.entityId });
     });
 
     root.querySelector("#mp-prev-btn")?.addEventListener("click", () => {
@@ -3678,6 +3625,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
         this._refreshSidePanelOnly(this._collectSnapshot());
         try {
           if (isMember) {
+            clearPlayerActivityHistory(peerId);
             await this._getLiveHass()?.callService("media_player", "unjoin", {
               entity_id: peerId,
             });
@@ -3707,6 +3655,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           await this._getLiveHass()?.callService("music_assistant", "transfer_queue", {
             entity_id: targetId,
             source_player: snap.groupLeaderId,
+            auto_play: true,
           });
           clearPlayerActivityHistory(snap.groupLeaderId);
           this._showToast(translate("group.transfer_ok", snap.language, { name: targetName }));

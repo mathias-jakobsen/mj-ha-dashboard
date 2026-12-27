@@ -1,9 +1,7 @@
 /**
  * MJ Home Dashboard Strategy entrypoint (< 100 lines).
- * Loads all first-party custom cards, runs startup storage/attention helpers, and registers
- * ll-strategy-dashboard-mj-home, lazy view strategies, and window.customStrategies metadata.
+ * Loads all first-party custom cards and registers dashboard + lazy view strategies.
  */
-
 import "../cards/mj-activity-card.js";
 import "../cards/mj-area-card.js";
 import "../cards/mj-automations-card.js";
@@ -96,6 +94,6 @@ if (!window.customStrategies.some((item) => item.type === "mj-home" && item.stra
     type: "mj-home",
     strategyType: "dashboard",
     name: "MJ Home dashboard",
-    description: "Unified, minimalist, registry-driven dashboard with native Tile-style cards and HA popups.",
+    description: "Unified, minimalist, registry-driven dashboard with native tile-style cards and HA popups.",
   });
 }

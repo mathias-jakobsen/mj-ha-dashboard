@@ -639,6 +639,8 @@ export async function fetchLastPlayedFromLibrary(hass, preferredEntityId = null,
 
   const getLibraryFields = hass.services.music_assistant.get_library?.fields || {};
   const supportsOrderBy = Boolean(getLibraryFields.order_by);
+  const supportsUsername = Boolean(getLibraryFields.username);
+  const haUserName = supportsUsername ? String(hass.user?.name || "").trim() : "";
   const mediaTypes = ["playlist", "album", "radio", "track"];
 
   const queries = mediaTypes.map(async (mediaType) => {
@@ -650,7 +652,28 @@ export async function fetchLastPlayedFromLibrary(hass, preferredEntityId = null,
     if (supportsOrderBy) {
       params.order_by = "last_played_desc";
     }
-    const response = await callServiceViaWs(hass, "music_assistant", "get_library", params, null, true);
+    if (haUserName) {
+      params.username = haUserName;
+    }
+    let response;
+    try {
+      response = await callServiceViaWs(hass, "music_assistant", "get_library", params, null, true);
+    } catch (firstError) {
+      if (params.username) {
+        const fallbackParams = { ...params };
+        delete fallbackParams.username;
+        response = await callServiceViaWs(
+          hass,
+          "music_assistant",
+          "get_library",
+          fallbackParams,
+          null,
+          true
+        );
+      } else {
+        throw firstError;
+      }
+    }
     const items = Array.isArray(response?.items)
       ? response.items
       : Array.isArray(response)

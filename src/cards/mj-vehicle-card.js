@@ -29,10 +29,12 @@ import {
   dispatchNativeHassAction,
   escapeHtml,
   formatDurationMinutes,
+  isTimestampWithinMinutes,
   navigateToDashboardPath,
   openMoreInfo,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
+  showHassToast,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -155,19 +157,6 @@ function translate(translationKey, language = "en", parameters = {}) {
   return resolved;
 }
 
-function showHassToast(hostElement, message, duration = 3800) {
-  if (!message) {
-    return;
-  }
-  hostElement.dispatchEvent(
-    new CustomEvent("hass-notification", {
-      detail: { message, duration },
-      bubbles: true,
-      composed: true,
-    })
-  );
-}
-
 function readNumericState(hass, entityId) {
   if (!entityId || !hass?.states?.[entityId]) {
     return null;
@@ -178,18 +167,6 @@ function readNumericState(hass, entityId) {
   }
   const parsed = Number(rawState);
   return Number.isNaN(parsed) ? null : parsed;
-}
-
-function isTimestampWithinMinutes(rawState, windowMinutes) {
-  if (!rawState || rawState === "unknown" || rawState === "unavailable") {
-    return false;
-  }
-  const parsedMs = new Date(rawState).getTime();
-  if (Number.isNaN(parsedMs)) {
-    return false;
-  }
-  const ageMs = Date.now() - parsedMs;
-  return ageMs >= 0 && ageMs < windowMinutes * 60 * 1000;
 }
 
 /**

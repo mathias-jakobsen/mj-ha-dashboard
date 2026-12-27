@@ -39,6 +39,9 @@ import {
   bindAxisLockedSlider,
   bindFadeImages,
   escapeHtml,
+  isArtworkUrlFailed,
+  markArtworkUrlFailed,
+  normalizeComparableText,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
@@ -131,40 +134,9 @@ const FEATURE_SELECT_SOURCE = 2048;
 const FEATURE_STOP = 4096;
 const FEATURE_PLAY = 16384;
 
-const FAILED_ARTWORK_URLS = new Map();
-const FAILED_ARTWORK_TTL_MS = 5 * 60 * 1000;
-
-function isArtworkUrlFailed(artworkUrl) {
-  const failedAt = FAILED_ARTWORK_URLS.get(artworkUrl);
-  if (!failedAt) {
-    return false;
-  }
-  if (Date.now() - failedAt > FAILED_ARTWORK_TTL_MS) {
-    FAILED_ARTWORK_URLS.delete(artworkUrl);
-    return false;
-  }
-  return true;
-}
-
-function markArtworkUrlFailed(artworkUrl) {
-  if (!artworkUrl) {
-    return;
-  }
-  if (FAILED_ARTWORK_URLS.size > 100) {
-    FAILED_ARTWORK_URLS.clear();
-  }
-  FAILED_ARTWORK_URLS.set(artworkUrl, Date.now());
-}
-
 function translate(translationKey, language = "en") {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
-}
-
-function normalizeComparableText(rawText) {
-  return String(rawText ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9æøå]+/g, "");
 }
 
 function formatTvElapsedSeconds(totalSeconds) {
@@ -608,7 +580,7 @@ class MjTvCard extends HTMLElement {
       };
       if (this._progressInterval === null) {
         this._progressInterval = window.setInterval(() => {
-          if (!this.isConnected || !this._activeProgressMeta) {
+          if (document.hidden || !this.isConnected || !this._activeProgressMeta) {
             return;
           }
           const { mediaPosition, mediaPositionUpdatedAt, mediaDuration, hasProgress } =
@@ -994,6 +966,8 @@ class MjTvCard extends HTMLElement {
             (chip) => `
               <button
                 type="button"
+                role="tab"
+                aria-selected="${chip.isSelected ? "true" : "false"}"
                 class="tv-chip ${chip.isSelected ? "selected" : ""} ${chip.isActive ? "is-on" : ""}"
                 data-tv-id="${escapeHtml(chip.entityId)}"
               >

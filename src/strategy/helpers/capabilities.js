@@ -55,20 +55,6 @@ export function supportsLightBrightness(hass, entityId) {
 }
 
 /**
- * Checks whether a light entity supports color temperature control.
- *
- * @param {Object} hass - Home Assistant state object.
- * @param {string} entityId - Light entity ID.
- * @returns {boolean} True when color_temp mode is supported.
- */
-export function supportsLightColorTemp(hass, entityId) {
-  const attributes = getEntityState(hass, entityId)?.attributes;
-  return Array.isArray(attributes?.supported_color_modes)
-    ? attributes.supported_color_modes.includes("color_temp")
-    : false;
-}
-
-/**
  * Checks whether a cover entity supports position slider control.
  *
  * @param {Object} hass - Home Assistant state object.
@@ -126,18 +112,6 @@ export function supportsMediaPlayback(hass, entityId) {
 export function supportsClimateTargetTemperature(hass, entityId) {
   const supportedFeatures = Number(getEntityState(hass, entityId)?.attributes?.supported_features || 0);
   return (supportedFeatures & CLIMATE_FEATURE_TARGET_TEMPERATURE) !== 0;
-}
-
-/**
- * Checks whether a climate entity exposes multiple selectable HVAC modes.
- *
- * @param {Object} hass - Home Assistant state object.
- * @param {string} entityId - Climate entity ID.
- * @returns {boolean} True when more than one HVAC mode is available.
- */
-export function supportsClimateHvacModes(hass, entityId) {
-  const hvacModes = getEntityState(hass, entityId)?.attributes?.hvac_modes;
-  return Array.isArray(hvacModes) && hvacModes.length > 1;
 }
 
 /**

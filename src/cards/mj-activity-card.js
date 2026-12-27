@@ -37,7 +37,7 @@ import {
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Activity card",
-    "card.description": "Compact Active / All security and activity overview grouped by Floor and Area.",
+    "card.description": "Compact active / all security and activity overview grouped by floor and area.",
     "filter.active": "Active",
     "filter.all": "All",
     "state.detected": "Detected",
@@ -54,6 +54,9 @@ const TRANSLATIONS = {
     "group.other_areas": "Other areas",
     "editor.entities": "Entities",
     "editor.mode": "Mode",
+    "editor.mode_activity": "Indoor activity",
+    "editor.mode_outdoor": "Outdoor activity",
+    "editor.mode_perimeter": "Doors, locks & safety",
   },
   da: {
     "card.name": "MJ Aktivitetskort",
@@ -74,6 +77,9 @@ const TRANSLATIONS = {
     "group.other_areas": "Øvrige områder",
     "editor.entities": "Entiteter",
     "editor.mode": "Tilstand",
+    "editor.mode_activity": "Indendørs aktivitet",
+    "editor.mode_outdoor": "Udendørs aktivitet",
+    "editor.mode_perimeter": "Døre, låse og sikkerhed",
   },
 };
 
@@ -233,6 +239,7 @@ class MjActivityCard extends HTMLElement {
   }
 
   static getConfigForm() {
+    const editorLang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
     return {
       schema: [
         {
@@ -241,9 +248,9 @@ class MjActivityCard extends HTMLElement {
             select: {
               mode: "dropdown",
               options: [
-                { value: "activity", label: "Indoor activity" },
-                { value: "outdoor", label: "Outdoor activity" },
-                { value: "perimeter", label: "Doors, locks & safety" },
+                { value: "activity", label: translate("editor.mode_activity", editorLang) },
+                { value: "outdoor", label: translate("editor.mode_outdoor", editorLang) },
+                { value: "perimeter", label: translate("editor.mode_perimeter", editorLang) },
               ],
             },
           },
@@ -749,7 +756,7 @@ if (!window.customCards.some((card) => card.type === "mj-activity-card")) {
   window.customCards.push({
     type: "mj-activity-card",
     name: "MJ Activity card",
-    description: "Compact Active / All security and activity overview grouped by Floor and Area.",
+    description: "Compact active / all security and activity overview grouped by floor and area.",
     preview: true,
   });
 }

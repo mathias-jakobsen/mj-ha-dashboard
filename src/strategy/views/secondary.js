@@ -40,7 +40,7 @@ import {
 import { localizeAreaName, localizeFloorName, localizeTerm } from "../helpers/localization.js";
 import { isTvMediaPlayer } from "../helpers/tv_remote.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
-import { isWeatherRadarCameraEntity } from "../helpers/weather.js";
+import { OUTDOOR_FLOOR_ICONS, isWeatherRadarCameraEntity } from "../helpers/weather.js";
 import { orCondition, screenCondition, stateCondition } from "../helpers/visibility.js";
 
 function getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet = null) {
@@ -330,7 +330,6 @@ export function generateLightsView(options, hass) {
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
     title: t("views.lights", language),
@@ -403,7 +402,6 @@ export function generateClimateView(options, hass) {
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
     title: t("views.climate", language),
@@ -739,7 +737,6 @@ export function generateMediaView(options, hass) {
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
     title: t("views.media", language),
@@ -846,7 +843,6 @@ export function generateSecurityView(options, hass) {
   const alarmEntities = securityCollections.alarms;
   const doorWindowEntities = securityCollections.doorsWindows;
   const safetyMotionEntities = getHouseSafetyMotionEntities(hass, options, vehicleEntityIdSet);
-  const allVisibleButtons = getEntitiesByDomain(hass, "button", options, filterOptions);
 
   // Map camera AI detection binary_sensors and siren buttons directly onto their parent camera device.
   const cameraExtras = collectCameraDeviceExtras(hass, options, cameraEntities, filterOptions);
@@ -871,18 +867,6 @@ export function generateSecurityView(options, hass) {
     ])
   );
 
-  const OUTDOOR_FLOOR_ICONS = new Set([
-    "mdi:tree",
-    "mdi:tree-outline",
-    "mdi:pine-tree",
-    "mdi:grass",
-    "mdi:flower",
-    "mdi:flower-outline",
-    "mdi:sprout",
-    "mdi:fence",
-    "mdi:sun-wireless",
-    "mdi:weather-sunny",
-  ]);
   const outdoorEntitySet = new Set(options?.weather?.outdoor_entities || []);
   const outdoorAreaIdSet = new Set([
     ...(options?.weather?.outdoor_area_ids || []),
@@ -1223,7 +1207,6 @@ export function generateSensorsView(options, hass) {
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
     title: t("views.sensors", language),
@@ -1269,7 +1252,6 @@ export function generateAutomationsView(options, hass) {
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
     title: t("views.automations", language),

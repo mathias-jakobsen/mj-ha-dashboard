@@ -18,7 +18,7 @@ const ALERT_LEVEL_RANK = {
   red: 4,
 };
 
-const VEHICLE_BRAND_TOKENS = [
+export const VEHICLE_BRAND_TOKENS = [
   "tesla",
   "tesla_fleet",
   "renault",
@@ -30,6 +30,19 @@ const VEHICLE_BRAND_TOKENS = [
   "kia",
   "hyundai",
 ];
+
+export const OUTDOOR_FLOOR_ICONS = new Set([
+  "mdi:tree",
+  "mdi:tree-outline",
+  "mdi:pine-tree",
+  "mdi:grass",
+  "mdi:flower",
+  "mdi:flower-outline",
+  "mdi:sprout",
+  "mdi:fence",
+  "mdi:sun-wireless",
+  "mdi:weather-sunny",
+]);
 
 const KNOWN_ALERT_PLATFORMS = new Set([
   "meteoalarm",

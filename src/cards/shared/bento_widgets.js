@@ -950,11 +950,6 @@ export function getBentoWidgetsCss(options = {}) {
         transform: scale(1.16);
       }
     }
-    @keyframes mjFanSpin {
-      to {
-        transform: rotate(360deg);
-      }
-    }
     @keyframes mjRainPulse {
       0%, 100% {
         transform: translateY(0);
@@ -998,7 +993,7 @@ export function getBentoWidgetsCss(options = {}) {
       animation: mjFlameBreath 2.8s ease-in-out infinite;
     }
     .bento-icon-fan ha-icon {
-      animation: mjFanSpin 3.4s linear infinite;
+      animation: mjSpin 3.4s linear infinite;
     }
     .bento-icon-rain ha-icon {
       animation: mjRainPulse 2.4s ease-in-out infinite;

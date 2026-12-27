@@ -521,3 +521,318 @@ export function countGroupedUnavailableItems(hass, entityIds) {
   }
   return count;
 }
+
+const SYSTEM_ATTENTION_SNAPSHOT_CACHE = new WeakMap();
+const MAX_CACHED_CONFIGS_PER_STATES = 12;
+
+function resolveDeviceChainFromMap(devices, startDeviceId) {
+  if (!startDeviceId || !devices) {
+    return [];
+  }
+  const chain = [];
+  const visited = new Set();
+  let currentId = startDeviceId;
+  let depth = 0;
+  while (currentId && !visited.has(currentId) && depth < 6) {
+    visited.add(currentId);
+    const deviceEntry = devices[currentId];
+    if (!deviceEntry) {
+      break;
+    }
+    chain.push(deviceEntry);
+    currentId = deviceEntry.parent_device_id || null;
+    depth += 1;
+  }
+  return chain;
+}
+
+function buildSystemAttentionCacheKey(config = {}) {
+  const serializeList = (list) =>
+    Array.isArray(list) && list.length > 0 ? list.map(String).sort().join(",") : "";
+  return [
+    Number(config?.low_battery_threshold ?? 20),
+    config?.show_updates !== false ? 1 : 0,
+    config?.show_unavailable !== false ? 1 : 0,
+    resolveUnavailableMinMs(config),
+    config?.ignore_vehicle_unavailable !== false ? 1 : 0,
+    config?.ignore_expected_unavailable !== false ? 1 : 0,
+    String(config?.ignore_unavailable_label ?? DEFAULT_IGNORE_UNAVAILABLE_LABEL),
+    String(config?.vehicle_label ?? "vehicle"),
+    serializeList(config?.unavailable_excluded_entities),
+    serializeList(config?.unavailable_excluded_devices),
+    serializeList(config?.unavailable_excluded_labels),
+    serializeList(config?.vehicle_device_ids),
+    serializeList(config?.vehicle_device_names),
+    serializeList(config?.vehicle_entities),
+    serializeList(config?.excluded_entities),
+    serializeList(config?.excluded_devices),
+    serializeList(config?.excluded_areas),
+    serializeList(config?.excluded_labels),
+  ].join("|");
+}
+
+/**
+ * Evaluates all live system attention signals (pending updates, low batteries, unavailable
+ * entities, and backup status) in a single fast-filtered pass memoized per `hass.states`
+ * reference + filter configuration so multiple mounted cards share one scan per HA tick.
+ *
+ * @param {Object|null} hass - Home Assistant state object.
+ * @param {Object} [config={}] - Filter configuration from buildSystemHealthFilterConfig() or card config.
+ * @param {number} [nowMs=Date.now()] - Current epoch timestamp in ms.
+ * @returns {Object} Unified system attention snapshot.
+ */
+export function evaluateSystemAttentionSnapshot(hass, config = {}, nowMs = Date.now()) {
+  const states = hass?.states;
+  if (!states || typeof states !== "object") {
+    return {
+      updateEntries: [],
+      lowBatteryEntries: [],
+      unavailableEntries: [],
+      unavailableEntityIds: [],
+      pendingUpdatesCount: 0,
+      lowBatteryCount: 0,
+      lowestBatteryPercent: 100,
+      unavailableCount: 0,
+      soonestUnavailableExpiryMs: 0,
+      backupLastState: null,
+      backupManagerState: null,
+      backupErrorEntity: null,
+      hasBackupSensor: false,
+      hasBackupError: false,
+      isHealthyBackup: false,
+      hasAttention: false,
+    };
+  }
+
+  const cacheKey = buildSystemAttentionCacheKey(config);
+  let statesCache = SYSTEM_ATTENTION_SNAPSHOT_CACHE.get(states);
+  if (statesCache) {
+    const cached = statesCache.get(cacheKey);
+    if (
+      cached &&
+      (cached.soonestUnavailableExpiryMs === 0 || nowMs < cached.soonestUnavailableExpiryMs)
+    ) {
+      return cached;
+    }
+  } else {
+    statesCache = new Map();
+    SYSTEM_ATTENTION_SNAPSHOT_CACHE.set(states, statesCache);
+  }
+
+  const lowThreshold = Number(config?.low_battery_threshold ?? 20);
+  const checkUpdates = config?.show_updates !== false;
+  const checkUnavailable = config?.show_unavailable !== false;
+  const minUnavailableMs = resolveUnavailableMinMs(config);
+  const unavailableContext = createUnavailableFilterContext(hass, config);
+  const vehicleMatcher = unavailableContext.vehicleMatcher;
+
+  const excludedEntities = new Set(config?.excluded_entities || []);
+  const excludedDevices = new Set(config?.excluded_devices || []);
+  const excludedAreas = new Set(config?.excluded_areas || []);
+  const excludedLabels = new Set(config?.excluded_labels || []);
+
+  const entities = hass.entities || {};
+  const devices = hass.devices || {};
+  const areas = hass.areas || {};
+
+  const updateEntries = [];
+  const lowBatteryEntries = [];
+  const unavailableEntries = [];
+  const unavailableEntityIds = [];
+  let lowestBatteryPercent = 100;
+  let soonestUnavailableExpiryMs = 0;
+  let backupLastState = null;
+  let backupManagerState = null;
+  let backupErrorEntity = null;
+
+  for (const [entityId, stateObject] of Object.entries(states)) {
+    if (!stateObject || excludedEntities.has(entityId)) {
+      continue;
+    }
+
+    const currentState = stateObject.state;
+    const deviceClass = stateObject.attributes?.device_class;
+    const isCandidateUpdate = checkUpdates && entityId.startsWith("update.") && currentState === "on";
+    const isCandidateBattery =
+      deviceClass === "battery" &&
+      (entityId.startsWith("sensor.") || entityId.startsWith("binary_sensor."));
+    const isCandidateUnavailable = checkUnavailable && currentState === "unavailable";
+    const isCandidateBackup = entityId.startsWith("sensor.") && entityId.includes("backup");
+
+    if (
+      !isCandidateUpdate &&
+      !isCandidateBattery &&
+      !isCandidateUnavailable &&
+      !isCandidateBackup
+    ) {
+      continue;
+    }
+
+    const entityEntry = entities[entityId];
+    if (
+      entityEntry &&
+      (entityEntry.hidden === true ||
+        entityEntry.hidden_by != null ||
+        entityEntry.disabled_by != null)
+    ) {
+      continue;
+    }
+
+    const deviceChain = resolveDeviceChainFromMap(devices, entityEntry?.device_id);
+    if (deviceChain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
+      continue;
+    }
+
+    const areaId =
+      entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
+    if (areaId && excludedAreas.has(areaId)) {
+      continue;
+    }
+
+    if (excludedLabels.size > 0) {
+      const allLabels = [
+        ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
+        ...deviceChain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : [])),
+      ];
+      if (allLabels.some((labelId) => excludedLabels.has(labelId))) {
+        continue;
+      }
+    }
+
+    const areaEntry = areaId ? areas[areaId] : null;
+    const areaName = areaEntry?.name || "";
+    const areaIcon = areaEntry?.icon || "";
+
+    if (isCandidateUpdate) {
+      updateEntries.push({
+        entityId,
+        stateObject,
+        entityEntry,
+        deviceChain,
+        areaId,
+        areaName,
+        areaIcon,
+      });
+    }
+
+    if (
+      isCandidateBattery &&
+      !isVehicleEntityForUnavailable(entityId, entityEntry, deviceChain, vehicleMatcher)
+    ) {
+      if (entityId.startsWith("sensor.")) {
+        const trimmedVal = String(currentState ?? "").trim();
+        const numericLevel = trimmedVal !== "" ? Number(trimmedVal) : Number.NaN;
+        if (!Number.isNaN(numericLevel) && numericLevel >= 0 && numericLevel <= lowThreshold) {
+          const roundedLevel = Math.round(numericLevel);
+          lowBatteryEntries.push({
+            entityId,
+            stateObject,
+            entityEntry,
+            deviceChain,
+            areaId,
+            areaName,
+            areaIcon,
+            level: roundedLevel,
+          });
+          if (roundedLevel < lowestBatteryPercent) {
+            lowestBatteryPercent = roundedLevel;
+          }
+        }
+      } else if (entityId.startsWith("binary_sensor.") && currentState === "on") {
+        lowBatteryEntries.push({
+          entityId,
+          stateObject,
+          entityEntry,
+          deviceChain,
+          areaId,
+          areaName,
+          areaIcon,
+          level: null,
+        });
+        lowestBatteryPercent = Math.min(lowestBatteryPercent, lowThreshold);
+      }
+    }
+
+    if (
+      isCandidateUnavailable &&
+      !shouldIgnoreUnavailableEntity(
+        entityId,
+        entityEntry,
+        stateObject,
+        deviceChain,
+        unavailableContext
+      )
+    ) {
+      const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
+      if (cooldown.isEligible) {
+        unavailableEntityIds.push(entityId);
+        unavailableEntries.push({
+          entityId,
+          stateObject,
+          entityEntry,
+          deviceChain,
+          areaId,
+          areaName,
+          areaIcon,
+        });
+      } else if (
+        cooldown.expiresAtMs &&
+        (soonestUnavailableExpiryMs === 0 || cooldown.expiresAtMs < soonestUnavailableExpiryMs)
+      ) {
+        soonestUnavailableExpiryMs = cooldown.expiresAtMs;
+      }
+    }
+
+    if (isCandidateBackup) {
+      if (entityId.includes("last_successful") && backupLastState === null) {
+        backupLastState = currentState;
+      } else if (entityId.includes("manager_state")) {
+        if (backupManagerState === null) {
+          backupManagerState = currentState;
+        }
+        if (currentState === "error" && !backupErrorEntity) {
+          backupErrorEntity = entityId;
+        }
+      }
+    }
+  }
+
+  const pendingUpdatesCount = updateEntries.length;
+  const lowBatteryCount = lowBatteryEntries.length;
+  const unavailableCount = countGroupedUnavailableItems(hass, unavailableEntityIds);
+  const hasBackupError = backupManagerState === "error" || Boolean(backupErrorEntity);
+  const hasBackupSensor = backupLastState !== null || backupManagerState !== null;
+  const isHealthyBackup = Boolean(
+    backupLastState &&
+      backupLastState !== "unknown" &&
+      backupLastState !== "unavailable" &&
+      !hasBackupError
+  );
+  const hasAttention =
+    pendingUpdatesCount > 0 || lowBatteryCount > 0 || unavailableCount > 0 || hasBackupError;
+
+  const snapshot = {
+    updateEntries,
+    lowBatteryEntries,
+    unavailableEntries,
+    unavailableEntityIds,
+    pendingUpdatesCount,
+    lowBatteryCount,
+    lowestBatteryPercent,
+    unavailableCount,
+    soonestUnavailableExpiryMs,
+    backupLastState,
+    backupManagerState,
+    backupErrorEntity,
+    hasBackupSensor,
+    hasBackupError,
+    isHealthyBackup,
+    hasAttention,
+  };
+
+  if (statesCache.size >= MAX_CACHED_CONFIGS_PER_STATES) {
+    statesCache.clear();
+  }
+  statesCache.set(cacheKey, snapshot);
+  return snapshot;
+}

@@ -742,41 +742,6 @@ export function buildHouseModePopup(hass, options, language) {
   );
 }
 
-export function buildRoomDevicesPopup(hass, areaEntry, areaDevices, options, language) {
-  if (!isPopupsEnabled(options)) {
-    return null;
-  }
-
-  const contentCards =
-    areaDevices.length > 0
-      ? [
-          {
-            type: "custom:mj-devices-card",
-            area_id: areaEntry.area_id,
-            low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
-            show_filters: true,
-            show_manufacturer: true,
-            ...buildDeviceCardUnavailableConfig(options),
-            excluded_devices: options?.exclusions?.devices || [],
-            excluded_labels: options?.exclusions?.labels || [],
-            grid_options: { columns: 12 },
-          },
-        ]
-      : [buildEmptyStateCard(t("rooms.no_devices", language), "mdi:devices")];
-
-  return buildNativeStylePopup(
-    "#room-devices",
-    t("rooms.devices_in_area", language, { area: areaEntry.name }),
-    "mdi:devices",
-    contentCards,
-    { widthDesktop: "820px" }
-  );
-}
-
-/**
- * Builds the #security-perimeter native popup powered by custom:mj-activity-card (mode: "perimeter")
- * with Active / All filtering and native Floor -> Area grouping.
- */
 /**
  * Builds the unified `#security` native popup for Home (triggered from Security & Security alerts tiles),
  * combining alarm panels, locks, doors/windows, critical safety alerts, and any label-included

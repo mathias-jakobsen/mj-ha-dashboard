@@ -179,33 +179,32 @@ test("custom cards: every mj-*-card registers cleanly and exposes valid getConfi
     const CardClass = registeredElements.get(tagName);
     assert.ok(CardClass, `Expected custom element <${tagName}> to be registered`);
 
-    if (typeof CardClass.getConfigForm === "function") {
-      const configForm = CardClass.getConfigForm();
-      assert.ok(configForm && Array.isArray(configForm.schema), `${tagName}.getConfigForm() must return { schema: [] }`);
-      if (typeof configForm.computeLabel === "function") {
-        for (const field of configForm.schema) {
-          if (field && typeof field.name === "string") {
-            const label = configForm.computeLabel(field, (key) => key);
-            assert.equal(typeof label, "string", `${tagName}.computeLabel(${field.name}) must return a string`);
-          }
+    assert.equal(typeof CardClass.getConfigForm, "function", `${tagName}.getConfigForm must be a function`);
+    const configForm = CardClass.getConfigForm();
+    assert.ok(configForm && Array.isArray(configForm.schema), `${tagName}.getConfigForm() must return { schema: [] }`);
+    if (typeof configForm.computeLabel === "function") {
+      for (const field of configForm.schema) {
+        if (field && typeof field.name === "string") {
+          const label = configForm.computeLabel(field, (key) => key);
+          assert.equal(typeof label, "string", `${tagName}.computeLabel(${field.name}) must return a string`);
         }
       }
     }
 
-    if (typeof CardClass.getStubConfig === "function") {
-      const stubConfig = CardClass.getStubConfig(sampleHass, sampleEntities);
-      assert.ok(stubConfig && typeof stubConfig === "object", `${tagName}.getStubConfig() must return an object`);
-    }
+    assert.equal(typeof CardClass.getStubConfig, "function", `${tagName}.getStubConfig must be a function`);
+    const stubConfig = CardClass.getStubConfig(sampleHass, sampleEntities);
+    assert.ok(stubConfig && typeof stubConfig === "object", `${tagName}.getStubConfig() must return an object`);
 
     const instance = new CardClass();
-    if (typeof instance.getGridOptions === "function") {
-      const gridOptions = instance.getGridOptions();
-      assert.ok(gridOptions && typeof gridOptions === "object", `${tagName}.getGridOptions() must return an object`);
-    }
+    assert.equal(typeof instance.getCardSize, "function", `${tagName}.getCardSize must be a function`);
+    assert.equal(typeof instance.getCardSize(), "number", `${tagName}.getCardSize() must return a number`);
+    assert.equal(typeof instance.getGridOptions, "function", `${tagName}.getGridOptions must be a function`);
+    const gridOptions = instance.getGridOptions();
+    assert.ok(gridOptions && typeof gridOptions === "object", `${tagName}.getGridOptions() must return an object`);
   }
 
   assert.ok(Array.isArray(globalThis.window.customCards));
-  assert.ok(globalThis.window.customCards.length >= cardFiles.length - 1);
+  assert.equal(globalThis.window.customCards.length, cardFiles.length, "Every mj-*-card must register in window.customCards");
   for (const entry of globalThis.window.customCards) {
     assert.equal(typeof entry.type, "string");
     assert.equal(typeof entry.name, "string");
@@ -1027,7 +1026,7 @@ test("mj-music-card: desktop hero confines ripple hover to the rounded artwork c
     "Desktop container query must enable ripple directly on .hero-art-slot"
   );
   assert.ok(
-    slots.get("hero-slot").innerHTML.includes('<span class="hero-art-slot ">') &&
+    slots.get("hero-slot").innerHTML.includes('<span class="hero-art-slot ') &&
       slots.get("hero-slot").innerHTML.includes("<ha-ripple></ha-ripple>\n            </span>"),
     "Hero artwork slot must include its own ha-ripple element"
   );
@@ -1758,7 +1757,9 @@ test("TV popup seek bar, Settings remote button, Energy persistent tabs, Room li
 test("Native Plus motion system, play/pause shadow, desktop Room filter dropdowns, and TV live elapsed time regressions", () => {
   const cardStylesSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "card_styles.js"), "utf8");
   const mediaPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "media_player_popup.js"), "utf8");
-  const musicSource = fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8");
+  const musicSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "music_card_styles.js"), "utf8");
   const tvPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "tv_remote_popup.js"), "utf8");
   const tvCardSource = fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8");
   const roomContextSource = fs.readFileSync(path.join(CARDS_DIR, "mj-room-context-card.js"), "utf8");
@@ -1766,9 +1767,13 @@ test("Native Plus motion system, play/pause shadow, desktop Room filter dropdown
   const automationsSource = fs.readFileSync(path.join(CARDS_DIR, "mj-automations-card.js"), "utf8");
   const coverSource = fs.readFileSync(path.join(CARDS_DIR, "mj-cover-card.js"), "utf8");
   const vehicleSource = fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8");
-  const launcherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8");
+  const launcherSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "quick_launcher_styles.js"), "utf8");
   const thresholdsSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "energy_thresholds_popup.js"), "utf8");
-  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_styles.js"), "utf8");
 
   // 1. Play/pause shadow must never be clipped by overflow: hidden on media dialog stage.
   assert.ok(
@@ -1796,8 +1801,9 @@ test("Native Plus motion system, play/pause shadow, desktop Room filter dropdown
   assert.equal(launcherSource.includes("@keyframes mjLauncherTileEnter"), false);
 
   // 3. Music card filter chips unified with shared getFilterChipCss().
+  const musicStylesSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "music_card_styles.js"), "utf8");
   assert.ok(
-    musicSource.includes("getFilterChipCss({") && musicSource.includes(".filter-chip:active"),
+    musicStylesSource.includes("getFilterChipCss({") && musicStylesSource.includes(".filter-chip:active"),
     "MJ Music card must use shared getFilterChipCss() for Library filter chips"
   );
 
@@ -1904,7 +1910,9 @@ test("tv_remote_popup: switching side tabs never rebuilds hero stage and hides e
 });
 
 test("mj-weather-card: 7-day forecast uses WAAPI height expand without padding jump and isolates radar slot", () => {
-  const weatherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-weather-card.js"), "utf8");
+  const weatherSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-weather-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "weather_card_styles.js"), "utf8");
   assert.ok(
     weatherSource.includes("_toggleDailyItem(") && weatherSource.includes("_cancelDailyAnimations("),
     "Weather card must animate 7-day forecast rows via dedicated WAAPI helpers with lifecycle cleanup"
@@ -2638,7 +2646,9 @@ test("Bento 2.2 visual polish: Weather top-hero hierarchy, System stacked rows, 
   );
 
   // 6. Quick launcher frameless wrapper has zero vertical padding and locks Bento heights to HA --row-height / --row-gap tokens.
-  const launcherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8");
+  const launcherSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "quick_launcher_styles.js"), "utf8");
   assert.ok(
     launcherSource.includes(".frameless-wrapper {\n          padding: 0;") &&
       launcherSource.includes("min-height: var(--row-height, 56px);") &&
@@ -2875,7 +2885,7 @@ test("v1.7.0-beta10: Explore Lights chevron, configurable mj-home-badges-card, a
   assert.ok(areaHtml.includes("is-heating"), "Active heating dot must have breathing is-heating class");
   assert.ok(areaHtml.includes("is-music") && areaHtml.includes("mj-sound-bars"), "Playing music dot must render live 3-bar sound indicator");
   assert.ok(areaHtml.includes("action-ripple-layer") && areaHtml.includes("ha-card:has(.action-circle:hover) > ha-ripple"), "Area light toggle must isolate ripple from parent card");
-  assert.ok(areaHtml.includes("mjAreaFanSpin") && areaHtml.includes("prefers-reduced-motion: reduce"), "Area micro-animations must respect prefers-reduced-motion");
+  assert.ok(areaHtml.includes("mjSpin") && areaHtml.includes("prefers-reduced-motion: reduce"), "Area micro-animations must respect prefers-reduced-motion");
 });
 
 test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + contextual chips cleanly and hides quiet activity chips", async () => {
@@ -3073,7 +3083,9 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
 
   // Customize dialogs use a clear text Done button, and System health preserves #system-attention history on drill-down.
   const customizerSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "right_now_customizer.js"), "utf8");
-  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_styles.js"), "utf8");
   const healthSource = fs.readFileSync(path.join(CARDS_DIR, "mj-system-health-card.js"), "utf8");
   assert.ok(
     customizerSource.includes('class="header-text-btn"') &&
@@ -3586,7 +3598,9 @@ test("mj-navbar-card: decouples nav and media layers (no hover-like flash on pau
 });
 
 test("touch drag stability: Customize navigation prevents FLIP ping-pong and Right now / Explore protect touch scrolling", () => {
-  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_styles.js"), "utf8");
   const editorSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8");
 
   // Customize navigation uses untransformed offsetTop/offsetHeight slots + pure midpoint resolver.
@@ -4033,7 +4047,9 @@ test("mj-quick-launcher-card & mj-nav-tile-card: dynamic Auto tile sizing by liv
 });
 
 test("mj-navbar-card: mini player group badge is not clipped by ripple overflow and group drawer scales dynamically with viewport height", () => {
-  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_styles.js"), "utf8");
 
   assert.ok(
     navbarSource.includes('class="media-btn media-btn-badged') &&
@@ -4057,4 +4073,138 @@ test("mj-navbar-card: mini player group badge is not clipped by ripple overflow 
       /\.group-peer-list\s*\{[^}]*overscroll-behavior:\s*contain;/.test(navbarSource),
     "Group drawer peer list must use responsive viewport-aware max-height for mobile and desktop with overscroll containment"
   );
+});
+
+test("v2.0.0: mj-energy-price-card has zero hardcoded entity IDs, EN/DA form parity, and correct locale priority", () => {
+  const EnergyCard = registeredElements.get("mj-energy-price-card");
+  assert.ok(EnergyCard, "mj-energy-price-card must be registered");
+
+  const emptyStub = EnergyCard.getStubConfig({ states: {}, entities: {} }, []);
+  assert.equal(
+    emptyStub.entity,
+    "",
+    "getStubConfig must never hardcode personal/integration-specific entity IDs when none exist"
+  );
+  assert.equal(emptyStub.absolute_low_entity, undefined);
+  assert.equal(emptyStub.absolute_medium_entity, undefined);
+  assert.equal(emptyStub.absolute_high_entity, undefined);
+
+  const prevLang = globalThis.document.documentElement.lang;
+  try {
+    globalThis.document.documentElement.lang = "da";
+    const daForm = EnergyCard.getConfigForm();
+    assert.equal(daForm.computeLabel({ name: "entity" }), "Elprissensor");
+    globalThis.document.documentElement.lang = "en";
+    const enForm = EnergyCard.getConfigForm();
+    assert.equal(enForm.computeLabel({ name: "entity" }), "Energy price sensor");
+  } finally {
+    globalThis.document.documentElement.lang = prevLang;
+  }
+});
+
+test("v2.0.0: mj-music-card supports radio_mode, audiobooks, library order_by + pagination, favorite badges, and drag reorder", async () => {
+  const MusicCard = registeredElements.get("mj-music-card");
+  assert.ok(MusicCard, "mj-music-card must be registered");
+
+  const serviceCalls = [];
+  const wsCalls = [];
+  const card = new MusicCard();
+  card.isConnected = true;
+  const mockSlot = () => ({
+    innerHTML: "",
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+  });
+  const slots = new Map([
+    ["hero-slot", mockSlot()],
+    ["rooms-slot", mockSlot()],
+    ["tabs-slot", mockSlot()],
+    ["panel-slot", mockSlot()],
+  ]);
+  card.shadowRoot.getElementById = (id) => slots.get(id) || null;
+  card.shadowRoot.querySelector = () => null;
+  card.shadowRoot.querySelectorAll = () => [];
+  card._hass = {
+    language: "en",
+    locale: { language: "en" },
+    user: { name: "Alex" },
+    areas: { living: { area_id: "living", name: "Living room" } },
+    floors: {},
+    devices: {},
+    panels: { music_assistant: { url_path: "music_assistant", component_name: "custom" } },
+    entities: {
+      "media_player.living": {
+        entity_id: "media_player.living",
+        platform: "music_assistant",
+        area_id: "living",
+        config_entry_id: "ma_entry_1",
+      },
+    },
+    states: {
+      "media_player.living": {
+        state: "playing",
+        attributes: {
+          friendly_name: "Living speaker",
+          supported_features: 65535,
+          media_title: "Track 1",
+          media_artist: "Artist",
+        },
+      },
+    },
+    services: {
+      music_assistant: {
+        play_media: { fields: { radio_mode: {}, enqueue: {} } },
+        get_library: { fields: { order_by: {}, offset: {}, favorite: {} } },
+      },
+    },
+    callService: async (domain, service, data) => {
+      serviceCalls.push({ domain, service, data });
+    },
+    callWS: async (payload) => {
+      wsCalls.push(payload);
+      if (payload.service === "get_library") {
+        const items = Array.from({ length: 24 }, (_, idx) => ({
+          uri: `library://track/${(payload.service_data.offset || 0) + idx + 1}`,
+          name: `Song ${(payload.service_data.offset || 0) + idx + 1}`,
+          media_type: "track",
+          favorite: idx === 0,
+        }));
+        return { response: { items } };
+      }
+      return {};
+    },
+  };
+  card._config = { default_tab: "library" };
+  card._selectedEntityId = "media_player.living";
+  card._libraryMediaType = "track";
+  card._librarySortOrder = "last_played_desc";
+
+  await card._playItem(
+    { uri: "library://track/1", name: "Song 1", mediaType: "track" },
+    "replace",
+    { radioMode: true }
+  );
+  assert.equal(serviceCalls.length, 1);
+  assert.equal(serviceCalls[0].service, "play_media");
+  assert.equal(serviceCalls[0].data.radio_mode, true, "_playItem with radioMode must pass radio_mode: true");
+
+  await card._loadLibrary(true);
+  const firstLibCall = wsCalls.find((call) => call.service === "get_library");
+  assert.equal(firstLibCall?.service_data?.order_by, "last_played_desc");
+  const cacheEntry = card._libraryCache.get(card._getLibraryCacheKey());
+  assert.equal(cacheEntry?.items?.length, 24);
+  assert.equal(cacheEntry?.hasMore, true, "Full 24-item page with offset support must enable Load more");
+  assert.equal(cacheEntry?.items?.[0]?.favorite, true);
+
+  await card._loadLibrary(false, { loadMore: true });
+  const loadMoreCall = wsCalls.filter((call) => call.service === "get_library")[1];
+  assert.equal(loadMoreCall?.service_data?.offset, 24, "Load more must request next page at offset 24");
+  assert.equal(card._libraryCache.get(card._getLibraryCacheKey())?.items?.length, 48);
+  card.disconnectedCallback();
+
+  const musicSource = fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8");
+  assert.ok(musicSource.includes('id: "audiobook"'), "Library must expose audiobook category");
+  assert.ok(musicSource.includes("lib-fav-badge") && musicSource.includes("item-fav-icon"), "Library & search must render favorite heart badges");
+  assert.ok(musicSource.includes("data-speaker-drag-handle"), "Speakers reorder mode must use drag handles");
 });

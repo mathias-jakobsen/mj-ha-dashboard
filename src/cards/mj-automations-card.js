@@ -26,6 +26,7 @@ import {
   attachStripOverflowFade,
   escapeHtml,
   openTopLayerDropdownMenu,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
   triggerCardMountFade,
@@ -231,6 +232,9 @@ class MjAutomationsCard extends HTMLElement {
     if (!this._lastRenderSignature) {
       this._lastRenderSignature = this._computeSignature();
       this._render();
+      return;
+    }
+    if (!this.isConnected) {
       return;
     }
     if (this._hassThrottleTimer !== null) {
@@ -621,7 +625,7 @@ class MjAutomationsCard extends HTMLElement {
       this._config.show_filters !== false &&
       (hasMeaningfulFilterChips || !hideEmpty || allRecords.length > 4);
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -917,6 +921,8 @@ class MjAutomationsCard extends HTMLElement {
         }
         ${getReducedMotionCss()}
       </style>
+    `;
+    const bodyMarkup = `
       <div class="wrapper">
         ${
           shouldShowToolbar
@@ -1001,6 +1007,7 @@ class MjAutomationsCard extends HTMLElement {
         <div class="results-container ${this._animateNextResults ? "filter-fade" : ""}">${contentHtml}</div>
       </div>
     `;
+    renderWithPersistentStyle(this.shadowRoot, "mj-automations-root", styleMarkup, bodyMarkup);
     this._animateNextResults = false;
 
     if (this._stripOverflowCleanup) {

@@ -56,6 +56,7 @@ import {
   getDeviceHierarchy,
   navigateToDashboardPath,
   openMoreInfo,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveEntityDisplayName,
   triggerCardMountFade,
@@ -67,13 +68,7 @@ import {
   resolveCalendarAgenda,
 } from "../strategy/helpers/calendar.js";
 import { isTvAudioPassthrough } from "../strategy/helpers/media_activity.js";
-import {
-  countGroupedUnavailableItems,
-  createUnavailableFilterContext,
-  evaluateUnavailableCooldown,
-  resolveUnavailableMinMs,
-  shouldIgnoreUnavailableEntity,
-} from "../strategy/helpers/system_health.js";
+import { evaluateSystemAttentionSnapshot } from "../strategy/helpers/system_health.js";
 import { ensureTodoItemsCached, resolveTodoPreview } from "../strategy/helpers/todo.js";
 import { resolveVehiclePlugAndChargeState } from "../strategy/helpers/vehicles.js";
 import {
@@ -1294,47 +1289,10 @@ class MjHomeBadgesCard extends HTMLElement {
     }
 
     if (entry.id === "system") {
-      const states = hass.states || {};
-      const lowThreshold = Number(entry.low_battery_threshold ?? 20);
-      const excludedEntities = new Set(entry.excluded_entities || []);
-      const unavailableMinMs = resolveUnavailableMinMs(entry);
-      const unavailableCtx = createUnavailableFilterContext(hass, entry);
-      const nowMs = Date.now();
-      let lowBatteryCount = 0;
-      let updatesCount = 0;
-      const offlineEntityIds = [];
-
-      for (const [entityId, st] of Object.entries(states)) {
-        if (!st || excludedEntities.has(entityId)) continue;
-        const entityEntry = hass.entities?.[entityId];
-        if (entityEntry && (entityEntry.hidden || entityEntry.hidden_by != null || entityEntry.disabled_by != null)) {
-          continue;
-        }
-        if (entityId.startsWith("update.") && st.state === "on") {
-          updatesCount += 1;
-          continue;
-        }
-        if (
-          entityId.startsWith("sensor.") &&
-          String(st.attributes?.device_class || "").toLowerCase() === "battery"
-        ) {
-          const val = Number(st.state);
-          if (Number.isFinite(val) && val >= 0 && val <= lowThreshold) {
-            lowBatteryCount += 1;
-          }
-        }
-        if (st.state === "unavailable") {
-          const chain = getDeviceHierarchy(hass, entityEntry?.device_id);
-          if (!shouldIgnoreUnavailableEntity(entityId, entityEntry, st, chain, unavailableCtx)) {
-            const cooldown = evaluateUnavailableCooldown(st, unavailableMinMs, nowMs);
-            if (cooldown.isEligible) {
-              offlineEntityIds.push(entityId);
-            }
-          }
-        }
-      }
-
-      const offlineCount = countGroupedUnavailableItems(hass, offlineEntityIds);
+      const snapshot = evaluateSystemAttentionSnapshot(hass, entry);
+      const lowBatteryCount = snapshot.lowBatteryCount;
+      const updatesCount = snapshot.pendingUpdatesCount;
+      const offlineCount = snapshot.unavailableCount;
 
       const totalIssues = lowBatteryCount + updatesCount + offlineCount;
       if (totalIssues === 0) {
@@ -1521,13 +1479,18 @@ class MjHomeBadgesCard extends HTMLElement {
 
     if (!isEditMode && chips.length === 0) {
       this._setHiddenState(true);
-      this.shadowRoot.innerHTML = "";
+      const existingRoot = this.shadowRoot.getElementById("mj-badges-root");
+      if (existingRoot) {
+        existingRoot.innerHTML = "";
+      } else {
+        this.shadowRoot.innerHTML = "";
+      }
       return;
     }
 
     this._setHiddenState(false);
     this._syncEditViewportWidth(isEditMode);
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -1542,10 +1505,6 @@ class MjHomeBadgesCard extends HTMLElement {
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
         ${getSoundIndicatorCss()}
-        @keyframes mjChipSpin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
         @keyframes mjChipDotPulse {
           0%, 100% { transform: scale(1); opacity: 1; }
           50% { transform: scale(1.25); opacity: 0.65; }
@@ -1625,7 +1584,7 @@ class MjHomeBadgesCard extends HTMLElement {
           --mdc-icon-size: 18px;
         }
         .chip-icon.is-spinning {
-          animation: mjChipSpin 3.6s linear infinite;
+          animation: mjSpin 3.6s linear infinite;
         }
         .chip-pulse-dot {
           width: 6px;
@@ -1676,6 +1635,9 @@ class MjHomeBadgesCard extends HTMLElement {
           flex-wrap: wrap !important;
         }
       </style>
+    `;
+
+    const bodyMarkup = `
       ${
         isEditMode
           ? renderChipEditControlsHtml({
@@ -1778,6 +1740,8 @@ class MjHomeBadgesCard extends HTMLElement {
         }
       </div>
     `;
+
+    renderWithPersistentStyle(this.shadowRoot, "mj-badges-root", styleMarkup, bodyMarkup);
 
     this.shadowRoot.getElementById("mj-edit-home-chips-btn")?.addEventListener("click", () => {
       triggerHaptic("selection");

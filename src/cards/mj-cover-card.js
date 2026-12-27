@@ -386,7 +386,7 @@ class MjCoverCard extends HTMLElement {
       </style>
       <ha-card id="cover-card-surface">
         <ha-ripple></ha-ripple>
-        <div class="top-row" id="cover-header" role="button" tabindex="0">
+        <div class="top-row" id="cover-header" role="button" tabindex="0" aria-label="${escapeHtml(snap.displayName)}">
           <span class="icon-badge" style="background: ${iconBg}; color: ${iconColor};">
             <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>
           </span>

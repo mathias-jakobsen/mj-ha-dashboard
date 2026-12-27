@@ -24,6 +24,7 @@ import {
   isTrackLocallyFavorited,
   pressFavoriteCurrentSong,
   resolveMediaPlayerIcon as resolvePlayerIcon,
+  smartPlayOrPauseSpeaker,
 } from "./shared/music_playback.js";
 import {
   getCardEnterCss,
@@ -40,6 +41,9 @@ import {
   bindAxisLockedSlider,
   bindFadeImages,
   escapeHtml,
+  isArtworkUrlFailed,
+  markArtworkUrlFailed,
+  normalizeComparableText,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
@@ -125,40 +129,9 @@ const FEATURE_SELECT_SOURCE = 2048;
 const FEATURE_STOP = 4096;
 const FEATURE_PLAY = 16384;
 
-const FAILED_ARTWORK_URLS = new Map();
-const FAILED_ARTWORK_TTL_MS = 5 * 60 * 1000;
-
-function isArtworkUrlFailed(artworkUrl) {
-  const failedAt = FAILED_ARTWORK_URLS.get(artworkUrl);
-  if (!failedAt) {
-    return false;
-  }
-  if (Date.now() - failedAt > FAILED_ARTWORK_TTL_MS) {
-    FAILED_ARTWORK_URLS.delete(artworkUrl);
-    return false;
-  }
-  return true;
-}
-
-function markArtworkUrlFailed(artworkUrl) {
-  if (!artworkUrl) {
-    return;
-  }
-  if (FAILED_ARTWORK_URLS.size > 100) {
-    FAILED_ARTWORK_URLS.clear();
-  }
-  FAILED_ARTWORK_URLS.set(artworkUrl, Date.now());
-}
-
 function translate(translationKey, language = "en") {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
-}
-
-function normalizeComparableText(rawText) {
-  return String(rawText ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9æøå]+/g, "");
 }
 
 class MjMediaPlayerCard extends HTMLElement {
@@ -694,13 +667,15 @@ class MjMediaPlayerCard extends HTMLElement {
 
     const cardBodyHtml = !snap.isExpandedActive
       ? `
-        <div class="idle-row" id="player-header" role="button" tabindex="0" aria-label="${escapeHtml(snap.displayName)}">
-          <span class="idle-icon ${snap.isUnavailable ? "is-unavailable" : ""} ${snap.isCompactTvPassthrough ? "is-passthrough" : ""}">
-            <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>
-          </span>
-          <div class="idle-meta">
-            <span class="player-name">${escapeHtml(snap.displayName)}</span>
-            <span class="player-state">${escapeHtml(snap.stateLabel)}</span>
+        <div class="idle-row">
+          <div class="idle-header-trigger" id="player-header" role="button" tabindex="0" aria-label="${escapeHtml(snap.displayName)}" style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;cursor:pointer;">
+            <span class="idle-icon ${snap.isUnavailable ? "is-unavailable" : ""} ${snap.isCompactTvPassthrough ? "is-passthrough" : ""}">
+              <ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon>
+            </span>
+            <div class="idle-meta">
+              <span class="player-name">${escapeHtml(snap.displayName)}</span>
+              <span class="player-state">${escapeHtml(snap.stateLabel)}</span>
+            </div>
           </div>
           ${
             snap.isCompactTvPassthrough
@@ -1303,14 +1278,13 @@ class MjMediaPlayerCard extends HTMLElement {
     this.shadowRoot.getElementById("play-pause-btn")?.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
       triggerHaptic("light");
-      const serviceName = snap.isPlaying
-        ? snap.supportsPause
-          ? "media_pause"
-          : "media_stop"
-        : snap.supportsPlay
-          ? "media_play"
-          : "media_play_pause";
-      this._hass?.callService("media_player", serviceName, { entity_id: snap.entityId });
+      const isMusicAssistant =
+        this._hass?.entities?.[snap.entityId]?.platform === "music_assistant";
+      smartPlayOrPauseSpeaker(this._hass, snap.entityId, {
+        isPlaying: snap.isPlaying,
+        supportsPause: snap.supportsPause,
+        isMusicAssistant,
+      });
     });
 
     this.shadowRoot.getElementById("next-btn")?.addEventListener("click", (clickEvent) => {

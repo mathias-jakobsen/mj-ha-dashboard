@@ -31,6 +31,7 @@ import {
   recordLastPlayedMusic,
   smartPlayOrPauseSpeaker,
 } from "./shared/music_playback.js";
+import { getMusicCardStylesCss } from "./shared/music_card_styles.js";
 import {
   getCardEnterCss,
   getFilterChipCss,
@@ -54,6 +55,21 @@ import {
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
+import {
+  HANDLE_DRAG_START_DISTANCE_PX,
+  MOUSE_DRAG_START_DISTANCE_PX,
+  TOUCH_DRAG_HOLD_DELAY_MS,
+  TOUCH_EDGE_SWIPE_GUARD_PX,
+  TOUCH_HOLD_CANCEL_DISTANCE_PX,
+  isTouchInViewportEdgeZone,
+  resolveVerticalListDropTargetIndex,
+} from "./shared/bento_editor.js";
+import {
+  CARD_PREFS_EVENT_NAME,
+  ensureDashboardPrefsSynced,
+  readEffectiveCardPref,
+  writeEffectiveCardPref,
+} from "./shared/dashboard_prefs_sync.js";
 
 const FEATURE_PAUSE = 1;
 const FEATURE_SEEK = 2;
@@ -126,6 +142,7 @@ const TRANSLATIONS = {
     "type.playlist": "Playlists",
     "type.radio": "Radio",
     "type.podcast": "Podcasts",
+    "type.audiobook": "Audiobooks",
     "badge.track": "Track",
     "badge.album": "Album",
     "badge.artist": "Artist",
@@ -136,7 +153,19 @@ const TRANSLATIONS = {
     "action.play_now": "Play now",
     "action.play_next": "Play next",
     "action.add_queue": "Add to queue",
+    "action.start_radio": "Start radio",
+    "action.more_options": "More options",
+    "action.manage_in_ma": "Manage in Music Assistant",
     "library.favorites": "Favorites",
+    "library.sort": "Sort library",
+    "library.sort_default": "Default order",
+    "library.sort_last_played": "Recently played",
+    "library.sort_recently_added": "Recently added",
+    "library.sort_most_played": "Most played",
+    "library.sort_name": "Name (A-Z)",
+    "library.sort_random": "Random",
+    "library.load_more": "Load more",
+    "library.loading_more": "Loading more...",
     "library.refresh": "Refresh",
     "library.view_list": "Switch to list view",
     "library.view_grid": "Switch to grid view",
@@ -145,6 +174,7 @@ const TRANSLATIONS = {
     "library.error": "Could not load library from Music Assistant.",
     "library.retry": "Try again",
     "speakers.group_hint": "Tap speakers to group with {name}, adjust individual volume, or move music.",
+    "speakers.drag_hint": "Drag handle to reorder speakers (or Alt + Arrow keys).",
     "speakers.reorder": "Reorder",
     "speakers.reorder_done": "Done",
     "speakers.reorder_reset": "Reset order",
@@ -168,6 +198,7 @@ const TRANSLATIONS = {
     "queue.error": "Could not load queue details.",
     "toast.playing": "Starting {title} on {player}...",
     "toast.resuming": "Resuming {title} on {player}...",
+    "toast.radio_started": "Starting radio from {title} on {player}.",
     "toast.no_recent_music": "No recent music found to resume.",
     "toast.queued_next": "Playing {title} next on {player}.",
     "toast.queued_add": "Added {title} to queue on {player}.",
@@ -226,6 +257,7 @@ const TRANSLATIONS = {
     "type.playlist": "Playlister",
     "type.radio": "Radio",
     "type.podcast": "Podcasts",
+    "type.audiobook": "Lydbøger",
     "badge.track": "Nummer",
     "badge.album": "Album",
     "badge.artist": "Kunstner",
@@ -236,7 +268,19 @@ const TRANSLATIONS = {
     "action.play_now": "Afspil nu",
     "action.play_next": "Afspil næste",
     "action.add_queue": "Tilføj til kø",
+    "action.start_radio": "Start radio",
+    "action.more_options": "Flere handlinger",
+    "action.manage_in_ma": "Administrér i Music Assistant",
     "library.favorites": "Favoritter",
+    "library.sort": "Sortér bibliotek",
+    "library.sort_default": "Standard",
+    "library.sort_last_played": "Senest afspillet",
+    "library.sort_recently_added": "Senest tilføjet",
+    "library.sort_most_played": "Mest afspillet",
+    "library.sort_name": "Navn (A-Å)",
+    "library.sort_random": "Tilfældig",
+    "library.load_more": "Indlæs flere",
+    "library.loading_more": "Indlæser flere...",
     "library.refresh": "Opdater",
     "library.view_list": "Skift til listevisning",
     "library.view_grid": "Skift til gittervisning",
@@ -245,6 +289,7 @@ const TRANSLATIONS = {
     "library.error": "Kunne ikke indlæse bibliotek fra Music Assistant.",
     "library.retry": "Prøv igen",
     "speakers.group_hint": "Tryk på højttalere for at gruppere med {name}, juster lydstyrke eller flyt musikken.",
+    "speakers.drag_hint": "Træk i håndtaget for at sortere højttalere (eller Alt + piletaster).",
     "speakers.reorder": "Sortér",
     "speakers.reorder_done": "Færdig",
     "speakers.reorder_reset": "Nulstil rækkefølge",
@@ -268,6 +313,7 @@ const TRANSLATIONS = {
     "queue.error": "Kunne ikke hente kødetaljer.",
     "toast.playing": "Starter {title} på {player}...",
     "toast.resuming": "Genoptager {title} på {player}...",
+    "toast.radio_started": "Starter radio fra {title} på {player}.",
     "toast.no_recent_music": "Ingen nylig musik fundet at genoptage.",
     "toast.queued_next": "Afspiller {title} som næste på {player}.",
     "toast.queued_add": "Tilføjede {title} til køen på {player}.",
@@ -517,7 +563,10 @@ class MjMusicCard extends HTMLElement {
       // Ignore storage access errors.
     }
 
-    const storedOrder = readJsonStorage(SPEAKER_ORDER_STORAGE_KEY, []);
+    const syncedOrder = readEffectiveCardPref("music_speaker_order");
+    const storedOrder = Array.isArray(syncedOrder)
+      ? syncedOrder
+      : readJsonStorage(SPEAKER_ORDER_STORAGE_KEY, []);
     this._customSpeakerOrder = Array.isArray(storedOrder)
       ? storedOrder.filter((id) => typeof id === "string")
       : [];
@@ -543,16 +592,47 @@ class MjMusicCard extends HTMLElement {
 
     this._libraryMediaType = "playlist";
     this._libraryFavoritesOnly = false;
-    let savedLibraryView = "grid";
-    try {
-      const storedView = window.localStorage.getItem(LIBRARY_VIEW_STORAGE_KEY);
-      if (storedView === "list" || storedView === "grid") {
-        savedLibraryView = storedView;
+    const syncedSort = readEffectiveCardPref("music_library_sort");
+    this._librarySortOrder = typeof syncedSort === "string" && syncedSort ? syncedSort : "default";
+    this._libraryLoadingMore = false;
+    this._closeItemMenu = null;
+    this._closeSortMenu = null;
+    const syncedView = readEffectiveCardPref("music_library_view");
+    let savedLibraryView = syncedView === "list" || syncedView === "grid" ? syncedView : "grid";
+    if (!syncedView) {
+      try {
+        const storedView = window.localStorage.getItem(LIBRARY_VIEW_STORAGE_KEY);
+        if (storedView === "list" || storedView === "grid") {
+          savedLibraryView = storedView;
+        }
+      } catch {
+        // Ignore storage errors.
       }
-    } catch {
-      // Ignore storage errors.
     }
     this._libraryViewMode = savedLibraryView;
+    this._boundCardPrefsSync = () => {
+      const nextOrder = readEffectiveCardPref("music_speaker_order");
+      const nextView = readEffectiveCardPref("music_library_view");
+      const nextSort = readEffectiveCardPref("music_library_sort");
+      let changed = false;
+      if (Array.isArray(nextOrder) && JSON.stringify(nextOrder) !== JSON.stringify(this._customSpeakerOrder)) {
+        this._customSpeakerOrder = nextOrder.filter((id) => typeof id === "string" && id);
+        changed = true;
+      }
+      if ((nextView === "grid" || nextView === "list") && nextView !== this._libraryViewMode) {
+        this._libraryViewMode = nextView;
+        changed = true;
+      }
+      if (typeof nextSort === "string" && nextSort && nextSort !== this._librarySortOrder) {
+        this._librarySortOrder = nextSort;
+        changed = true;
+      }
+      if (changed && this.isConnected && this._hass) {
+        this._lastRoomsSig = "";
+        this._lastSpeakersSig = "";
+        this._renderAll(true);
+      }
+    };
     this._libraryCache = new Map();
     this._unsupportedMaUsernames = new Set();
     this._libraryLoading = false;
@@ -593,6 +673,7 @@ class MjMusicCard extends HTMLElement {
   }
 
   static getConfigForm() {
+    const editorLang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
     return {
       schema: [
         { name: "title", selector: { text: {} } },
@@ -602,10 +683,10 @@ class MjMusicCard extends HTMLElement {
             select: {
               mode: "dropdown",
               options: [
-                { value: "library", label: "Library" },
-                { value: "search", label: "Search" },
-                { value: "speakers", label: "Speakers" },
-                { value: "queue", label: "Queue" },
+                { value: "library", label: translate("tab.library", editorLang) },
+                { value: "search", label: translate("tab.search", editorLang) },
+                { value: "speakers", label: translate("tab.speakers", editorLang) },
+                { value: "queue", label: translate("tab.queue", editorLang) },
               ],
             },
           },
@@ -684,6 +765,10 @@ class MjMusicCard extends HTMLElement {
   connectedCallback() {
     triggerCardMountFade(this);
     window.addEventListener("mj-music-select-speaker", this._boundExternalSelect);
+    window.addEventListener(CARD_PREFS_EVENT_NAME, this._boundCardPrefsSync);
+    if (this._hass) {
+      void ensureDashboardPrefsSynced(this._hass);
+    }
     try {
       const storedId = window.localStorage.getItem(SELECTED_PLAYER_STORAGE_KEY);
       if (storedId && storedId !== this._selectedEntityId) {
@@ -700,7 +785,16 @@ class MjMusicCard extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener("mj-music-select-speaker", this._boundExternalSelect);
+    window.removeEventListener(CARD_PREFS_EVENT_NAME, this._boundCardPrefsSync);
     this._closeSourceMenu();
+    if (this._closeItemMenu) {
+      this._closeItemMenu();
+      this._closeItemMenu = null;
+    }
+    if (this._closeSortMenu) {
+      this._closeSortMenu();
+      this._closeSortMenu = null;
+    }
     this._isDraggingSlider = false;
     for (const cleanupFn of this._activeStripCleanups) {
       cleanupFn();
@@ -1101,7 +1195,7 @@ class MjMusicCard extends HTMLElement {
     return wsResult?.response ?? wsResult;
   }
 
-  async _playItem(item, enqueueMode = "replace") {
+  async _playItem(item, enqueueMode = "replace", { radioMode = false } = {}) {
     const speakers = this._discoverSpeakers();
     const activeSpeaker = this._pickSelectedSpeaker(speakers);
     const language = resolveLanguage(this._config, this._hass);
@@ -1139,6 +1233,9 @@ class MjMusicCard extends HTMLElement {
     if (item.mediaType && item.mediaType !== "all") {
       serviceData.media_type = item.mediaType;
     }
+    if (radioMode) {
+      serviceData.radio_mode = true;
+    }
     try {
       await this._hass.callService("music_assistant", "play_media", serviceData);
       if (enqueueMode === "replace" || enqueueMode === "play") {
@@ -1148,7 +1245,14 @@ class MjMusicCard extends HTMLElement {
           title: item.name,
         });
       }
-      if (enqueueMode === "next" || enqueueMode === "add") {
+      if (radioMode) {
+        this._showToast(
+          translate("toast.radio_started", language, {
+            title: item.name,
+            player: activeSpeaker.friendlyName,
+          })
+        );
+      } else if (enqueueMode === "next" || enqueueMode === "add") {
         const toastKey = enqueueMode === "next" ? "toast.queued_next" : "toast.queued_add";
         this._showToast(
           translate(toastKey, language, {
@@ -1344,16 +1448,28 @@ class MjMusicCard extends HTMLElement {
 
   _getLibraryCacheKey() {
     const userScope = this._resolveMaUsername("get_library") || "*";
-    return `${userScope}|${this._libraryMediaType}:${this._libraryFavoritesOnly ? 1 : 0}`;
+    return `${userScope}|${this._libraryMediaType}:${this._libraryFavoritesOnly ? 1 : 0}:${this._librarySortOrder || "default"}`;
   }
 
-  async _loadLibrary(force = false) {
+  _supportsLibraryField(fieldName) {
+    const fields = this._hass?.services?.music_assistant?.get_library?.fields;
+    return Boolean(fields && fieldName in fields);
+  }
+
+  _supportsRadioMode() {
+    const fields = this._hass?.services?.music_assistant?.play_media?.fields;
+    return !fields || "radio_mode" in fields;
+  }
+
+  async _loadLibrary(force = false, { loadMore = false } = {}) {
     if (!this._hass) {
       return;
     }
     const cacheKey = this._getLibraryCacheKey();
-    if (!force && this._libraryCache.has(cacheKey)) {
+    const existingEntry = this._libraryCache.get(cacheKey);
+    if (!force && !loadMore && existingEntry) {
       this._libraryLoading = false;
+      this._libraryLoadingMore = false;
       this._libraryError = "";
       this._libraryErrorMissingEntry = false;
       this._renderActivePanel();
@@ -1370,7 +1486,14 @@ class MjMusicCard extends HTMLElement {
 
     const requestSeq = ++this._libraryRequestSeq;
     const language = resolveLanguage(this._config, this._hass);
-    this._libraryLoading = true;
+    const pageLimit = 24;
+    const offset = loadMore && existingEntry ? existingEntry.items.length : 0;
+    if (loadMore) {
+      this._libraryLoadingMore = true;
+    } else {
+      this._libraryLoading = true;
+      this._libraryLoadingMore = false;
+    }
     this._libraryError = "";
     this._libraryErrorMissingEntry = false;
     this._renderActivePanel();
@@ -1381,7 +1504,7 @@ class MjMusicCard extends HTMLElement {
       return;
     }
     if (!configEntryId) {
-      if (this._libraryAutoRetries < 2) {
+      if (!loadMore && this._libraryAutoRetries < 2) {
         this._libraryAutoRetries += 1;
         this._libraryRetryTimer = window.setTimeout(() => {
           this._libraryRetryTimer = null;
@@ -1392,23 +1515,30 @@ class MjMusicCard extends HTMLElement {
         return;
       }
       this._libraryLoading = false;
+      this._libraryLoadingMore = false;
       this._libraryError = translate("library.error", language);
       this._libraryErrorMissingEntry = true;
       this._renderActivePanel();
       return;
     }
 
+    const serviceFields = this._hass?.services?.music_assistant?.get_library?.fields || {};
     const serviceData = {
       config_entry_id: configEntryId,
       media_type: this._libraryMediaType,
-      limit: 24,
+      limit: pageLimit,
     };
+    if (offset > 0 && "offset" in serviceFields) {
+      serviceData.offset = offset;
+    }
+    if (this._librarySortOrder && this._librarySortOrder !== "default" && "order_by" in serviceFields) {
+      serviceData.order_by = this._librarySortOrder;
+    }
     const scopedUsername = this._resolveMaUsername("get_library");
     if (scopedUsername) {
       serviceData.username = scopedUsername;
     }
     if (this._libraryFavoritesOnly) {
-      const serviceFields = this._hass?.services?.music_assistant?.get_library?.fields || {};
       if ("favorite" in serviceFields) {
         serviceData.favorite = true;
       } else if ("favorites_only" in serviceFields) {
@@ -1428,6 +1558,10 @@ class MjMusicCard extends HTMLElement {
           const fallbackData = { ...serviceData };
           delete fallbackData.username;
           response = await this._callMaServiceWithResponse("get_library", fallbackData);
+        } else if (serviceData.order_by) {
+          const fallbackData = { ...serviceData };
+          delete fallbackData.order_by;
+          response = await this._callMaServiceWithResponse("get_library", fallbackData);
         } else {
           throw firstError;
         }
@@ -1436,7 +1570,7 @@ class MjMusicCard extends HTMLElement {
         return;
       }
       const rawItems = Array.isArray(response?.items) ? response.items : [];
-      const items = rawItems
+      const pageItems = rawItems
         .map((rawItem) => ({
           uri: rawItem?.uri || rawItem?.item_id || "",
           name: rawItem?.name || rawItem?.uri || "",
@@ -1447,8 +1581,21 @@ class MjMusicCard extends HTMLElement {
         }))
         .filter((item) => item.uri);
       const effectiveCacheKey = this._getLibraryCacheKey();
-      this._libraryCache.set(effectiveCacheKey, items);
+      const mergedItems = loadMore && existingEntry
+        ? [
+            ...existingEntry.items,
+            ...pageItems.filter(
+              (nextItem) => !existingEntry.items.some((prevItem) => prevItem.uri === nextItem.uri)
+            ),
+          ]
+        : pageItems;
+      const canPaginate = "offset" in serviceFields && rawItems.length >= pageLimit;
+      this._libraryCache.set(effectiveCacheKey, {
+        items: mergedItems,
+        hasMore: canPaginate,
+      });
       this._libraryLoading = false;
+      this._libraryLoadingMore = false;
       this._libraryError = "";
       this._libraryErrorMissingEntry = false;
       this._libraryAutoRetries = 0;
@@ -1463,7 +1610,7 @@ class MjMusicCard extends HTMLElement {
         errorCode === "invalid_format" ||
         errorCode === "service_validation_error" ||
         errorMessage.includes("extra keys");
-      if (!isValidationError && this._libraryAutoRetries < 1) {
+      if (!loadMore && !isValidationError && this._libraryAutoRetries < 1) {
         this._libraryAutoRetries += 1;
         this._libraryRetryTimer = window.setTimeout(() => {
           this._libraryRetryTimer = null;
@@ -1474,8 +1621,11 @@ class MjMusicCard extends HTMLElement {
         return;
       }
       this._libraryLoading = false;
-      this._libraryError = translate("library.error", language);
-      this._libraryErrorMissingEntry = false;
+      this._libraryLoadingMore = false;
+      if (!loadMore) {
+        this._libraryError = translate("library.error", language);
+        this._libraryErrorMissingEntry = false;
+      }
     }
     if (this.isConnected && this._activeTab === "library") {
       this._renderActivePanel();
@@ -1746,7 +1896,7 @@ class MjMusicCard extends HTMLElement {
       };
       if (this._progressInterval === null) {
         this._progressInterval = window.setInterval(() => {
-          if (!this._activeProgressMeta || this._isDraggingSlider) {
+          if (document.hidden || !this._activeProgressMeta || this._isDraggingSlider) {
             return;
           }
           const elapsed = this._activeProgressMeta.mediaPositionUpdatedAt
@@ -1812,1266 +1962,7 @@ class MjMusicCard extends HTMLElement {
     this._shellMounted = true;
     this.shadowRoot.innerHTML = `
       <style>
-        :host {
-          display: block;
-          ${getMotionTokensCss()}
-        }
-        ${getSharedKeyframesCss()}
-        ${getCardEnterCss()}
-        ${getImageFadeCss("img.hero-art")}
-        #panel-slot.tab-enter {
-          animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
-        }
-        ha-card.music-shell {
-          container-type: inline-size;
-          container-name: musiccard;
-          overflow: hidden;
-          border-radius: var(--ha-card-border-radius, 12px);
-          background: var(--ha-card-background, var(--card-background-color));
-          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          box-shadow: var(--ha-card-box-shadow, none);
-          padding: 14px;
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-        }
-        .music-body {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          min-width: 0;
-        }
-        .music-deck {
-          min-width: 0;
-        }
-        .music-browser {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-          min-width: 0;
-        }
-        .music-browser-inner {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-          min-width: 0;
-        }
-        .rooms-strip {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          overflow-x: auto;
-          scrollbar-width: none;
-          -ms-overflow-style: none;
-          padding-bottom: 2px;
-        }
-        .rooms-strip::-webkit-scrollbar {
-          display: none;
-        }
-        .rooms-strip.has-more-right,
-        .filter-row.has-more-right {
-          -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-        }
-        .rooms-strip.has-more-left,
-        .filter-row.has-more-left {
-          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
-          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
-        }
-        .rooms-strip.has-more-left.has-more-right,
-        .filter-row.has-more-left.has-more-right {
-          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 28px), transparent 100%);
-        }
-        .room-chip {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
-          background: rgba(127, 127, 127, 0.08);
-          color: var(--secondary-text-color);
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          padding: 6px 11px;
-          border-radius: 999px;
-          font-family: inherit;
-          font-size: 12px;
-          font-weight: 500;
-          white-space: nowrap;
-          cursor: pointer;
-          flex-shrink: 0;
-          --mdc-icon-size: 15px;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-        }
-        .room-chip.grouped-member {
-          border-color: rgba(76, 175, 80, 0.34);
-          background: rgba(76, 175, 80, 0.08);
-          color: var(--primary-text-color);
-        }
-        .room-chip.selected {
-          background: rgba(76, 175, 80, 0.18);
-          border-color: rgba(76, 175, 80, 0.52);
-          color: var(--primary-text-color);
-          font-weight: 600;
-        }
-        .room-chip.playing .room-dot {
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          background: #4caf50;
-          box-shadow: 0 0 8px rgba(76, 175, 80, 0.7);
-          flex-shrink: 0;
-        }
-        .room-group-badge {
-          font-size: 10px;
-          font-weight: 700;
-          padding: 1px 6px;
-          border-radius: 999px;
-          background: rgba(76, 175, 80, 0.24);
-          color: #4caf50;
-        }
-        .room-link-icon {
-          color: #4caf50;
-          --mdc-icon-size: 13px;
-        }
-        .hero-box {
-          position: relative;
-          overflow: hidden;
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          padding: 14px;
-          border-radius: 16px;
-          background:
-            linear-gradient(135deg, rgba(76, 175, 80, 0.13) 0%, rgba(76, 175, 80, 0.03) 58%, transparent 100%),
-            rgba(127, 127, 127, 0.06);
-          border: 1px solid rgba(76, 175, 80, 0.22);
-        }
-        .hero-loading-bar {
-          position: absolute;
-          left: 0;
-          right: 0;
-          top: 0;
-          height: 3px;
-          background: rgba(76, 175, 80, 0.18);
-          overflow: hidden;
-        }
-        .hero-loading-bar-inner {
-          height: 100%;
-          width: 38%;
-          background: #4caf50;
-          border-radius: 2px;
-          animation: mjIndeterminateBar 1.15s ease-in-out infinite;
-        }
-        .mj-spin {
-          width: 18px;
-          height: 18px;
-          border-radius: 50%;
-          border: 2.2px solid rgba(11, 31, 13, 0.25);
-          border-top-color: #0b1f0d;
-          box-sizing: border-box;
-          animation: mjSpin 720ms linear infinite;
-        }
-        .mj-spin-green {
-          width: 15px;
-          height: 15px;
-          border-radius: 50%;
-          border: 2px solid rgba(76, 175, 80, 0.28);
-          border-top-color: #4caf50;
-          box-sizing: border-box;
-          animation: mjSpin 720ms linear infinite;
-        }
-        .hero-top {
-          display: flex;
-          align-items: flex-start;
-          gap: 10px;
-        }
-        .hero-top-actions {
-          display: inline-flex;
-          align-items: center;
-          gap: 2px;
-          flex-shrink: 0;
-        }
-        .hero-main-click {
-          position: relative;
-          overflow: hidden;
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          flex: 1;
-          min-width: 0;
-          padding: 8px;
-          margin: -8px;
-          border-radius: 14px;
-          cursor: pointer;
-          -webkit-tap-highlight-color: transparent;
-        }
-        ${getNativeRippleSurfaceCss(".hero-main-click", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
-        .hero-art-slot {
-          position: relative;
-          display: inline-flex;
-          flex-shrink: 0;
-          border-radius: 14px;
-          overflow: hidden;
-        }
-        .hero-art-slot.has-art {
-          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
-        }
-        .hero-art-slot > ha-ripple {
-          display: none;
-        }
-        ${getNativeRippleSurfaceCss(".hero-art-slot", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
-        .hero-art {
-          width: 68px;
-          height: 68px;
-          border-radius: 14px;
-          object-fit: cover;
-          display: block;
-          background: rgba(76, 175, 80, 0.16);
-        }
-        .hero-art-fallback {
-          width: 68px;
-          height: 68px;
-          border-radius: 14px;
-          background: rgba(76, 175, 80, 0.18);
-          color: #4caf50;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          --mdc-icon-size: 32px;
-        }
-        .hero-info {
-          flex: 1;
-          min-width: 0;
-          display: flex;
-          flex-direction: column;
-          gap: 3px;
-        }
-        .hero-title {
-          font-size: 16px;
-          font-weight: 700;
-          line-height: 1.25;
-          color: var(--primary-text-color);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .hero-subtitle {
-          font-size: 13px;
-          color: var(--secondary-text-color);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .hero-status-row {
-          display: flex;
-          align-items: center;
-          flex-wrap: wrap;
-          gap: 6px;
-          margin-top: 2px;
-        }
-        .hero-pill {
-          height: 24px;
-          box-sizing: border-box;
-          font-size: 11px;
-          font-weight: 600;
-          line-height: 1.35;
-          padding: 0 10px;
-          border-radius: 999px;
-          background: rgba(var(--rgb-success-color, 76, 175, 80), 0.16);
-          color: var(--success-color, var(--green-color, #4caf50));
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 4px;
-          max-width: 100%;
-          --mdc-icon-size: 13px;
-        }
-        .hero-pill span {
-          line-height: 1.35;
-          min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-        .hero-pill-btn {
-          appearance: none;
-          border: 1px solid rgba(var(--rgb-success-color, 76, 175, 80), 0.34);
-          cursor: pointer;
-          font-family: inherit;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          --mj-ripple-color: var(--success-color, var(--green-color, #4caf50));
-        }
-        ${getNativeRippleSurfaceCss(".hero-pill-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
-        .hero-pill-source {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
-          border-color: var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.28)));
-          color: var(--primary-text-color);
-          --mj-ripple-color: var(--primary-text-color);
-        }
-        .hero-pill-source.is-open .source-chevron {
-          transform: rotate(180deg);
-        }
-        .hero-pill-source .source-chevron {
-          transition: transform 140ms ease;
-        }
-        .hero-pill-muted {
-          background: rgba(127, 127, 127, 0.16);
-          color: var(--secondary-text-color);
-        }
-        .seek-wrap {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-        .seek-times {
-          display: flex;
-          justify-content: space-between;
-          font-size: 11px;
-          color: var(--secondary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .transport-row {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 10px;
-        }
-        .ctrl-btn {
-          position: relative;
-          appearance: none;
-          border: none;
-          width: 38px;
-          height: 38px;
-          border-radius: 50%;
-          background: rgba(127, 127, 127, 0.14);
-          color: var(--primary-text-color);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          --mdc-icon-size: 20px;
-          flex-shrink: 0;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 120ms ease, transform 90ms ease, color 120ms ease;
-        }
-        ${getNativeRippleSurfaceCss(".ctrl-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
-        .ctrl-btn:active {
-          transform: scale(0.92);
-        }
-        .ctrl-btn.ghost {
-          background: transparent;
-          color: var(--secondary-text-color);
-        }
-        .ctrl-btn.ghost.active {
-          color: #4caf50;
-          background: rgba(76, 175, 80, 0.16);
-          --mj-ripple-color: #4caf50;
-        }
-        .ctrl-btn.sm {
-          width: 38px;
-          height: 38px;
-          --mdc-icon-size: 20px;
-        }
-        .ctrl-btn.play-primary {
-          width: 48px;
-          height: 48px;
-          background: #4caf50;
-          color: #0b1f0d;
-          --mdc-icon-size: 26px;
-          --mj-ripple-color: #ffffff;
-          box-shadow: 0 4px 14px rgba(76, 175, 80, 0.35);
-        }
-        .ctrl-btn.muted {
-          background: rgba(244, 67, 54, 0.2);
-          color: var(--error-color, #ef5350);
-        }
-        .ctrl-btn.fav-active {
-          color: #e91e63;
-          background: rgba(233, 30, 99, 0.16);
-        }
-        .ctrl-btn.fav-pop ha-icon {
-          animation: mjHeartPop 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
-        }
-        .btn-count-dot {
-          position: absolute;
-          top: -2px;
-          right: -2px;
-          min-width: 16px;
-          height: 16px;
-          padding: 0 3px;
-          box-sizing: border-box;
-          border-radius: 999px;
-          background: #4caf50;
-          color: #0b1f0d;
-          font-size: 9.5px;
-          font-weight: 800;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .volume-row {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-        }
-        .volume-pct {
-          font-size: 12px;
-          font-weight: 600;
-          color: var(--secondary-text-color);
-          font-variant-numeric: tabular-nums;
-          min-width: 34px;
-          text-align: right;
-        }
-        ${getNativeSliderCss({
-          defaultHeight: "var(--feature-height, 42px)",
-          compactHeight: "36px",
-        })}
-        .mj-slider-track.dragging .mj-slider-thumb {
-          height: 60%;
-          transform: translateY(-50%) scaleX(1.15);
-        }
-        .mj-slider-track.mj-seek-slider {
-          --mj-slider-height: 24px;
-          --mj-slider-radius: 999px;
-        }
-        .mj-slider-track.mj-seek-slider .mj-slider-rail {
-          height: 4px;
-          border-radius: 999px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.22);
-        }
-        .mj-slider-track.mj-seek-slider .mj-slider-fill {
-          width: var(--slider-pct, 0%);
-          min-width: 0;
-          border-radius: 999px;
-        }
-        .mj-slider-track.mj-seek-slider .mj-slider-thumb {
-          right: auto;
-          left: clamp(7px, var(--slider-pct, 0%), calc(100% - 7px));
-          width: 14px;
-          height: 14px;
-          max-height: none;
-          border-radius: 50%;
-          transform: translate(-50%, -50%);
-          background: var(--green-color, #4caf50);
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-          transition: transform 100ms ease;
-        }
-        .mj-slider-track.mj-seek-slider.dragging .mj-slider-thumb {
-          height: 14px;
-          transform: translate(-50%, -50%) scale(1.22);
-        }
-        .tabs-bar {
-          position: relative;
-          display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 4px;
-          padding: 4px;
-          border-radius: 14px;
-          background: rgba(127, 127, 127, 0.1);
-        }
-        .tabs-bar .mj-tab-indicator {
-          position: absolute;
-          top: 4px;
-          bottom: 4px;
-          left: 0;
-          border-radius: 10px;
-          background: var(--ha-card-background, var(--card-background-color));
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
-          pointer-events: none;
-          z-index: 0;
-          opacity: 0;
-          transition:
-            transform 220ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
-            width 220ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
-            opacity 120ms ease;
-        }
-        .tabs-bar .mj-tab-indicator.is-ready {
-          opacity: 1;
-        }
-        .tabs-bar .mj-tab-indicator.no-anim {
-          transition: none !important;
-        }
-        .tab-btn {
-          position: relative;
-          z-index: 1;
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
-          padding: 8px 6px;
-          border-radius: 10px;
-          font-family: inherit;
-          font-size: 12.5px;
-          font-weight: 500;
-          cursor: pointer;
-          --mdc-icon-size: 17px;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 140ms ease, color 140ms ease;
-        }
-        ${getNativeRippleSurfaceCss(".room-chip", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
-        ${getNativeRippleSurfaceCss(".tab-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
-        .tab-btn.active {
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--primary-text-color);
-          font-weight: 600;
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
-        }
-        .tabs-bar.has-indicator .tab-btn.active {
-          background: transparent;
-          box-shadow: none;
-        }
-        .tab-btn.active > ha-ripple {
-          display: none;
-        }
-        .tab-btn.active ha-icon {
-          color: #4caf50;
-        }
-        .filter-row {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          overflow-x: auto;
-          scrollbar-width: none;
-          padding-bottom: 2px;
-        }
-        .filter-row::-webkit-scrollbar {
-          display: none;
-        }
-        ${getFilterChipCss({
-          accentVar: "var(--green-color, var(--success-color, #4caf50))",
-          accentRgbVar: "var(--rgb-green-color, 76, 175, 80)",
-        })}
-        .filter-chip:active {
-          transform: scale(var(--mj-press-pill, 0.96));
-        }
-        .search-bar {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          padding: 4px 8px 4px 12px;
-          border-radius: 14px;
-          background: rgba(127, 127, 127, 0.12);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-        }
-        .search-bar:focus-within {
-          border-color: rgba(76, 175, 80, 0.55);
-        }
-        .search-bar ha-icon {
-          color: var(--secondary-text-color);
-          --mdc-icon-size: 19px;
-          flex-shrink: 0;
-        }
-        .search-input {
-          flex: 1;
-          min-width: 0;
-          border: none;
-          outline: none;
-          background: transparent;
-          color: var(--primary-text-color);
-          font-family: inherit;
-          font-size: 14px;
-          padding: 8px 0;
-        }
-        .search-input::placeholder {
-          color: var(--secondary-text-color);
-        }
-        .recent-box {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          padding: 10px 4px 4px;
-        }
-        .recent-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          font-size: 11.5px;
-          font-weight: 600;
-          color: var(--secondary-text-color);
-        }
-        .recent-chips {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 6px;
-        }
-        .results-list {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-          margin-top: 8px;
-        }
-        .result-row {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          padding: 8px 12px 8px 8px;
-          border-radius: 13px;
-          background: rgba(127, 127, 127, 0.08);
-          border: 1px solid transparent;
-          transition: background-color 120ms ease, border-color 120ms ease;
-        }
-        ${getNativeRippleSurfaceCss(".result-row:not(.is-skeleton)", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
-        .result-row:has(.row-actions button:hover) > ha-ripple {
-          opacity: 0;
-        }
-        .result-row.is-loading {
-          border-color: rgba(76, 175, 80, 0.45);
-          background: rgba(76, 175, 80, 0.1);
-        }
-        .result-main {
-          flex: 1;
-          min-width: 0;
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          cursor: pointer;
-        }
-        .item-thumb {
-          width: 44px;
-          height: 44px;
-          border-radius: 10px;
-          object-fit: cover;
-          flex-shrink: 0;
-          background: rgba(76, 175, 80, 0.14);
-        }
-        .item-thumb-icon {
-          width: 44px;
-          height: 44px;
-          border-radius: 10px;
-          background: rgba(76, 175, 80, 0.16);
-          color: #4caf50;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          --mdc-icon-size: 21px;
-        }
-        .item-text {
-          flex: 1;
-          min-width: 0;
-          display: flex;
-          flex-direction: column;
-          gap: 2px;
-        }
-        .item-title {
-          font-size: 13.5px;
-          font-weight: 600;
-          color: var(--primary-text-color);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .item-sub {
-          font-size: 11.5px;
-          color: var(--secondary-text-color);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          display: flex;
-          align-items: center;
-          gap: 6px;
-        }
-        .type-tag {
-          display: inline-flex;
-          align-items: center;
-          height: 18px;
-          box-sizing: border-box;
-          font-size: 10px;
-          font-weight: 600;
-          line-height: 1;
-          padding: 0 7px;
-          border-radius: 999px;
-          background: rgba(127, 127, 127, 0.18);
-          color: var(--secondary-text-color);
-          flex-shrink: 0;
-        }
-        .row-actions {
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          flex-shrink: 0;
-        }
-        .mini-action-btn {
-          appearance: none;
-          border: none;
-          width: 32px;
-          height: 32px;
-          border-radius: 50%;
-          background: rgba(127, 127, 127, 0.14);
-          color: var(--primary-text-color);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          --mdc-icon-size: 17px;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .mini-action-btn:disabled {
-          opacity: 0.35;
-          cursor: default;
-        }
-        .mini-action-btn.play {
-          background: rgba(76, 175, 80, 0.2);
-          color: #4caf50;
-        }
-        .mini-action-btn.fav-active {
-          background: rgba(233, 30, 99, 0.2);
-          color: #e91e63;
-          --mj-ripple-color: #e91e63;
-        }
-        ${getNativeRippleSurfaceCss(".mini-action-btn:not(:disabled)", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
-        .lib-toolbar {
-          display: flex;
-          align-items: center;
-          gap: 4px;
-        }
-        .lib-toolbar .filter-row {
-          flex: 1;
-          min-width: 0;
-          padding-right: 4px;
-        }
-        .lib-toolbar-actions {
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          flex-shrink: 0;
-          padding-left: 8px;
-          border-left: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
-        }
-        #lib-body-slot {
-          min-height: 360px;
-        }
-        .skeleton-box {
-          background: linear-gradient(
-            90deg,
-            rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08) 25%,
-            rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.16) 50%,
-            rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08) 75%
-          );
-          background-size: 260% 100%;
-          animation: mjSkeletonPulse 1.35s ease-in-out infinite;
-        }
-        .lib-tile.is-skeleton {
-          pointer-events: none;
-          cursor: default;
-        }
-        .skeleton-line {
-          height: 11px;
-          border-radius: 999px;
-        }
-        .skeleton-line.short {
-          width: 62%;
-          height: 9px;
-          margin-top: 4px;
-        }
-        .result-row.is-skeleton {
-          pointer-events: none;
-          cursor: default;
-          min-height: 56px;
-        }
-        .skeleton-thumb {
-          width: 42px;
-          height: 42px;
-          border-radius: 9px;
-          flex-shrink: 0;
-        }
-        .library-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-          gap: 10px;
-          margin-top: 4px;
-        }
-        .lib-tile {
-          position: relative;
-          display: flex;
-          flex-direction: column;
-          border-radius: var(--ha-card-border-radius, 12px);
-          overflow: hidden;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
-          cursor: pointer;
-          transition: transform 120ms ease, border-color 140ms ease;
-        }
-        .lib-tile.animate-in,
-        .result-row.animate-in {
-          animation: mjItemEnter var(--mj-dur-enter, 220ms) var(--mj-ease-decelerate, ease-out) backwards;
-          animation-delay: calc(var(--stagger-idx, 0) * 18ms);
-        }
-        .lib-tile.is-loading {
-          border-color: rgba(var(--rgb-green-color, 76, 175, 80), 0.5);
-        }
-        ${getNativeRippleSurfaceCss(".lib-tile:not(.is-skeleton)", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
-        .lib-tile:active {
-          transform: scale(0.985);
-        }
-        .lib-art-box {
-          position: relative;
-          flex-shrink: 0;
-          width: 100%;
-          aspect-ratio: 1 / 1;
-          background: rgba(var(--rgb-green-color, 76, 175, 80), 0.12);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          overflow: hidden;
-        }
-        .lib-art-box img {
-          position: absolute;
-          inset: 0;
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-          display: block;
-          opacity: 0;
-          transition: opacity 200ms ease, transform 220ms var(--mj-ease-decelerate, ease-out);
-        }
-        @media (hover: hover) and (pointer: fine) {
-          .lib-tile:not(.is-skeleton):hover .lib-art-box img {
-            transform: scale(1.035);
-          }
-        }
-        .item-thumb[data-fade-img] {
-          opacity: 0;
-          transition: opacity 200ms ease;
-        }
-        .lib-art-box img.is-loaded,
-        .item-thumb[data-fade-img].is-loaded,
-        .item-thumb.is-loaded {
-          opacity: 1;
-        }
-        .lib-art-box > ha-icon,
-        .lib-fallback ha-icon {
-          color: var(--green-color, #4caf50);
-          --mdc-icon-size: 36px;
-        }
-        .lib-loading-overlay {
-          position: absolute;
-          inset: 0;
-          background: rgba(0, 0, 0, 0.42);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .lib-queue-btn {
-          position: absolute;
-          top: 6px;
-          right: 6px;
-          appearance: none;
-          border: 1px solid rgba(255, 255, 255, 0.16);
-          width: 28px;
-          height: 28px;
-          padding: 0;
-          border-radius: 50%;
-          background: rgba(18, 18, 18, 0.78);
-          color: #ffffff;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 120ms ease, transform 90ms ease;
-        }
-        .lib-queue-btn ha-icon {
-          color: #ffffff;
-          --mdc-icon-size: 15px;
-        }
-        .lib-queue-btn:hover {
-          background: var(--green-color, #4caf50);
-        }
-        .lib-queue-btn:active {
-          transform: scale(0.9);
-        }
-        .lib-caption {
-          padding: 8px 9px;
-          min-height: 46px;
-          box-sizing: border-box;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-          gap: 2px;
-        }
-        .lib-name {
-          font-size: 12.5px;
-          font-weight: 600;
-          color: var(--primary-text-color);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .lib-sub {
-          font-size: 11px;
-          color: var(--secondary-text-color);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .speakers-list {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          margin-top: 6px;
-        }
-        .speakers-toolbar {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          flex-wrap: wrap;
-        }
-        .speakers-toolbar-actions {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-        }
-        .speaker-hint {
-          font-size: 12px;
-          color: var(--secondary-text-color);
-          line-height: 1.35;
-          flex: 1;
-          min-width: 180px;
-        }
-        .speaker-row {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          padding: 10px 12px;
-          border-radius: 14px;
-          background: rgba(127, 127, 127, 0.08);
-          border: 1px solid transparent;
-        }
-        .speaker-row.in-group {
-          background: rgba(76, 175, 80, 0.1);
-          border-color: rgba(76, 175, 80, 0.25);
-        }
-        .speaker-row.is-pending {
-          border-color: rgba(76, 175, 80, 0.45);
-        }
-        .speaker-row-top {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-        }
-        .speaker-toggle {
-          appearance: none;
-          border: none;
-          background: transparent;
-          padding: 0;
-          flex: 1;
-          min-width: 0;
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          text-align: left;
-          cursor: pointer;
-          font-family: inherit;
-          color: var(--primary-text-color);
-        }
-        .speaker-toggle:disabled {
-          cursor: default;
-        }
-        .check-box {
-          width: 24px;
-          height: 24px;
-          border-radius: 8px;
-          background: rgba(127, 127, 127, 0.2);
-          color: var(--secondary-text-color);
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          line-height: 0;
-          --mdc-icon-size: 16px;
-        }
-        .check-box ha-icon {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          width: var(--mdc-icon-size);
-          height: var(--mdc-icon-size);
-          line-height: 0;
-        }
-        .check-box.checked {
-          background: #4caf50;
-          color: #0b1f0d;
-        }
-        .transfer-btn {
-          appearance: none;
-          border: 1px solid rgba(76, 175, 80, 0.35);
-          background: rgba(76, 175, 80, 0.12);
-          color: #4caf50;
-          font-family: inherit;
-          font-size: 11px;
-          font-weight: 600;
-          padding: 5px 9px;
-          border-radius: 999px;
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          cursor: pointer;
-          flex-shrink: 0;
-          --mdc-icon-size: 14px;
-        }
-        .transfer-btn:hover {
-          background: rgba(76, 175, 80, 0.24);
-        }
-        .queue-section-label {
-          font-size: 11.5px;
-          font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.4px;
-          color: var(--secondary-text-color);
-          margin: 12px 0 6px;
-        }
-        .queue-section-label:first-child {
-          margin-top: 2px;
-        }
-        .queue-list {
-          margin-top: 0;
-        }
-        .queue-list.is-previous .result-row {
-          opacity: 0.72;
-        }
-        .queue-now-row {
-          border-color: rgba(76, 175, 80, 0.32);
-          background: rgba(76, 175, 80, 0.1);
-        }
-        .queue-collapse-btn {
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          font-family: inherit;
-          font-size: 11.5px;
-          font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.4px;
-          padding: 4px 0 6px;
-          margin: 0;
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          cursor: pointer;
-          --mdc-icon-size: 16px;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .queue-collapse-btn:hover {
-          color: var(--primary-text-color);
-        }
-        .queue-load-more-wrap {
-          display: flex;
-          justify-content: center;
-          padding: 10px 0 4px;
-        }
-        .status-msg {
-          padding: 20px 12px;
-          text-align: center;
-          font-size: 13px;
-          color: var(--secondary-text-color);
-        }
-        .panel-header-row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-        }
-        .text-link-btn {
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: #4caf50;
-          font-family: inherit;
-          font-size: 11.5px;
-          font-weight: 600;
-          cursor: pointer;
-          padding: 2px 4px;
-        }
-        #panel-slot {
-          position: relative;
-          isolation: isolate;
-          contain: layout style;
-          background: var(--ha-card-background, var(--card-background-color));
-        }
-        .panel-flex {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          min-height: 0;
-          background: var(--ha-card-background, var(--card-background-color));
-        }
-        .panel-scroll {
-          min-height: 0;
-        }
-        .retry-wrap {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 10px;
-          padding: 20px 12px;
-        }
-        @container musiccard (min-width: 640px) {
-          ha-card.music-shell {
-            padding: 16px;
-            gap: 14px;
-          }
-          .music-body {
-            display: grid;
-            grid-template-columns: minmax(296px, 348px) minmax(0, 1fr);
-            gap: 16px;
-            align-items: stretch;
-          }
-          .music-deck {
-            min-height: 544px;
-            height: auto;
-          }
-          .music-browser {
-            position: relative;
-            min-height: 544px;
-            height: auto;
-          }
-          .music-browser-inner {
-            position: absolute;
-            inset: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            overflow: hidden;
-          }
-          .hero-box {
-            min-height: 100%;
-            height: auto;
-            box-sizing: border-box;
-            justify-content: flex-start;
-            padding: 14px 16px 16px;
-            gap: 12px;
-          }
-          .hero-top {
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
-            gap: 8px;
-          }
-          .hero-top-actions {
-            order: -1;
-            width: 100%;
-            justify-content: flex-end;
-            gap: 4px;
-            margin-bottom: 4px;
-          }
-          .hero-main-click {
-            flex-direction: column;
-            align-items: center;
-            gap: 10px;
-            width: 100%;
-            padding: 0;
-            margin: 0;
-            overflow: visible;
-            cursor: default;
-          }
-          .hero-main-click > ha-ripple {
-            display: none;
-          }
-          .hero-art-slot {
-            border-radius: 18px;
-            cursor: pointer;
-            --mj-ripple-color: var(--primary-text-color);
-          }
-          .hero-art-slot.has-art {
-            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
-          }
-          .hero-art-slot > ha-ripple {
-            display: block;
-          }
-          .hero-art,
-          .hero-art-fallback {
-            width: 168px;
-            height: 168px;
-            border-radius: 18px;
-          }
-          .hero-art-fallback {
-            --mdc-icon-size: 56px;
-          }
-          .hero-info {
-            align-items: center;
-            width: 100%;
-          }
-          .hero-title {
-            font-size: 17px;
-            max-width: 100%;
-            cursor: pointer;
-          }
-          .hero-subtitle {
-            max-width: 100%;
-            cursor: pointer;
-          }
-          .hero-status-row {
-            justify-content: center;
-          }
-          .volume-row {
-            margin-top: auto;
-            padding-top: 4px;
-          }
-          #panel-slot {
-            flex: 1;
-            min-height: 0;
-            display: flex;
-            flex-direction: column;
-            overflow: hidden;
-          }
-          .panel-flex {
-            flex: 1;
-            height: 100%;
-            min-height: 0;
-            overflow: hidden;
-          }
-          .panel-scroll {
-            flex: 1;
-            min-height: 0;
-            overflow-y: auto;
-            padding-right: 8px;
-          }
-          .library-grid {
-            grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
-          }
-        }
-        @container musiccard (min-width: 960px) {
-          .music-body {
-            grid-template-columns: minmax(392px, 456px) minmax(0, 1fr);
-            gap: 20px;
-          }
-          .music-deck,
-          .music-browser {
-            min-height: clamp(560px, calc(100dvh - 250px), 690px);
-            height: auto;
-          }
-          .hero-box {
-            padding: 16px 20px 18px;
-            gap: 14px;
-          }
-          .hero-top {
-            gap: 10px;
-          }
-          .hero-top-actions {
-            margin-bottom: 4px;
-          }
-          .hero-main-click {
-            gap: 12px;
-          }
-          .hero-art,
-          .hero-art-fallback {
-            width: clamp(160px, 23dvh, 224px);
-            height: clamp(160px, 23dvh, 224px);
-          }
-          .hero-title {
-            font-size: 18px;
-          }
-        }
+        ${getMusicCardStylesCss()}
       </style>
       <ha-card class="music-shell">
         <div id="rooms-slot"></div>
@@ -3490,9 +2381,9 @@ class MjMusicCard extends HTMLElement {
             : ""
         }
         <div class="hero-top">
-          <div class="hero-main-click" id="hero-more-info" role="button" tabindex="0" aria-label="${escapeHtml(translate("player.more_info", language))}">
+          <div class="hero-main-click" id="hero-more-info">
             <ha-ripple></ha-ripple>
-            <span class="hero-art-slot ${displayArt ? "has-art" : ""}">
+            <span class="hero-art-slot ${displayArt ? "has-art" : ""}" role="button" tabindex="0" aria-label="${escapeHtml(translate("player.more_info", language))}">
               ${
                 displayArt
                   ? `<img class="hero-art mj-fade-img" src="${escapeHtml(displayArt)}" alt="" data-fallback-icon="${escapeHtml(speaker.icon)}" data-fallback-class="hero-art-fallback" />`
@@ -3807,7 +2698,7 @@ class MjMusicCard extends HTMLElement {
       const queueEntityId = speaker.groupLeaderId || speaker.entityId;
       const result = await smartPlayOrPauseSpeaker(this._hass, speaker.entityId, {
         isPlaying: speaker.isPlaying,
-        supportsPause: true,
+        supportsPause: speaker.supportsPause,
         isMusicAssistant: true,
         configEntryId: this._resolvedConfigEntryId,
         queueData: this._queueEntityId === queueEntityId ? this._queueData : null,
@@ -4089,6 +2980,7 @@ class MjMusicCard extends HTMLElement {
       { id: "playlist", label: translate("type.playlist", language) },
       { id: "radio", label: translate("type.radio", language) },
       { id: "podcast", label: translate("type.podcast", language) },
+      { id: "audiobook", label: translate("type.audiobook", language) },
     ];
     slot.innerHTML = `
       <div class="panel-flex">
@@ -4300,7 +3192,10 @@ class MjMusicCard extends HTMLElement {
                       : `<span class="item-thumb-icon"><ha-icon icon="${fallbackIcon}"></ha-icon></span>`
                   }
                   <div class="item-text">
-                    <div class="item-title">${escapeHtml(item.name)}</div>
+                    <div class="item-title-row">
+                      <div class="item-title">${escapeHtml(item.name)}</div>
+                      ${item.favorite ? `<ha-icon class="item-fav-icon" icon="mdi:heart" aria-label="${escapeHtml(translate("library.favorites", language))}"></ha-icon>` : ""}
+                    </div>
                     <div class="item-sub">
                       <span class="type-tag">${escapeHtml(typeBadge)}</span>
                       ${item.subtitle ? `<span>${escapeHtml(item.subtitle)}</span>` : ""}
@@ -4309,13 +3204,16 @@ class MjMusicCard extends HTMLElement {
                 </div>
                 <div class="row-actions">
                   <button type="button" class="mini-action-btn play" data-action-idx="${idx}" data-enqueue="replace" title="${escapeHtml(translate("action.play_now", language))}" aria-label="${escapeHtml(translate("action.play_now", language))}">
+                    <ha-ripple></ha-ripple>
                     ${isItemLoading ? `<span class="mj-spin-green"></span>` : `<ha-icon icon="mdi:play"></ha-icon>`}
                   </button>
                   <button type="button" class="mini-action-btn" data-action-idx="${idx}" data-enqueue="next" title="${escapeHtml(translate("action.play_next", language))}" aria-label="${escapeHtml(translate("action.play_next", language))}">
+                    <ha-ripple></ha-ripple>
                     <ha-icon icon="mdi:playlist-play"></ha-icon>
                   </button>
-                  <button type="button" class="mini-action-btn" data-action-idx="${idx}" data-enqueue="add" title="${escapeHtml(translate("action.add_queue", language))}" aria-label="${escapeHtml(translate("action.add_queue", language))}">
-                    <ha-icon icon="mdi:playlist-plus"></ha-icon>
+                  <button type="button" class="mini-action-btn" data-search-more-idx="${idx}" title="${escapeHtml(translate("action.more_options", language))}" aria-label="${escapeHtml(translate("action.more_options", language))}">
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:dots-vertical"></ha-icon>
                   </button>
                 </div>
               </div>
@@ -4346,6 +3244,76 @@ class MjMusicCard extends HTMLElement {
         }
       });
     });
+
+    resultsSlot.querySelectorAll("[data-search-more-idx]").forEach((btn) => {
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const item = this._searchResults[Number(btn.getAttribute("data-search-more-idx"))];
+        if (item) {
+          this._openItemActionMenu(btn, item, language);
+        }
+      });
+    });
+  }
+
+  _openItemActionMenu(anchorEl, item, language) {
+    if (this._closeItemMenu) {
+      this._closeItemMenu();
+      this._closeItemMenu = null;
+    }
+    const canStartRadio =
+      this._supportsRadioMode() &&
+      ["track", "artist", "album", "playlist"].includes(String(item.mediaType || "").toLowerCase());
+    const maPanelPath = resolveMusicAssistantPanelPath(this._hass);
+    const menuItems = [
+      {
+        value: "replace",
+        label: translate("action.play_now", language),
+        icon: "mdi:play",
+      },
+      {
+        value: "next",
+        label: translate("action.play_next", language),
+        icon: "mdi:playlist-play",
+      },
+      {
+        value: "add",
+        label: translate("action.add_queue", language),
+        icon: "mdi:playlist-plus",
+      },
+    ];
+    if (canStartRadio) {
+      menuItems.push({
+        value: "radio",
+        label: translate("action.start_radio", language),
+        icon: "mdi:radio-tower",
+      });
+    }
+    if (maPanelPath) {
+      menuItems.push({
+        value: "open_ma",
+        label: translate("action.manage_in_ma", language),
+        icon: "mdi:open-in-new",
+      });
+    }
+    triggerHaptic("selection");
+    this._closeItemMenu = openTopLayerDropdownMenu({
+      anchorElement: anchorEl,
+      align: "right",
+      items: menuItems,
+      onSelect: (choice) => {
+        if (choice === "radio") {
+          this._playItem(item, "replace", { radioMode: true });
+        } else if (choice === "open_ma" && maPanelPath) {
+          navigateToDashboardPath(maPanelPath);
+        } else {
+          this._playItem(item, choice);
+        }
+      },
+      onClose: () => {
+        this._closeItemMenu = null;
+      },
+    });
   }
 
   _renderLibraryTab(slot, language) {
@@ -4356,10 +3324,27 @@ class MjMusicCard extends HTMLElement {
       { id: "track", label: translate("type.track", language), icon: "mdi:music-note" },
       { id: "artist", label: translate("type.artist", language), icon: "mdi:account-music" },
       { id: "podcast", label: translate("type.podcast", language), icon: "mdi:podcast" },
+      { id: "audiobook", label: translate("type.audiobook", language), icon: "mdi:book-open-variant" },
     ];
     const cacheKey = this._getLibraryCacheKey();
-    const items = this._libraryCache.get(cacheKey) || [];
+    const cachedEntry = this._libraryCache.get(cacheKey);
+    const items = cachedEntry?.items || [];
+    const hasMore = Boolean(cachedEntry?.hasMore);
+    const supportsOrderBy = this._supportsLibraryField("order_by");
     const pendingUri = this._pendingPlayback?.uri || "";
+
+    const loadMoreHtml =
+      hasMore && !this._libraryLoading
+        ? `
+          <div class="lib-load-more-wrap">
+            <button type="button" class="filter-chip" id="lib-load-more-btn" ${this._libraryLoadingMore ? "disabled" : ""}>
+              <ha-ripple></ha-ripple>
+              ${this._libraryLoadingMore ? `<span class="mj-spin-green"></span>` : `<ha-icon icon="mdi:chevron-down"></ha-icon>`}
+              <span>${escapeHtml(translate(this._libraryLoadingMore ? "library.loading_more" : "library.load_more", language))}</span>
+            </button>
+          </div>
+        `
+        : "";
 
     let bodyHtml = "";
     if (this._libraryLoading) {
@@ -4397,19 +3382,25 @@ class MjMusicCard extends HTMLElement {
                         : `<span class="item-thumb-icon"><ha-icon icon="${fallbackIcon}"></ha-icon></span>`
                     }
                     <div class="item-text">
-                      <div class="item-title">${escapeHtml(item.name)}</div>
+                      <div class="item-title-row">
+                        <div class="item-title">${escapeHtml(item.name)}</div>
+                        ${item.favorite ? `<ha-icon class="item-fav-icon" icon="mdi:heart" aria-label="${escapeHtml(translate("library.favorites", language))}"></ha-icon>` : ""}
+                      </div>
                       ${item.subtitle ? `<div class="item-sub">${escapeHtml(item.subtitle)}</div>` : ""}
                     </div>
                   </div>
                   <div class="row-actions">
                     <button type="button" class="mini-action-btn play" data-lib-action-idx="${idx}" data-enqueue="replace" title="${escapeHtml(translate("action.play_now", language))}" aria-label="${escapeHtml(translate("action.play_now", language))}">
+                      <ha-ripple></ha-ripple>
                       ${isItemLoading ? `<span class="mj-spin-green"></span>` : `<ha-icon icon="mdi:play"></ha-icon>`}
                     </button>
                     <button type="button" class="mini-action-btn" data-lib-action-idx="${idx}" data-enqueue="next" title="${escapeHtml(translate("action.play_next", language))}" aria-label="${escapeHtml(translate("action.play_next", language))}">
+                      <ha-ripple></ha-ripple>
                       <ha-icon icon="mdi:playlist-play"></ha-icon>
                     </button>
-                    <button type="button" class="mini-action-btn" data-lib-action-idx="${idx}" data-enqueue="add" title="${escapeHtml(translate("action.add_queue", language))}" aria-label="${escapeHtml(translate("action.add_queue", language))}">
-                      <ha-icon icon="mdi:playlist-plus"></ha-icon>
+                    <button type="button" class="mini-action-btn" data-lib-more-idx="${idx}" title="${escapeHtml(translate("action.more_options", language))}" aria-label="${escapeHtml(translate("action.more_options", language))}">
+                      <ha-ripple></ha-ripple>
+                      <ha-icon icon="mdi:dots-vertical"></ha-icon>
                     </button>
                   </div>
                 </div>
@@ -4417,6 +3408,7 @@ class MjMusicCard extends HTMLElement {
             })
             .join("")}
         </div>
+        ${loadMoreHtml}
       `;
     } else {
       bodyHtml = `
@@ -4436,12 +3428,17 @@ class MjMusicCard extends HTMLElement {
                         : `<ha-icon icon="${fallbackIcon}"></ha-icon>`
                     }
                     ${
+                      item.favorite
+                        ? `<span class="lib-fav-badge" aria-label="${escapeHtml(translate("library.favorites", language))}"><ha-icon icon="mdi:heart"></ha-icon></span>`
+                        : ""
+                    }
+                    ${
                       isItemLoading
                         ? `<div class="lib-loading-overlay"><span class="mj-spin-green" style="width:26px;height:26px;border-width:3px;"></span></div>`
                         : ""
                     }
-                    <button type="button" class="lib-queue-btn" data-lib-queue-idx="${idx}" title="${escapeHtml(translate("action.add_queue", language))}" aria-label="${escapeHtml(translate("action.add_queue", language))}">
-                      <ha-icon icon="mdi:playlist-plus"></ha-icon>
+                    <button type="button" class="lib-queue-btn" data-lib-more-idx="${idx}" title="${escapeHtml(translate("action.more_options", language))}" aria-label="${escapeHtml(translate("action.more_options", language))}">
+                      <ha-icon icon="mdi:dots-vertical"></ha-icon>
                     </button>
                   </div>
                   <div class="lib-caption">
@@ -4453,6 +3450,7 @@ class MjMusicCard extends HTMLElement {
             })
             .join("")}
         </div>
+        ${loadMoreHtml}
       `;
     }
 
@@ -4463,6 +3461,7 @@ class MjMusicCard extends HTMLElement {
     const nextViewToggleIcon =
       this._libraryViewMode === "grid" ? "mdi:view-list" : "mdi:view-grid";
     const favoritesLabel = translate("library.favorites", language);
+    const sortLabel = translate("library.sort", language);
 
     let rootEl = slot.querySelector("#lib-panel-root");
     if (!rootEl || rootEl.getAttribute("data-lang") !== language) {
@@ -4491,12 +3490,27 @@ class MjMusicCard extends HTMLElement {
                 aria-label="${escapeHtml(favoritesLabel)}"
                 title="${escapeHtml(favoritesLabel)}"
               >
+                <ha-ripple></ha-ripple>
                 <ha-icon icon="${this._libraryFavoritesOnly ? "mdi:heart" : "mdi:heart-outline"}"></ha-icon>
               </button>
+              <button
+                type="button"
+                class="mini-action-btn ${this._librarySortOrder !== "default" ? "play" : ""}"
+                id="lib-sort-btn"
+                aria-haspopup="listbox"
+                aria-label="${escapeHtml(sortLabel)}"
+                title="${escapeHtml(sortLabel)}"
+                ${supportsOrderBy ? "" : "hidden"}
+              >
+                <ha-ripple></ha-ripple>
+                <ha-icon icon="mdi:sort-variant"></ha-icon>
+              </button>
               <button type="button" class="mini-action-btn" id="lib-view-toggle-btn" aria-label="${escapeHtml(nextViewToggleLabel)}" title="${escapeHtml(nextViewToggleLabel)}">
+                <ha-ripple></ha-ripple>
                 <ha-icon icon="${nextViewToggleIcon}"></ha-icon>
               </button>
               <button type="button" class="mini-action-btn" id="lib-refresh-btn" aria-label="${escapeHtml(translate("library.refresh", language))}" title="${escapeHtml(translate("library.refresh", language))}">
+                <ha-ripple></ha-ripple>
                 <ha-icon icon="mdi:refresh"></ha-icon>
               </button>
             </div>
@@ -4535,14 +3549,44 @@ class MjMusicCard extends HTMLElement {
         this._loadLibrary(false);
       });
 
+      rootEl?.querySelector("#lib-sort-btn")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (this._closeSortMenu) {
+          this._closeSortMenu();
+          this._closeSortMenu = null;
+          return;
+        }
+        triggerHaptic("selection");
+        const sortOptions = [
+          { value: "default", label: translate("library.sort_default", language), icon: "mdi:sort" },
+          { value: "last_played_desc", label: translate("library.sort_last_played", language), icon: "mdi:history" },
+          { value: "timestamp_added_desc", label: translate("library.sort_recently_added", language), icon: "mdi:clock-plus-outline" },
+          { value: "play_count_desc", label: translate("library.sort_most_played", language), icon: "mdi:fire" },
+          { value: "name", label: translate("library.sort_name", language), icon: "mdi:sort-alphabetical-ascending" },
+          { value: "random", label: translate("library.sort_random", language), icon: "mdi:shuffle" },
+        ];
+        this._closeSortMenu = openTopLayerDropdownMenu({
+          anchorElement: ev.currentTarget,
+          align: "right",
+          selectedValue: this._librarySortOrder || "default",
+          items: sortOptions,
+          onSelect: (nextOrder) => {
+            this._librarySortOrder = nextOrder || "default";
+            writeEffectiveCardPref("music_library_sort", this._librarySortOrder, { hass: this._hass });
+            this._libraryAutoRetries = 0;
+            this._libraryError = "";
+            this._loadLibrary(nextOrder === "random");
+          },
+          onClose: () => {
+            this._closeSortMenu = null;
+          },
+        });
+      });
+
       rootEl?.querySelector("#lib-view-toggle-btn")?.addEventListener("click", () => {
         triggerHaptic("selection");
         this._libraryViewMode = this._libraryViewMode === "grid" ? "list" : "grid";
-        try {
-          window.localStorage.setItem(LIBRARY_VIEW_STORAGE_KEY, this._libraryViewMode);
-        } catch {
-          // Ignore storage write errors.
-        }
+        writeEffectiveCardPref("music_library_view", this._libraryViewMode, { hass: this._hass });
         this._renderActivePanel();
       });
 
@@ -4562,6 +3606,11 @@ class MjMusicCard extends HTMLElement {
         if (favIcon) {
           favIcon.setAttribute("icon", this._libraryFavoritesOnly ? "mdi:heart" : "mdi:heart-outline");
         }
+      }
+      const sortBtn = rootEl.querySelector("#lib-sort-btn");
+      if (sortBtn) {
+        sortBtn.hidden = !supportsOrderBy;
+        sortBtn.classList.toggle("play", this._librarySortOrder !== "default");
       }
       const viewBtn = rootEl.querySelector("#lib-view-toggle-btn");
       if (viewBtn) {
@@ -4591,6 +3640,11 @@ class MjMusicCard extends HTMLElement {
       this._loadLibrary(true);
     });
 
+    bodySlot.querySelector("#lib-load-more-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._loadLibrary(false, { loadMore: true });
+    });
+
     bodySlot.querySelectorAll("[data-lib-idx]").forEach((tile) => {
       tile.addEventListener("click", () => {
         const item = items[Number(tile.getAttribute("data-lib-idx"))];
@@ -4611,12 +3665,12 @@ class MjMusicCard extends HTMLElement {
       });
     });
 
-    bodySlot.querySelectorAll("[data-lib-queue-idx]").forEach((btn) => {
+    bodySlot.querySelectorAll("[data-lib-more-idx]").forEach((btn) => {
       btn.addEventListener("click", (event) => {
         event.stopPropagation();
-        const item = items[Number(btn.getAttribute("data-lib-queue-idx"))];
+        const item = items[Number(btn.getAttribute("data-lib-more-idx"))];
         if (item) {
-          this._playItem(item, "add");
+          this._openItemActionMenu(btn, item, language);
         }
       });
     });
@@ -4631,7 +3685,7 @@ class MjMusicCard extends HTMLElement {
     const [movedId] = orderedIds.splice(fromIndex, 1);
     orderedIds.splice(toIndex, 0, movedId);
     this._customSpeakerOrder = orderedIds;
-    writeJsonStorage(SPEAKER_ORDER_STORAGE_KEY, orderedIds);
+    writeEffectiveCardPref("music_speaker_order", orderedIds, { hass: this._hass });
     triggerHaptic("selection");
     this._lastRoomsSig = "";
     this._lastSpeakersSig = "";
@@ -4661,7 +3715,9 @@ class MjMusicCard extends HTMLElement {
       <div class="panel-flex">
         <div class="speakers-toolbar">
           <div class="speaker-hint">${escapeHtml(
-            translate("speakers.group_hint", language, { name: activeSpeaker.friendlyName })
+            this._reorderMode
+              ? translate("speakers.drag_hint", language)
+              : translate("speakers.group_hint", language, { name: activeSpeaker.friendlyName })
           )}</div>
           <div class="speakers-toolbar-actions">
             ${
@@ -4708,8 +3764,13 @@ class MjMusicCard extends HTMLElement {
               !isLeader &&
               !speaker.isUnavailable;
             return `
-              <div class="speaker-row ${isMember ? "in-group" : ""} ${isPending ? "is-pending" : ""}">
+              <div class="speaker-row ${isMember ? "in-group" : ""} ${isPending ? "is-pending" : ""} ${this._reorderMode ? "is-draggable" : ""}" ${this._reorderMode ? `data-speaker-drag-id="${escapeHtml(speaker.entityId)}" data-speaker-idx="${idx}" tabindex="0" role="listitem" aria-label="${escapeHtml(speaker.friendlyName)}"` : ""}>
                 <div class="speaker-row-top">
+                  ${
+                    this._reorderMode
+                      ? `<span class="speaker-drag-handle" data-speaker-drag-handle="1" aria-hidden="true"><ha-icon icon="mdi:drag-vertical"></ha-icon></span>`
+                      : ""
+                  }
                   <button
                     type="button"
                     class="speaker-toggle"
@@ -4736,30 +3797,19 @@ class MjMusicCard extends HTMLElement {
                     </div>
                   </button>
                   ${
-                    this._reorderMode
+                    !this._reorderMode && canTransfer
                       ? `
-                        <div class="row-actions">
-                          <button type="button" class="mini-action-btn" data-move-idx="${idx}" data-move-dir="-1" ${idx === 0 ? "disabled" : ""} aria-label="${escapeHtml(translate("speakers.move_up", language))}">
-                            <ha-icon icon="mdi:arrow-up"></ha-icon>
-                          </button>
-                          <button type="button" class="mini-action-btn" data-move-idx="${idx}" data-move-dir="1" ${idx === speakers.length - 1 ? "disabled" : ""} aria-label="${escapeHtml(translate("speakers.move_down", language))}">
-                            <ha-icon icon="mdi:arrow-down"></ha-icon>
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          class="transfer-btn"
+                          data-transfer-id="${escapeHtml(speaker.entityId)}"
+                          data-transfer-name="${escapeHtml(speaker.friendlyName)}"
+                        >
+                          <ha-icon icon="mdi:swap-horizontal"></ha-icon>
+                          <span>${escapeHtml(translate("speakers.move_here", language))}</span>
+                        </button>
                       `
-                      : canTransfer
-                        ? `
-                          <button
-                            type="button"
-                            class="transfer-btn"
-                            data-transfer-id="${escapeHtml(speaker.entityId)}"
-                            data-transfer-name="${escapeHtml(speaker.friendlyName)}"
-                          >
-                            <ha-icon icon="mdi:swap-horizontal"></ha-icon>
-                            <span>${escapeHtml(translate("speakers.move_here", language))}</span>
-                          </button>
-                        `
-                        : ""
+                      : ""
                   }
                 </div>
                 ${
@@ -4806,19 +3856,161 @@ class MjMusicCard extends HTMLElement {
     slot.querySelector("#speakers-reset-order-btn")?.addEventListener("click", () => {
       triggerHaptic("selection");
       this._customSpeakerOrder = [];
+      writeEffectiveCardPref("music_speaker_order", null, { hass: this._hass });
       writeJsonStorage(SPEAKER_ORDER_STORAGE_KEY, []);
       this._lastRoomsSig = "";
       this._lastSpeakersSig = "";
       this._renderAll(true);
     });
 
-    slot.querySelectorAll("[data-move-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const fromIdx = Number(btn.getAttribute("data-move-idx"));
-        const dir = Number(btn.getAttribute("data-move-dir"));
-        this._moveSpeakerOrder(speakers, fromIdx, dir);
+    if (this._reorderMode) {
+      const sortableList = slot.querySelector(".speakers-list");
+      sortableList?.querySelectorAll("[data-speaker-drag-id]").forEach((rowEl) => {
+        rowEl.addEventListener("keydown", (keyEvent) => {
+          if (!keyEvent.altKey || (keyEvent.key !== "ArrowUp" && keyEvent.key !== "ArrowDown")) {
+            return;
+          }
+          keyEvent.preventDefault();
+          const currentIdx = Number(rowEl.getAttribute("data-speaker-idx"));
+          this._moveSpeakerOrder(speakers, currentIdx, keyEvent.key === "ArrowUp" ? -1 : 1);
+        });
+        rowEl.addEventListener("pointerdown", (downEvent) => {
+          if (downEvent.button !== 0 && downEvent.pointerType === "mouse") {
+            return;
+          }
+          const isTouch = downEvent.pointerType === "touch";
+          if (isTouch && isTouchInViewportEdgeZone(downEvent.clientX, TOUCH_EDGE_SWIPE_GUARD_PX)) {
+            return;
+          }
+          const fromHandle = Boolean(downEvent.target?.closest?.("[data-speaker-drag-handle]"));
+          if (!fromHandle && !isTouch) {
+            return;
+          }
+          const startX = downEvent.clientX;
+          const startY = downEvent.clientY;
+          const pointerId = downEvent.pointerId;
+          let activeDrag = false;
+          let ghostEl = null;
+          let holdTimer = null;
+          let slotMetrics = [];
+          let dragOffsetY = 0;
+
+          const startDrag = (clientY) => {
+            if (activeDrag || !sortableList) {
+              return;
+            }
+            activeDrag = true;
+            triggerHaptic("selection");
+            const rows = Array.from(sortableList.querySelectorAll("[data-speaker-drag-id]"));
+            slotMetrics = rows.map((el) => {
+              const rect = el.getBoundingClientRect();
+              return { top: rect.top, height: rect.height };
+            });
+            const rowRect = rowEl.getBoundingClientRect();
+            dragOffsetY = clientY - rowRect.top;
+            ghostEl = rowEl.cloneNode(true);
+            ghostEl.classList.add("speaker-drag-ghost");
+            ghostEl.style.left = `${rowRect.left}px`;
+            ghostEl.style.top = `${rowRect.top}px`;
+            ghostEl.style.width = `${rowRect.width}px`;
+            this.shadowRoot?.appendChild(ghostEl);
+            rowEl.classList.add("is-dragging-placeholder");
+          };
+
+          if (isTouch && !fromHandle) {
+            holdTimer = window.setTimeout(() => {
+              holdTimer = null;
+              startDrag(startY);
+            }, TOUCH_DRAG_HOLD_DELAY_MS);
+          }
+
+          const onPointerMove = (moveEvent) => {
+            if (moveEvent.pointerId !== pointerId) {
+              return;
+            }
+            const dx = moveEvent.clientX - startX;
+            const dy = moveEvent.clientY - startY;
+            if (!activeDrag) {
+              if (holdTimer !== null) {
+                if (Math.hypot(dx, dy) > TOUCH_HOLD_CANCEL_DISTANCE_PX) {
+                  window.clearTimeout(holdTimer);
+                  holdTimer = null;
+                  cleanup();
+                }
+                return;
+              }
+              const threshold = fromHandle
+                ? HANDLE_DRAG_START_DISTANCE_PX
+                : MOUSE_DRAG_START_DISTANCE_PX;
+              if (Math.hypot(dx, dy) >= threshold) {
+                startDrag(moveEvent.clientY);
+              } else {
+                return;
+              }
+            }
+            moveEvent.preventDefault();
+            if (ghostEl) {
+              ghostEl.style.top = `${moveEvent.clientY - dragOffsetY}px`;
+            }
+            const currentRows = Array.from(sortableList.querySelectorAll("[data-speaker-drag-id]"));
+            const currentIdx = currentRows.indexOf(rowEl);
+            const targetIdx = resolveVerticalListDropTargetIndex(
+              slotMetrics,
+              moveEvent.clientY,
+              currentIdx
+            );
+            if (targetIdx !== currentIdx && targetIdx >= 0 && targetIdx < currentRows.length) {
+              const targetRow = currentRows[targetIdx];
+              if (targetIdx > currentIdx) {
+                targetRow.after(rowEl);
+              } else {
+                targetRow.before(rowEl);
+              }
+              triggerHaptic("light");
+            }
+          };
+
+          const cleanup = () => {
+            if (holdTimer !== null) {
+              window.clearTimeout(holdTimer);
+              holdTimer = null;
+            }
+            window.removeEventListener("pointermove", onPointerMove);
+            window.removeEventListener("pointerup", onPointerEnd);
+            window.removeEventListener("pointercancel", onPointerEnd);
+            if (ghostEl) {
+              ghostEl.remove();
+              ghostEl = null;
+            }
+            rowEl.classList.remove("is-dragging-placeholder");
+          };
+
+          const onPointerEnd = (endEvent) => {
+            if (endEvent.pointerId !== pointerId) {
+              return;
+            }
+            const wasDragging = activeDrag;
+            cleanup();
+            if (wasDragging && sortableList) {
+              const nextOrder = Array.from(sortableList.querySelectorAll("[data-speaker-drag-id]"))
+                .map((el) => el.getAttribute("data-speaker-drag-id"))
+                .filter(Boolean);
+              if (nextOrder.length > 0) {
+                this._customSpeakerOrder = nextOrder;
+                writeEffectiveCardPref("music_speaker_order", nextOrder, { hass: this._hass });
+                this._lastRoomsSig = "";
+                this._lastSpeakersSig = "";
+                this._renderAll(true);
+              }
+            }
+          };
+
+          window.addEventListener("pointermove", onPointerMove, { passive: false });
+          window.addEventListener("pointerup", onPointerEnd);
+          window.addEventListener("pointercancel", onPointerEnd);
+        });
       });
-    });
+    }
 
     slot.querySelectorAll(".speaker-toggle:not([disabled])").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -5084,6 +4276,7 @@ class MjMusicCard extends HTMLElement {
             ? `
               <div class="row-actions">
                 <button type="button" class="mini-action-btn play" data-queue-play-idx="${queueIdx}" aria-label="${escapeHtml(translate("action.play_now", language))}" ${isLoadingRow ? "disabled" : ""}>
+                  <ha-ripple></ha-ripple>
                   ${isLoadingRow ? `<span class="mj-spin-green"></span>` : `<ha-icon icon="mdi:play"></ha-icon>`}
                 </button>
               </div>

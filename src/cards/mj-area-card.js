@@ -21,8 +21,11 @@ import {
   renderSoundIndicatorHtml,
 } from "./shared/card_styles.js";
 import {
+  colorDistance,
   escapeHtml,
+  kelvinToRgb,
   navigateToDashboardPath,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
   triggerHaptic,
@@ -32,7 +35,7 @@ import { localizeAreaName } from "../strategy/helpers/localization.js";
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Area card",
-    "card.description": "Dynamic native Tile-style Area card with true light color/scene gradients, brightness scaling, climate, and 1-tap light control.",
+    "card.description": "Dynamic native tile-style area card with true light color/scene gradients, brightness scaling, climate, and 1-tap light control.",
     "status.lights_on": "{count} on",
     "status.light_on": "1 on",
     "status.lights_off": "All off",
@@ -122,31 +125,6 @@ function clampByte(numericValue) {
 }
 
 /**
- * Converts Kelvin color temperature (1500K - 8000K) to a perceptual RGB tuple.
- */
-function kelvinToRgb(kelvinValue) {
-  const temperature = Math.max(1500, Math.min(8000, Number(kelvinValue) || 2700)) / 100;
-  let redChannel;
-  let greenChannel;
-  let blueChannel;
-
-  if (temperature <= 66) {
-    redChannel = 255;
-    greenChannel = 99.4708025861 * Math.log(temperature) - 161.1195681661;
-    blueChannel =
-      temperature <= 19
-        ? 0
-        : 138.5177312231 * Math.log(temperature - 10) - 305.0447927307;
-  } else {
-    redChannel = 329.698727446 * Math.pow(temperature - 60, -0.1332047592);
-    greenChannel = 288.1221695283 * Math.pow(temperature - 60, -0.0755148492);
-    blueChannel = 255;
-  }
-
-  return [clampByte(redChannel), clampByte(greenChannel), clampByte(blueChannel)];
-}
-
-/**
  * Extracts an RGB tuple and whether the light explicitly reports color or color temperature
  * (distinguishing real RGB/Kelvin lights from colorless on/off or brightness-only lights).
  */
@@ -174,13 +152,6 @@ function extractLightColorInfo(stateObject) {
     rgb: DEFAULT_AMBER_RGB,
     hasExplicitColor: false,
   };
-}
-
-function colorDistance(rgbA, rgbB) {
-  const deltaR = rgbA[0] - rgbB[0];
-  const deltaG = rgbA[1] - rgbB[1];
-  const deltaB = rgbA[2] - rgbB[2];
-  return Math.sqrt(deltaR * deltaR + deltaG * deltaG + deltaB * deltaB);
 }
 
 function colorSaturation(rgbTuple) {
@@ -945,13 +916,17 @@ class MjAreaCard extends HTMLElement {
       `
       : "";
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
           height: 100%;
           container-type: inline-size;
           ${getMotionTokensCss()}
+        }
+        #mj-area-root {
+          display: block;
+          height: 100%;
         }
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
@@ -982,9 +957,6 @@ class MjAreaCard extends HTMLElement {
         @media (hover: hover) {
           ha-card:hover .room-icon {
             transform: scale(1.04);
-          }
-          ha-card:hover {
-            border-color: color-mix(in srgb, var(--primary-text-color) 20%, transparent);
           }
         }
         ha-card:focus-visible {
@@ -1081,7 +1053,7 @@ class MjAreaCard extends HTMLElement {
           animation: mj-badge-pulse 1.8s ease-in-out infinite;
         }
         .status-dot.is-fan ha-icon {
-          animation: mjAreaFanSpin 3.4s linear infinite;
+          animation: mjSpin 3.4s linear infinite;
         }
         .status-dot.is-heating ha-icon {
           animation: mjAreaFlameBreath 2.8s ease-in-out infinite;
@@ -1099,9 +1071,6 @@ class MjAreaCard extends HTMLElement {
         @keyframes mj-badge-pulse {
           0%, 100% { transform: scale(1); opacity: 1; }
           50% { transform: scale(1.08); opacity: 0.78; }
-        }
-        @keyframes mjAreaFanSpin {
-          to { transform: rotate(360deg); }
         }
         @keyframes mjAreaFlameBreath {
           0%, 100% { transform: scale(1); opacity: 0.9; }
@@ -1300,6 +1269,9 @@ class MjAreaCard extends HTMLElement {
           }
         }
       </style>
+    `;
+
+    const bodyMarkup = `
       <ha-card
         style="${cardInlineStyle}"
         tabindex="0"
@@ -1327,6 +1299,8 @@ class MjAreaCard extends HTMLElement {
         ${brightnessBarHtml}
       </ha-card>
     `;
+
+    renderWithPersistentStyle(this.shadowRoot, "mj-area-root", styleMarkup, bodyMarkup);
 
     if (shouldGlideBrightness) {
       const barFillEl = this.shadowRoot.getElementById("brightness-bar-fill");
@@ -1556,7 +1530,7 @@ if (!window.customCards.some((card) => card.type === "mj-area-card")) {
     type: "mj-area-card",
     name: "MJ Area card",
     description:
-      "Dynamic native Tile-style Area card with true light color/scene gradients, brightness scaling, heating indicator, and 1-tap light control.",
+      "Dynamic native tile-style area card with true light color/scene gradients, brightness scaling, heating indicator, and 1-tap light control.",
     preview: true,
   });
 }

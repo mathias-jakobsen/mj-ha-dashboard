@@ -142,20 +142,6 @@ export function isDeviceDisabled(hass, deviceId) {
 }
 
 /**
- * Returns true if entityEntry belongs directly to deviceId or any of its child sub-devices.
- */
-export function isEntityOnDeviceTree(hass, entityEntry, targetDeviceId) {
-  const entityDeviceId = entityEntry?.device_id;
-  if (!entityDeviceId || !targetDeviceId) {
-    return false;
-  }
-  if (entityDeviceId === targetDeviceId) {
-    return true;
-  }
-  return getDeviceHierarchyChain(hass, entityDeviceId).some((entry) => entry.id === targetDeviceId);
-}
-
-/**
  * Returns true if the device or any ancestor in its parent_device_id chain is in excludedDevices.
  */
 export function isDeviceExcluded(hass, deviceId, excludedDevices) {
@@ -937,18 +923,6 @@ export function getHouseSecurityCollections(hass, options, excludedVehicleEntity
  */
 export function getHouseAlertEntities(hass, options, excludedVehicleEntitySet = null) {
   return getHouseSecurityCollections(hass, options, excludedVehicleEntitySet).alerts;
-}
-
-/**
- * Returns house door and window binary_sensor entities honoring `options.security` labels and exclusions.
- *
- * @param {Object} hass - Home Assistant state object.
- * @param {Object} options - Merged strategy options.
- * @param {Set<string>} [excludedVehicleEntitySet=null] - Vehicle entity IDs to exclude.
- * @returns {Array<string>} Door/window binary_sensor entity IDs.
- */
-export function getHouseDoorWindowEntities(hass, options, excludedVehicleEntitySet = null) {
-  return getHouseSecurityCollections(hass, options, excludedVehicleEntitySet).doorsWindows;
 }
 
 /**

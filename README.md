@@ -5,10 +5,10 @@ A self-contained, registry-driven Home Assistant Lovelace dashboard strategy and
 ## Key features
 
 - **Zero-config auto-discovery**: Generates your entire Home, Room, Media, Energy, Vehicles, Lights, Climate, Security, Sensors, Calendar, Automations, Weather, and System views straight from Home Assistant's Floor, Area, Device, and Entity registries (including Home Assistant 2026+ `parent_device_id` sub-device inheritance).
-- **Zero third-party HACS dependencies**: Ships 19 first-party custom cards bundled into a single minified ES module (`mj-ha-dashboard.js`), including a customizable bottom/side navigation bar (`mj-navbar-card`), native `ha-adaptive-dialog` popups (`mj-popup-card`), Music Assistant browser (`mj-music-card`), TV and standalone media player (`mj-media-player-card`), interactive weather with sun arc, exact moon phases, and hybrid rain radar (`mj-weather-card`), native To-do wrapper with dropdown list switcher (`mj-todo-card`), compact indoor activity monitor (`mj-activity-card`), live system health (`mj-system-health-card`), and more.
+- **Zero third-party HACS dependencies**: Ships 22 first-party custom cards bundled into a single minified ES module (`mj-ha-dashboard.js`), including a customizable bottom/side navigation bar (`mj-navbar-card`), native `ha-adaptive-dialog` popups (`mj-popup-card`), Music Assistant browser (`mj-music-card`), TV and standalone media player (`mj-media-player-card`), interactive weather with sun arc, exact moon phases, and hybrid rain radar (`mj-weather-card`), native To-do wrapper with dropdown list switcher (`mj-todo-card`), compact indoor activity monitor (`mj-activity-card`), live system health (`mj-system-health-card`), and more.
 - **Native-first design**: Matches Home Assistant's native tile cards, headings, 42px sliders, and light/dark themes automatically.
 - **Bilingual (English and Danish) + optional display-name localization**: Follows your Home Assistant user language automatically, and supports optional `options.localization` display-name overrides and common-term translation without renaming entities in Home Assistant.
-- **Mobile, foldable, tablet, and desktop ready**: Adaptive 2 + 1 desktop layouts, bottom navigation on mobile, top bar or side rail on desktop, on-page visual Edit Mode with per-user cross-device sync (plus per-device override), and a floating mini media player.
+- **Mobile, foldable, tablet, and desktop ready**: Adaptive 2 + 1 desktop layouts, bottom navigation on mobile, top bar or side rail on desktop, on-page visual edit mode with per-user cross-device sync (plus per-device override), and a floating mini media player.
 
 ## Installation via HACS
 
@@ -45,6 +45,7 @@ strategy:
   type: custom:mj-home
   options:
     dashboard_path: home-dashboard # Optional: auto-detected from URL when omitted
+    title: null # Optional: custom dashboard title
     language: null # Optional: "en" | "da" (defaults to HA user language)
 
     navigation:
@@ -83,17 +84,17 @@ strategy:
         show_system: false # Opt-in contextual system health chip (shown only when issues exist)
         order: [] # Optional ordered list of header chip IDs
         extra_badges: [] # Optional extra entity IDs or { entity, name, icon, color, navigation_path }
-        allow_ui_customize: true # Enable on-page Edit Mode for Home top chips
+        allow_ui_customize: true # Enable on-page edit mode for Home top chips
       right_now:
         style: bento # bento (multi-size 1x1/2x1/1x2/2x2 live widgets) | compact (uniform rows)
-        mobile_style: null # Optional mobile override: null (inherits style) | bento | compact
+        packing: smart # off | smart (Dense auto tiles) | strict (Gap-free)
         order: [] # Optional ordered list of kinds, e.g. [active_media, active_lights, energy_price, calendar]
         hidden_items: [] # Optional list of kinds to hide, e.g. [cameras, covers, vehicle_preheat]
         tile_sizes: {} # Optional per-kind Bento size overrides, e.g. { energy_price: 2x2, active_lights: 1x1 }
         show_quick_scenes: true # Show compact quick scenes pill row at the bottom of Right now
         auto_discover_scenes: true # Auto-discover area-less house scenes when quick_scenes is empty
         max_quick_scenes: 6 # Maximum quick scene pills displayed in Right now
-        allow_ui_customize: true # Enable on-page Edit Mode for Right now & Explore
+        allow_ui_customize: true # Enable on-page edit mode for Right now & Explore
       show_attention_section: true
       preheat_temp_threshold: 5 # Outside temperature threshold (C) for morning preheat
       preheat_morning_start: "05:30"
@@ -107,6 +108,7 @@ strategy:
 
     more:
       explore_style: bento # bento | compact
+      explore_packing: smart # off | smart (Dense auto tiles) | strict (Gap-free)
       explore_order: [] # Optional ordered list of Explore route IDs
       explore_hidden: [] # Optional list of Explore route IDs to hide
       explore_tile_sizes: {} # Optional per-route Bento size overrides, e.g. { weather: 2x1, calendar: 1x1 }
@@ -225,25 +227,25 @@ strategy:
         # Override specific areas by area_id
         areas:
           living_room: Stue
-          victuals_room: Viktualierum
-          walkthrough: Gennemgang
+          pantry: Spisekammer
+          hallway: Gang
 
         # Override specific entities by entity_id (tiles, covers, media players, sensors, cameras)
         entities:
           light.living_room_table_lamp: Spisebordslampe
           cover.living_room_roller_blind: Rullegardin
           media_player.living_room_tv: Stue TV
-          binary_sensor.victuals_room_door: Viktualierumsdør
+          binary_sensor.front_door_contact: Hoveddør
 
         # Optional custom phrase replacements applied wherever the phrase appears
         terms:
-          "Victuals room": Viktualierum
-          "Camera Pre-siren": For-sirene
+          "Front door": Hoveddør
+          "Wall lamp": Væglampe
 ```
 
 ### Option B: Per-entry language maps (or global plain strings)
 
-You can also place `{ da: "...", en: "..." }` maps directly under top-level `floors`, `areas`, `entities`, `devices`, or `terms` (and freely combine both styles). If a map omits the active user's language, it falls back cleanly to the default Home Assistant name. Plain string values on top-level buckets act as intentional global overrides across all languages.
+You can also place `{ da: "...", en: "..." }` maps directly under top-level `floors`, `areas`, `entities`, or `terms` (and freely combine both styles). If a map omits the active user's language, it falls back cleanly to the default Home Assistant name. Plain string values on top-level buckets act as intentional global overrides across all languages.
 
 ```yaml
 strategy:
@@ -251,8 +253,8 @@ strategy:
   options:
     localization:
       areas:
-        victuals_room:
-          da: Viktualierum
+        pantry:
+          da: Spisekammer
           en: Pantry
       entities:
         light.living_room_table_lamp:
@@ -260,8 +262,8 @@ strategy:
 ```
 
 Resolution priority (highest first):
-1. Language-grouped ID overrides (`localization.<lang>.{floors,areas,entities,devices}[id]`).
-2. Per-entry localized ID maps (`localization.{floors,areas,entities,devices}[id][<lang>]`) or global top-level strings.
+1. Language-grouped ID overrides (`localization.<lang>.{floors,areas,entities}[id]`).
+2. Per-entry localized ID maps (`localization.{floors,areas,entities}[id][<lang>]`) or global top-level strings.
 3. Language-grouped or per-entry `terms` replacements (case-insensitive, also splits `"Area · Label"` composite titles).
 4. Built-in common Home Assistant vocabulary (`translate_common_terms: true`, when the active language is `da`).
 5. Original Home Assistant registry/state name unchanged.
@@ -272,14 +274,14 @@ Applies across floors, areas, rooms, entity tiles, trend sensors, covers (`mj-co
 
 You can customize **Home -> Right now**, **Home -> Top chips**, **More -> Explore**, and the **navigation bar** directly inside the dashboard without editing YAML:
 
-### Visual on-page Edit Mode
+### Visual on-page edit mode
 
-- **Right now (Home)**: Tap **Edit** above the **Right now** section to enter Edit Mode for Right now tiles.
+- **Right now (Home)**: Tap **Edit** above the **Right now** section to enter edit mode for Right now tiles.
   - Drag tiles directly on the grid to reorder with smooth live reflow.
   - Drag the bottom-right corner handle (or tap the top-right `Auto` / size pill) to switch between `Auto`, `1×1`, `2×1`, `1×2`, and `2×2` in **Bento** mode.
-  - Switch between **Bento** and **Compact** views, toggle **Inactive** previews on/off to plan contextual tiles (such as Rain, Media, Vehicles, or Alerts), toggle quick scenes, or open **+ Add** to restore hidden tiles.
+  - Switch between **Bento** and **Compact** views, select packing mode (**Off**, **Dense**, or **Gap-free**), toggle **Inactive** previews on/off to plan contextual tiles (such as Rain, Media, Vehicles, or Alerts), toggle quick scenes, or open **+ Add** to restore hidden tiles.
   - Use **Undo** (`Ctrl+Z` / `Cmd+Z`) to step back one edit at a time, **Reset** to restore YAML defaults, or **Save** to finish. Navigating away with unsaved edits pauses navigation and asks whether to **Keep editing**, **Discard changes**, or **Save changes**.
-- **Top chips (Home)**: Tap the subtle pencil icon at the end of the **Top chips** strip to enter independent Edit Mode for header chips.
+- **Top chips (Home)**: Tap the subtle pencil icon at the end of the **Top chips** strip to enter independent edit mode for header chips.
   - Drag chips to reorder, tap `×` to hide a chip, toggle **Inactive** chips, open **+ Add chip** for the full 19-chip catalog, or use **Undo**, **Reset**, and **Save**.
 - **Explore (More)**: Tap **Edit** above **Explore** on the **More** view to reorder, resize, hide, add, or switch **Bento / Compact** on Explore tiles.
 - **Navigation bar**: Open **More -> Customize navigation** (`Mere -> Tilpas menu`), or **hold the More button** in the navigation bar. **Home** and **More** remain pinned while up to **4 middle shortcuts** can be dragged to reorder or added/removed cleanly.
@@ -293,7 +295,7 @@ Layout customizations across **Right now**, **Top chips**, **Explore**, and **Cu
 | **Synced** *(default)* | Cloud check (`mdi:cloud-check-outline`) | Automatically synced to your signed-in Home Assistant user account via Home Assistant's native `frontend/user_data` store (cached in `localStorage` for instant zero-flicker startup). Edits on one phone or computer automatically appear on your other devices. |
 | **This device** | Phone (`mdi:cellphone`) | Stores an isolated layout locally on that browser/device only without touching your synced account layout (ideal for wall tablets or dedicated displays). |
 
-Tap the sync button inside any Edit Mode toolbar or the **Customize navigation** header to toggle a device between **Synced** and **This device**. Switching to **This device** starts from a copy of your current visible layout so nothing disappears unexpectedly; switching back to **Synced** immediately restores your account layout.
+Tap the sync button inside any edit mode toolbar or the **Customize navigation** header to toggle a device between **Synced** and **This device**. Switching to **This device** starts from a copy of your current visible layout so nothing disappears unexpectedly; switching back to **Synced** immediately restores your account layout.
 
 ## Configuring security and built-in Home Assistant labels
 
@@ -304,7 +306,7 @@ Tap the sync button inside any Edit Mode toolbar or the **Customize navigation**
   - **Hold** navigates directly to the full **Security** view.
 - **Security alerts (`alerts`)**: Contextual high-priority alert tile that surfaces only when a critical safety sensor triggers (`smoke`, `gas`, `carbon_monoxide`, `moisture`, `safety`, `tamper`, or `problem`), avoiding duplicate alerts for everyday open doors and windows.
 
-### Customizing Security with Home Assistant labels (no YAML required)
+### Customizing security with Home Assistant labels (no YAML required)
 
 By default, Security auto-discovers all visible locks, alarm panels, door/window sensors, and critical safety sensors. You can fine-tune what is included directly in **Settings -> Areas, labels & zones -> Labels** (labels work on both entities and devices, including sub-devices):
 
@@ -325,19 +327,21 @@ By default, Security auto-discovers all visible locks, alarm panels, door/window
 
 All cards are bundled automatically and can also be used standalone on any dashboard:
 
-- `custom:mj-activity-card` — Compact Active / All Floor -> Area sensor overview for Indoor activity, Outdoor activity, and Perimeter safety popups
+- `custom:mj-activity-card` — Compact active / all floor -> area sensor overview for Indoor activity, Outdoor activity, and Perimeter safety popups
 - `custom:mj-area-card` — Room summary card with multi-badge indicators and horizontal brightness slide
 - `custom:mj-automations-card` — Live searchable and area-grouped automations directory
 - `custom:mj-batteries-card` — Live battery health grid with threshold filters
 - `custom:mj-cover-card` — Native 2-row cover control card with optional My position support
 - `custom:mj-devices-card` — Live device browser grouped by area
 - `custom:mj-energy-price-card` — Responsive 1:1 hourly spot price chart, cheapest-window planner, and inline price threshold steppers
+- `custom:mj-home-badges-card` — Configurable 19-chip Home header status strip with on-page edit mode
 - `custom:mj-media-player-card` — Calm single-row smart display, receiver, and standalone media player card
 - `custom:mj-music-card` — Music Assistant player, per-user library/private playlist scoping, global search, speaker grouping, and queue
 - `custom:mj-nav-tile-card` — Native tile-matched navigation and live-metric status card
 - `custom:mj-navbar-card` — Adaptive per-device customizable navigation bar with floating mini media player
 - `custom:mj-popup-card` — Hash-triggered native `ha-adaptive-dialog` popup host
 - `custom:mj-quick-launcher-card` — Contextual live home status, pills, and smart 2-column sidebar launcher
+- `custom:mj-room-context-card` — Frameless dynamic room tabs and popup triggers for sensors, devices, automations, and cameras
 - `custom:mj-scene-card` — Compact scene trigger tile
 - `custom:mj-sensors-card` — Filterable sensor overview embedding native trend-graph tiles
 - `custom:mj-system-health-card` — Live Needs attention, Updates, and Unavailable views

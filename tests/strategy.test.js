@@ -850,3 +850,73 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.ok(Array.isArray(moreSecurity?.live_config?.cameras), "Explore Security must receive cameras");
   assert.ok(Array.isArray(moreSecurity?.live_config?.alarms), "Explore Security must receive alarms");
 });
+
+test("v2.0.0: Energy view surfaces house power/energy sensors alongside price chart and Dashboard gates legacy system detail routes", async () => {
+  const { generateDashboardConfig } = await import("../src/strategy/views/dashboard.js");
+  const { generateEnergyView } = await import("../src/strategy/views/energy.js");
+  const { resolveStrategyOptions } = await import("../src/strategy/config/defaults.js");
+
+  const mockHass = {
+    language: "en",
+    locale: { language: "en" },
+    floors: {},
+    areas: { utility: { area_id: "utility", name: "Utility room" } },
+    devices: {},
+    entities: {
+      "sensor.spot_price": { entity_id: "sensor.spot_price", platform: "nordpool" },
+      "sensor.house_power": { entity_id: "sensor.house_power", area_id: "utility" },
+    },
+    states: {
+      "sensor.spot_price": {
+        state: "1.25",
+        attributes: {
+          friendly_name: "Spot price",
+          raw_today: [{ start: "2026-12-27T00:00:00+01:00", value: 1.25 }],
+        },
+      },
+      "sensor.house_power": {
+        state: "840",
+        attributes: {
+          friendly_name: "House power",
+          device_class: "power",
+          unit_of_measurement: "W",
+        },
+      },
+    },
+  };
+
+  const popupsOnOptions = resolveStrategyOptions({ navigation: { use_popups: true } });
+  const energyView = generateEnergyView(popupsOnOptions, mockHass);
+  const allEnergyCards = energyView.sections.flatMap((section) => section.cards || []);
+  assert.ok(
+    allEnergyCards.some((card) => card.type === "custom:mj-energy-price-card"),
+    "Energy view must render price chart card"
+  );
+  assert.ok(
+    allEnergyCards.some((card) => card.entity === "sensor.house_power"),
+    "Energy view must also surface live house power/energy sensors alongside the price chart"
+  );
+
+  const dashWithPopups = generateDashboardConfig(popupsOnOptions, mockHass);
+  const pathsWithPopups = dashWithPopups.views.map((view) => view.path);
+  assert.ok(pathsWithPopups.includes("system_devices") && pathsWithPopups.includes("system_batteries"));
+  assert.equal(
+    pathsWithPopups.includes("system_updates"),
+    false,
+    "Legacy system_updates subview must be omitted when use_popups is true"
+  );
+  assert.equal(
+    pathsWithPopups.includes("system_unavailable"),
+    false,
+    "Legacy system_unavailable subview must be omitted when use_popups is true"
+  );
+
+  const popupsOffOptions = resolveStrategyOptions({ navigation: { use_popups: false } });
+  const dashWithoutPopups = generateDashboardConfig(popupsOffOptions, mockHass);
+  const pathsWithoutPopups = dashWithoutPopups.views.map((view) => view.path);
+  assert.ok(
+    pathsWithoutPopups.includes("system_updates") &&
+      pathsWithoutPopups.includes("system_unavailable"),
+    "Legacy system_updates and system_unavailable subviews must remain registered when use_popups is false"
+  );
+});

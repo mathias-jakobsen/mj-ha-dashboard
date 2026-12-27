@@ -21,7 +21,7 @@ export function generateDashboardConfig(options, hass) {
   const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
+  const usePopups = options?.navigation?.use_popups !== false;
 
   const views = [
     {
@@ -113,7 +113,10 @@ export function generateDashboardConfig(options, hass) {
     });
   }
 
-  for (const detailMode of ["devices", "batteries", "updates", "unavailable"]) {
+  const systemDetailModes = usePopups
+    ? ["devices", "batteries"]
+    : ["devices", "batteries", "updates", "unavailable"];
+  for (const detailMode of systemDetailModes) {
     views.push({
       title: t(`views.${detailMode}`, language),
       path: `system_${detailMode}`,

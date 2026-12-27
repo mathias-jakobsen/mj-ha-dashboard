@@ -7,7 +7,7 @@
  * 1. Language-grouped blocks (recommended when configuring multiple overrides for a language):
  *    `localization: { translate_common_terms: true, da: { floors: {...}, areas: {...}, entities: {...}, terms: {...} } }`
  * 2. Per-entry language maps:
- *    `localization: { areas: { victuals_room: { da: "Viktualierum", en: "Pantry" } } }`
+ *    `localization: { areas: { pantry: { da: "Spisekammer", en: "Pantry" } } }`
  * 3. Plain strings on top-level buckets (intentional global override across all languages).
  *
  * When no override is configured for the active language, falls back cleanly to the original
@@ -298,16 +298,6 @@ export function localizeEntityName(entityId, rawName, optionsOrConfig, language 
   return localizeTerm(rawName, loc, normalizedLang);
 }
 
-export function localizeDeviceName(deviceId, rawName, optionsOrConfig, language = "en") {
-  const loc = getLocalizationConfig(optionsOrConfig);
-  const normalizedLang = normalizeLang(language);
-  const override = resolveBucketOverride(loc, "devices", deviceId, normalizedLang);
-  if (override) {
-    return override;
-  }
-  return localizeTerm(rawName, loc, normalizedLang);
-}
-
 /**
  * Extracts a compact serializable localization payload to pass into first-party custom cards.
  */
@@ -321,7 +311,6 @@ export function pickCardLocalizationConfig(options) {
     Object.keys(loc.floors || {}).length > 0 ||
     Object.keys(loc.areas || {}).length > 0 ||
     Object.keys(loc.entities || {}).length > 0 ||
-    Object.keys(loc.devices || {}).length > 0 ||
     Object.keys(loc.terms || {}).length > 0;
   if (hasTopLevelOverrides) {
     return loc;

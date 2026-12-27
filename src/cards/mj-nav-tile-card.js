@@ -68,15 +68,7 @@ import {
   extractUpcomingPriceSlots,
   summarizeSparklineSlots,
 } from "../strategy/helpers/energy.js";
-import {
-  createUnavailableFilterContext,
-  countGroupedUnavailableItems,
-  createVehicleUnavailableMatcher,
-  evaluateUnavailableCooldown,
-  isVehicleEntityForUnavailable,
-  resolveUnavailableMinMs,
-  shouldIgnoreUnavailableEntity,
-} from "../strategy/helpers/system_health.js";
+import { evaluateSystemAttentionSnapshot } from "../strategy/helpers/system_health.js";
 import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import {
   collectHomeRelevantWeatherAlerts,
@@ -333,133 +325,16 @@ function translate(translationKey, language = "en", replacements = {}) {
 }
 
 function computeLiveSystemMetrics(hass, config) {
-  const lowThreshold = Number(config?.low_battery_threshold ?? 20);
-  const checkUpdates = config?.show_updates !== false;
-  const checkUnavailable = config?.show_unavailable !== false;
-  const minUnavailableMs = resolveUnavailableMinMs(config);
-  const nowMs = Date.now();
-  const unavailableContext = createUnavailableFilterContext(hass, config);
-  const vehicleMatcher = createVehicleUnavailableMatcher(hass, config);
-
-  const excludedEntities = new Set(config?.excluded_entities || []);
-  const excludedDevices = new Set(config?.excluded_devices || []);
-  const excludedAreas = new Set(config?.excluded_areas || []);
-  const excludedLabels = new Set(config?.excluded_labels || []);
-
-  let lowBatteryCount = 0;
-  let pendingUpdatesCount = 0;
-  const unavailableEntityIds = [];
-  let soonestUnavailableExpiryMs = 0;
-  let backupLastState = null;
-  let backupManagerState = null;
-
-  for (const [entityId, stateObject] of Object.entries(hass?.states || {})) {
-    if (excludedEntities.has(entityId)) {
-      continue;
-    }
-    const entityEntry = hass.entities?.[entityId];
-    if (
-      entityEntry &&
-      (entityEntry.hidden === true ||
-        entityEntry.hidden_by != null ||
-        entityEntry.disabled_by != null)
-    ) {
-      continue;
-    }
-    const deviceChain = getDeviceChain(hass, entityEntry?.device_id);
-    if (deviceChain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
-      continue;
-    }
-    const areaId =
-      entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
-    if (areaId && excludedAreas.has(areaId)) {
-      continue;
-    }
-    if (excludedLabels.size > 0) {
-      const allLabels = [
-        ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
-        ...deviceChain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : [])),
-      ];
-      if (allLabels.some((labelId) => excludedLabels.has(labelId))) {
-        continue;
-      }
-    }
-
-    const currentState = stateObject?.state;
-    const deviceClass = stateObject?.attributes?.device_class;
-
-    if (
-      checkUnavailable &&
-      currentState === "unavailable" &&
-      !shouldIgnoreUnavailableEntity(
-        entityId,
-        entityEntry,
-        stateObject,
-        deviceChain,
-        unavailableContext
-      )
-    ) {
-      const cooldown = evaluateUnavailableCooldown(stateObject, minUnavailableMs, nowMs);
-      if (cooldown.isEligible) {
-        unavailableEntityIds.push(entityId);
-      } else if (
-        cooldown.expiresAtMs &&
-        (soonestUnavailableExpiryMs === 0 || cooldown.expiresAtMs < soonestUnavailableExpiryMs)
-      ) {
-        soonestUnavailableExpiryMs = cooldown.expiresAtMs;
-      }
-    }
-    if (checkUpdates && entityId.startsWith("update.") && currentState === "on") {
-      pendingUpdatesCount += 1;
-    }
-    const isVehicleBattery = isVehicleEntityForUnavailable(
-      entityId,
-      entityEntry,
-      deviceChain,
-      vehicleMatcher
-    );
-    if (!isVehicleBattery && entityId.startsWith("sensor.") && deviceClass === "battery") {
-      const numericLevel = Number(currentState);
-      if (!Number.isNaN(numericLevel) && numericLevel <= lowThreshold) {
-        lowBatteryCount += 1;
-      }
-    } else if (
-      !isVehicleBattery &&
-      entityId.startsWith("binary_sensor.") &&
-      deviceClass === "battery" &&
-      currentState === "on"
-    ) {
-      lowBatteryCount += 1;
-    }
-    if (entityId.startsWith("sensor.") && entityId.includes("backup")) {
-      if (entityId.includes("last_successful") && backupLastState === null) {
-        backupLastState = currentState;
-      } else if (entityId.includes("manager_state") && backupManagerState === null) {
-        backupManagerState = currentState;
-      }
-    }
-  }
-
-  const unavailableCount = countGroupedUnavailableItems(hass, unavailableEntityIds);
-  const hasBackupError = backupManagerState === "error";
-  const isHealthyBackup = Boolean(
-    backupLastState &&
-      backupLastState !== "unknown" &&
-      backupLastState !== "unavailable" &&
-      !hasBackupError
-  );
-
-  const hasBackupSensor = backupLastState !== null || backupManagerState !== null;
-
+  const snapshot = evaluateSystemAttentionSnapshot(hass, config);
   return {
-    lowBatteryCount,
-    pendingUpdatesCount,
-    unavailableCount,
-    soonestUnavailableExpiryMs,
-    hasBackupSensor,
-    hasBackupError,
-    isHealthyBackup,
-    backupLastState,
+    lowBatteryCount: snapshot.lowBatteryCount,
+    pendingUpdatesCount: snapshot.pendingUpdatesCount,
+    unavailableCount: snapshot.unavailableCount,
+    soonestUnavailableExpiryMs: snapshot.soonestUnavailableExpiryMs,
+    hasBackupSensor: snapshot.hasBackupSensor,
+    hasBackupError: snapshot.hasBackupError,
+    isHealthyBackup: snapshot.isHealthyBackup,
+    backupLastState: snapshot.backupLastState,
   };
 }
 

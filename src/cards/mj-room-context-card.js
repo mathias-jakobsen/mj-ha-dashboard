@@ -45,6 +45,7 @@ import {
   openMoreInfo,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
+  stripAreaPrefix,
   syncSegmentedTabIndicator,
   triggerCardMountFade,
   triggerHaptic,
@@ -103,6 +104,8 @@ const TRANSLATIONS = {
     "search.sensors_clear": "Clear search",
     "editor.area_id": "Area",
     "editor.layout": "Layout",
+    "editor.layout_tabs": "Tabs (sidebar)",
+    "editor.layout_pills": "Pills (popup triggers)",
     "editor.default_tab": "Default tab",
     "editor.low_battery_threshold": "Low battery threshold (%)",
   },
@@ -158,6 +161,8 @@ const TRANSLATIONS = {
     "search.sensors_clear": "Ryd søgning",
     "editor.area_id": "Område",
     "editor.layout": "Layout",
+    "editor.layout_tabs": "Faner (sidepanel)",
+    "editor.layout_pills": "Piller (popup-knapper)",
     "editor.default_tab": "Standardfane",
     "editor.low_battery_threshold": "Grænse for lavt batteri (%)",
   },
@@ -271,19 +276,6 @@ function translate(translationKey, language = "en", parameters = {}) {
     resolved = resolved.replaceAll(`{${paramKey}}`, String(paramValue));
   }
   return resolved;
-}
-
-function stripAreaPrefix(fullName, areaName) {
-  const cleanName = String(fullName || "").trim();
-  const cleanArea = String(areaName || "").trim();
-  if (!cleanArea || !cleanName.toLowerCase().startsWith(cleanArea.toLowerCase())) {
-    return cleanName;
-  }
-  const remainder = cleanName.slice(cleanArea.length).replace(/^[\s\-–—·:]+/, "").trim();
-  if (remainder.length < 2) {
-    return cleanName;
-  }
-  return remainder.charAt(0).toUpperCase() + remainder.slice(1);
 }
 
 function formatNumericSensorValue(stateObj, language) {
@@ -420,6 +412,7 @@ class MjRoomContextCard extends HTMLElement {
   }
 
   static getConfigForm() {
+    const editorLang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
     return {
       schema: [
         { name: "area_id", selector: { area: {} } },
@@ -428,8 +421,8 @@ class MjRoomContextCard extends HTMLElement {
           selector: {
             select: {
               options: [
-                { value: "tabs", label: "Tabs (sidebar)" },
-                { value: "pills", label: "Pills (popup triggers)" },
+                { value: "tabs", label: translate("editor.layout_tabs", editorLang) },
+                { value: "pills", label: translate("editor.layout_pills", editorLang) },
               ],
             },
           },
@@ -439,10 +432,10 @@ class MjRoomContextCard extends HTMLElement {
           selector: {
             select: {
               options: [
-                { value: "sensors", label: "Sensors" },
-                { value: "devices", label: "Devices" },
-                { value: "automations", label: "Automations" },
-                { value: "cameras", label: "Cameras" },
+                { value: "sensors", label: translate("tab.sensors", editorLang) },
+                { value: "devices", label: translate("tab.devices", editorLang) },
+                { value: "automations", label: translate("tab.automations", editorLang) },
+                { value: "cameras", label: translate("tab.cameras", editorLang) },
               ],
             },
           },
@@ -518,17 +511,24 @@ class MjRoomContextCard extends HTMLElement {
       return;
     }
     this._ensureCardHelpers();
-    if (this._devicesCardEl) {
+    if (this._devicesCardEl && (this._activeTab === "devices" || this._devicesCardEl.isConnected)) {
       this._devicesCardEl.hass = hass;
     }
-    if (this._automationsCardEl) {
+    if (
+      this._automationsCardEl &&
+      (this._activeTab === "automations" || this._automationsCardEl.isConnected)
+    ) {
       this._automationsCardEl.hass = hass;
     }
     for (const tileEl of this._tileCache.values()) {
-      tileEl.hass = hass;
+      if (tileEl.isConnected) {
+        tileEl.hass = hass;
+      }
     }
     for (const camEl of this._mountedCameraEls) {
-      camEl.hass = hass;
+      if (camEl.isConnected) {
+        camEl.hass = hass;
+      }
     }
     for (const popupChild of this._popupLiveChildren) {
       popupChild.hass = hass;
@@ -538,6 +538,9 @@ class MjRoomContextCard extends HTMLElement {
     }
     if (!this._lastTabSignature) {
       this._update(true);
+      return;
+    }
+    if (!this.isConnected) {
       return;
     }
     if (this._hassThrottleTimer !== null) {

@@ -21,8 +21,12 @@ export const BENTO_DEVICE_STORAGE_KEY = "mj_home_bento_prefs_device_v1";
 export const NAVBAR_USER_CACHE_KEY = "mj_navbar_custom_routes_v1";
 export const NAVBAR_DEVICE_STORAGE_KEY = "mj_navbar_custom_routes_device_v1";
 
+export const CARD_PREFS_USER_CACHE_KEY = "mj_dashboard_card_prefs_v1";
+export const CARD_PREFS_DEVICE_STORAGE_KEY = "mj_dashboard_card_prefs_device_v1";
+
 export const BENTO_PREFS_EVENT_NAME = "mj-home-bento-prefs-changed";
 export const NAVBAR_ROUTES_EVENT_NAME = "mj-navbar-routes-changed";
+export const CARD_PREFS_EVENT_NAME = "mj-dashboard-card-prefs-changed";
 export const PREFS_SYNC_EVENT_NAME = "mj-dashboard-prefs-sync-changed";
 
 const SYNC_DEBOUNCE_MS = 250;
@@ -145,12 +149,71 @@ export function readEffectiveNavbarRoutes() {
   return readJsonStringArray(storageKey);
 }
 
+/**
+ * Reads all effective card-level preferences (Music speaker order/library view/sort,
+ * To-do selected list, Energy chart view/range/window, etc.) for the active scope.
+ *
+ * @returns {Object}
+ */
+export function readEffectiveCardPrefs() {
+  const storageKey =
+    getPrefsSyncScope() === "device" ? CARD_PREFS_DEVICE_STORAGE_KEY : CARD_PREFS_USER_CACHE_KEY;
+  return readJsonObject(storageKey);
+}
+
+/**
+ * Reads a single card preference by key from the active scope.
+ *
+ * @param {string} prefKey - Preference key (e.g. "music_speaker_order").
+ * @param {*} [fallbackValue=undefined] - Fallback when unset.
+ * @returns {*}
+ */
+export function readEffectiveCardPref(prefKey, fallbackValue = undefined) {
+  if (!prefKey) {
+    return fallbackValue;
+  }
+  const prefs = readEffectiveCardPrefs();
+  return Object.prototype.hasOwnProperty.call(prefs, prefKey) ? prefs[prefKey] : fallbackValue;
+}
+
+/**
+ * Writes a single card preference by key to the active scope (and schedules HA user sync).
+ *
+ * @param {string} prefKey - Preference key.
+ * @param {*} value - Serializable preference value (null/undefined deletes the key).
+ * @param {{ hass?: Object|null, flush?: boolean, silent?: boolean }} [options={}] - Write options.
+ */
+export function writeEffectiveCardPref(prefKey, value, options = {}) {
+  if (!prefKey) {
+    return;
+  }
+  if (options.hass) {
+    cachedHass = options.hass;
+  }
+  const isDeviceScope = getPrefsSyncScope() === "device";
+  const storageKey = isDeviceScope ? CARD_PREFS_DEVICE_STORAGE_KEY : CARD_PREFS_USER_CACHE_KEY;
+  const current = readJsonObject(storageKey);
+  if (value === undefined || value === null) {
+    delete current[prefKey];
+  } else {
+    current[prefKey] = value;
+  }
+  writeJsonObject(storageKey, current);
+  if (!isDeviceScope) {
+    scheduleRemoteUserPush(options.hass || cachedHass, { flush: Boolean(options.flush) });
+  }
+  if (!options.silent) {
+    dispatchSafeEvent(CARD_PREFS_EVENT_NAME);
+  }
+}
+
 function buildCurrentUserPayload() {
   return {
-    version: 1,
+    version: 2,
     updated_at: Date.now(),
     bento: readJsonObject(BENTO_USER_CACHE_KEY),
     navbar_routes: readJsonStringArray(NAVBAR_USER_CACHE_KEY),
+    preferences: readJsonObject(CARD_PREFS_USER_CACHE_KEY),
   };
 }
 
@@ -288,8 +351,10 @@ export function setPrefsSyncScope(nextScope, hass = null) {
     // Seed device-local store from current user cache so the device starts from the visible layout.
     const currentBento = readJsonObject(BENTO_USER_CACHE_KEY);
     const currentNav = readJsonStringArray(NAVBAR_USER_CACHE_KEY);
+    const currentCardPrefs = readJsonObject(CARD_PREFS_USER_CACHE_KEY);
     writeJsonObject(BENTO_DEVICE_STORAGE_KEY, currentBento);
     writeJsonStringArray(NAVBAR_DEVICE_STORAGE_KEY, currentNav);
+    writeJsonObject(CARD_PREFS_DEVICE_STORAGE_KEY, currentCardPrefs);
   }
 
   try {
@@ -305,6 +370,7 @@ export function setPrefsSyncScope(nextScope, hass = null) {
   dispatchSafeEvent(PREFS_SYNC_EVENT_NAME);
   dispatchSafeEvent(BENTO_PREFS_EVENT_NAME);
   dispatchSafeEvent(NAVBAR_ROUTES_EVENT_NAME);
+  dispatchSafeEvent(CARD_PREFS_EVENT_NAME);
 
   if (normalized === "user" && cachedHass) {
     syncedUserId = null;
@@ -365,14 +431,24 @@ export async function ensureDashboardPrefsSynced(hass) {
               (entry) => typeof entry === "string" && entry.trim().length > 0
             )
           : null;
+        const remoteCardPrefs =
+          remoteValue.preferences &&
+          typeof remoteValue.preferences === "object" &&
+          !Array.isArray(remoteValue.preferences)
+            ? remoteValue.preferences
+            : null;
 
         const prevBentoJson = JSON.stringify(readJsonObject(BENTO_USER_CACHE_KEY));
         const nextBentoJson = JSON.stringify(remoteBento);
         const prevNavJson = JSON.stringify(readJsonStringArray(NAVBAR_USER_CACHE_KEY));
         const nextNavJson = JSON.stringify(remoteNav);
+        const prevCardPrefsJson = JSON.stringify(readJsonObject(CARD_PREFS_USER_CACHE_KEY));
 
         writeJsonObject(BENTO_USER_CACHE_KEY, remoteBento);
         writeJsonStringArray(NAVBAR_USER_CACHE_KEY, remoteNav);
+        if (remoteCardPrefs !== null) {
+          writeJsonObject(CARD_PREFS_USER_CACHE_KEY, remoteCardPrefs);
+        }
 
         if (getPrefsSyncScope() === "user") {
           if (prevBentoJson !== nextBentoJson) {
@@ -381,22 +457,29 @@ export async function ensureDashboardPrefsSynced(hass) {
           if (prevNavJson !== nextNavJson) {
             dispatchSafeEvent(NAVBAR_ROUTES_EVENT_NAME);
           }
+          if (remoteCardPrefs !== null && prevCardPrefsJson !== JSON.stringify(remoteCardPrefs)) {
+            dispatchSafeEvent(CARD_PREFS_EVENT_NAME);
+          }
         }
       } else {
         // First visit on an existing device: migrate any existing localStorage customizations up to HA user.
         const localBento = readJsonObject(BENTO_USER_CACHE_KEY);
         const localNav = readJsonStringArray(NAVBAR_USER_CACHE_KEY);
+        const localCardPrefs = readJsonObject(CARD_PREFS_USER_CACHE_KEY);
         const hasExistingLocal =
-          Object.keys(localBento).length > 0 || (Array.isArray(localNav) && localNav.length > 0);
+          Object.keys(localBento).length > 0 ||
+          (Array.isArray(localNav) && localNav.length > 0) ||
+          Object.keys(localCardPrefs).length > 0;
         if (hasExistingLocal) {
           await hass.callWS({
             type: "frontend/set_user_data",
             key: DASHBOARD_USER_DATA_KEY,
             value: {
-              version: 1,
+              version: 2,
               updated_at: Date.now(),
               bento: localBento,
               navbar_routes: localNav,
+              preferences: localCardPrefs,
             },
           });
         }

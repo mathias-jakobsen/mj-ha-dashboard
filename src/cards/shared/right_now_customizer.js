@@ -28,7 +28,6 @@ import {
 import { normalizeBentoPackingMode, normalizeBentoSize } from "./bento_widgets.js";
 import {
   BENTO_PREFS_EVENT_NAME,
-  BENTO_USER_CACHE_KEY,
   readEffectiveBentoPrefs,
   writeEffectiveBentoPrefs,
 } from "./dashboard_prefs_sync.js";
@@ -41,7 +40,6 @@ import {
   triggerHaptic,
 } from "./ui_helpers.js";
 
-export const BENTO_PREFS_STORAGE_KEY = BENTO_USER_CACHE_KEY;
 export { BENTO_PREFS_EVENT_NAME };
 export const CUSTOMIZE_RIGHT_NOW_HASH = "#customize-right-now";
 export const CUSTOMIZE_TOP_CHIPS_HASH = "#customize-top-chips";
@@ -1134,13 +1132,6 @@ export function openAddItemsDialog(options = {}) {
       // Ignore if element disconnected early.
     }
   });
-}
-
-/**
- * Backwards-compatible alias for opening the streamlined "+ Add" sheet.
- */
-export function openRightNowCustomizerDialog(options = {}) {
-  openAddItemsDialog(options);
 }
 
 /**

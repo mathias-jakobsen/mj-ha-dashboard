@@ -21,7 +21,9 @@ import {
 } from "./shared/card_styles.js";
 import { readStorageJson, writeStorageJson } from "../strategy/helpers/storage.js";
 import {
+  colorDistance,
   escapeHtml,
+  kelvinToRgb,
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
   triggerHaptic,
@@ -72,29 +74,6 @@ function translate(translationKey, language = "en", parameters = {}) {
     resolved = resolved.replace(new RegExp(`\\{${paramKey}\\}`, "g"), String(paramValue));
   }
   return resolved;
-}
-
-function kelvinToRgb(kelvinValue) {
-  const clamped = Math.max(1500, Math.min(8000, Number(kelvinValue) || 3000)) / 100;
-  let red;
-  let green;
-  let blue;
-
-  if (clamped <= 66) {
-    red = 255;
-    green = 99.4708025861 * Math.log(clamped) - 161.1195681661;
-    blue = clamped <= 19 ? 0 : 138.5177312231 * Math.log(clamped - 10) - 305.0447927307;
-  } else {
-    red = 329.698727446 * Math.pow(clamped - 60, -0.1332047592);
-    green = 288.1221695283 * Math.pow(clamped - 60, -0.0755148492);
-    blue = 255;
-  }
-
-  return [
-    Math.round(Math.max(0, Math.min(255, red))),
-    Math.round(Math.max(0, Math.min(255, green))),
-    Math.round(Math.max(0, Math.min(255, blue))),
-  ];
 }
 
 function hsToRgb(hueDegrees, saturationPercent) {
@@ -215,10 +194,6 @@ function extractColorFromLightData(lightData) {
 
 function colorVibrance(rgbTuple) {
   return Math.max(rgbTuple[0], rgbTuple[1], rgbTuple[2]) - Math.min(rgbTuple[0], rgbTuple[1], rgbTuple[2]);
-}
-
-function colorDistance(rgbA, rgbB) {
-  return Math.hypot(rgbA[0] - rgbB[0], rgbA[1] - rgbB[1], rgbA[2] - rgbB[2]);
 }
 
 function selectDistinctPalette(rawColorEntries, maxColors = 4) {

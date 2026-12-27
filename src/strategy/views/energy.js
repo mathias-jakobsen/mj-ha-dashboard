@@ -250,26 +250,40 @@ export function generateEnergyView(options, hass) {
     });
   }
 
-  if (sections.length === 0) {
-    const fallbackEnergySensors = getHouseEnergySensors(hass, options, vehicleEntityIdSet);
-    if (fallbackEnergySensors.length > 0) {
-      sections.push({
-        type: "grid",
-        column_span: 3,
-        cards: [
-          buildSectionHeading(t("energy.power_and_energy", language), "mdi:flash"),
-          ...fallbackEnergySensors.map((entityId) =>
-            buildSensorTrendTileCard(hass, entityId, { gridOptions: { columns: 6 } })
-          ),
-        ],
-      });
-    } else {
-      sections.push({
-        type: "grid",
-        column_span: 3,
-        cards: [buildEmptyStateCard(t("sections.electricity_prices", language), "mdi:flash-off")],
-      });
-    }
+  const shownEnergyIds = new Set(
+    [
+      energySetup.priceEntity,
+      energySetup.priceLevelEntity,
+      energySetup.remainingLowestEntity,
+      energySetup.todayLowestEntity,
+      energySetup.todayHighestEntity,
+      energySetup.tomorrowLowestEntity,
+      energySetup.tomorrowHighestEntity,
+      energySetup.cheapestWindowEntity,
+      energySetup.inCheapestWindowEntity,
+      ...relatedEntities,
+    ].filter(Boolean)
+  );
+  const houseEnergySensors = getHouseEnergySensors(hass, options, vehicleEntityIdSet).filter(
+    (entityId) => !shownEnergyIds.has(entityId)
+  );
+  if (houseEnergySensors.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        buildSectionHeading(t("energy.power_and_energy", language), "mdi:flash"),
+        ...houseEnergySensors.map((entityId) =>
+          buildSensorTrendTileCard(hass, entityId, { gridOptions: { columns: 6 } })
+        ),
+      ],
+    });
+  } else if (sections.length === 0) {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [buildEmptyStateCard(t("sections.electricity_prices", language), "mdi:flash-off")],
+    });
   }
 
   const navbarSection = buildNavbarSection(options, language, { hasEnergy, hasVehicles }, 3);
@@ -278,7 +292,6 @@ export function generateEnergyView(options, hass) {
   }
 
   const useNavbar = options?.navigation?.use_navbar !== false;
-  const basePath = `/${options.dashboard_path || "lovelace"}`;
 
   return {
     title: t("views.energy", language),

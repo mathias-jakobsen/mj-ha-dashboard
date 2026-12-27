@@ -3431,3 +3431,141 @@ test("bento 2D dense packing: supports off/smart/strict modes, 2-col & 4-col tab
     globalThis.window = originalWindow;
   }
 });
+
+test("v2.0.0: unified evaluateSystemAttentionSnapshot, v2 card pref sync, weather astronomy, and shared UI helpers", async () => {
+  const { evaluateSystemAttentionSnapshot } = await import("../src/strategy/helpers/system_health.js");
+  const {
+    ensureDashboardPrefsSynced,
+    readEffectiveCardPref,
+    resetDashboardPrefsSyncStateForTests,
+    setPrefsSyncScope,
+    writeEffectiveCardPref,
+  } = await import("../src/cards/shared/dashboard_prefs_sync.js");
+  const {
+    buildMoonDiscSvg,
+    computeFeelsLikeCelsius,
+    computeMoonAstronomy,
+    computeSolarInfoForCoordinates,
+    formatCompassDirection,
+  } = await import("../src/cards/shared/weather_astronomy.js");
+  const {
+    colorDistance,
+    isArtworkUrlFailed,
+    kelvinToRgb,
+    markArtworkUrlFailed,
+    normalizeComparableText,
+  } = await import("../src/cards/shared/ui_helpers.js");
+
+  // 1. evaluateSystemAttentionSnapshot memoizes per hass.states and respects vehicle battery exclusion.
+  const oldIso = new Date(Date.now() - 40 * 60 * 1000).toISOString();
+  const mockHass = {
+    areas: { living: { area_id: "living", name: "Living room" } },
+    devices: {
+      dev_car: { id: "dev_car", name: "EV", labels: ["vehicle"] },
+      dev_sensor: { id: "dev_sensor", name: "Door sensor", area_id: "living", labels: [] },
+    },
+    entities: {
+      "sensor.car_battery": { entity_id: "sensor.car_battery", device_id: "dev_car" },
+      "sensor.door_battery": { entity_id: "sensor.door_battery", device_id: "dev_sensor" },
+      "update.core": { entity_id: "update.core" },
+      "sensor.offline_a": { entity_id: "sensor.offline_a", device_id: "dev_sensor" },
+      "sensor.offline_b": { entity_id: "sensor.offline_b", device_id: "dev_sensor" },
+    },
+    states: {
+      "sensor.car_battery": { state: "12", attributes: { device_class: "battery" } },
+      "sensor.door_battery": { state: "15", attributes: { device_class: "battery" } },
+      "update.core": { state: "on", attributes: { friendly_name: "Core update" } },
+      "sensor.offline_a": { state: "unavailable", last_changed: oldIso, attributes: {} },
+      "sensor.offline_b": { state: "unavailable", last_changed: oldIso, attributes: {} },
+    },
+  };
+  const cfg = {
+    low_battery_threshold: 20,
+    unavailable_min_minutes: 15,
+    vehicle_label: "vehicle",
+    ignore_vehicle_unavailable: true,
+  };
+  const snap1 = evaluateSystemAttentionSnapshot(mockHass, cfg);
+  const snap2 = evaluateSystemAttentionSnapshot(mockHass, cfg);
+  assert.equal(snap1, snap2, "Repeated calls with identical hass.states and config must return memoized snapshot");
+  assert.equal(snap1.lowBatteryCount, 1, "Vehicle battery must be excluded from house low battery count");
+  assert.equal(snap1.pendingUpdatesCount, 1);
+  assert.equal(snap1.unavailableCount, 1, "Two offline entities on the same device must group to count 1");
+  assert.equal(snap1.hasAttention, true);
+
+  // 2. dashboard_prefs_sync v2 syncs card preferences and isolates device-only scope.
+  const originalWindow = globalThis.window;
+  const memStore = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+      setItem: (k, v) => memStore.set(k, String(v)),
+      removeItem: (k) => memStore.delete(k),
+    },
+    dispatchEvent: () => true,
+  };
+  try {
+    resetDashboardPrefsSyncStateForTests();
+    const wsCalls = [];
+    const syncHass = {
+      user: { id: "user_v2" },
+      callWS: async (msg) => {
+        wsCalls.push(msg);
+        if (msg.type === "frontend/get_user_data") {
+          return {
+            value: {
+              version: 2,
+              bento: {},
+              navbar_routes: null,
+              preferences: { music_library_view: "list", todo_selected_list: "todo.shopping" },
+            },
+          };
+        }
+        return {};
+      },
+    };
+    await ensureDashboardPrefsSynced(syncHass);
+    assert.equal(readEffectiveCardPref("music_library_view"), "list");
+    assert.equal(readEffectiveCardPref("todo_selected_list"), "todo.shopping");
+
+    writeEffectiveCardPref("music_speaker_order", ["media_player.kitchen", "media_player.living"], {
+      hass: syncHass,
+      flush: true,
+    });
+    const setCall = wsCalls.find((c) => c.type === "frontend/set_user_data");
+    assert.equal(setCall?.value?.version, 2);
+    assert.deepEqual(setCall?.value?.preferences?.music_speaker_order, [
+      "media_player.kitchen",
+      "media_player.living",
+    ]);
+
+    setPrefsSyncScope("device", syncHass);
+    writeEffectiveCardPref("music_library_view", "grid", { hass: syncHass, flush: true });
+    assert.equal(readEffectiveCardPref("music_library_view"), "grid");
+    setPrefsSyncScope("user", syncHass);
+    assert.equal(readEffectiveCardPref("music_library_view"), "list");
+  } finally {
+    resetDashboardPrefsSyncStateForTests();
+    globalThis.window = originalWindow;
+  }
+
+  // 3. weather_astronomy pure math helpers.
+  const moon = computeMoonAstronomy(new Date("2026-06-15T12:00:00Z"));
+  assert.ok(moon.illuminationPercent >= 0 && moon.illuminationPercent <= 100);
+  assert.ok(moon.nextFullMoon instanceof Date && !Number.isNaN(moon.nextFullMoon.getTime()));
+  assert.ok(buildMoonDiscSvg(0.5, 48, false).includes("<svg"));
+  assert.ok(computeFeelsLikeCelsius(0, 20, "km/h", 60) < 0, "Wind chill must feel colder than 0 C");
+  assert.ok(computeFeelsLikeCelsius(32, 5, "km/h", 70) > 32, "Heat index must feel hotter than 32 C");
+  const solar = computeSolarInfoForCoordinates(55.6761, 12.5683, new Date("2026-06-21T10:00:00Z"));
+  assert.ok(solar.daylightMinutes > 900, "Copenhagen midsummer daylight must exceed 15 hours");
+  assert.equal(formatCompassDirection(45, "da"), "NØ");
+  assert.equal(formatCompassDirection(45, "en"), "NE");
+
+  // 4. Shared UI helpers (kelvinToRgb, artwork failure cache, text normalizer).
+  const warmRgb = kelvinToRgb(2700);
+  const coolRgb = kelvinToRgb(6500);
+  assert.ok(colorDistance(warmRgb, coolRgb) > 50);
+  markArtworkUrlFailed("https://example.invalid/art.jpg");
+  assert.equal(isArtworkUrlFailed("https://example.invalid/art.jpg"), true);
+  assert.equal(normalizeComparableText("Stue-TV (HDMI 1)!"), "stuetvhdmi1");
+});

@@ -33,40 +33,6 @@ export function stateNotCondition(entityId, excludedState) {
 }
 
 /**
- * Builds a native numeric_state condition.
- *
- * @param {string} entityId - Target entity ID.
- * @param {Object} bounds - Optional above and/or below thresholds.
- * @returns {Object} Native numeric_state visibility condition.
- */
-export function numericCondition(entityId, bounds = {}) {
-  const conditionConfig = {
-    condition: "numeric_state",
-    entity: entityId,
-  };
-  if (bounds.above !== undefined) {
-    conditionConfig.above = bounds.above;
-  }
-  if (bounds.below !== undefined) {
-    conditionConfig.below = bounds.below;
-  }
-  return conditionConfig;
-}
-
-/**
- * Builds a native Jinja2 template visibility condition.
- *
- * @param {string} valueTemplate - Jinja2 template evaluating to boolean true/false.
- * @returns {Object} Native template visibility condition.
- */
-export function templateCondition(valueTemplate) {
-  return {
-    condition: "template",
-    value_template: valueTemplate,
-  };
-}
-
-/**
  * Combines conditions with a native logical OR block.
  *
  * @param {Array<Object>} conditions - Child condition objects.
@@ -75,19 +41,6 @@ export function templateCondition(valueTemplate) {
 export function orCondition(conditions) {
   return {
     condition: "or",
-    conditions,
-  };
-}
-
-/**
- * Combines conditions with a native logical AND block.
- *
- * @param {Array<Object>} conditions - Child condition objects.
- * @returns {Object} Native AND visibility condition.
- */
-export function andCondition(conditions) {
-  return {
-    condition: "and",
     conditions,
   };
 }

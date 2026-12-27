@@ -28,6 +28,7 @@ import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
+  detectNativeDialogTag,
   dispatchNativeHassAction,
   escapeHtml,
   installBottomSheetHorizontalGuard,
@@ -87,16 +88,6 @@ function resolveNativeDialogWidth(rawWidth) {
     return "large";
   }
   return "medium";
-}
-
-function detectNativeDialogTag() {
-  if (customElements.get("ha-adaptive-dialog")) {
-    return "ha-adaptive-dialog";
-  }
-  if (customElements.get("ha-dialog")) {
-    return "ha-dialog";
-  }
-  return null;
 }
 
 function evaluateVisibilityCondition(hass, condition) {
@@ -710,13 +701,13 @@ class MjPopupCard extends HTMLElement {
 
     this._fallbackRoot.innerHTML = `
       <style>
-        :host { all: initial; font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, sans-serif); }
+        :host { all: initial; ${getMotionTokensCss()} }
         .backdrop { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.5); }
-        .sheet { width: 100%; height: 92dvh; max-height: 92dvh; display: flex; flex-direction: column; background: var(--primary-background-color, #141414); color: var(--primary-text-color, #ffffff); border-radius: 22px 22px 0 0; overflow: hidden; padding-bottom: max(20px, env(safe-area-inset-bottom, 0px)); }
+        .sheet { width: 100%; height: 92dvh; max-height: 92dvh; display: flex; flex-direction: column; background: var(--primary-background-color, var(--card-background-color)); color: var(--primary-text-color); border-radius: 22px 22px 0 0; overflow: hidden; padding-bottom: max(20px, env(safe-area-inset-bottom, 0px)); }
         .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2)); }
         .header-title { font-size: 18px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .header-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-        .header-text-btn, .header-icon-btn, .close-btn { appearance: none; border: none; border-radius: 999px; background: transparent; color: var(--primary-text-color, #ffffff); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; font-size: 13px; font-weight: 500; min-height: 36px; padding: 0 10px; }
+        .header-text-btn, .header-icon-btn, .close-btn { position: relative; overflow: hidden; appearance: none; border: none; border-radius: 999px; background: transparent; color: var(--primary-text-color); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-family: inherit; font-size: 13px; font-weight: 500; min-height: 36px; padding: 0 10px; }
         .close-btn, .header-icon-btn { width: 36px; padding: 0; }
         .body { overflow-y: auto; padding: 12px 16px; }
         .popup-content-root { display: block; width: 100%; box-sizing: border-box; }
@@ -738,6 +729,7 @@ class MjPopupCard extends HTMLElement {
             <span class="header-title">${escapeHtml(this._config.name || "")}</span>
             <div class="header-right" id="fallback-actions">
               <button type="button" class="close-btn" id="close-btn" aria-label="${escapeHtml(translate("action.close", language))}">
+                <ha-ripple></ha-ripple>
                 <ha-icon icon="mdi:close"></ha-icon>
               </button>
             </div>
@@ -757,7 +749,7 @@ class MjPopupCard extends HTMLElement {
       btnEl.type = "button";
       btnEl.className = showName ? "header-text-btn" : "header-icon-btn";
       btnEl.setAttribute("aria-label", subButton.name || "");
-      btnEl.innerHTML = `${showIcon ? `<ha-icon icon="${escapeHtml(subButton.icon)}"></ha-icon>` : ""}${
+      btnEl.innerHTML = `<ha-ripple></ha-ripple>${showIcon ? `<ha-icon icon="${escapeHtml(subButton.icon)}"></ha-icon>` : ""}${
         showName ? `<span>${escapeHtml(subButton.name)}</span>` : ""
       }`;
       btnEl.addEventListener("click", () => {

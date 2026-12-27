@@ -155,8 +155,10 @@ import {
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
   loadSharedCardHelpers,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
+  stripAreaPrefix,
   triggerCardMountFade,
 } from "./shared/ui_helpers.js";
 
@@ -169,20 +171,6 @@ const SHARED_SENSOR_TILE_CACHE_MAX = 140;
 function translate(translationKey, language = "en") {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
   return dictionary[translationKey] ?? TRANSLATIONS.en[translationKey] ?? translationKey;
-}
-
-function stripAreaPrefix(rawName, areaName) {
-  const text = String(rawName || "").trim();
-  if (!areaName || !text) {
-    return text;
-  }
-  if (text.toLowerCase().startsWith(areaName.toLowerCase())) {
-    const stripped = text.slice(areaName.length).replace(/^[\s\-–:]+/, "").trim();
-    if (stripped) {
-      return stripped.charAt(0).toUpperCase() + stripped.slice(1);
-    }
-  }
-  return text;
 }
 
 function classifySensorCategory(deviceClass) {
@@ -398,20 +386,27 @@ class MjSensorsCard extends HTMLElement {
       return;
     }
 
-    // Immediately propagate live hass state to mounted native tiles and in-place device metric chips (zero flicker).
-    if (this.shadowRoot) {
+    // Immediately propagate live hass state to mounted native tiles and changed metric chips (zero flicker).
+    if (this.isConnected && this.shadowRoot) {
       this.shadowRoot.querySelectorAll(".tile-slot").forEach((slotEl) => {
         const nativeTile = slotEl.firstElementChild;
         if (nativeTile && "hass" in nativeTile) {
           nativeTile.hass = hass;
         }
       });
-      const language = resolveLanguage(this._config, hass);
+      if (!this._lastMetricStates) {
+        this._lastMetricStates = new Map();
+      }
+      let resolvedLanguage = null;
       this.shadowRoot.querySelectorAll(".metric-row-val[data-entity-id]").forEach((valEl) => {
         const eid = valEl.getAttribute("data-entity-id");
         const st = eid ? hass.states?.[eid] : null;
-        if (st) {
-          const { display } = formatSensorDisplayValue(st, language);
+        if (st && this._lastMetricStates.get(eid) !== st) {
+          this._lastMetricStates.set(eid, st);
+          if (resolvedLanguage === null) {
+            resolvedLanguage = resolveLanguage(this._config, hass);
+          }
+          const { display } = formatSensorDisplayValue(st, resolvedLanguage);
           if (valEl.textContent !== display) {
             valEl.textContent = display;
           }
@@ -422,6 +417,10 @@ class MjSensorsCard extends HTMLElement {
     if (!this._lastLayoutSignature) {
       this._lastLayoutSignature = this._computeLayoutSignature();
       this._render();
+      return;
+    }
+
+    if (!this.isConnected) {
       return;
     }
 
@@ -1260,7 +1259,7 @@ class MjSensorsCard extends HTMLElement {
         `
         : "";
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -1603,11 +1602,14 @@ class MjSensorsCard extends HTMLElement {
         }
         ${getReducedMotionCss()}
       </style>
+    `;
+    const bodyMarkup = `
       <div class="wrapper">
         ${filterChipsHtml}
         <div class="results-container ${this._animateNextResults ? "filter-fade" : ""}"></div>
       </div>
     `;
+    renderWithPersistentStyle(this.shadowRoot, "mj-sensors-root", styleMarkup, bodyMarkup);
     this._animateNextResults = false;
 
     const resultsContainer = this.shadowRoot.querySelector(".results-container");

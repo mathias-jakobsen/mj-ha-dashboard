@@ -32,72 +32,6 @@ export const THEME_CSS_VARS = [
   "--paper-font-body1_-_font-family",
 ];
 
-/**
- * Shared native Home Assistant semantic color tokens (Light + Dark mode safe).
- */
-export const SEMANTIC_COLOR_TOKENS = {
-  primary: {
-    fg: "var(--primary-color, #03a9f4)",
-    bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.16)",
-    onFg: "#ffffff",
-  },
-  amber: {
-    fg: "var(--amber-color, var(--warning-color, #ff9800))",
-    bg: "rgba(var(--rgb-amber-color, 255, 152, 0), 0.18)",
-    onFg: "#111111",
-  },
-  yellow: {
-    fg: "var(--yellow-color, #fbc02d)",
-    bg: "rgba(var(--rgb-yellow-color, 251, 192, 45), 0.22)",
-    onFg: "#111111",
-  },
-  orange: {
-    fg: "var(--orange-color, var(--warning-color, #ff9800))",
-    bg: "rgba(var(--rgb-orange-color, 255, 152, 0), 0.18)",
-    onFg: "#ffffff",
-  },
-  red: {
-    fg: "var(--red-color, var(--error-color, #f44336))",
-    bg: "rgba(var(--rgb-red-color, 244, 67, 54), 0.18)",
-    onFg: "#ffffff",
-  },
-  green: {
-    fg: "var(--green-color, var(--success-color, #4caf50))",
-    bg: "rgba(var(--rgb-green-color, 76, 175, 80), 0.18)",
-    onFg: "#ffffff",
-  },
-  blue: {
-    fg: "var(--blue-color, var(--info-color, #2196f3))",
-    bg: "rgba(var(--rgb-blue-color, 33, 150, 243), 0.18)",
-    onFg: "#ffffff",
-  },
-  indigo: {
-    fg: "var(--indigo-color, #3f51b5)",
-    bg: "rgba(var(--rgb-indigo-color, 63, 81, 181), 0.18)",
-    onFg: "#ffffff",
-  },
-  teal: {
-    fg: "var(--teal-color, #009688)",
-    bg: "rgba(var(--rgb-teal-color, 0, 150, 136), 0.18)",
-    onFg: "#ffffff",
-  },
-  purple: {
-    fg: "var(--purple-color, #9c27b0)",
-    bg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.18)",
-    onFg: "#ffffff",
-  },
-  pink: {
-    fg: "var(--pink-color, #e91e63)",
-    bg: "rgba(var(--rgb-pink-color, 233, 30, 99), 0.18)",
-    onFg: "#ffffff",
-  },
-  neutral: {
-    fg: "var(--secondary-text-color)",
-    bg: "rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1)",
-    onFg: "#ffffff",
-  },
-};
-
 export function resolveCardLanguage(config, hass) {
   const documentLanguage =
     typeof document !== "undefined" ? document.documentElement?.lang : "";
@@ -1760,6 +1694,22 @@ export function bindFadeImages(rootElement, selector = "img.mj-fade-img") {
   });
 }
 
+export function renderWithPersistentStyle(shadowRoot, rootId, styleMarkup, bodyMarkup) {
+  if (!shadowRoot) {
+    return;
+  }
+  let rootEl = shadowRoot.getElementById(rootId);
+  if (!rootEl) {
+    shadowRoot.innerHTML = `${styleMarkup}<div id="${rootId}"></div>`;
+    rootEl = shadowRoot.getElementById(rootId);
+  }
+  if (rootEl) {
+    rootEl.innerHTML = bodyMarkup;
+  } else {
+    shadowRoot.innerHTML = `${styleMarkup}${bodyMarkup}`;
+  }
+}
+
 const TAB_INDICATOR_OBSERVERS = new WeakMap();
 
 /**
@@ -1786,6 +1736,8 @@ export function syncSegmentedTabIndicator(
   if (typeof ResizeObserver === "function" && !TAB_INDICATOR_OBSERVERS.has(trackElement)) {
     const observer = new ResizeObserver(() => {
       if (!trackElement.isConnected) {
+        observer.disconnect();
+        TAB_INDICATOR_OBSERVERS.delete(trackElement);
         return;
       }
       const currentActive =
@@ -1902,4 +1854,119 @@ export function syncSegmentedTabIndicator(
     indicatorEl.classList.remove("no-anim");
   }
   return true;
+}
+
+/**
+ * Detects the best available native Home Assistant dialog custom element tag.
+ */
+export function detectNativeDialogTag({ allowLegacyDialog = true } = {}) {
+  if (typeof customElements === "undefined") {
+    return null;
+  }
+  if (customElements.get("ha-adaptive-dialog")) {
+    return "ha-adaptive-dialog";
+  }
+  if (allowLegacyDialog && customElements.get("ha-dialog")) {
+    return "ha-dialog";
+  }
+  return null;
+}
+
+/**
+ * Dispatches Home Assistant's native toast notification event from a host element.
+ */
+export function showHassToast(hostElement, message, duration = 3800) {
+  if (!hostElement || !message) {
+    return;
+  }
+  hostElement.dispatchEvent(
+    new CustomEvent("hass-notification", {
+      detail: { message, duration },
+      bubbles: true,
+      composed: true,
+    })
+  );
+}
+
+/**
+ * Returns true when an ISO timestamp string is within the last `windowMinutes`.
+ */
+export function isTimestampWithinMinutes(rawState, windowMinutes) {
+  if (!rawState || rawState === "unknown" || rawState === "unavailable") {
+    return false;
+  }
+  const parsedMs = new Date(rawState).getTime();
+  if (Number.isNaN(parsedMs)) {
+    return false;
+  }
+  const ageMs = Date.now() - parsedMs;
+  return ageMs >= 0 && ageMs < windowMinutes * 60 * 1000;
+}
+
+/**
+ * Converts Kelvin color temperature (1500K - 8000K) to a perceptual RGB tuple.
+ */
+export function kelvinToRgb(kelvinValue) {
+  const temperature = Math.max(1500, Math.min(8000, Number(kelvinValue) || 2700)) / 100;
+  let red;
+  let green;
+  let blue;
+  if (temperature <= 66) {
+    red = 255;
+    green = 99.4708025861 * Math.log(temperature) - 161.1195681661;
+    blue = temperature <= 19 ? 0 : 138.5177312231 * Math.log(temperature - 10) - 305.0447927307;
+  } else {
+    red = 329.698727446 * Math.pow(temperature - 60, -0.1332047592);
+    green = 288.1221695283 * Math.pow(temperature - 60, -0.0755148492);
+    blue = 255;
+  }
+  return [
+    Math.round(Math.max(0, Math.min(255, red))),
+    Math.round(Math.max(0, Math.min(255, green))),
+    Math.round(Math.max(0, Math.min(255, blue))),
+  ];
+}
+
+/**
+ * Euclidean RGB color distance.
+ */
+export function colorDistance(rgbA, rgbB) {
+  return Math.hypot(rgbA[0] - rgbB[0], rgbA[1] - rgbB[1], rgbA[2] - rgbB[2]);
+}
+
+const SHARED_FAILED_ARTWORK_URLS = new Map();
+const SHARED_FAILED_ARTWORK_TTL_MS = 5 * 60 * 1000;
+
+export function isArtworkUrlFailed(artworkUrl) {
+  if (!artworkUrl) {
+    return false;
+  }
+  const failedAt = SHARED_FAILED_ARTWORK_URLS.get(artworkUrl);
+  if (!failedAt) {
+    return false;
+  }
+  if (Date.now() - failedAt > SHARED_FAILED_ARTWORK_TTL_MS) {
+    SHARED_FAILED_ARTWORK_URLS.delete(artworkUrl);
+    return false;
+  }
+  return true;
+}
+
+export function markArtworkUrlFailed(artworkUrl) {
+  if (!artworkUrl) {
+    return;
+  }
+  if (SHARED_FAILED_ARTWORK_URLS.size > 120) {
+    SHARED_FAILED_ARTWORK_URLS.clear();
+  }
+  SHARED_FAILED_ARTWORK_URLS.set(artworkUrl, Date.now());
+}
+
+/**
+ * Normalizes strings for resilient media/title comparisons across punctuation and casing.
+ */
+export function normalizeComparableText(rawText) {
+  return String(rawText ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9æøå]+/g, "");
 }

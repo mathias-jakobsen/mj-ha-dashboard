@@ -15,6 +15,7 @@ import {
   discoverEnergyPriceSetup,
   discoverEnergyPriceSiblings,
 } from "../strategy/helpers/energy.js";
+import { getEnergyPriceCardStylesCss } from "./shared/energy_price_styles.js";
 import {
   getCardEnterCss,
   getInteractiveTileCss,
@@ -26,66 +27,24 @@ import {
 } from "./shared/card_styles.js";
 import { openEnergyThresholdsPopover } from "./shared/energy_thresholds_popup.js";
 import {
+  CARD_PREFS_EVENT_NAME,
+  ensureDashboardPrefsSynced,
+  readEffectiveCardPref,
+  writeEffectiveCardPref,
+} from "./shared/dashboard_prefs_sync.js";
+import {
   escapeHtml,
   guardHorizontalTouchGesture,
+  resolveCardLanguage,
   syncSegmentedTabIndicator,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
-  da: {
-    "card.default_title": "Elpriser",
-    "status.unavailable": "Ingen elprisdata tilgængelig",
-    "status.now": "Nu",
-    "status.today": "I dag",
-    "status.tomorrow": "I morgen",
-    "status.both_days": "48 timer",
-    "status.tomorrow_pending": "Morgendagens priser frigives ca. kl. 13:00",
-    "view.chart": "Graf",
-    "view.timeline": "Tidslinje",
-    "tier.low": "Billig",
-    "tier.medium": "Normal",
-    "tier.high": "Dyr",
-    "tier.extreme": "Ekstremt dyr",
-    "kpi.lowest": "Laveste",
-    "kpi.highest": "Højeste",
-    "kpi.remaining_lowest": "Billigst tilbage",
-    "kpi.average": "Gennemsnit",
-    "planner.label": "Bedste tidspunkt",
-    "planner.badge": "Bedste",
-    "planner.active_now": "Aktiv nu",
-    "planner.average_prefix": "snit",
-    "planner.no_window": "Ikke nok kommende timer",
-    "breakdown.title": "Prisopdeling nu",
-    "breakdown.spot": "Spotpris",
-    "breakdown.grid_tariff": "Nettarif",
-    "breakdown.system_transmission": "System & transmission",
-    "breakdown.electricity_tax": "Elafgift",
-    "breakdown.surcharge": "Tillæg",
-    "breakdown.vat_included": "Inkl. moms",
-    "breakdown.vat_excluded": "Ekskl. moms",
-    "inspect.lowest_tag": "Dagens laveste",
-    "inspect.highest_tag": "Dagens højeste",
-    "inspect.best_window_tag": "Bedste vindue",
-    "inspect.period_tag": "Valgt periode",
-    "inspect.reset_now": "Tilbage til nu",
-    "legend.cheap": "Billig",
-    "legend.medium": "Normal",
-    "legend.expensive": "Dyr",
-    "legend.extreme": "Ekstrem spids",
-    "thresholds.title": "Prisgrænser",
-    "thresholds.low": "Lav grænse",
-    "thresholds.medium": "Mellem grænse",
-    "thresholds.high": "Høj grænse",
-    "blocks.upcoming_title": "Prisperioder",
-    "unit.hour_short": "t",
-    "unit.currency_per_kwh": "kr./kWh",
-  },
   en: {
     "card.default_title": "Energy prices",
     "status.unavailable": "No electricity price data available",
-    "status.now": "Now",
     "status.today": "Today",
     "status.tomorrow": "Tomorrow",
     "status.both_days": "48 hours",
@@ -116,7 +75,6 @@ const TRANSLATIONS = {
     "inspect.lowest_tag": "Daily lowest",
     "inspect.highest_tag": "Daily highest",
     "inspect.best_window_tag": "Best window",
-    "inspect.period_tag": "Selected period",
     "inspect.reset_now": "Back to now",
     "legend.cheap": "Cheap",
     "legend.medium": "Normal",
@@ -129,32 +87,109 @@ const TRANSLATIONS = {
     "blocks.upcoming_title": "Price periods",
     "unit.hour_short": "h",
     "unit.currency_per_kwh": "DKK/kWh",
+    "editor.section_defaults": "Defaults",
+    "editor.section_thresholds": "Price thresholds",
+    "editor.section_display": "Display options",
+    "editor.lang_auto": "Automatic (Home Assistant language)",
+    "editor.lang_da": "Danish",
+    "editor.lang_en": "English",
+    "editor.entity": "Energy price sensor",
+    "editor.title": "Card title (optional)",
+    "editor.default_view": "Default view",
+    "editor.default_range": "Default time range",
+    "editor.default_window_hours": "Default best window duration (hours)",
+    "editor.currency_suffix": "Currency unit override (optional)",
+    "editor.display_language": "Display language",
+    "editor.low_ratio": "Relative low price threshold ratio",
+    "editor.high_ratio": "Relative high price threshold ratio",
+    "editor.absolute_low_entity": "Absolute low price helper entity (always cheap)",
+    "editor.absolute_low_price": "Absolute low price static fallback",
+    "editor.absolute_medium_entity": "Absolute medium price helper entity (at least medium)",
+    "editor.absolute_medium_price": "Absolute medium price static fallback",
+    "editor.absolute_high_entity": "Absolute high price helper entity (always expensive)",
+    "editor.absolute_high_price": "Absolute high price static fallback",
+    "editor.show_threshold_lines": "Show horizontal threshold lines on chart",
+    "editor.show_extreme_labels": "Show min and max price labels on chart",
+    "editor.show_kpis": "Show lowest and highest summary tiles",
+    "editor.show_planner": "Show best time window planner",
+    "editor.show_breakdown": "Show current price breakdown (when available)",
+    "editor.show_periods": "Show price period chips",
+    "editor.show_legend": "Show color legend",
   },
-};
-
-const FORM_FIELD_LABELS = {
-  entity: "Energy price sensor",
-  title: "Card title (optional)",
-  default_view: "Default view",
-  default_range: "Default time range",
-  default_window_hours: "Default best window duration (hours)",
-  currency_suffix: "Currency unit override (optional)",
-  display_language: "Display language",
-  low_ratio: "Relative low price threshold ratio",
-  high_ratio: "Relative high price threshold ratio",
-  absolute_low_entity: "Absolute low price helper entity (always cheap)",
-  absolute_low_price: "Absolute low price static fallback",
-  absolute_medium_entity: "Absolute medium price helper entity (at least medium)",
-  absolute_medium_price: "Absolute medium price static fallback",
-  absolute_high_entity: "Absolute high price helper entity (always expensive)",
-  absolute_high_price: "Absolute high price static fallback",
-  show_threshold_lines: "Show horizontal threshold lines on chart",
-  show_extreme_labels: "Show min and max price labels on chart",
-  show_kpis: "Show lowest and highest summary tiles",
-  show_planner: "Show best time window planner",
-  show_breakdown: "Show current price breakdown (when available)",
-  show_periods: "Show price period chips",
-  show_legend: "Show color legend",
+  da: {
+    "card.default_title": "Elpriser",
+    "status.unavailable": "Ingen elprisdata tilgængelig",
+    "status.today": "I dag",
+    "status.tomorrow": "I morgen",
+    "status.both_days": "48 timer",
+    "status.tomorrow_pending": "Morgendagens priser frigives ca. kl. 13:00",
+    "view.chart": "Graf",
+    "view.timeline": "Tidslinje",
+    "tier.low": "Billig",
+    "tier.medium": "Normal",
+    "tier.high": "Dyr",
+    "tier.extreme": "Ekstremt dyr",
+    "kpi.lowest": "Laveste",
+    "kpi.highest": "Højeste",
+    "kpi.remaining_lowest": "Billigst tilbage",
+    "kpi.average": "Gennemsnit",
+    "planner.label": "Bedste tidspunkt",
+    "planner.badge": "Bedste",
+    "planner.active_now": "Aktiv nu",
+    "planner.average_prefix": "snit",
+    "planner.no_window": "Ikke nok kommende timer",
+    "breakdown.title": "Prisopdeling nu",
+    "breakdown.spot": "Spotpris",
+    "breakdown.grid_tariff": "Nettarif",
+    "breakdown.system_transmission": "System & transmission",
+    "breakdown.electricity_tax": "Elafgift",
+    "breakdown.surcharge": "Tillæg",
+    "breakdown.vat_included": "Inkl. moms",
+    "breakdown.vat_excluded": "Ekskl. moms",
+    "inspect.lowest_tag": "Dagens laveste",
+    "inspect.highest_tag": "Dagens højeste",
+    "inspect.best_window_tag": "Bedste vindue",
+    "inspect.reset_now": "Tilbage til nu",
+    "legend.cheap": "Billig",
+    "legend.medium": "Normal",
+    "legend.expensive": "Dyr",
+    "legend.extreme": "Ekstrem spids",
+    "thresholds.title": "Prisgrænser",
+    "thresholds.low": "Lav grænse",
+    "thresholds.medium": "Mellem grænse",
+    "thresholds.high": "Høj grænse",
+    "blocks.upcoming_title": "Prisperioder",
+    "unit.hour_short": "t",
+    "unit.currency_per_kwh": "kr./kWh",
+    "editor.section_defaults": "Standardindstillinger",
+    "editor.section_thresholds": "Prisgrænser",
+    "editor.section_display": "Visningsvalg",
+    "editor.lang_auto": "Automatisk (Home Assistant-sprog)",
+    "editor.lang_da": "Dansk",
+    "editor.lang_en": "Engelsk",
+    "editor.entity": "Elprissensor",
+    "editor.title": "Korttitel (valgfri)",
+    "editor.default_view": "Standardvisning",
+    "editor.default_range": "Standard tidsrum",
+    "editor.default_window_hours": "Standard varighed for bedste vindue (timer)",
+    "editor.currency_suffix": "Valutaenhed (valgfri)",
+    "editor.display_language": "Visningssprog",
+    "editor.low_ratio": "Relativ lav prisgrænse-ratio",
+    "editor.high_ratio": "Relativ høj prisgrænse-ratio",
+    "editor.absolute_low_entity": "Absolut lav pris-hjælper (altid billig)",
+    "editor.absolute_low_price": "Absolut lav pris fast fallback",
+    "editor.absolute_medium_entity": "Absolut mellem pris-hjælper (mindst normal)",
+    "editor.absolute_medium_price": "Absolut mellem pris fast fallback",
+    "editor.absolute_high_entity": "Absolut høj pris-hjælper (altid dyr)",
+    "editor.absolute_high_price": "Absolut høj pris fast fallback",
+    "editor.show_threshold_lines": "Vis vandrette prisgrænser på grafen",
+    "editor.show_extreme_labels": "Vis min- og makspriser på grafen",
+    "editor.show_kpis": "Vis laveste og højeste nøgletal",
+    "editor.show_planner": "Vis planlægger for bedste tidspunkt",
+    "editor.show_breakdown": "Vis prisopdeling (når tilgængelig)",
+    "editor.show_periods": "Vis prisperioder",
+    "editor.show_legend": "Vis farveforklaring",
+  },
 };
 
 function resolveLanguage(config, hass) {
@@ -162,9 +197,7 @@ function resolveLanguage(config, hass) {
     config?.display_language && config.display_language !== "auto"
       ? config.display_language
       : config?.language;
-  const rawLanguage =
-    configured || hass?.language || hass?.locale?.language || "en";
-  return String(rawLanguage).split("-")[0].toLowerCase();
+  return resolveCardLanguage(configured ? { language: configured } : null, hass);
 }
 
 function resolveNumberLocale(language, hass) {
@@ -354,6 +387,7 @@ class MjEnergyPriceCard extends HTMLElement {
   }
 
   static getConfigForm() {
+    const editorLang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
     return {
       schema: [
         {
@@ -371,7 +405,7 @@ class MjEnergyPriceCard extends HTMLElement {
         },
         {
           type: "expandable",
-          title: "Defaults",
+          title: translate("editor.section_defaults", editorLang),
           icon: "mdi:tune",
           flatten: true,
           schema: [
@@ -381,8 +415,8 @@ class MjEnergyPriceCard extends HTMLElement {
                 select: {
                   mode: "dropdown",
                   options: [
-                    { label: "Chart", value: "chart" },
-                    { label: "Timeline", value: "timeline" },
+                    { label: translate("view.chart", editorLang), value: "chart" },
+                    { label: translate("view.timeline", editorLang), value: "timeline" },
                   ],
                 },
               },
@@ -393,9 +427,9 @@ class MjEnergyPriceCard extends HTMLElement {
                 select: {
                   mode: "dropdown",
                   options: [
-                    { label: "Today", value: "today" },
-                    { label: "Tomorrow", value: "tomorrow" },
-                    { label: "48 hours", value: "both" },
+                    { label: translate("status.today", editorLang), value: "today" },
+                    { label: translate("status.tomorrow", editorLang), value: "tomorrow" },
+                    { label: translate("status.both_days", editorLang), value: "both" },
                   ],
                 },
               },
@@ -422,9 +456,9 @@ class MjEnergyPriceCard extends HTMLElement {
                 select: {
                   mode: "dropdown",
                   options: [
-                    { label: "Automatic (Home Assistant language)", value: "auto" },
-                    { label: "Danish", value: "da" },
-                    { label: "English", value: "en" },
+                    { label: translate("editor.lang_auto", editorLang), value: "auto" },
+                    { label: translate("editor.lang_da", editorLang), value: "da" },
+                    { label: translate("editor.lang_en", editorLang), value: "en" },
                   ],
                 },
               },
@@ -433,7 +467,7 @@ class MjEnergyPriceCard extends HTMLElement {
         },
         {
           type: "expandable",
-          title: "Price thresholds",
+          title: translate("editor.section_thresholds", editorLang),
           icon: "mdi:cash-multiple",
           flatten: true,
           schema: [
@@ -507,7 +541,7 @@ class MjEnergyPriceCard extends HTMLElement {
         },
         {
           type: "expandable",
-          title: "Display options",
+          title: translate("editor.section_display", editorLang),
           icon: "mdi:eye-outline",
           flatten: true,
           schema: [
@@ -542,7 +576,10 @@ class MjEnergyPriceCard extends HTMLElement {
           ],
         },
       ],
-      computeLabel: (schema) => FORM_FIELD_LABELS[schema.name] || schema.name,
+      computeLabel: (schema) => {
+        const lang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return translate(`editor.${schema.name}`, lang) || schema.name;
+      },
     };
   }
 
@@ -562,12 +599,8 @@ class MjEnergyPriceCard extends HTMLElement {
           Array.isArray(attributes.prices)
         );
       }) ||
-      entities.find((entityId) =>
-        /^sensor\.(danish_energy_prices|energi_data_service|nordpool|tibber|epex|stromligning)/.test(
-          entityId
-        )
-      ) ||
-      "sensor.danish_energy_prices_current_price";
+      entities.find((entityId) => entityId.startsWith("sensor.")) ||
+      "";
 
     const stub = {
       entity: candidateEntity,
@@ -583,21 +616,9 @@ class MjEnergyPriceCard extends HTMLElement {
       show_legend: true,
     };
 
-    const lowThresholdEntity =
-      discoveredSetup.thresholds.low ||
-      (states["input_number.energy_price_threshold_low"]
-        ? "input_number.energy_price_threshold_low"
-        : null);
-    const mediumThresholdEntity =
-      discoveredSetup.thresholds.medium ||
-      (states["input_number.energy_price_threshold_medium"]
-        ? "input_number.energy_price_threshold_medium"
-        : null);
-    const highThresholdEntity =
-      discoveredSetup.thresholds.high ||
-      (states["input_number.energy_price_threshold_high"]
-        ? "input_number.energy_price_threshold_high"
-        : null);
+    const lowThresholdEntity = discoveredSetup.thresholds.low || null;
+    const mediumThresholdEntity = discoveredSetup.thresholds.medium || null;
+    const highThresholdEntity = discoveredSetup.thresholds.high || null;
 
     if (lowThresholdEntity) {
       stub.absolute_low_entity = lowThresholdEntity;
@@ -700,12 +721,8 @@ class MjEnergyPriceCard extends HTMLElement {
   }
 
   _loadPreferences() {
-    try {
-      const rawValue = window.localStorage?.getItem(this._storageKey());
-      if (!rawValue) {
-        return;
-      }
-      const parsed = JSON.parse(rawValue);
+    const prefKey = `energy_price:${this._config?.entity || "default"}`;
+    const applyParsed = (parsed) => {
       if (parsed && typeof parsed === "object") {
         if (parsed.viewMode === "chart" || parsed.viewMode === "timeline") {
           this._viewMode = parsed.viewMode;
@@ -718,28 +735,41 @@ class MjEnergyPriceCard extends HTMLElement {
           this._hasStoredWindowHours = true;
         }
       }
+    };
+    const synced = readEffectiveCardPref(prefKey);
+    if (synced && typeof synced === "object") {
+      applyParsed(synced);
+      return;
+    }
+    try {
+      const rawValue = window.localStorage?.getItem(this._storageKey());
+      if (!rawValue) {
+        return;
+      }
+      applyParsed(JSON.parse(rawValue));
     } catch (_err) {
       // Ignore storage read errors in restricted environments
     }
   }
 
   _savePreferences() {
-    try {
-      window.localStorage?.setItem(
-        this._storageKey(),
-        JSON.stringify({
-          viewMode: this._viewMode,
-          rangeMode: this._rangeMode,
-          windowHours: this._windowHours,
-        })
-      );
-    } catch (_err) {
-      // Ignore storage write errors in restricted environments
-    }
+    const prefKey = `energy_price:${this._config?.entity || "default"}`;
+    writeEffectiveCardPref(
+      prefKey,
+      {
+        viewMode: this._viewMode,
+        rangeMode: this._rangeMode,
+        windowHours: this._windowHours,
+      },
+      { hass: this._hass }
+    );
   }
 
   set hass(hass) {
     this._hass = hass;
+    if (hass) {
+      void ensureDashboardPrefsSynced(hass);
+    }
     this._thresholdsPopover?.syncHass(hass);
     if (!this.isConnected) {
       return;
@@ -2716,794 +2746,7 @@ class MjEnergyPriceCard extends HTMLElement {
         </div>
       </ha-card>
       <style>
-        :host {
-          display: block;
-          container-type: inline-size;
-          ${getMotionTokensCss()}
-          --energy-tier-low: var(--success-color, #43a047);
-          --energy-tier-medium: var(--warning-color, #ffa600);
-          --energy-tier-high: var(--error-color, #db4437);
-          --energy-tier-extreme: #c026d3;
-        }
-        ${getSharedKeyframesCss()}
-        ${getCardEnterCss()}
-        .energy-dynamic-body {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-          min-width: 0;
-        }
-        .thresholds-slot:empty {
-          display: none;
-        }
-        .energy-visual-stage {
-          min-width: 0;
-        }
-        .energy-visual-stage.visual-enter {
-          animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
-        }
-        ha-card {
-          overflow: hidden;
-        }
-        .card-content {
-          padding: 16px;
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-        }
-        .header-row {
-          display: flex;
-          justify-content: space-between;
-          align-items: flex-start;
-          gap: 12px;
-          flex-wrap: wrap;
-        }
-        .header-left {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-        .title-line {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          color: var(--secondary-text-color);
-          font-size: 13px;
-          font-weight: 500;
-        }
-        .title-icon {
-          --mdc-icon-size: 18px;
-        }
-        .now-price-line {
-          display: flex;
-          align-items: baseline;
-          gap: 6px;
-          flex-wrap: wrap;
-        }
-        .now-price {
-          font-size: 28px;
-          font-weight: 600;
-          line-height: 1.1;
-          color: var(--primary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .now-unit {
-          font-size: 13px;
-          color: var(--secondary-text-color);
-        }
-        .tier-pill {
-          font-size: 12px;
-          font-weight: 600;
-          padding: 3px 9px;
-          border-radius: 999px;
-          margin-left: 4px;
-        }
-        .header-actions {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-        }
-        @container (max-width: 480px) {
-          .header-actions {
-            width: 100%;
-          }
-          .segmented-control {
-            flex: 1;
-            display: flex;
-          }
-          .seg-btn {
-            flex: 1;
-            justify-content: center;
-          }
-          .thresholds-toggle-btn {
-            flex-shrink: 0;
-          }
-        }
-        .thresholds-toggle-btn {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
-          color: var(--secondary-text-color);
-          width: 34px;
-          height: 34px;
-          border-radius: 10px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          --mdc-icon-size: 18px;
-          transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .thresholds-toggle-btn.active {
-          background: color-mix(in srgb, var(--primary-color) 14%, transparent);
-          border-color: var(--primary-color);
-          color: var(--primary-color);
-        }
-        ${getSegmentedTabsCss(".segmented-control", ".seg-btn", {
-          accentVar: "var(--primary-color, #03a9f4)",
-        })}
-        .segmented-control {
-          display: inline-flex;
-          padding: 3px;
-          border-radius: 11px;
-          gap: 2px;
-        }
-        .segmented-control .mj-tab-indicator {
-          top: 3px;
-          bottom: 3px;
-          border-radius: 8px;
-        }
-        .seg-btn {
-          height: 30px;
-          font-size: 12.5px;
-          padding: 0 11px;
-          border-radius: 8px;
-          gap: 5px;
-          --mdc-icon-size: 16px;
-        }
-        .controls-row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          flex-wrap: wrap;
-        }
-        .range-pills {
-          display: inline-flex;
-          gap: 6px;
-        }
-        ${getNativeRippleSurfaceCss(".seg-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
-        ${getNativeRippleSurfaceCss(".thresholds-toggle-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
-        ${getNativeRippleSurfaceCss(".pill-btn:not(.disabled)", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
-        ${getNativeRippleSurfaceCss(".dur-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
-        .pill-btn,
-        .dur-btn {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
-          background: var(--ha-card-background, var(--card-background-color, transparent));
-          color: var(--primary-text-color);
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 500;
-          line-height: 1;
-          height: 34px;
-          padding: 0 12px;
-          border-radius: 999px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 90ms ease;
-          -webkit-tap-highlight-color: transparent;
-        }
-        .dur-btn {
-          height: 30px;
-          padding: 0 10px;
-          font-size: 12px;
-        }
-        .pill-btn span,
-        .dur-btn span {
-          line-height: normal;
-        }
-        .pill-btn:active:not(.disabled),
-        .dur-btn:active {
-          transform: scale(0.96);
-        }
-        .pill-btn.active,
-        .dur-btn.active {
-          background: color-mix(in srgb, var(--primary-color) 16%, transparent);
-          border-color: var(--primary-color);
-          color: var(--primary-color);
-          font-weight: 600;
-        }
-        .pill-btn.disabled {
-          opacity: 0.45;
-          cursor: not-allowed;
-        }
-        .pending-note {
-          font-size: 11.5px;
-          color: var(--secondary-text-color);
-        }
-        .inspect-bar {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          flex-wrap: wrap;
-          min-height: 38px;
-          box-sizing: border-box;
-          padding: 6px 12px;
-          border-radius: 10px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
-          border: 1px solid color-mix(in srgb, var(--divider-color, rgba(127, 127, 127, 0.18)) 65%, transparent);
-          font-size: 13px;
-          line-height: 1.25;
-        }
-        .inspect-bar.is-updated {
-          animation: mjFadeIn 150ms var(--mj-ease-decelerate, ease-out);
-        }
-        .inspect-main {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          flex-wrap: wrap;
-          min-height: 24px;
-        }
-        .inspect-dot {
-          width: 10px;
-          height: 10px;
-          border-radius: 50%;
-          flex-shrink: 0;
-        }
-        .inspect-time {
-          color: var(--secondary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .inspect-price {
-          font-weight: 600;
-          color: var(--primary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .inspect-range {
-          font-size: 12px;
-          color: var(--secondary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .inspect-tag {
-          display: inline-flex;
-          align-items: center;
-          height: 22px;
-          box-sizing: border-box;
-          font-size: 11px;
-          font-weight: 500;
-          line-height: 1;
-          padding: 0 8px;
-          border-radius: 999px;
-          background: color-mix(in srgb, var(--primary-color) 14%, transparent);
-          color: var(--primary-color);
-        }
-        .reset-btn {
-          appearance: none;
-          display: inline-flex;
-          align-items: center;
-          height: 22px;
-          box-sizing: border-box;
-          border: none;
-          background: transparent;
-          color: var(--primary-color);
-          font-family: inherit;
-          font-size: 12px;
-          font-weight: 600;
-          line-height: 1;
-          cursor: pointer;
-          padding: 0 4px;
-        }
-        .chart-wrapper {
-          width: 100%;
-          user-select: none;
-          touch-action: pan-y;
-          -webkit-user-select: none;
-        }
-        .price-svg {
-          width: 100%;
-          height: auto;
-          display: block;
-          overflow: visible;
-          cursor: ew-resize;
-        }
-        .tomorrow-shade {
-          fill: var(--secondary-text-color);
-          fill-opacity: 0.045;
-          pointer-events: none;
-        }
-        .grid-line {
-          stroke: var(--divider-color, rgba(127, 127, 127, 0.2));
-          stroke-width: 1;
-          stroke-dasharray: 2 3;
-        }
-        .zero-line {
-          stroke-dasharray: none;
-          stroke-opacity: 0.7;
-        }
-        .threshold-line {
-          stroke-width: 1.1;
-          stroke-dasharray: 4 4;
-          stroke-opacity: 0.55;
-          pointer-events: none;
-        }
-        .threshold-label {
-          font-size: 9.5px;
-          font-weight: 600;
-          opacity: 0.85;
-          font-variant-numeric: tabular-nums;
-          pointer-events: none;
-        }
-        .axis-label {
-          fill: var(--secondary-text-color);
-          font-size: 10.5px;
-          font-variant-numeric: tabular-nums;
-        }
-        .midnight-line {
-          stroke: var(--primary-text-color);
-          stroke-opacity: 0.3;
-          stroke-width: 1;
-          stroke-dasharray: 4 3;
-        }
-        .day-divider-label {
-          fill: var(--secondary-text-color);
-          font-size: 10.5px;
-          font-weight: 600;
-        }
-        .best-window-band {
-          fill: color-mix(in srgb, var(--primary-color) 13%, transparent);
-          stroke: color-mix(in srgb, var(--primary-color) 40%, transparent);
-          stroke-width: 1;
-          stroke-dasharray: 3 3;
-        }
-        .best-window-cap {
-          fill: var(--primary-color);
-        }
-        .best-window-label {
-          fill: var(--primary-color);
-          font-size: 9.5px;
-          font-weight: 700;
-          pointer-events: none;
-        }
-        .selected-period-band {
-          fill-opacity: 0.18;
-          stroke-width: 1.5;
-          stroke-opacity: 0.75;
-          pointer-events: none;
-        }
-        .selected-period-cap {
-          pointer-events: none;
-        }
-        .bar-group {
-          cursor: pointer;
-          outline: none;
-        }
-        .price-bar {
-          transition:
-            opacity 160ms var(--mj-ease-standard, ease),
-            filter 160ms var(--mj-ease-standard, ease);
-        }
-        @media (hover: hover) and (pointer: fine) {
-          .bar-group:hover .price-bar:not(.is-selected) {
-            filter: brightness(1.12);
-          }
-        }
-        .price-bar.is-past {
-          opacity: 0.36;
-        }
-        .price-bar.is-current {
-          filter: brightness(1.06);
-        }
-        .price-bar.is-selected {
-          opacity: 1;
-          stroke: var(--primary-text-color);
-          stroke-width: 1.8;
-        }
-        .price-bar.is-period-active {
-          opacity: 1;
-          filter: brightness(1.06);
-        }
-        .price-bar.is-period-dimmed {
-          opacity: 0.28;
-        }
-        .now-line {
-          stroke: var(--primary-text-color);
-          stroke-width: 1.5;
-          stroke-dasharray: 3 3;
-        }
-        .now-dot {
-          fill: var(--primary-text-color);
-        }
-        .scrub-line {
-          stroke: var(--primary-color);
-          stroke-width: 1.6;
-          pointer-events: none;
-          transition: opacity 0.1s ease;
-        }
-        .scrub-line.is-hidden {
-          opacity: 0;
-        }
-        .extreme-marker {
-          stroke: var(--card-background-color, #fff);
-          stroke-width: 1.5;
-          pointer-events: none;
-        }
-        .extreme-value-label {
-          font-size: 10px;
-          font-weight: 700;
-          font-variant-numeric: tabular-nums;
-          pointer-events: none;
-          paint-order: stroke;
-          stroke: var(--card-background-color, #fff);
-          stroke-width: 3px;
-          stroke-linejoin: round;
-        }
-        .timeline-wrapper {
-          display: flex;
-          flex-direction: column;
-          gap: 14px;
-        }
-        .timeline-day {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-        .timeline-day-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          font-size: 12.5px;
-        }
-        .timeline-day-title {
-          font-weight: 600;
-          color: var(--primary-text-color);
-        }
-        .timeline-day-range {
-          color: var(--secondary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .timeline-ribbon {
-          display: flex;
-          width: 100%;
-          height: 38px;
-          border-radius: 10px;
-          overflow: hidden;
-          gap: 1px;
-          background: var(--card-background-color, #fff);
-          touch-action: pan-y;
-          user-select: none;
-          -webkit-user-select: none;
-          cursor: ew-resize;
-        }
-        .timeline-segment {
-          flex: 1;
-          border: none;
-          padding: 0;
-          cursor: pointer;
-          position: relative;
-          transition: opacity 0.15s ease, transform 0.15s ease;
-        }
-        .timeline-segment.is-past {
-          opacity: 0.35;
-        }
-        .timeline-segment.is-best-window::after {
-          content: "";
-          position: absolute;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          height: 4px;
-          background: var(--primary-color);
-        }
-        .timeline-segment.is-current {
-          box-shadow: inset 0 0 0 2px var(--primary-text-color);
-        }
-        .timeline-segment.is-selected {
-          opacity: 1;
-          box-shadow: inset 0 0 0 2px var(--card-background-color, #fff),
-            inset 0 0 0 4px var(--primary-text-color);
-        }
-        .timeline-segment.is-period-active {
-          opacity: 1;
-          box-shadow: inset 0 3px 0 0 var(--primary-text-color);
-        }
-        .timeline-segment.is-period-dimmed {
-          opacity: 0.26;
-        }
-        .segment-pin {
-          position: absolute;
-          top: 5px;
-          left: 50%;
-          transform: translateX(-50%);
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-          background: #fff;
-          box-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
-        }
-        .timeline-ticks {
-          display: flex;
-          justify-content: space-between;
-          font-size: 10.5px;
-          color: var(--secondary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .periods-list {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-        .periods-title {
-          font-size: 12px;
-          font-weight: 600;
-          color: var(--secondary-text-color);
-        }
-        .periods-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
-          gap: 8px;
-        }
-        .period-chip {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.04);
-          border-radius: 10px;
-          padding: 8px 10px;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          cursor: pointer;
-          text-align: left;
-          font-family: inherit;
-          outline: none;
-          transition: border-color 0.15s ease, background 0.15s ease, transform 90ms ease;
-        }
-        ${getInteractiveTileCss(".period-chip", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
-        .period-chip.active {
-          border-color: var(--primary-color);
-          background: color-mix(in srgb, var(--primary-color) 12%, transparent);
-          --mj-ripple-color: var(--primary-color, #03a9f4);
-        }
-        .period-dot {
-          width: 10px;
-          height: 10px;
-          border-radius: 50%;
-          flex-shrink: 0;
-        }
-        .period-text {
-          display: flex;
-          flex-direction: column;
-          gap: 2px;
-        }
-        .period-time {
-          font-size: 12px;
-          font-weight: 600;
-          color: var(--primary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .period-meta {
-          font-size: 11px;
-          color: var(--secondary-text-color);
-        }
-        .kpi-grid {
-          display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 8px;
-        }
-        @media (max-width: 480px) {
-          .kpi-grid {
-            grid-template-columns: 1fr;
-          }
-        }
-        .kpi-tile {
-          appearance: none;
-          box-sizing: border-box;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.04);
-          border-radius: 12px;
-          padding: 10px 12px;
-          display: flex;
-          flex-direction: column;
-          gap: 3px;
-          text-align: left;
-          font-family: inherit;
-          cursor: pointer;
-          outline: none;
-          transition: border-color 0.15s ease, background 0.15s ease, transform 90ms ease;
-        }
-        ${getInteractiveTileCss(".kpi-tile:not(.static)", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
-        .kpi-tile.static {
-          cursor: default;
-        }
-        .kpi-tile.active {
-          border-color: var(--primary-color);
-          background: color-mix(in srgb, var(--primary-color) 12%, transparent);
-          --mj-ripple-color: var(--primary-color, #03a9f4);
-        }
-        .kpi-label {
-          display: flex;
-          align-items: center;
-          gap: 5px;
-          font-size: 11.5px;
-          color: var(--secondary-text-color);
-        }
-        .kpi-label ha-icon {
-          --mdc-icon-size: 16px;
-        }
-        .kpi-value {
-          font-size: 15px;
-          font-weight: 600;
-          color: var(--primary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .kpi-sub {
-          font-size: 11.5px;
-          color: var(--secondary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .planner-bar {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px;
-          flex-wrap: wrap;
-          padding: 10px 12px;
-          border-radius: 12px;
-          border: 1px solid color-mix(in srgb, var(--primary-color) 28%, var(--divider-color, transparent));
-          background: color-mix(in srgb, var(--primary-color) 7%, transparent);
-          transition: border-color 0.15s ease, background 0.15s ease;
-        }
-        .planner-bar.active {
-          border-color: var(--primary-color);
-          background: color-mix(in srgb, var(--primary-color) 15%, transparent);
-        }
-        .planner-bar.is-live-now {
-          border-color: color-mix(in srgb, var(--energy-tier-low) 45%, var(--divider-color, transparent));
-          background: color-mix(in srgb, var(--energy-tier-low) 10%, transparent);
-        }
-        .planner-bar.is-live-now .planner-title {
-          color: var(--energy-tier-low);
-        }
-        .planner-active-badge {
-          display: inline-flex;
-          align-items: center;
-          padding: 1px 7px;
-          border-radius: 999px;
-          font-size: 10.5px;
-          font-weight: 600;
-          background: color-mix(in srgb, var(--energy-tier-low) 18%, transparent);
-          color: var(--energy-tier-low);
-        }
-        .breakdown-card {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          padding: 10px 12px;
-          border-radius: 12px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.04);
-        }
-        .breakdown-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          flex-wrap: wrap;
-        }
-        .breakdown-title {
-          font-size: 12px;
-          font-weight: 600;
-          color: var(--secondary-text-color);
-        }
-        .breakdown-meta {
-          font-size: 11px;
-          color: var(--secondary-text-color);
-        }
-        .breakdown-bar {
-          display: flex;
-          width: 100%;
-          height: 8px;
-          border-radius: 999px;
-          overflow: hidden;
-          gap: 2px;
-          background: color-mix(in srgb, var(--divider-color, rgba(127, 127, 127, 0.25)) 60%, transparent);
-        }
-        .breakdown-segment {
-          height: 100%;
-          min-width: 3px;
-          border-radius: 2px;
-        }
-        .breakdown-items {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 6px 12px;
-          font-size: 11.5px;
-          color: var(--secondary-text-color);
-        }
-        .breakdown-item {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-        }
-        .breakdown-dot {
-          width: 8px;
-          height: 8px;
-          border-radius: 50%;
-          flex-shrink: 0;
-        }
-        .breakdown-label {
-          color: var(--secondary-text-color);
-        }
-        .breakdown-val {
-          font-weight: 600;
-          color: var(--primary-text-color);
-          font-variant-numeric: tabular-nums;
-        }
-        .breakdown-val.is-negative {
-          color: var(--energy-tier-low);
-        }
-        .planner-left {
-          display: flex;
-          flex-direction: column;
-          gap: 3px;
-        }
-        .planner-title {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          font-size: 11.5px;
-          font-weight: 600;
-          color: var(--primary-color);
-        }
-        .planner-title ha-icon {
-          --mdc-icon-size: 16px;
-        }
-        .planner-result {
-          appearance: none;
-          border: none;
-          background: transparent;
-          padding: 0;
-          font-family: inherit;
-          font-size: 13px;
-          font-weight: 600;
-          color: var(--primary-text-color);
-          text-align: left;
-          cursor: pointer;
-          font-variant-numeric: tabular-nums;
-        }
-        .duration-pills {
-          display: inline-flex;
-          gap: 4px;
-        }
-        .dur-btn {
-          padding: 4px 9px;
-        }
-        .legend-row {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          flex-wrap: wrap;
-          font-size: 11.5px;
-          color: var(--secondary-text-color);
-          padding-top: 2px;
-        }
-        .legend-item {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-          font-variant-numeric: tabular-nums;
-        }
-        .legend-dot {
-          width: 8px;
-          height: 8px;
-          border-radius: 50%;
-        }
-        ${getReducedMotionCss()}
+        ${getEnergyPriceCardStylesCss()}
       </style>
     `;
 
