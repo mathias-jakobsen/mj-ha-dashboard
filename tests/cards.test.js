@@ -3683,3 +3683,351 @@ test("back-swipe & history consistency: shared consumeHistoryEntryWithBack and c
     "mj-popup-card.js and tv_remote_popup.js must capture and isolate popstate on back-swipe"
   );
 });
+
+test("mj-quick-launcher-card & mj-nav-tile-card: dynamic Auto tile sizing by live state, packing toolbar dropdown, and packing=off CSS", async () => {
+  const { setEditModeScope } = await import("../src/cards/shared/bento_editor.js");
+  const { resetBentoPrefs } = await import("../src/cards/shared/right_now_customizer.js");
+
+  const LauncherCard = registeredElements.get("mj-quick-launcher-card");
+  assert.ok(LauncherCard, "mj-quick-launcher-card must be registered");
+
+  const resolveSingleKind = (rawItem, states, extra = {}) => {
+    const card = new LauncherCard();
+    card.setConfig({
+      layout: "sidebar",
+      bento_style: "bento",
+      packing: "off",
+      item_order: [rawItem.kind],
+      use_device_prefs: false,
+      items: [rawItem],
+    });
+    card._hass = {
+      language: "en",
+      config: { unit_system: { temperature: "°C" } },
+      entities: extra.entities || {},
+      devices: extra.devices || {},
+      areas: extra.areas || {},
+      states,
+    };
+    const resolved = card._resolveItems();
+    card.disconnectedCallback();
+    return resolved[0] || null;
+  };
+
+  // 1. system_attention: 1 category -> 1x1; 2+ categories -> 1x2.
+  const sysOne = resolveSingleKind(
+    { kind: "system_attention", low_battery_threshold: 20, show_updates: true, show_unavailable: false },
+    {
+      "update.ha_core": { state: "on", attributes: { friendly_name: "Core" } },
+    }
+  );
+  assert.equal(sysOne?.bentoSize, "1x1", "Single-category system_attention must default to 1x1");
+
+  const sysMulti = resolveSingleKind(
+    { kind: "system_attention", low_battery_threshold: 20, show_updates: true, show_unavailable: false },
+    {
+      "update.ha_core": { state: "on", attributes: { friendly_name: "Core" } },
+      "sensor.hall_battery": { state: "12", attributes: { device_class: "battery", friendly_name: "Hall battery" } },
+    }
+  );
+  assert.equal(sysMulti?.bentoSize, "1x2", "Multi-category system_attention must default to 1x2");
+
+  // 2. heating: 1 room -> 1x1; 2+ rooms -> 1x2.
+  const heatOne = resolveSingleKind(
+    { kind: "heating", entities: ["climate.living", "climate.bath"] },
+    {
+      "climate.living": { state: "heat", attributes: { hvac_action: "heating", current_temperature: 20.5, temperature: 22 } },
+      "climate.bath": { state: "heat", attributes: { hvac_action: "idle", current_temperature: 22, temperature: 22 } },
+    }
+  );
+  assert.equal(heatOne?.bentoSize, "1x1");
+
+  const heatMulti = resolveSingleKind(
+    { kind: "heating", entities: ["climate.living", "climate.bath"] },
+    {
+      "climate.living": { state: "heat", attributes: { hvac_action: "heating", current_temperature: 20.5, temperature: 22 } },
+      "climate.bath": { state: "heat", attributes: { hvac_action: "heating", current_temperature: 21, temperature: 23 } },
+    }
+  );
+  assert.equal(heatMulti?.bentoSize, "1x2");
+
+  // 3. active_media: paused -> 2x1; actively playing -> 2x2.
+  const mediaPlaying = resolveSingleKind(
+    { kind: "active_media", entities: ["media_player.living"] },
+    {
+      "media_player.living": {
+        state: "playing",
+        attributes: { friendly_name: "Living", media_title: "Song A", media_artist: "Artist A" },
+      },
+    }
+  );
+  assert.equal(mediaPlaying?.bentoSize, "2x2");
+
+  const mediaPaused = resolveSingleKind(
+    { kind: "active_media", entities: ["media_player.living"] },
+    {
+      "media_player.living": {
+        state: "paused",
+        last_changed: new Date().toISOString(),
+        attributes: { friendly_name: "Living", media_title: "Song A", media_artist: "Artist A" },
+      },
+    }
+  );
+  assert.equal(mediaPaused?.bentoSize, "2x1");
+
+  // 4. security_status: secure -> 1x1; open door -> 2x1; active alert -> 2x2.
+  const secSecure = resolveSingleKind(
+    { kind: "security_status", doors_windows: ["binary_sensor.front_door"], alerts: ["binary_sensor.smoke"] },
+    {
+      "binary_sensor.front_door": { state: "off", attributes: { device_class: "door" } },
+      "binary_sensor.smoke": { state: "off", attributes: { device_class: "smoke" } },
+    }
+  );
+  assert.equal(secSecure?.bentoSize, "1x1");
+
+  const secOpen = resolveSingleKind(
+    { kind: "security_status", doors_windows: ["binary_sensor.front_door"], alerts: ["binary_sensor.smoke"] },
+    {
+      "binary_sensor.front_door": { state: "on", attributes: { device_class: "door" } },
+      "binary_sensor.smoke": { state: "off", attributes: { device_class: "smoke" } },
+    }
+  );
+  assert.equal(secOpen?.bentoSize, "2x1");
+
+  const secAlert = resolveSingleKind(
+    { kind: "security_status", doors_windows: ["binary_sensor.front_door"], alerts: ["binary_sensor.smoke"] },
+    {
+      "binary_sensor.front_door": { state: "off", attributes: { device_class: "door" } },
+      "binary_sensor.smoke": { state: "on", attributes: { device_class: "smoke" } },
+    }
+  );
+  assert.equal(secAlert?.bentoSize, "2x2");
+
+  // 5. covers: closed -> 1x1; open -> 2x1.
+  const coversClosed = resolveSingleKind(
+    { kind: "covers", entities: ["cover.living"] },
+    { "cover.living": { state: "closed", attributes: {} } }
+  );
+  assert.equal(coversClosed?.bentoSize, "1x1");
+
+  const coversOpen = resolveSingleKind(
+    { kind: "covers", entities: ["cover.living"] },
+    { "cover.living": { state: "open", attributes: {} } }
+  );
+  assert.equal(coversOpen?.bentoSize, "2x1");
+
+  // 6. cameras: normal -> 1x2; activity detected -> 2x2.
+  const camsNormal = resolveSingleKind(
+    { kind: "cameras", entities: ["camera.driveway"], detection_entities: ["binary_sensor.driveway_person"] },
+    {
+      "camera.driveway": { state: "idle", attributes: {} },
+      "binary_sensor.driveway_person": { state: "off", attributes: {} },
+    }
+  );
+  assert.equal(camsNormal?.bentoSize, "1x2");
+
+  const camsActive = resolveSingleKind(
+    { kind: "cameras", entities: ["camera.driveway"], detection_entities: ["binary_sensor.driveway_person"] },
+    {
+      "camera.driveway": { state: "idle", attributes: {} },
+      "binary_sensor.driveway_person": { state: "on", attributes: {} },
+    }
+  );
+  assert.equal(camsActive?.bentoSize, "2x2");
+
+  // 7. vehicles_attention: unlocked -> 2x1; low battery -> 1x2; charging -> 2x2; 2+ vehicles -> 1x2.
+  const carA = {
+    name: "Car A",
+    slug: "car_a",
+    battery: "sensor.car_a_bat",
+    charging: "binary_sensor.car_a_chg",
+    plug: "binary_sensor.car_a_plug",
+    lock: "lock.car_a",
+    location: "device_tracker.car_a",
+  };
+  const carB = {
+    name: "Car B",
+    slug: "car_b",
+    battery: "sensor.car_b_bat",
+    charging: "binary_sensor.car_b_chg",
+    plug: "binary_sensor.car_b_plug",
+    lock: "lock.car_b",
+    location: "device_tracker.car_b",
+  };
+  const carUnlocked = resolveSingleKind(
+    { kind: "vehicles_attention", vehicles: [carA] },
+    {
+      "sensor.car_a_bat": { state: "80", attributes: {} },
+      "binary_sensor.car_a_chg": { state: "off", attributes: {} },
+      "binary_sensor.car_a_plug": { state: "off", attributes: {} },
+      "lock.car_a": { state: "unlocked", attributes: {} },
+      "device_tracker.car_a": { state: "home", attributes: {} },
+    }
+  );
+  assert.equal(carUnlocked?.bentoSize, "2x1");
+
+  const carLowBattery = resolveSingleKind(
+    { kind: "vehicles_attention", vehicles: [carA], low_battery_threshold: 35 },
+    {
+      "sensor.car_a_bat": { state: "24", attributes: {} },
+      "binary_sensor.car_a_chg": { state: "off", attributes: {} },
+      "binary_sensor.car_a_plug": { state: "off", attributes: {} },
+      "lock.car_a": { state: "locked", attributes: {} },
+      "device_tracker.car_a": { state: "home", attributes: {} },
+    }
+  );
+  assert.equal(carLowBattery?.bentoSize, "1x2");
+
+  const carCharging = resolveSingleKind(
+    { kind: "vehicles_attention", vehicles: [carA] },
+    {
+      "sensor.car_a_bat": { state: "55", attributes: {} },
+      "binary_sensor.car_a_chg": { state: "on", attributes: {} },
+      "binary_sensor.car_a_plug": { state: "on", attributes: {} },
+      "lock.car_a": { state: "locked", attributes: {} },
+      "device_tracker.car_a": { state: "home", attributes: {} },
+    }
+  );
+  assert.equal(carCharging?.bentoSize, "2x2");
+
+  const carsMulti = resolveSingleKind(
+    { kind: "vehicles_attention", vehicles: [carA, carB] },
+    {
+      "sensor.car_a_bat": { state: "55", attributes: {} },
+      "binary_sensor.car_a_chg": { state: "on", attributes: {} },
+      "binary_sensor.car_a_plug": { state: "on", attributes: {} },
+      "lock.car_a": { state: "locked", attributes: {} },
+      "device_tracker.car_a": { state: "home", attributes: {} },
+      "sensor.car_b_bat": { state: "80", attributes: {} },
+      "binary_sensor.car_b_chg": { state: "off", attributes: {} },
+      "binary_sensor.car_b_plug": { state: "off", attributes: {} },
+      "lock.car_b": { state: "unlocked", attributes: {} },
+      "device_tracker.car_b": { state: "home", attributes: {} },
+    }
+  );
+  assert.equal(carsMulti?.bentoSize, "1x2");
+
+  // 8. alerts: 1 alert -> 2x1; 2+ alerts -> 2x2.
+  const alertOne = resolveSingleKind(
+    { kind: "alerts", entities: ["binary_sensor.leak", "binary_sensor.smoke"] },
+    {
+      "binary_sensor.leak": { state: "on", attributes: { friendly_name: "Leak" } },
+      "binary_sensor.smoke": { state: "off", attributes: { friendly_name: "Smoke" } },
+    }
+  );
+  assert.equal(alertOne?.bentoSize, "2x1");
+
+  const alertMulti = resolveSingleKind(
+    { kind: "alerts", entities: ["binary_sensor.leak", "binary_sensor.smoke"] },
+    {
+      "binary_sensor.leak": { state: "on", attributes: { friendly_name: "Leak" } },
+      "binary_sensor.smoke": { state: "on", attributes: { friendly_name: "Smoke" } },
+    }
+  );
+  assert.equal(alertMulti?.bentoSize, "2x2");
+
+  // 9. indoor_air & active_appliances: 2x1 with inline button, 1x1 without.
+  const airNoFan = resolveSingleKind(
+    { kind: "indoor_air", entities: ["sensor.room_co2"], fan_entities: [] },
+    { "sensor.room_co2": { state: "1200", attributes: { device_class: "carbon_dioxide" } } }
+  );
+  assert.equal(airNoFan?.bentoSize, "1x1");
+
+  const airWithFan = resolveSingleKind(
+    { kind: "indoor_air", entities: ["sensor.room_co2"], fan_entities: ["fan.room_purifier"] },
+    {
+      "sensor.room_co2": { state: "1200", attributes: { device_class: "carbon_dioxide" } },
+      "fan.room_purifier": { state: "off", attributes: {} },
+    },
+    {
+      entities: {
+        "sensor.room_co2": { area_id: "living" },
+        "fan.room_purifier": { area_id: "living" },
+      },
+      areas: { living: { area_id: "living", name: "Living room" } },
+    }
+  );
+  assert.equal(airWithFan?.bentoSize, "2x1");
+
+  const appOne = resolveSingleKind(
+    { kind: "active_appliances", entities: ["vacuum.roborock", "fan.purifier"] },
+    {
+      "vacuum.roborock": { state: "cleaning", attributes: { friendly_name: "Roborock" } },
+      "fan.purifier": { state: "off", attributes: { friendly_name: "Purifier" } },
+    }
+  );
+  assert.equal(appOne?.bentoSize, "2x1");
+
+  const appMulti = resolveSingleKind(
+    { kind: "active_appliances", entities: ["vacuum.roborock", "fan.purifier"] },
+    {
+      "vacuum.roborock": { state: "cleaning", attributes: { friendly_name: "Roborock" } },
+      "fan.purifier": { state: "on", attributes: { friendly_name: "Purifier" } },
+    }
+  );
+  assert.equal(appMulti?.bentoSize, "1x1");
+
+  // 10. Edit Mode toolbar renders packing dropdown in Bento mode and hides it in Compact mode.
+  setEditModeScope("home_right_now");
+  resetBentoPrefs("all");
+  const editCard = new LauncherCard();
+  const editToolbar = new HTMLElement();
+  const editItems = new HTMLElement();
+  editCard.shadowRoot.querySelector = (selector) => {
+    if (selector === "[data-edit-toolbar]") return editToolbar;
+    if (selector === "[data-launcher-items]") return editItems;
+    return null;
+  };
+  editCard.setConfig({
+    layout: "sidebar",
+    bento_style: "bento",
+    packing: "smart",
+    use_device_prefs: true,
+    items: [{ kind: "active_lights", entities: ["light.living"], always_show: true }],
+  });
+  editCard.hass = {
+    language: "da",
+    entities: {},
+    devices: {},
+    areas: {},
+    states: { "light.living": { state: "on", attributes: {} } },
+  };
+  editCard.connectedCallback();
+  editCard._evaluateAndRender(true);
+  assert.ok(
+    editToolbar.innerHTML.includes("data-edit-packing-trigger") &&
+      editToolbar.innerHTML.includes("Tæt"),
+    "Bento Edit Mode toolbar must render the packing mode dropdown trigger with Danish label"
+  );
+
+  // Switch to compact style: packing dropdown must hide.
+  editCard.setConfig({
+    layout: "sidebar",
+    bento_style: "compact",
+    use_device_prefs: true,
+    items: [{ kind: "active_lights", entities: ["light.living"], always_show: true }],
+  });
+  editCard._evaluateAndRender(true);
+  assert.equal(
+    editToolbar.innerHTML.includes("data-edit-packing-trigger"),
+    false,
+    "Compact Edit Mode toolbar must hide the Bento packing mode dropdown"
+  );
+
+  // packing: "off" outside Edit Mode adds .is-packing-off to grid container.
+  setEditModeScope(null);
+  editCard.setConfig({
+    layout: "sidebar",
+    bento_style: "bento",
+    packing: "off",
+    use_device_prefs: false,
+    items: [{ kind: "active_lights", entities: ["light.living"], always_show: true }],
+  });
+  editCard._evaluateAndRender(true);
+  assert.ok(
+    editItems.className.includes("is-packing-off"),
+    "packing: 'off' must apply .is-packing-off so CSS grid-auto-flow switches to sequential row flow"
+  );
+  editCard.disconnectedCallback();
+  resetBentoPrefs("all");
+});

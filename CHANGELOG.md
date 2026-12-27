@@ -4,6 +4,22 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.9.0-beta01] - 2026-12-27
+
+### Added
+- **Bento grid packing modes (Off / Dense / Gap-free):** Added a 3-state packing selector directly in the **Right now** and **Explore** Edit Mode toolbars (as well as `options.home.right_now.packing` and `options.more.explore_packing`, defaulting to **Dense**). **Off** preserves exact order and tile sizes without dense reflow, **Dense** fills empty cells using Auto-sized tiles while leaving manually sized tiles untouched, and **Gap-free** eliminates every remaining gap even when neighboring tiles are manually locked.
+- **2D Bento packing engine with 4-column tablet awareness:** Replaced global tile counting with a 2D dense placement solver supporting both 2-column (phone, desktop sidebar, Explore) and 4-column (tablet) grids. Unpaired `1x2` + `1x1` pairs stretch the `1x1` to `1x2` for compact height, any lone `1x2` promotes cleanly to `2x2`, and dangling wide tiles on 4-column tablets expand cleanly to full row width.
+
+### Improved
+- **Dynamic state-driven Auto tile sizing in Right now:** Expanded automatic sizing across **Right now** tiles so their footprint adapts to live state and severity:
+  - **System status:** Scales from `1x1` (single attention category) to `1x2` (2+ categories with multi-row breakdown).
+  - **Media:** Shows `2x2` while actively playing and shrinks to `2x1` when paused.
+  - **Heating:** Scales from `1x1` (1 room heating) to `1x2` (2+ rooms heating).
+  - **Security & access:** Scales from `1x1` (all secure) to `2x1` (open door/window or unlocked lock) to `2x2` (active alert).
+  - **Vehicles:** Uses `2x2` for active charging or ETA, `1x2` for 2+ vehicles (multi-vehicle rows) or low-battery alerts (battery bar), and `2x1` for unlocked/open/climate alerts.
+  - **Rain & precipitation:** Uses `1x1` for upcoming rain/snow and `2x2` with an hourly strip when actively raining or snowing.
+  - **Blinds, Cameras, Weather warnings, Security alerts, Indoor air, Active appliances, and Preheat vehicle:** Adapt automatically between `1x1`, `2x1`, `1x2`, and `2x2` based on active controls, detection activity, and warning severity, with matching Edit Mode standby previews.
+
 ## [v1.8.7-beta01] - 2026-12-26
 
 ### Fixed

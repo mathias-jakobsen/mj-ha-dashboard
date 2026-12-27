@@ -14,6 +14,7 @@
 
 import {
   HA_FONT_FAMILY,
+  getDropdownTriggerCss,
   getFilterChipCss,
   getIconButtonCss,
   getMotionTokensCss,
@@ -21,7 +22,12 @@ import {
   getReducedMotionCss,
   getSegmentedTabsCss,
 } from "./card_styles.js";
-import { BENTO_VALID_SIZES, normalizeBentoSize } from "./bento_widgets.js";
+import {
+  BENTO_VALID_PACKING_MODES,
+  BENTO_VALID_SIZES,
+  normalizeBentoPackingMode,
+  normalizeBentoSize,
+} from "./bento_widgets.js";
 import {
   flushPendingUserDataSync,
   isPrefsSyncedToUser,
@@ -77,6 +83,13 @@ const EDITOR_TRANSLATIONS = {
   en: {
     "toolbar.bento": "Bento",
     "toolbar.compact": "Compact",
+    "toolbar.packing_label": "Grid packing",
+    "toolbar.packing_off": "Off",
+    "toolbar.packing_off_desc": "Keep exact order and tile sizes",
+    "toolbar.packing_smart": "Dense",
+    "toolbar.packing_smart_desc": "Fill gaps using Auto-sized tiles only",
+    "toolbar.packing_strict": "Gap-free",
+    "toolbar.packing_strict_desc": "Fill all gaps, including locked tiles if needed",
     "toolbar.scenes": "Scenes",
     "toolbar.standby": "Inactive",
     "toolbar.add": "Add",
@@ -113,6 +126,13 @@ const EDITOR_TRANSLATIONS = {
   da: {
     "toolbar.bento": "Bento",
     "toolbar.compact": "Kompakt",
+    "toolbar.packing_label": "Grid-pakning",
+    "toolbar.packing_off": "Fra",
+    "toolbar.packing_off_desc": "Behold præcis rækkefølge og størrelser",
+    "toolbar.packing_smart": "Tæt",
+    "toolbar.packing_smart_desc": "Udfyld huller kun med Auto-fliser",
+    "toolbar.packing_strict": "Altid hulfri",
+    "toolbar.packing_strict_desc": "Udfyld alle huller, også låste fliser ved behov",
     "toolbar.scenes": "Scener",
     "toolbar.standby": "Inaktive",
     "toolbar.add": "Tilføj",
@@ -1173,6 +1193,9 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       box-sizing: border-box;
       min-width: 0;
     }
+    .mj-edit-toolbar-row.is-view-row {
+      flex-wrap: wrap;
+    }
     .mj-edit-toolbar-row.is-actions-row {
       border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.02);
@@ -1183,6 +1206,7 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       align-items: center;
       gap: 6px;
       flex-shrink: 0;
+      flex-wrap: wrap;
     }
     @container (min-width: 560px) {
       .mj-edit-toolbar {
@@ -1226,6 +1250,27 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       font-size: 12px !important;
     }
     ${getFilterChipCss()}
+    ${getDropdownTriggerCss(".mj-edit-packing-trigger", {
+      height: "32px",
+      fontSize: "12.5px",
+      fontWeight: "500",
+    })}
+    .mj-edit-packing-trigger {
+      padding: 0 8px 0 9px;
+      gap: 5px;
+      --mdc-icon-size: 16px;
+    }
+    .mj-edit-packing-trigger.is-active {
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+      border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.36);
+      color: var(--primary-color, #03a9f4);
+      --ha-ripple-color: var(--primary-color, #03a9f4);
+    }
+    .mj-edit-packing-trigger .mj-edit-packing-chevron {
+      --mdc-icon-size: 16px;
+      opacity: 0.72;
+      flex-shrink: 0;
+    }
     .filter-chip.mj-edit-pill {
       height: 32px;
       padding: 0 12px;
@@ -1786,6 +1831,7 @@ export function renderEditToolbarHtml({
   scope = "home_right_now",
   language = "en",
   style = "bento",
+  packingMode = "smart",
   showQuickScenes = true,
   hasQuickScenesOption = false,
   showStandbyPreviews = true,
@@ -1797,6 +1843,15 @@ export function renderEditToolbarHtml({
 } = {}) {
   const isHomeScope = scope === "home" || scope === "home_right_now";
   const isBento = style !== "compact";
+  const resolvedPackingMode = normalizeBentoPackingMode(packingMode, "smart");
+  const packingLabel = translateEditor(`toolbar.packing_${resolvedPackingMode}`, language);
+  const packingTitle = `${translateEditor("toolbar.packing_label", language)}: ${packingLabel}`;
+  const packingIcon =
+    resolvedPackingMode === "off"
+      ? "mdi:view-grid-outline"
+      : resolvedPackingMode === "strict"
+        ? "mdi:view-dashboard"
+        : "mdi:view-quilt-outline";
   const addLabel = translateEditor("toolbar.add", language);
   const standbyLabel = translateEditor("toolbar.standby", language);
   const undoLabel = translateEditor("toolbar.undo", language);
@@ -1811,10 +1866,10 @@ export function renderEditToolbarHtml({
     language
   );
 
-  const hasViewToggles = isHomeScope && (standbyCount > 0 || hasQuickScenesOption);
+  const hasViewToggles = isBento || (isHomeScope && (standbyCount > 0 || hasQuickScenesOption));
 
   return `
-    <div class="mj-edit-toolbar" data-edit-scope="${escapeHtml(scope)}" role="toolbar" aria-label="${escapeHtml(doneLabel)}">
+    <div class="mj-edit-toolbar" data-edit-scope="${escapeHtml(scope)}" data-edit-language="${escapeHtml(language)}" data-edit-packing="${escapeHtml(resolvedPackingMode)}" role="toolbar" aria-label="${escapeHtml(doneLabel)}">
       <div class="mj-edit-toolbar-row is-view-row">
         <div class="mj-edit-style-track" role="tablist">
           <div class="mj-tab-indicator"></div>
@@ -1844,7 +1899,27 @@ export function renderEditToolbarHtml({
             ? `
               <div class="mj-edit-view-toggles">
                 ${
-                  standbyCount > 0
+                  isBento
+                    ? `
+                      <button
+                        type="button"
+                        class="mj-edit-packing-trigger ${resolvedPackingMode !== "off" ? "is-active" : ""}"
+                        data-edit-packing-trigger
+                        aria-haspopup="listbox"
+                        aria-expanded="false"
+                        aria-label="${escapeHtml(packingTitle)}"
+                        title="${escapeHtml(packingTitle)}"
+                      >
+                        <ha-ripple></ha-ripple>
+                        <ha-icon icon="${packingIcon}"></ha-icon>
+                        <span>${escapeHtml(packingLabel)}</span>
+                        <ha-icon class="mj-edit-packing-chevron" icon="mdi:chevron-down"></ha-icon>
+                      </button>
+                    `
+                    : ""
+                }
+                ${
+                  isHomeScope && standbyCount > 0
                     ? `
                       <button
                         type="button"
@@ -1861,7 +1936,7 @@ export function renderEditToolbarHtml({
                     : ""
                 }
                 ${
-                  hasQuickScenesOption
+                  isHomeScope && hasQuickScenesOption
                     ? `
                       <button
                         type="button"
@@ -2086,6 +2161,43 @@ export function bindEditToolbar(toolbarContainer, callbacks = {}) {
       callbacks.onStyleChange?.(nextStyle);
     });
   });
+
+  const packingTrigger = toolbarContainer.querySelector("[data-edit-packing-trigger]");
+  if (packingTrigger) {
+    const language = toolbarEl?.getAttribute("data-edit-language") || lastEditLanguage || "en";
+    const currentPacking = normalizeBentoPackingMode(
+      toolbarEl?.getAttribute("data-edit-packing"),
+      "smart"
+    );
+    const packingIcons = {
+      off: "mdi:view-grid-outline",
+      smart: "mdi:view-quilt-outline",
+      strict: "mdi:view-dashboard",
+    };
+    packingTrigger.addEventListener("click", (clickEvent) => {
+      clickEvent.preventDefault();
+      clickEvent.stopPropagation();
+      triggerHaptic("selection");
+      openTopLayerDropdownMenu({
+        hostElement: callbacks.hostElement || toolbarContainer,
+        triggerElement: packingTrigger,
+        selectedValue: currentPacking,
+        align: "auto",
+        minWidth: 230,
+        maxWidth: 280,
+        ariaLabel: translateEditor("toolbar.packing_label", language),
+        items: BENTO_VALID_PACKING_MODES.map((modeOption) => ({
+          value: modeOption,
+          label: translateEditor(`toolbar.packing_${modeOption}`, language),
+          subtitle: translateEditor(`toolbar.packing_${modeOption}_desc`, language),
+          icon: packingIcons[modeOption],
+        })),
+        onSelect: (selectedMode) => {
+          callbacks.onPackingChange?.(selectedMode);
+        },
+      });
+    });
+  }
 
   toolbarContainer.querySelector("[data-edit-toggle-standby]")?.addEventListener("click", () => {
     triggerHaptic("selection");

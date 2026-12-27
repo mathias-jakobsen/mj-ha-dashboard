@@ -2233,13 +2233,21 @@ test("bento_widgets & right_now_customizer: balances unpaired 1x2 tiles and merg
     resetBentoPrefs,
   } = await import("../src/cards/shared/right_now_customizer.js");
 
-  // Unpaired flexible 1x2 energy tile promotes cleanly to 2x2 when fewer than 2 compact 1x1 tiles exist.
-  const unbalanced = [
+  // Unpaired 1x2 + single 1x1 stretches the 1x1 to 1x2 so both sit side-by-side at compact height.
+  const tallPlusOne = [
     { kind: "energy_price", bentoSize: "1x2", canPromoteTo2x2: true, isUserSized: false },
-    { kind: "cameras", bentoSize: "1x1" },
+    { kind: "cameras", bentoSize: "1x1", isUserSized: false },
   ];
-  balanceBentoGridSizes(unbalanced);
-  assert.equal(unbalanced[0].bentoSize, "2x2");
+  balanceBentoGridSizes(tallPlusOne);
+  assert.equal(tallPlusOne[0].bentoSize, "1x2");
+  assert.equal(tallPlusOne[1].bentoSize, "1x2");
+
+  // Lone unpaired 1x2 tile without any 1x1 beside it promotes cleanly to 2x2.
+  const loneTall = [
+    { kind: "energy_price", bentoSize: "1x2", canPromoteTo2x2: true, isUserSized: false },
+  ];
+  balanceBentoGridSizes(loneTall);
+  assert.equal(loneTall[0].bentoSize, "2x2");
 
   // Paired 1x2 lights + 1x2 energy stays side-by-side 1x2 + 1x2.
   const paired = [
@@ -3272,6 +3280,153 @@ test("edge-swipe guard & consumeHistoryEntryWithBack: blocks screen-edge touch d
     assert.equal(suppressedEvent, true);
     assert.equal(afterPopCalls, 1);
     assert.equal(listeners.get("popstate")?.size || 0, 0, "popstate suppressor must clean up after firing");
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
+test("bento 2D dense packing: supports off/smart/strict modes, 2-col & 4-col tablet layouts, and per-scope packing preferences", async () => {
+  const {
+    balanceBentoGridSizes,
+    normalizeBentoPackingMode,
+    simulateDenseBentoPlacement,
+  } = await import("../src/cards/shared/bento_widgets.js");
+  const {
+    resetBentoPrefs,
+    resolveEffectiveExplorePrefs,
+    resolveEffectiveRightNowPrefs,
+    writeBentoPrefs,
+  } = await import("../src/cards/shared/right_now_customizer.js");
+
+  // 1. Mode normalization.
+  assert.equal(normalizeBentoPackingMode("off"), "off");
+  assert.equal(normalizeBentoPackingMode("SMART"), "smart");
+  assert.equal(normalizeBentoPackingMode("strict"), "strict");
+  assert.equal(normalizeBentoPackingMode("unknown"), "smart");
+  assert.equal(normalizeBentoPackingMode("", "off"), "off");
+
+  // 2. packingMode: "off" leaves all sizes untouched.
+  const offItems = [
+    { kind: "active_lights", bentoSize: "1x2", isUserSized: false },
+    { kind: "indoor_climate", bentoSize: "1x1", isUserSized: false },
+  ];
+  balanceBentoGridSizes(offItems, { columns: 2, packingMode: "off" });
+  assert.deepEqual(
+    offItems.map((i) => i.bentoSize),
+    ["1x2", "1x1"]
+  );
+
+  // 3. 2-column "smart" mode: closes holes for any Auto 1x2 tile (not only energy_price) and pulls up later tiles.
+  const loneLights = [{ kind: "active_lights", bentoSize: "1x2", isUserSized: false }];
+  balanceBentoGridSizes(loneLights, { columns: 2, packingMode: "smart" });
+  assert.equal(loneLights[0].bentoSize, "2x2");
+  assert.equal(simulateDenseBentoPlacement(loneLights, 2).holes.length, 0);
+
+  const midGridPullUp = [
+    { kind: "active_lights", bentoSize: "1x2", isUserSized: false },
+    { kind: "calendar", bentoSize: "2x1", isUserSized: false },
+    { kind: "indoor_climate", bentoSize: "1x1", isUserSized: false },
+  ];
+  balanceBentoGridSizes(midGridPullUp, { columns: 2, packingMode: "smart" });
+  assert.equal(midGridPullUp[2].bentoSize, "1x2");
+  assert.equal(simulateDenseBentoPlacement(midGridPullUp, 2).holes.length, 0);
+
+  // 4. 2-column "smart" respects user-locked tiles, while "strict" closes all remaining gaps.
+  const lockedSmart = [
+    { kind: "active_lights", bentoSize: "1x2", isUserSized: true },
+    { kind: "indoor_climate", bentoSize: "1x1", isUserSized: true },
+  ];
+  balanceBentoGridSizes(lockedSmart, { columns: 2, packingMode: "smart" });
+  assert.deepEqual(
+    lockedSmart.map((i) => i.bentoSize),
+    ["1x2", "1x1"],
+    "smart mode must never alter user-locked tiles"
+  );
+
+  const lockedStrict = [
+    { kind: "active_lights", bentoSize: "1x2", isUserSized: true },
+    { kind: "indoor_climate", bentoSize: "1x1", isUserSized: true },
+  ];
+  balanceBentoGridSizes(lockedStrict, { columns: 2, packingMode: "strict" });
+  assert.deepEqual(
+    lockedStrict.map((i) => i.bentoSize),
+    ["1x2", "1x2"],
+    "strict mode must close gaps even when adjacent tiles are user-locked"
+  );
+  assert.equal(simulateDenseBentoPlacement(lockedStrict, 2).holes.length, 0);
+
+  // 5. 4-column tablet layouts converge to 0 holes cleanly.
+  const tabletHeroPlusWide = [
+    { kind: "active_media", bentoSize: "2x2", isUserSized: false },
+    { kind: "calendar", bentoSize: "2x1", isUserSized: false },
+  ];
+  balanceBentoGridSizes(tabletHeroPlusWide, { columns: 4, packingMode: "smart" });
+  assert.equal(tabletHeroPlusWide[1].bentoSize, "2x2");
+  assert.equal(simulateDenseBentoPlacement(tabletHeroPlusWide, 4).holes.length, 0);
+
+  const tabletTrailingWide = [
+    { kind: "active_media", bentoSize: "2x2", isUserSized: false },
+    { kind: "calendar", bentoSize: "2x1", isUserSized: false },
+    { kind: "covers", bentoSize: "2x1", isUserSized: false },
+    { kind: "rain_now", bentoSize: "2x1", isUserSized: false },
+  ];
+  balanceBentoGridSizes(tabletTrailingWide, { columns: 4, packingMode: "smart" });
+  assert.equal(tabletTrailingWide[3].bentoFullRow, true, "Dangling 2x1 on 4-col tablet must span full row");
+  assert.equal(simulateDenseBentoPlacement(tabletTrailingWide, 4).holes.length, 0);
+
+  const tabletThreeCompact = [
+    { kind: "a", bentoSize: "1x1", isUserSized: false },
+    { kind: "b", bentoSize: "1x1", isUserSized: false },
+    { kind: "c", bentoSize: "1x1", isUserSized: false },
+  ];
+  balanceBentoGridSizes(tabletThreeCompact, { columns: 4, packingMode: "smart" });
+  assert.equal(tabletThreeCompact[2].bentoSize, "2x1");
+  assert.equal(simulateDenseBentoPlacement(tabletThreeCompact, 4).holes.length, 0);
+
+  const tabletMixed = [
+    { kind: "active_lights", bentoSize: "1x2", isUserSized: false },
+    { kind: "indoor_climate", bentoSize: "1x1", isUserSized: false },
+    { kind: "covers", bentoSize: "2x1", isUserSized: false },
+  ];
+  balanceBentoGridSizes(tabletMixed, { columns: 4, packingMode: "smart" });
+  assert.equal(simulateDenseBentoPlacement(tabletMixed, 4).holes.length, 0);
+
+  const tabletSingleCompact = [{ kind: "indoor_climate", bentoSize: "1x1", isUserSized: false }];
+  balanceBentoGridSizes(tabletSingleCompact, { columns: 4, packingMode: "smart" });
+  assert.equal(tabletSingleCompact[0].bentoSize, "2x1");
+  assert.equal(tabletSingleCompact[0].bentoFullRow, true);
+  assert.equal(simulateDenseBentoPlacement(tabletSingleCompact, 4).holes.length, 0);
+
+  // 6. Per-scope packing preference resolution & reset isolation.
+  const originalWindow = globalThis.window;
+  const memStore = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+      setItem: (k, v) => memStore.set(k, String(v)),
+      removeItem: (k) => memStore.delete(k),
+    },
+    dispatchEvent: () => true,
+  };
+  try {
+    assert.equal(resolveEffectiveRightNowPrefs({}).packing, "smart");
+    assert.equal(resolveEffectiveRightNowPrefs({ packing: "off" }).packing, "off");
+    assert.equal(resolveEffectiveExplorePrefs({ explore_packing: "strict" }).explorePacking, "strict");
+
+    writeBentoPrefs({ right_now_packing: "strict", explore_packing: "off" });
+    assert.equal(resolveEffectiveRightNowPrefs({ packing: "smart" }).packing, "strict");
+    assert.equal(resolveEffectiveExplorePrefs({ explore_packing: "smart" }).explorePacking, "off");
+    assert.equal(resolveEffectiveRightNowPrefs({}).hasDeviceOverrides, true);
+
+    resetBentoPrefs("right_now");
+    assert.equal(resolveEffectiveRightNowPrefs({}).packing, "smart");
+    assert.equal(
+      resolveEffectiveExplorePrefs({}).explorePacking,
+      "off",
+      "Resetting Right now must preserve Explore packing preference"
+    );
+    resetBentoPrefs("explore");
+    assert.equal(resolveEffectiveExplorePrefs({}).explorePacking, "smart");
   } finally {
     globalThis.window = originalWindow;
   }

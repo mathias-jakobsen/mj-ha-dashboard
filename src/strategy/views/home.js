@@ -502,6 +502,7 @@ export function generateHomeView(options, hass) {
   const sharedRightNowConfig = {
     bento_style: rightNowOptions.style || "bento",
     mobile_style: rightNowOptions.mobile_style || null,
+    packing: rightNowOptions.packing || "smart",
     item_order: Array.isArray(rightNowOptions.order) ? rightNowOptions.order : [],
     hidden_items: Array.isArray(rightNowOptions.hidden_items) ? rightNowOptions.hidden_items : [],
     tile_sizes:

@@ -147,6 +147,7 @@ const TRANSLATIONS = {
     "editor.title": "Title (optional)",
     "editor.layout": "Layout",
     "editor.bento_style": "Tile style",
+    "editor.packing": "Grid packing",
     "editor.show_quick_scenes": "Show quick scenes row",
     "editor.card_surface": "Wrap in card background",
     "editor.wrap_on_desktop": "Wrap pills on wider screens",
@@ -309,6 +310,7 @@ const TRANSLATIONS = {
     "editor.title": "Titel (valgfrit)",
     "editor.layout": "Layout",
     "editor.bento_style": "Flisestil",
+    "editor.packing": "Grid-pakning",
     "editor.show_quick_scenes": "Vis hurtig-scener nederst",
     "editor.card_surface": "Vis kortbaggrund omkring række",
     "editor.wrap_on_desktop": "Ombryd knapper på bredere skærme",
@@ -698,6 +700,8 @@ class MjQuickLauncherCard extends HTMLElement {
     this._hasPendingRender = false;
     this._volumeCommitTimer = null;
     this._editControllerCleanup = null;
+    this._bentoColumnCount = 2;
+    this._containerResizeObserver = null;
     this._attentionSourceId = createAttentionSourceId();
     this._onAppForeground = () => {
       if (!document.hidden && this.isConnected && this._hass) {
@@ -734,6 +738,15 @@ class MjQuickLauncherCard extends HTMLElement {
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
+    this._syncContainerColumnCount();
+    if (typeof ResizeObserver !== "undefined" && !this._containerResizeObserver) {
+      this._containerResizeObserver = new ResizeObserver(() => {
+        if (this._syncContainerColumnCount() && this.isConnected && this._hass) {
+          this._evaluateAndRender(false);
+        }
+      });
+      this._containerResizeObserver.observe(this);
+    }
     if (this._hass && this._config) {
       this._evaluateAndRender(false);
     }
@@ -752,6 +765,10 @@ class MjQuickLauncherCard extends HTMLElement {
     if (this._editControllerCleanup) {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
+    }
+    if (this._containerResizeObserver) {
+      this._containerResizeObserver.disconnect();
+      this._containerResizeObserver = null;
     }
     if (this._hassThrottleTimerId !== null) {
       window.clearTimeout(this._hassThrottleTimerId);
@@ -926,6 +943,19 @@ class MjQuickLauncherCard extends HTMLElement {
             },
           },
         },
+        {
+          name: "packing",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "smart", label: "Dense (Auto tiles)" },
+                { value: "strict", label: "Gap-free (all tiles)" },
+                { value: "off", label: "Off" },
+              ],
+            },
+          },
+        },
         { name: "show_quick_scenes", selector: { boolean: {} } },
         { name: "card_surface", selector: { boolean: {} } },
         { name: "wrap_on_desktop", selector: { boolean: {} } },
@@ -960,6 +990,7 @@ class MjQuickLauncherCard extends HTMLElement {
       layout: "pills",
       bento_style: "bento",
       mobile_style: null,
+      packing: "smart",
       item_order: [],
       hidden_items: [],
       tile_sizes: {},
@@ -991,6 +1022,26 @@ class MjQuickLauncherCard extends HTMLElement {
     const activeStyle =
       this._config.layout === "grid" ? prefs.mobileStyle : prefs.style;
     return activeStyle === "bento";
+  }
+
+  _syncContainerColumnCount() {
+    const isTabletGridEligible = this._config?.layout === "grid";
+    let nextColumnCount = 2;
+    if (isTabletGridEligible && this.isConnected) {
+      const rectWidth =
+        typeof this.getBoundingClientRect === "function"
+          ? this.getBoundingClientRect().width
+          : 0;
+      const width = rectWidth || this.clientWidth || 0;
+      if (width >= 520) {
+        nextColumnCount = 4;
+      }
+    }
+    if (nextColumnCount !== this._bentoColumnCount) {
+      this._bentoColumnCount = nextColumnCount;
+      return true;
+    }
+    return false;
   }
 
   set hass(hass) {
@@ -1443,6 +1494,10 @@ class MjQuickLauncherCard extends HTMLElement {
         }
       }
 
+      const hasActivelyPlayingPlayer = activePlayers.some(
+        (player) => player.isPlaying || player.isBuffering || player.isTvOn
+      );
+
       return {
         name: title,
         subtitle,
@@ -1450,7 +1505,7 @@ class MjQuickLauncherCard extends HTMLElement {
         color: "green",
         isActive: true,
         pausedExpiresAt,
-        defaultBentoSize: "2x2",
+        defaultBentoSize: hasActivelyPlayingPlayer ? "2x2" : "2x1",
         bentoWidget: {
           type: "active_media",
           ...primaryWidgetPlayer,
@@ -1595,6 +1650,7 @@ class MjQuickLauncherCard extends HTMLElement {
           icon: "mdi:blinds",
           color: "blue",
           isActive: false,
+          defaultBentoSize: "1x1",
           bentoWidget: {
             type: "covers",
             canControl: true,
@@ -1636,6 +1692,7 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: hasOpen ? "mdi:blinds-open" : "mdi:blinds",
         color: hasOpen ? "blue" : "neutral",
         isActive: hasOpen,
+        defaultBentoSize: hasOpen ? "2x1" : "1x1",
         bentoWidget: {
           type: "covers",
           canControl: true,
@@ -1702,6 +1759,7 @@ class MjQuickLauncherCard extends HTMLElement {
           icon: "mdi:fire",
           color: "red",
           isActive: true,
+          defaultBentoSize: "1x1",
           bentoWidget: heatingBentoWidget,
           tapAction: {
             type: "navigate",
@@ -1719,6 +1777,7 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: "mdi:fire",
         color: "red",
         isActive: true,
+        defaultBentoSize: "1x2",
         bentoWidget: heatingBentoWidget,
         tapAction: {
           type: "navigate",
@@ -1815,6 +1874,7 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: "mdi:cctv",
         color: hasDetection ? "red" : "indigo",
         isActive: hasDetection,
+        defaultBentoSize: hasDetection ? "2x2" : "1x2",
         bentoWidget: {
           type: "cameras",
           hasActivity: hasDetection,
@@ -1951,6 +2011,7 @@ class MjQuickLauncherCard extends HTMLElement {
         if (hasOpenDoorOrWindow) {
           attentionMatches.push({
             vehicleSpec,
+            reasonType: "open",
             reason: translate("live.vehicle_open", language),
             color: "red",
             lockId: null,
@@ -1958,6 +2019,7 @@ class MjQuickLauncherCard extends HTMLElement {
         } else if (isUnlocked) {
           attentionMatches.push({
             vehicleSpec,
+            reasonType: "unlocked",
             reason: translate("live.vehicle_unlocked", language),
             color: "orange",
             lockId,
@@ -1965,6 +2027,7 @@ class MjQuickLauncherCard extends HTMLElement {
         } else if (isCharging) {
           attentionMatches.push({
             vehicleSpec,
+            reasonType: "charging",
             reason: translate("live.vehicle_charging", language),
             color: "green",
             lockId: null,
@@ -1972,6 +2035,7 @@ class MjQuickLauncherCard extends HTMLElement {
         } else if (isClimateOn) {
           attentionMatches.push({
             vehicleSpec,
+            reasonType: "climate",
             reason: translate("live.vehicle_climate_on", language),
             color: "blue",
             lockId: null,
@@ -1979,6 +2043,7 @@ class MjQuickLauncherCard extends HTMLElement {
         } else if (etaLabel) {
           attentionMatches.push({
             vehicleSpec,
+            reasonType: "eta",
             reason: etaLabel,
             color: "indigo",
             lockId: null,
@@ -1986,6 +2051,7 @@ class MjQuickLauncherCard extends HTMLElement {
         } else if (lowBatteryLevel !== null) {
           attentionMatches.push({
             vehicleSpec,
+            reasonType: "low_battery",
             reason: translate(
               isCheapPowerNow ? "live.vehicle_plug_in_cheap" : "live.vehicle_plug_in",
               language,
@@ -2030,8 +2096,9 @@ class MjQuickLauncherCard extends HTMLElement {
           spec.charge_limit_max && hass.states?.[spec.charge_limit_max]
             ? Number(hass.states[spec.charge_limit_max]?.state)
             : Number.NaN;
-        const isChargingMatch = firstMatch.reason === translate("live.vehicle_charging", language);
-        const isEtaMatch = firstMatch.color === "indigo";
+        const isChargingMatch = firstMatch.reasonType === "charging";
+        const isEtaMatch = firstMatch.reasonType === "eta";
+        const isLowBatteryMatch = firstMatch.reasonType === "low_battery";
 
         if (Number.isFinite(rawBattery) && (isChargingMatch || isEtaMatch)) {
           const telemetryParts = [];
@@ -2066,6 +2133,9 @@ class MjQuickLauncherCard extends HTMLElement {
             rightText: telemetryParts.slice(0, 2).join(" · "),
           };
         } else if (firstMatch.lockId || Number.isFinite(rawBattery)) {
+          if (isLowBatteryMatch && Number.isFinite(rawBattery)) {
+            vehicleBentoSize = "1x2";
+          }
           vehicleBentoWidget = {
             type: "vehicle_active",
             batteryPercent: Number.isFinite(rawBattery) ? Math.round(rawBattery) : null,
@@ -2076,6 +2146,7 @@ class MjQuickLauncherCard extends HTMLElement {
           };
         }
       } else {
+        vehicleBentoSize = "1x2";
         const vehicleRows = attentionMatches.slice(0, 3).map((entry) => {
           const entrySpec = entry.vehicleSpec;
           const rawEntryBattery =
@@ -2280,6 +2351,7 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: "mdi:car-defrost-front",
         color: "blue",
         isActive: true,
+        defaultBentoSize: eligibleVehicles.length === 1 ? "2x1" : "1x1",
         bentoWidget: {
           type: "vehicle_preheat",
           preheatSlug: eligibleVehicles.length === 1 ? eligibleVehicles[0].slug || "single" : "",
@@ -2535,7 +2607,7 @@ class MjQuickLauncherCard extends HTMLElement {
         icon,
         color,
         isActive,
-        defaultBentoSize: "1x1",
+        defaultBentoSize: activeAlerts.length > 0 ? "2x2" : openTotal > 0 ? "2x1" : "1x1",
         attentionKey: securityAlertFingerprint ? "security_status" : "",
         attentionFingerprint: securityAlertFingerprint,
         bentoWidget: {
@@ -2721,7 +2793,11 @@ class MjQuickLauncherCard extends HTMLElement {
         icon,
         color: "blue",
         isActive: rain.isRainingNow,
-        defaultBentoSize: "2x1",
+        defaultBentoSize: rain.isRainingNow
+          ? Array.isArray(rain.wetHours) && rain.wetHours.length >= 2
+            ? "2x2"
+            : "2x1"
+          : "1x1",
         attentionKey: "rain_now",
         attentionFingerprint: rainAttentionFingerprint,
         bentoWidget: {
@@ -2968,6 +3044,7 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: worstIssue.icon,
         color: worstIssue.color,
         isActive: true,
+        defaultBentoSize: matchingOffFanId ? "2x1" : "1x1",
         bentoWidget: {
           type: "indoor_air",
           fanEntityId: matchingOffFanId,
@@ -3064,6 +3141,7 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: primary.icon,
         color: "teal",
         isActive: true,
+        defaultBentoSize: isSingle ? "2x1" : "1x1",
         bentoWidget: {
           type: "active_appliances",
           isFan: primary.domain === "fan",
@@ -3271,6 +3349,7 @@ class MjQuickLauncherCard extends HTMLElement {
               icon: "mdi:battery-alert",
               color: "red",
               isActive: true,
+              defaultBentoSize: "1x1",
               attentionKey: "system_attention",
               attentionFingerprint: systemAttentionFingerprint,
               tapAction: {
@@ -3290,6 +3369,7 @@ class MjQuickLauncherCard extends HTMLElement {
             icon: "mdi:battery-alert",
             color: "red",
             isActive: true,
+            defaultBentoSize: "1x1",
             attentionKey: "system_attention",
             attentionFingerprint: systemAttentionFingerprint,
             tapAction: {
@@ -3309,6 +3389,7 @@ class MjQuickLauncherCard extends HTMLElement {
               icon: "mdi:update",
               color: "blue",
               isActive: true,
+              defaultBentoSize: "1x1",
               tapAction: { type: "navigate", navigationPath: "#system-updates" },
               holdAction: { type: "navigate", navigationPath: "more" },
             };
@@ -3319,6 +3400,7 @@ class MjQuickLauncherCard extends HTMLElement {
             icon: "mdi:update",
             color: "blue",
             isActive: true,
+            defaultBentoSize: "1x1",
             tapAction: { type: "navigate", navigationPath: "#system-updates" },
             holdAction: { type: "navigate", navigationPath: "more" },
           };
@@ -3335,6 +3417,7 @@ class MjQuickLauncherCard extends HTMLElement {
               icon: "mdi:cloud-off-outline",
               color: "orange",
               isActive: true,
+              defaultBentoSize: "1x1",
               attentionKey: "system_attention",
               attentionFingerprint: systemAttentionFingerprint,
               tapAction: { type: "navigate", navigationPath: "#system-unavailable" },
@@ -3347,6 +3430,7 @@ class MjQuickLauncherCard extends HTMLElement {
             icon: "mdi:cloud-off-outline",
             color: "orange",
             isActive: true,
+            defaultBentoSize: "1x1",
             attentionKey: "system_attention",
             attentionFingerprint: systemAttentionFingerprint,
             tapAction: { type: "navigate", navigationPath: "#system-unavailable" },
@@ -3359,6 +3443,7 @@ class MjQuickLauncherCard extends HTMLElement {
           icon: "mdi:cloud-alert-outline",
           color: "red",
           isActive: true,
+          defaultBentoSize: "1x1",
           attentionKey: "system_attention",
           attentionFingerprint: systemAttentionFingerprint,
           tapAction: { type: "navigate", navigationPath: "/config/backup" },
@@ -3454,6 +3539,7 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: "mdi:alert-circle-outline",
         color: lowBatteryCount > 0 || hasBackupError ? "red" : "orange",
         isActive: true,
+        defaultBentoSize: "1x2",
         bentoWidget: {
           type: "system_attention",
           badgeText: String(totalIssues),
@@ -3526,6 +3612,7 @@ class MjQuickLauncherCard extends HTMLElement {
         icon: "mdi:alert-circle",
         color: "red",
         isActive: true,
+        defaultBentoSize: activeAlerts.length >= 2 ? "2x2" : "2x1",
         bentoWidget: {
           type: "alerts",
           issueRows: alertIssueRows,
@@ -3658,12 +3745,18 @@ class MjQuickLauncherCard extends HTMLElement {
         }
       }
 
+      const isElevatedWeatherAlert =
+        alertSummary.warnings.length >= 2 ||
+        alertSummary.highestLevel === "orange" ||
+        alertSummary.highestLevel === "red";
+
       return {
         name: tileTitle,
         subtitle: tileSubtitle,
         icon: getAlertIcon(topWarning.type, alertSummary.highestLevel),
         color: levelStyle.launcherColor,
         isActive: true,
+        defaultBentoSize: isElevatedWeatherAlert ? "2x2" : "2x1",
         bentoWidget: {
           type: "weather_alerts",
           headerSubtitle: placeLabel || levelText,
@@ -3971,17 +4064,23 @@ class MjQuickLauncherCard extends HTMLElement {
     });
 
     if (isBentoActive) {
+      this._syncContainerColumnCount();
+      const activeColumns = this._config.layout === "grid" ? this._bentoColumnCount : 2;
+      const packingOptions = {
+        columns: activeColumns,
+        packingMode: effectivePrefs.packing,
+      };
       if (isEditMode) {
         // Balance live active items independently from inactive demo previews so every live tile
-        // (e.g. Electricity promoted to 2x2) preserves its exact live size in Edit Mode.
+        // preserves its exact live size in Edit Mode.
         const liveItems = orderedItems.filter((item) => !item.isStandbyPreview);
         const standbyItems = orderedItems.filter((item) => item.isStandbyPreview);
-        balanceBentoGridSizes(liveItems);
+        balanceBentoGridSizes(liveItems, packingOptions);
         if (standbyItems.length > 0) {
-          balanceBentoGridSizes(standbyItems);
+          balanceBentoGridSizes(standbyItems, packingOptions);
         }
       } else {
-        balanceBentoGridSizes(orderedItems);
+        balanceBentoGridSizes(orderedItems, packingOptions);
       }
     }
 
@@ -4114,11 +4213,11 @@ class MjQuickLauncherCard extends HTMLElement {
     const stateDigest = resolvedItems
       .map(
         (item) =>
-          `${item.index}:${item.bentoSize || "1x1"}:${item.isUserSized ? 1 : 0}:${item.isStandbyPreview ? 1 : 0}:${item.name}:${item.subtitle || ""}:${item.color}:${item.icon}:${item.isActive ? 1 : 0}:${item.hasUnseenAttention ? 1 : 0}:${this._serializeBentoDigest(item.bentoWidget)}:${this._serializeActionDigest(item.tapAction)}:${this._serializeActionDigest(item.holdAction)}`
+          `${item.index}:${item.bentoSize || "1x1"}:${item.bentoFullRow ? 1 : 0}:${item.isUserSized ? 1 : 0}:${item.isStandbyPreview ? 1 : 0}:${item.name}:${item.subtitle || ""}:${item.color}:${item.icon}:${item.isActive ? 1 : 0}:${item.hasUnseenAttention ? 1 : 0}:${this._serializeBentoDigest(item.bentoWidget)}:${this._serializeActionDigest(item.tapAction)}:${this._serializeActionDigest(item.holdAction)}`
       )
       .join("|");
     const scenesDigest = quickScenes.map((scene) => `${scene.entityId}:${scene.name}:${scene.icon}`).join(",");
-    return `${language}#${this._config.layout}#${isBentoActive ? 1 : 0}#${isEditMode ? 1 : 0}#${canUndoEditSession() ? 1 : 0}#${isPrefsSyncedToUser() ? 1 : 0}#${getShowStandbyPreviews() ? 1 : 0}#${this._lastStandbyEligibleCount || 0}#${prefs.hasDeviceOverrides ? 1 : 0}#${prefs.hiddenItems.size}#${prefs.showQuickScenes ? 1 : 0}#${this._config.card_surface ? 1 : 0}#${stateDigest}#${scenesDigest}`;
+    return `${language}#${this._config.layout}#${isBentoActive ? 1 : 0}#${prefs.packing}#${this._bentoColumnCount}#${isEditMode ? 1 : 0}#${canUndoEditSession() ? 1 : 0}#${isPrefsSyncedToUser() ? 1 : 0}#${getShowStandbyPreviews() ? 1 : 0}#${this._lastStandbyEligibleCount || 0}#${prefs.hasDeviceOverrides ? 1 : 0}#${prefs.hiddenItems.size}#${prefs.showQuickScenes ? 1 : 0}#${this._config.card_surface ? 1 : 0}#${stateDigest}#${scenesDigest}`;
   }
 
   _pulseActionButton(buttonElement) {
@@ -4627,6 +4726,10 @@ class MjQuickLauncherCard extends HTMLElement {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
     }
+    if (this._containerResizeObserver) {
+      this._containerResizeObserver.disconnect();
+      this._containerResizeObserver = null;
+    }
 
     const prevHeight = this.isConnected ? this.getBoundingClientRect().height : 0;
     const prevKeys = this._prevItemKeys;
@@ -4688,7 +4791,11 @@ class MjQuickLauncherCard extends HTMLElement {
         if (isGridLayout) {
           const sizeToken = item.bentoSize || "1x1";
           const isTallTile = sizeToken === "1x2" || sizeToken === "2x2";
-          const bentoSizeClass = isBentoActive ? `bento-${sizeToken}` : sizeToken === "2x1" ? "tile-wide" : "";
+          const bentoSizeClass = isBentoActive
+            ? `bento-${sizeToken}${item.bentoFullRow ? " bento-full-row" : ""}`
+            : sizeToken === "2x1"
+              ? "tile-wide"
+              : "";
           const tintedClass =
             isBentoActive && isTallTile && !item.isActive && item.color !== "neutral"
               ? "bento-tinted"
@@ -4798,10 +4905,12 @@ class MjQuickLauncherCard extends HTMLElement {
       Array.from(nextKeys).some((itemKey) => !prevKeys.has(itemKey));
     this._prevItemKeys = nextKeys;
 
+    const packingOffClass =
+      isBentoActive && !isEditMode && effectivePrefs.packing === "off" ? "is-packing-off" : "";
     const containerClass = isSidebarLayout
-      ? `launcher-grid sidebar-grid ${isBentoActive ? "is-bento" : ""} ${isEditMode ? "is-editing-grid" : ""}`
+      ? `launcher-grid sidebar-grid ${isBentoActive ? "is-bento" : ""} ${packingOffClass} ${isEditMode ? "is-editing-grid" : ""}`
       : isGridLayout
-        ? `launcher-grid ${isBentoActive ? "is-bento" : ""} ${isEditMode ? "is-editing-grid" : ""}`
+        ? `launcher-grid ${isBentoActive ? "is-bento" : ""} ${packingOffClass} ${isEditMode ? "is-editing-grid" : ""}`
         : `pill-strip ${this._config.wrap_on_desktop !== false ? "wrap-desktop" : ""}`;
 
     const surfaceClass = isSidebarLayout ? "sidebar-panel" : "";
@@ -4980,6 +5089,9 @@ class MjQuickLauncherCard extends HTMLElement {
           .launcher-grid.is-bento:not(.sidebar-grid) .launcher-tile.bento-2x2 {
             grid-column: span 2;
           }
+          .launcher-grid.is-bento:not(.sidebar-grid) .launcher-tile.bento-full-row {
+            grid-column: 1 / -1;
+          }
         }
         /* Smart 2-column dense sidebar grid: compact tiles pair 2-by-2, Bento & text-rich tiles span cleanly */
         .launcher-grid.sidebar-grid {
@@ -5141,6 +5253,7 @@ class MjQuickLauncherCard extends HTMLElement {
           scope: "home_right_now",
           language,
           style: isBentoActive ? "bento" : "compact",
+          packingMode: effectivePrefs.packing,
           showQuickScenes: effectivePrefs.showQuickScenes,
           hasQuickScenesOption,
           showStandbyPreviews: getShowStandbyPreviews(),
@@ -5152,8 +5265,12 @@ class MjQuickLauncherCard extends HTMLElement {
         });
         toolbarSlot.hidden = false;
         bindEditToolbar(toolbarSlot, {
+          hostElement: this,
           onStyleChange: (nextStyle) => {
             writeBentoPrefs({ ...readBentoPrefs(), right_now_style: nextStyle });
+          },
+          onPackingChange: (nextPacking) => {
+            writeBentoPrefs({ ...readBentoPrefs(), right_now_packing: nextPacking });
           },
           onToggleStandby: () => {
             toggleShowStandbyPreviews();

@@ -25,7 +25,7 @@ import {
   toggleEditModeScope,
   updateEditSessionContext,
 } from "./bento_editor.js";
-import { normalizeBentoSize } from "./bento_widgets.js";
+import { normalizeBentoPackingMode, normalizeBentoSize } from "./bento_widgets.js";
 import {
   BENTO_PREFS_EVENT_NAME,
   BENTO_USER_CACHE_KEY,
@@ -160,6 +160,7 @@ export const HOME_BADGES_DEFAULT_HIDDEN_IDS = HOME_BADGES_CATALOG.filter(
 
 const RIGHT_NOW_PREF_KEYS = [
   "right_now_style",
+  "right_now_packing",
   "right_now_order",
   "right_now_hidden",
   "right_now_tile_sizes",
@@ -170,6 +171,7 @@ const HOME_BADGES_PREF_KEYS = ["home_badges_order", "home_badges_hidden"];
 
 const EXPLORE_PREF_KEYS = [
   "explore_style",
+  "explore_packing",
   "explore_order",
   "explore_hidden",
   "explore_tile_sizes",
@@ -452,6 +454,11 @@ export function resolveEffectiveRightNowPrefs(yamlConfig = {}, overrideStoredPre
     ? effectiveStyle
     : yamlMobileStyle;
 
+  const yamlPacking = normalizeBentoPackingMode(yamlConfig?.packing, "smart");
+  const effectivePacking = stored.right_now_packing
+    ? normalizeBentoPackingMode(stored.right_now_packing, yamlPacking)
+    : yamlPacking;
+
   const yamlOrder = normalizeStringArray(yamlConfig?.item_order || yamlConfig?.order);
   const effectiveOrder = Array.isArray(stored.right_now_order)
     ? normalizeStringArray(stored.right_now_order)
@@ -485,6 +492,7 @@ export function resolveEffectiveRightNowPrefs(yamlConfig = {}, overrideStoredPre
   return {
     style: effectiveStyle,
     mobileStyle: effectiveMobileStyle,
+    packing: effectivePacking,
     order: effectiveOrder,
     hiddenItems: effectiveHidden,
     tileSizes: effectiveTileSizes,
@@ -507,6 +515,11 @@ export function resolveEffectiveExplorePrefs(yamlConfig = {}, overrideStoredPref
     ? normalizeStyle(stored.explore_style, yamlStyle)
     : yamlStyle;
 
+  const yamlPacking = normalizeBentoPackingMode(yamlConfig?.explore_packing, "smart");
+  const explorePacking = stored.explore_packing
+    ? normalizeBentoPackingMode(stored.explore_packing, yamlPacking)
+    : yamlPacking;
+
   const yamlOrder = normalizeStringArray(yamlConfig?.explore_order);
   const exploreOrder = Array.isArray(stored.explore_order)
     ? normalizeStringArray(stored.explore_order)
@@ -528,6 +541,7 @@ export function resolveEffectiveExplorePrefs(yamlConfig = {}, overrideStoredPref
 
   return {
     exploreStyle,
+    explorePacking,
     exploreOrder,
     exploreHidden,
     exploreTileSizes,

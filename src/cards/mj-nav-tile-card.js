@@ -1855,9 +1855,12 @@ class MjNavTileCard extends HTMLElement {
       };
     });
 
-    // Balance unpaired 1x2 and trailing 1x1 tiles in Bento mode so Explore stays completely flush.
+    // Balance Bento tiles using the selected packing mode ("off" | "smart" | "strict").
     if (isBentoMode) {
-      balanceBentoGridSizes(visibleEntries);
+      balanceBentoGridSizes(visibleEntries, {
+        columns: 2,
+        packingMode: explorePrefs.explorePacking,
+      });
       for (const entry of visibleEntries) {
         entry.resolvedSize = entry.bentoSize;
       }
@@ -1867,7 +1870,7 @@ class MjNavTileCard extends HTMLElement {
       (entry) => Boolean(entry?.id) && explorePrefs.exploreHidden.has(entry.id)
     ).length;
 
-    const sig = `hidden_nav_grid|${isBentoMode ? "bento" : "compact"}|${isEditMode ? 1 : 0}|${canUndoEditSession() ? 1 : 0}|${explorePrefs.hasDeviceOverrides ? 1 : 0}|${hiddenExploreCount}|${visibleEntries
+    const sig = `hidden_nav_grid|${isBentoMode ? "bento" : "compact"}|${explorePrefs.explorePacking}|${isEditMode ? 1 : 0}|${canUndoEditSession() ? 1 : 0}|${explorePrefs.hasDeviceOverrides ? 1 : 0}|${hiddenExploreCount}|${visibleEntries
       .map(
         (e) =>
           `${e.id || e.navigation_path}:${e.resolvedSize}:${e.isUserSized ? 1 : 0}:${e.title}:${e.subtitle}:${e.featuredValue}:${e.bentoKpi}:${e.bentoMeta}:${e.bentoTodoBadge}:${e.bentoWidget?.avgBrightnessPercent || ""}:${e.bentoWidget?.rangeText || ""}:${(e.bentoWidget?.hourlySlots || []).length}:${e.bentoWidget?.lastTriggeredText || ""}:${e.bentoWidget?.mediaTitle || ""}:${(e.bentoWidget?.slots || []).length}:${(e.bentoAgendaEvents || []).map((ev) => `${ev.summary}@${ev.whenLabel}`).join(";")}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`
@@ -1897,6 +1900,7 @@ class MjNavTileCard extends HTMLElement {
           scope: "explore",
           language,
           style: isBentoMode ? "bento" : "compact",
+          packingMode: explorePrefs.explorePacking,
           hiddenCount: hiddenExploreCount,
           hasOverrides: explorePrefs.hasDeviceOverrides,
           canUndo: canUndoEditSession(),
@@ -2071,7 +2075,7 @@ class MjNavTileCard extends HTMLElement {
         ${getBentoEditorCss({ tileSelector: "ha-card.hidden-nav-tile" })}
       </style>
       ${editToolbarHtml}
-      <div class="hidden-nav-grid ${isEditMode ? "is-editing-grid" : ""}">
+      <div class="hidden-nav-grid ${isBentoMode && !isEditMode && explorePrefs.explorePacking === "off" ? "is-packing-off" : ""} ${isEditMode ? "is-editing-grid" : ""}">
         ${
           isEditMode && visibleEntries.length === 0
             ? `<div class="mj-edit-empty-state" style="grid-column: 1 / -1;">${escapeHtml(translateEditor("empty.tiles", language))}</div>`
@@ -2182,8 +2186,12 @@ class MjNavTileCard extends HTMLElement {
     if (isEditMode) {
       const toolbarElement = this.shadowRoot.querySelector(".mj-edit-toolbar");
       bindEditToolbar(toolbarElement, {
+        hostElement: this,
         onStyleChange: (nextStyle) => {
           writeBentoPrefs({ ...readBentoPrefs(), explore_style: nextStyle });
+        },
+        onPackingChange: (nextPacking) => {
+          writeBentoPrefs({ ...readBentoPrefs(), explore_packing: nextPacking });
         },
         onToggleSyncScope: () => {
           togglePrefsSyncScope(this._hass);

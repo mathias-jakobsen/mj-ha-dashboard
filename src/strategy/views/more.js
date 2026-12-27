@@ -333,6 +333,7 @@ export function generateMoreView(options, hass) {
       routes_catalog: exploreCatalog,
       default_navbar_ids: options?.navigation?.use_navbar !== false ? defaultNavbarIds : [],
       explore_style: moreOptions.explore_style || "bento",
+      explore_packing: moreOptions.explore_packing || "smart",
       explore_order: Array.isArray(moreOptions.explore_order) ? moreOptions.explore_order : [],
       explore_hidden: Array.isArray(moreOptions.explore_hidden) ? moreOptions.explore_hidden : [],
       explore_tile_sizes:

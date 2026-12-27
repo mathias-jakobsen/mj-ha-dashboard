@@ -10,6 +10,7 @@ import { getNativeSliderCss, getSoundIndicatorCss } from "./card_styles.js";
 import { escapeHtml } from "./ui_helpers.js";
 
 export const BENTO_VALID_SIZES = ["auto", "1x1", "2x1", "1x2", "2x2"];
+export const BENTO_VALID_PACKING_MODES = ["off", "smart", "strict"];
 
 const SPARKLINE_LEVEL_COLORS = {
   low: "var(--success-color, #4caf50)",
@@ -30,51 +31,319 @@ export function normalizeBentoSize(rawSize) {
 }
 
 /**
- * Balances automatic `1x2` Bento tiles in a 2-column dense grid so an unpaired tall tile
- * does not leave a stray half-row gap when flexible promotion is allowed.
+ * Normalizes a Bento grid packing mode token.
  *
- * @param {Array<{ bentoSize: string, canPromoteTo2x2?: boolean, isUserSized?: boolean }>} items - Resolved items.
+ * @param {string|null|undefined} rawMode - Requested packing mode ("off", "smart", "strict").
+ * @param {string} [fallback="smart"] - Default fallback when empty or unrecognized.
+ * @returns {"off"|"smart"|"strict"} Validated packing mode.
+ */
+export function normalizeBentoPackingMode(rawMode, fallback = "smart") {
+  const cleaned = String(rawMode || "").trim().toLowerCase();
+  if (BENTO_VALID_PACKING_MODES.includes(cleaned)) {
+    return cleaned;
+  }
+  return BENTO_VALID_PACKING_MODES.includes(fallback) ? fallback : "smart";
+}
+
+function resolveBentoTileSpans(bentoSize, columns, isFullRow = false) {
+  const safeColumns = Math.max(1, Number(columns) || 2);
+  const size = normalizeBentoSize(bentoSize);
+  const wideSpan = isFullRow ? safeColumns : Math.min(2, safeColumns);
+  if (size === "2x2") {
+    return { colSpan: wideSpan, rowSpan: 2 };
+  }
+  if (size === "2x1") {
+    return { colSpan: wideSpan, rowSpan: 1 };
+  }
+  if (size === "1x2") {
+    return { colSpan: 1, rowSpan: 2 };
+  }
+  return { colSpan: 1, rowSpan: 1 };
+}
+
+/**
+ * Simulates CSS Grid `grid-auto-flow: dense` placement on a 2D occupancy grid.
+ *
+ * @param {Array<{ bentoSize?: string, bentoFullRow?: boolean }>} items - Tile entries.
+ * @param {number} [columns=2] - Number of grid columns (2 for phone/sidebar/Explore, 4 for tablet).
+ * @returns {{
+ *   placements: Array<{ index: number, row: number, col: number, colSpan: number, rowSpan: number }>,
+ *   occupied: Array<Array<number>>,
+ *   totalRows: number,
+ *   holes: Array<{ row: number, col: number }>
+ * }}
+ */
+export function simulateDenseBentoPlacement(items, columns = 2) {
+  const safeColumns = Math.max(1, Number(columns) || 2);
+  const occupied = [];
+  const placements = [];
+
+  const ensureRows = (requiredRows) => {
+    while (occupied.length < requiredRows) {
+      occupied.push(new Array(safeColumns).fill(-1));
+    }
+  };
+
+  const canPlaceAt = (startRow, startCol, colSpan, rowSpan) => {
+    if (startCol + colSpan > safeColumns) {
+      return false;
+    }
+    ensureRows(startRow + rowSpan);
+    for (let rowOffset = 0; rowOffset < rowSpan; rowOffset += 1) {
+      for (let colOffset = 0; colOffset < colSpan; colOffset += 1) {
+        if (occupied[startRow + rowOffset][startCol + colOffset] !== -1) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const safeItems = Array.isArray(items) ? items : [];
+  for (let itemIndex = 0; itemIndex < safeItems.length; itemIndex += 1) {
+    const entry = safeItems[itemIndex];
+    const { colSpan, rowSpan } = resolveBentoTileSpans(
+      entry?.bentoSize || "1x1",
+      safeColumns,
+      Boolean(entry?.bentoFullRow)
+    );
+
+    let placedRow = 0;
+    let placedCol = 0;
+    let didPlace = false;
+
+    for (let row = 0; !didPlace; row += 1) {
+      for (let col = 0; col <= safeColumns - colSpan; col += 1) {
+        if (canPlaceAt(row, col, colSpan, rowSpan)) {
+          placedRow = row;
+          placedCol = col;
+          didPlace = true;
+          break;
+        }
+      }
+    }
+
+    for (let rowOffset = 0; rowOffset < rowSpan; rowOffset += 1) {
+      for (let colOffset = 0; colOffset < colSpan; colOffset += 1) {
+        occupied[placedRow + rowOffset][placedCol + colOffset] = itemIndex;
+      }
+    }
+
+    placements.push({
+      index: itemIndex,
+      row: placedRow,
+      col: placedCol,
+      colSpan,
+      rowSpan,
+    });
+  }
+
+  let totalRows = occupied.length;
+  while (totalRows > 0 && occupied[totalRows - 1].every((cell) => cell === -1)) {
+    totalRows -= 1;
+  }
+
+  const holes = [];
+  for (let row = 0; row < totalRows; row += 1) {
+    for (let col = 0; col < safeColumns; col += 1) {
+      if (occupied[row][col] === -1) {
+        holes.push({ row, col });
+      }
+    }
+  }
+
+  return { placements, occupied, totalRows, holes };
+}
+
+function collectGapClosingCandidates(items, simulation, columns, allowUserSized) {
+  const { occupied, totalRows, holes } = simulation;
+  const candidateMap = new Map();
+
+  const registerCandidate = (index, nextSize, nextFullRow, priority) => {
+    const item = items[index];
+    if (!item) {
+      return;
+    }
+    if (item.isUserSized && !allowUserSized) {
+      return;
+    }
+    const currentSize = normalizeBentoSize(item.bentoSize);
+    const currentFullRow = Boolean(item.bentoFullRow);
+    if (nextSize === currentSize && nextFullRow === currentFullRow) {
+      return;
+    }
+    const key = `${index}:${nextSize}:${nextFullRow ? 1 : 0}`;
+    const existing = candidateMap.get(key);
+    if (!existing || priority < existing.priority) {
+      candidateMap.set(key, { index, nextSize, nextFullRow, priority });
+    }
+  };
+
+  for (const hole of holes) {
+    const { row, col } = hole;
+
+    // 1. Vertical neighbors directly above or below the hole in the same column:
+    //    - Stretch 1x1 -> 1x2 (pairs cleanly beside a 1x2 tile at compact height)
+    //    - Stretch 2x1 -> 2x2 (4-column tablet: pairs cleanly beside a 2x2 tile)
+    for (const neighborRow of [row - 1, row + 1]) {
+      if (neighborRow < 0 || neighborRow >= totalRows) {
+        continue;
+      }
+      const neighborIndex = occupied[neighborRow][col];
+      if (neighborIndex === -1) {
+        continue;
+      }
+      const neighborSize = normalizeBentoSize(items[neighborIndex]?.bentoSize);
+      if (neighborSize === "1x1") {
+        registerCandidate(neighborIndex, "1x2", false, 2);
+      } else if (neighborSize === "2x1" && !items[neighborIndex]?.bentoFullRow) {
+        registerCandidate(neighborIndex, "2x2", false, 4);
+      }
+    }
+
+    // 2. Horizontal neighbors on the same row:
+    //    - Expand 1x1 -> 2x1 (preferred when closing a same-row gap such as a trailing odd 1x1)
+    //    - In 4-column grids, promote a dangling 2x1/2x2 to full row width before stretching an upper row
+    //    - Expand 1x2 -> 2x2 (works for any 1x2 tile when unpaired)
+    const seenRowNeighbors = new Set();
+    for (let neighborCol = 0; neighborCol < columns; neighborCol += 1) {
+      if (neighborCol === col) {
+        continue;
+      }
+      const neighborIndex = occupied[row][neighborCol];
+      if (neighborIndex === -1 || seenRowNeighbors.has(neighborIndex)) {
+        continue;
+      }
+      seenRowNeighbors.add(neighborIndex);
+      const neighborItem = items[neighborIndex];
+      const neighborSize = normalizeBentoSize(neighborItem?.bentoSize);
+      if (neighborSize === "1x1") {
+        registerCandidate(neighborIndex, "2x1", false, 1);
+      } else if (neighborSize === "1x2") {
+        registerCandidate(neighborIndex, "2x2", false, 5);
+      } else if (
+        columns > 2 &&
+        (neighborSize === "2x1" || neighborSize === "2x2") &&
+        !neighborItem?.bentoFullRow
+      ) {
+        registerCandidate(neighborIndex, neighborSize, true, 3);
+      }
+    }
+  }
+
+  return Array.from(candidateMap.values());
+}
+
+function runGapClosingPass(items, columns, allowUserSized) {
+  const maxIterations = Math.max(8, items.length * 3);
+
+  for (let iteration = 0; iteration < maxIterations; iteration += 1) {
+    const currentSim = simulateDenseBentoPlacement(items, columns);
+    if (currentSim.holes.length === 0) {
+      return true;
+    }
+
+    const candidates = collectGapClosingCandidates(items, currentSim, columns, allowUserSized);
+    if (candidates.length === 0) {
+      return false;
+    }
+
+    let bestMove = null;
+
+    for (const candidate of candidates) {
+      const targetItem = items[candidate.index];
+      const prevSize = targetItem.bentoSize;
+      const prevFullRow = targetItem.bentoFullRow;
+
+      targetItem.bentoSize = candidate.nextSize;
+      targetItem.bentoFullRow = candidate.nextFullRow;
+      const nextSim = simulateDenseBentoPlacement(items, columns);
+
+      targetItem.bentoSize = prevSize;
+      targetItem.bentoFullRow = prevFullRow;
+
+      if (nextSim.holes.length >= currentSim.holes.length) {
+        continue;
+      }
+
+      const moveScore = {
+        candidate,
+        holes: nextSim.holes.length,
+        totalRows: nextSim.totalRows,
+        priority: candidate.priority,
+        itemIndex: candidate.index,
+      };
+
+      if (!bestMove) {
+        bestMove = moveScore;
+        continue;
+      }
+
+      // Prefer strictly fewer remaining holes -> smaller priority number (vertical 1x1->1x2 before
+      // horizontal expansion -> 4-col full-row last) -> fewer total rows -> tiles closer to the end.
+      const isBetter =
+        moveScore.holes < bestMove.holes ||
+        (moveScore.holes === bestMove.holes &&
+          (moveScore.priority < bestMove.priority ||
+            (moveScore.priority === bestMove.priority &&
+              (moveScore.totalRows < bestMove.totalRows ||
+                (moveScore.totalRows === bestMove.totalRows &&
+                  moveScore.itemIndex > bestMove.itemIndex)))));
+
+      if (isBetter) {
+        bestMove = moveScore;
+      }
+    }
+
+    if (!bestMove) {
+      return false;
+    }
+
+    const chosen = items[bestMove.candidate.index];
+    chosen.bentoSize = bestMove.candidate.nextSize;
+    chosen.bentoFullRow = bestMove.candidate.nextFullRow;
+  }
+
+  return simulateDenseBentoPlacement(items, columns).holes.length === 0;
+}
+
+/**
+ * Balances Bento tile sizes in a 2-column (phone/sidebar/Explore) or 4-column (tablet) dense grid
+ * so unpaired tiles do not leave stray empty cells.
+ *
+ * Packing modes:
+ * - `"off"`: Leaves all sizes untouched.
+ * - `"smart"` (default): Closes gaps using Auto-sized tiles only (never alters `isUserSized` tiles).
+ * - `"strict"`: Runs `"smart"` first, then temporarily expands user-locked tiles if gaps remain.
+ *
+ * @param {Array<{ bentoSize: string, bentoFullRow?: boolean, isUserSized?: boolean }>} items - Resolved items.
+ * @param {{ columns?: number, packingMode?: "off"|"smart"|"strict" }} [options={}] - Packing options.
  * @returns {Array<Object>} Balanced items (mutated in-place and returned).
  */
-export function balanceBentoGridSizes(items) {
+export function balanceBentoGridSizes(items, options = {}) {
   if (!Array.isArray(items) || items.length === 0) {
     return items;
   }
 
-  let tallCount = 0;
-  let compactCount = 0;
   for (const item of items) {
-    if (item.bentoSize === "1x2") {
-      tallCount += 1;
-    } else if (item.bentoSize === "1x1") {
-      compactCount += 1;
+    if (item && typeof item === "object") {
+      item.bentoFullRow = false;
     }
   }
 
-  // In a 2-column dense grid, each 1x2 tile pairs either with another 1x2 tile OR with two 1x1 tiles.
-  // If we have an odd number of 1x2 tiles and fewer than 2 compact 1x1 tiles to fill beside the extra one,
-  // promote a flexible auto-sized 1x2 tile (such as energy_price) to 2x2 for a clean flush grid.
-  if (tallCount % 2 === 1 && compactCount < 2) {
-    const promotable = items.find(
-      (item) => item.bentoSize === "1x2" && item.canPromoteTo2x2 && !item.isUserSized
-    );
-    if (promotable) {
-      promotable.bentoSize = "2x2";
-      tallCount -= 1;
-    }
+  const packingMode = normalizeBentoPackingMode(options?.packingMode, "smart");
+  if (packingMode === "off") {
+    return items;
   }
 
-  // After pairing any odd 1x2 tile with two 1x1 tiles, if an odd number of auto-sized 1x1 tiles remain,
-  // promote the last auto-sized 1x1 tile to 2x1 so the grid finishes cleanly without a dangling half-row.
-  const remainingCompact = compactCount - (tallCount % 2 === 1 ? 2 : 0);
-  if (remainingCompact > 0 && remainingCompact % 2 === 1) {
-    for (let idx = items.length - 1; idx >= 0; idx -= 1) {
-      const candidate = items[idx];
-      if (candidate && candidate.bentoSize === "1x1" && !candidate.isUserSized) {
-        candidate.bentoSize = "2x1";
-        break;
-      }
-    }
+  const columns = Math.max(1, Number(options?.columns) || 2);
+
+  // Pass 1: Close gaps using Auto-sized tiles only.
+  const isFlushAfterAutoPass = runGapClosingPass(items, columns, false);
+
+  // Pass 2 (strict mode only): Close any remaining gaps by temporarily expanding user-locked tiles.
+  if (!isFlushAfterAutoPass && packingMode === "strict") {
+    runGapClosingPass(items, columns, true);
   }
 
   return items;
@@ -93,9 +362,15 @@ export function getBentoWidgetsCss(options = {}) {
   const mobileTallMinHeight = options.mobileTallMinHeight || "104px";
 
   return `
+    /* Bento packing mode override: sequential row flow when dense packing is turned off */
+    .is-packing-off {
+      grid-auto-flow: row !important;
+    }
+
     /* Bento multi-size span modifiers (2-column dense grid) */
     ${tileSelector}.bento-2x1,
-    ${tileSelector}.bento-2x2 {
+    ${tileSelector}.bento-2x2,
+    ${tileSelector}.bento-full-row {
       grid-column: 1 / -1;
     }
     ${tileSelector}.bento-1x2,

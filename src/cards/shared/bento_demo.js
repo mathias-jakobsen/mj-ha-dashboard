@@ -253,7 +253,7 @@ export function buildDemoRightNowTile(kind, language = "en") {
       icon: "mdi:weather-rainy",
       color: "blue",
       isActive: false,
-      defaultBentoSize: "2x1",
+      defaultBentoSize: "1x1",
       bentoWidget: {
         type: "rain_now",
         isRainingNow: false,
@@ -275,7 +275,7 @@ export function buildDemoRightNowTile(kind, language = "en") {
       icon: "mdi:car-electric-outline",
       color: "blue",
       isActive: false,
-      defaultBentoSize: "2x1",
+      defaultBentoSize: "2x2",
       bentoWidget: {
         type: "vehicle_active",
         batteryPercent: 78,
@@ -326,7 +326,7 @@ export function buildDemoRightNowTile(kind, language = "en") {
       icon: "mdi:blinds-open",
       color: "blue",
       isActive: false,
-      defaultBentoSize: "1x2",
+      defaultBentoSize: "2x1",
       bentoWidget: {
         type: "covers",
         canControl: true,
@@ -343,7 +343,7 @@ export function buildDemoRightNowTile(kind, language = "en") {
       icon: "mdi:cctv",
       color: "indigo",
       isActive: false,
-      defaultBentoSize: "2x2",
+      defaultBentoSize: "1x2",
       bentoWidget: {
         type: "cameras",
         hasActivity: false,
@@ -406,7 +406,7 @@ export function buildDemoRightNowTile(kind, language = "en") {
       icon: "mdi:weather-windy",
       color: "orange",
       isActive: false,
-      defaultBentoSize: "2x1",
+      defaultBentoSize: "2x2",
       bentoWidget: {
         type: "weather_alerts",
         headerSubtitle: demoText("weather_alert.place", language),
@@ -453,7 +453,7 @@ export function buildDemoRightNowTile(kind, language = "en") {
       icon: "mdi:air-filter",
       color: "teal",
       isActive: false,
-      defaultBentoSize: "2x1",
+      defaultBentoSize: "1x1",
       bentoWidget: {
         type: "indoor_air",
         fanEntityId: "",
@@ -468,7 +468,7 @@ export function buildDemoRightNowTile(kind, language = "en") {
       icon: "mdi:robot-vacuum",
       color: "green",
       isActive: false,
-      defaultBentoSize: "2x1",
+      defaultBentoSize: "1x1",
       bentoWidget: {
         type: "active_appliances",
         isFan: false,
@@ -484,7 +484,7 @@ export function buildDemoRightNowTile(kind, language = "en") {
       icon: "mdi:heart-pulse",
       color: "red",
       isActive: false,
-      defaultBentoSize: "2x1",
+      defaultBentoSize: "1x2",
       bentoWidget: {
         type: "system_attention",
         issueRows: [

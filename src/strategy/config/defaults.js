@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "1.8.7-beta01";
+export const STRATEGY_VERSION = "1.9.0-beta01";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -50,6 +50,7 @@ export const DEFAULT_OPTIONS = {
     right_now: {
       style: "bento",
       mobile_style: null,
+      packing: "smart",
       order: [],
       hidden_items: [],
       tile_sizes: {},
@@ -71,6 +72,7 @@ export const DEFAULT_OPTIONS = {
   },
   more: {
     explore_style: "bento",
+    explore_packing: "smart",
     explore_order: [],
     explore_hidden: [],
     explore_tile_sizes: {},
