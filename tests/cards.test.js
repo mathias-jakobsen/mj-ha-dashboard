@@ -4208,3 +4208,120 @@ test("v2.0.0: mj-music-card supports radio_mode, audiobooks, library order_by + 
   assert.ok(musicSource.includes("lib-fav-badge") && musicSource.includes("item-fav-icon"), "Library & search must render favorite heart badges");
   assert.ok(musicSource.includes("data-speaker-drag-handle"), "Speakers reorder mode must use drag handles");
 });
+
+test("Fan rotation guard and centered icon spin animations (Issue #1)", async () => {
+  const { isRotatableFanIcon } = await import("../src/cards/shared/ui_helpers.js");
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+
+  assert.equal(isRotatableFanIcon("mdi:fan"), true);
+  assert.equal(isRotatableFanIcon("MDI:FAN"), true);
+  assert.equal(isRotatableFanIcon("mdi:propeller"), true);
+  assert.equal(isRotatableFanIcon("mdi:pinwheel"), true);
+  assert.equal(isRotatableFanIcon("mdi:air-purifier"), false);
+  assert.equal(isRotatableFanIcon("mdi:air-humidifier"), false);
+  assert.equal(isRotatableFanIcon("mdi:fan-speed-2"), false);
+  assert.equal(isRotatableFanIcon("mdi:fan-auto"), false);
+  assert.equal(isRotatableFanIcon("mdi:ceiling-fan"), false);
+  assert.equal(isRotatableFanIcon(""), false);
+
+  const dehumidifierHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Dehumidifier",
+      subtitle: "Running · Garage",
+      icon: "mdi:air-purifier",
+      bentoSize: "2x1",
+      bentoWidget: {
+        type: "active_appliances",
+        isFan: true,
+        canSpinIcon: false,
+      },
+    },
+    accent: { fg: "#26a69a", iconBg: "rgba(38, 166, 154, 0.18)" },
+  });
+  assert.ok(
+    !dehumidifierHtml.includes("bento-icon-fan"),
+    "Non-fan appliance icons such as mdi:air-purifier must never spin"
+  );
+  assert.ok(
+    dehumidifierHtml.includes("bento-icon-pulse"),
+    "Active non-rotatable fan/dehumidifier icons must fall back to subtle pulse animation"
+  );
+
+  const fanHtml = renderBentoTileInnerHtml({
+    item: {
+      name: "Bedroom fan",
+      subtitle: "Running · Bedroom",
+      icon: "mdi:fan",
+      bentoSize: "2x1",
+      bentoWidget: {
+        type: "active_appliances",
+        isFan: true,
+        canSpinIcon: true,
+      },
+    },
+    accent: { fg: "#26a69a", iconBg: "rgba(38, 166, 154, 0.18)" },
+  });
+  assert.ok(
+    fanHtml.includes("bento-icon-fan"),
+    "Symmetric mdi:fan icon must retain smooth spin animation"
+  );
+
+  const areaCardSource = fs.readFileSync(path.join(CARDS_DIR, "mj-area-card.js"), "utf8");
+  const quickStylesSource = fs.readFileSync(
+    path.join(CARDS_DIR, "shared", "quick_launcher_styles.js"),
+    "utf8"
+  );
+  const homeBadgesSource = fs.readFileSync(
+    path.join(CARDS_DIR, "mj-home-badges-card.js"),
+    "utf8"
+  );
+  assert.ok(
+    areaCardSource.includes(".status-dot ha-icon") &&
+      areaCardSource.includes("transform-origin: center center"),
+    "Area card status-dot ha-icon must lock square bounds and centered transform-origin"
+  );
+  assert.ok(
+    quickStylesSource.includes(".tile-icon-badge ha-icon") &&
+      quickStylesSource.includes("transform-origin: center center"),
+    "Right now tile-icon-badge ha-icon must lock square bounds and centered transform-origin"
+  );
+  assert.ok(
+    homeBadgesSource.includes("isRotatableFanIcon(icon)") &&
+      homeBadgesSource.includes("transform-origin: center center"),
+    "Home badges card must gate spinIcon via isRotatableFanIcon and center chip-icon"
+  );
+});
+
+test("Music card speaker reorder drag-and-drop wiring and drop target calculation", async () => {
+  const { resolveVerticalListDropTargetIndex } = await import(
+    "../src/cards/shared/bento_editor.js"
+  );
+
+  const speakerSlots = [
+    { top: 0, bottom: 56 },
+    { top: 64, bottom: 120 },
+    { top: 128, bottom: 184 },
+  ];
+  assert.equal(resolveVerticalListDropTargetIndex(speakerSlots, 0, 100), 1);
+  assert.equal(resolveVerticalListDropTargetIndex(speakerSlots, 0, 165), 2);
+  assert.equal(resolveVerticalListDropTargetIndex(speakerSlots, 2, 20), 0);
+
+  const musicSource = fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8");
+  const musicStylesSource = fs.readFileSync(
+    path.join(CARDS_DIR, "shared", "music_card_styles.js"),
+    "utf8"
+  );
+  assert.ok(
+    musicSource.includes("resolveVerticalListDropTargetIndex(\n              slotBoxes,\n              currentIdx,\n              draggedCenterY"),
+    "Music card must pass (slotBoxes, currentIdx, draggedCenterY) to resolveVerticalListDropTargetIndex"
+  );
+  assert.ok(
+    musicSource.includes("if (this._isDraggingSpeaker)"),
+    "Music card must pause live speakers-tab re-renders while actively dragging a speaker"
+  );
+  assert.ok(
+    musicStylesSource.includes(".speaker-row.is-draggable .speaker-toggle") &&
+      musicStylesSource.includes("pointer-events: none;"),
+    "Disabled speaker-toggle buttons in reorder mode must not swallow pointerdown events"
+  );
+});

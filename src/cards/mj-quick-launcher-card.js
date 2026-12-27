@@ -128,6 +128,7 @@ import {
   dispatchNativeHassAction,
   escapeHtml,
   getDeviceHierarchy as getDeviceChainForId,
+  isRotatableFanIcon,
   isTimestampWithinMinutes,
   navigateToDashboardPath,
   openMoreInfo as dispatchMoreInfo,
@@ -3081,7 +3082,7 @@ class MjQuickLauncherCard extends HTMLElement {
           areaId,
           areaName,
           name: resolveEntityDisplayName(hass, entityId, areaName, { preferDeviceName: true }),
-          icon: stateObject.attributes?.icon || defaultIcon,
+          icon: stateObject.attributes?.icon || entityEntry?.icon || defaultIcon,
           subtitle: areaName ? `${statusLabel} · ${areaName}` : statusLabel,
         });
       }
@@ -3120,6 +3121,7 @@ class MjQuickLauncherCard extends HTMLElement {
         bentoWidget: {
           type: "active_appliances",
           isFan: primary.domain === "fan",
+          canSpinIcon: primary.domain === "fan" && isRotatableFanIcon(primary.icon),
           stopEntityId: isSingle ? primary.entityId : "",
           stopDomain: isSingle ? primary.domain : "",
           stopIcon: primary.domain === "fan" ? "mdi:power" : "mdi:home-import-outline",

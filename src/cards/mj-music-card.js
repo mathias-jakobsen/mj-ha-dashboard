@@ -549,6 +549,11 @@ class MjMusicCard extends HTMLElement {
     this._pendingClearTimer = null;
     this._pendingTransportTimer = null;
     this._isDraggingSlider = false;
+    if (this._activeSpeakerDragCleanup) {
+      this._activeSpeakerDragCleanup();
+      this._activeSpeakerDragCleanup = null;
+    }
+    this._isDraggingSpeaker = false;
     this._shellMounted = false;
     this._resolvedConfigEntryId = null;
     this._configEntryPromise = null;
@@ -577,6 +582,8 @@ class MjMusicCard extends HTMLElement {
 
     this._activeTab = "library";
     this._reorderMode = false;
+    this._isDraggingSpeaker = false;
+    this._activeSpeakerDragCleanup = null;
     this._pendingPlayback = null;
     this._pendingTransport = null;
     this._pendingGroupPeers = new Map();
@@ -796,6 +803,11 @@ class MjMusicCard extends HTMLElement {
       this._closeSortMenu = null;
     }
     this._isDraggingSlider = false;
+    if (this._activeSpeakerDragCleanup) {
+      this._activeSpeakerDragCleanup();
+      this._activeSpeakerDragCleanup = null;
+    }
+    this._isDraggingSpeaker = false;
     for (const cleanupFn of this._activeStripCleanups) {
       cleanupFn();
     }
@@ -2159,6 +2171,9 @@ class MjMusicCard extends HTMLElement {
           this._renderActivePanel();
         }
       } else if (this._activeTab === "speakers") {
+        if (this._isDraggingSpeaker) {
+          return;
+        }
         const pendingSig = Array.from(this._pendingGroupPeers.keys()).sort().join(",");
         const speakersSig = `${this._reorderMode ? 1 : 0}|${pendingSig}|${speakers
           .map(
@@ -2805,6 +2820,11 @@ class MjMusicCard extends HTMLElement {
       },
       onDragEnd: () => {
         this._isDraggingSlider = false;
+    if (this._activeSpeakerDragCleanup) {
+      this._activeSpeakerDragCleanup();
+      this._activeSpeakerDragCleanup = null;
+    }
+    this._isDraggingSpeaker = false;
       },
     });
 
@@ -2843,6 +2863,11 @@ class MjMusicCard extends HTMLElement {
       },
       onDragEnd: () => {
         this._isDraggingSlider = false;
+    if (this._activeSpeakerDragCleanup) {
+      this._activeSpeakerDragCleanup();
+      this._activeSpeakerDragCleanup = null;
+    }
+    this._isDraggingSpeaker = false;
       },
     });
   }
@@ -3865,6 +3890,13 @@ class MjMusicCard extends HTMLElement {
 
     if (this._reorderMode) {
       const sortableList = slot.querySelector(".speakers-list");
+      const scrollContainer = slot.querySelector(".panel-scroll");
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const flipCleanupTimers = new WeakMap();
+
       sortableList?.querySelectorAll("[data-speaker-drag-id]").forEach((rowEl) => {
         rowEl.addEventListener("keydown", (keyEvent) => {
           if (!keyEvent.altKey || (keyEvent.key !== "ArrowUp" && keyEvent.key !== "ArrowDown")) {
@@ -3875,7 +3907,7 @@ class MjMusicCard extends HTMLElement {
           this._moveSpeakerOrder(speakers, currentIdx, keyEvent.key === "ArrowUp" ? -1 : 1);
         });
         rowEl.addEventListener("pointerdown", (downEvent) => {
-          if (downEvent.button !== 0 && downEvent.pointerType === "mouse") {
+          if (downEvent.pointerType === "mouse" && downEvent.button !== 0) {
             return;
           }
           const isTouch = downEvent.pointerType === "touch";
@@ -3883,44 +3915,73 @@ class MjMusicCard extends HTMLElement {
             return;
           }
           const fromHandle = Boolean(downEvent.target?.closest?.("[data-speaker-drag-handle]"));
-          if (!fromHandle && !isTouch) {
-            return;
-          }
           const startX = downEvent.clientX;
           const startY = downEvent.clientY;
+          const initialScrollTop = scrollContainer ? scrollContainer.scrollTop : 0;
           const pointerId = downEvent.pointerId;
           let activeDrag = false;
+          let didReorder = false;
           let ghostEl = null;
           let holdTimer = null;
-          let slotMetrics = [];
-          let dragOffsetY = 0;
+          let rowLeft = 0;
+          let draggedHeight = 0;
+          let grabOffsetY = 0;
+          let ghostOffsetX = 0;
+          let ghostOffsetY = 0;
 
-          const startDrag = (clientY) => {
+          const positionGhost = (viewportLeft, viewportTop, scale = 1.02) => {
+            if (!ghostEl) {
+              return;
+            }
+            const translateX = viewportLeft - ghostOffsetX;
+            const translateY = viewportTop - ghostOffsetY;
+            ghostEl.style.transform = `translate3d(${translateX}px, ${translateY}px, 0) scale(${scale})`;
+          };
+
+          const hasPendingScrollChanged = () =>
+            Boolean(scrollContainer && Math.abs(scrollContainer.scrollTop - initialScrollTop) > 4);
+
+          const startDrag = (clientY, anchorY) => {
             if (activeDrag || !sortableList) {
               return;
             }
             activeDrag = true;
+            this._isDraggingSpeaker = true;
+            this._activeSpeakerDragCleanup = () => finishDrag(false);
             triggerHaptic("selection");
-            const rows = Array.from(sortableList.querySelectorAll("[data-speaker-drag-id]"));
-            slotMetrics = rows.map((el) => {
-              const rect = el.getBoundingClientRect();
-              return { top: rect.top, height: rect.height };
-            });
             const rowRect = rowEl.getBoundingClientRect();
-            dragOffsetY = clientY - rowRect.top;
+            rowLeft = rowRect.left;
+            draggedHeight = rowRect.height;
+            grabOffsetY = anchorY - rowRect.top;
+
             ghostEl = rowEl.cloneNode(true);
+            ghostEl.classList.remove("is-dragging-placeholder");
             ghostEl.classList.add("speaker-drag-ghost");
-            ghostEl.style.left = `${rowRect.left}px`;
-            ghostEl.style.top = `${rowRect.top}px`;
+            ghostEl.style.transition = "none";
             ghostEl.style.width = `${rowRect.width}px`;
+            ghostEl.style.height = `${rowRect.height}px`;
+            ghostEl.style.transform = "translate3d(0, 0, 0)";
             this.shadowRoot?.appendChild(ghostEl);
+            const baseRect = ghostEl.getBoundingClientRect();
+            ghostOffsetX = baseRect.left;
+            ghostOffsetY = baseRect.top;
+            positionGhost(rowLeft, clientY - grabOffsetY, 1.02);
             rowEl.classList.add("is-dragging-placeholder");
+            try {
+              rowEl.setPointerCapture(pointerId);
+            } catch {
+              // Ignore unsupported pointer capture.
+            }
           };
 
           if (isTouch && !fromHandle) {
             holdTimer = window.setTimeout(() => {
               holdTimer = null;
-              startDrag(startY);
+              if (!hasPendingScrollChanged()) {
+                startDrag(startY, startY);
+              } else {
+                finishDrag(false);
+              }
             }, TOUCH_DRAG_HOLD_DELAY_MS);
           }
 
@@ -3931,83 +3992,162 @@ class MjMusicCard extends HTMLElement {
             const dx = moveEvent.clientX - startX;
             const dy = moveEvent.clientY - startY;
             if (!activeDrag) {
-              if (holdTimer !== null) {
-                if (Math.hypot(dx, dy) > TOUCH_HOLD_CANCEL_DISTANCE_PX) {
-                  window.clearTimeout(holdTimer);
-                  holdTimer = null;
-                  cleanup();
+              if (isTouch && !fromHandle) {
+                if (Math.hypot(dx, dy) > TOUCH_HOLD_CANCEL_DISTANCE_PX || hasPendingScrollChanged()) {
+                  finishDrag(false);
                 }
                 return;
               }
               const threshold = fromHandle
                 ? HANDLE_DRAG_START_DISTANCE_PX
                 : MOUSE_DRAG_START_DISTANCE_PX;
-              if (Math.hypot(dx, dy) >= threshold) {
-                startDrag(moveEvent.clientY);
-              } else {
+              if (Math.hypot(dx, dy) < threshold) {
                 return;
               }
+              startDrag(moveEvent.clientY, startY);
             }
-            moveEvent.preventDefault();
-            if (ghostEl) {
-              ghostEl.style.top = `${moveEvent.clientY - dragOffsetY}px`;
+            if (moveEvent.cancelable) {
+              moveEvent.preventDefault();
             }
+            const ghostViewportTop = moveEvent.clientY - grabOffsetY;
+            positionGhost(rowLeft, ghostViewportTop, 1.02);
+
             const currentRows = Array.from(sortableList.querySelectorAll("[data-speaker-drag-id]"));
             const currentIdx = currentRows.indexOf(rowEl);
+            if (currentIdx < 0 || currentRows.length < 2) {
+              return;
+            }
+            const listRect = sortableList.getBoundingClientRect();
+            const listOriginY = listRect.top + sortableList.clientTop;
+            const slotBoxes = currentRows.map((candidate) => ({
+              top: candidate.offsetTop,
+              bottom: candidate.offsetTop + candidate.offsetHeight,
+            }));
+            const draggedCenterY = ghostViewportTop + draggedHeight / 2 - listOriginY;
             const targetIdx = resolveVerticalListDropTargetIndex(
-              slotMetrics,
-              moveEvent.clientY,
-              currentIdx
+              slotBoxes,
+              currentIdx,
+              draggedCenterY
             );
-            if (targetIdx !== currentIdx && targetIdx >= 0 && targetIdx < currentRows.length) {
-              const targetRow = currentRows[targetIdx];
-              if (targetIdx > currentIdx) {
-                targetRow.after(rowEl);
-              } else {
-                targetRow.before(rowEl);
-              }
-              triggerHaptic("light");
+            if (targetIdx === currentIdx || targetIdx < 0 || targetIdx >= currentRows.length) {
+              return;
+            }
+
+            const targetRow = currentRows[targetIdx];
+            if (!targetRow || targetRow === rowEl) {
+              return;
+            }
+
+            const beforeVisualTops = new Map();
+            if (!reducedMotion) {
+              currentRows.forEach((sibling) => {
+                if (sibling !== rowEl) {
+                  beforeVisualTops.set(sibling, sibling.getBoundingClientRect().top);
+                }
+              });
+            }
+            if (targetIdx > currentIdx) {
+              targetRow.after(rowEl);
+            } else {
+              targetRow.before(rowEl);
+            }
+            didReorder = true;
+            triggerHaptic("light");
+
+            if (!reducedMotion) {
+              const updatedListRect = sortableList.getBoundingClientRect();
+              const updatedListOriginY = updatedListRect.top + sortableList.clientTop;
+              beforeVisualTops.forEach((beforeTop, sibling) => {
+                const afterLayoutTop = updatedListOriginY + sibling.offsetTop;
+                const deltaY = beforeTop - afterLayoutTop;
+                if (Math.abs(deltaY) < 1) {
+                  return;
+                }
+                const previousTimer = flipCleanupTimers.get(sibling);
+                if (previousTimer !== undefined) {
+                  window.clearTimeout(previousTimer);
+                }
+                sibling.style.transition = "none";
+                sibling.style.transform = `translate3d(0, ${deltaY}px, 0)`;
+                void sibling.offsetHeight;
+                sibling.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+                sibling.style.transform = "";
+                const timerId = window.setTimeout(() => {
+                  flipCleanupTimers.delete(sibling);
+                  sibling.style.transition = "";
+                }, 210);
+                flipCleanupTimers.set(sibling, timerId);
+              });
             }
           };
 
-          const cleanup = () => {
+          const onTouchMove = (touchEvent) => {
+            if (activeDrag && touchEvent.cancelable) {
+              touchEvent.preventDefault();
+            }
+          };
+
+          const finishDrag = (shouldCommit) => {
             if (holdTimer !== null) {
               window.clearTimeout(holdTimer);
               holdTimer = null;
             }
             window.removeEventListener("pointermove", onPointerMove);
-            window.removeEventListener("pointerup", onPointerEnd);
-            window.removeEventListener("pointercancel", onPointerEnd);
+            window.removeEventListener("pointerup", onPointerUp);
+            window.removeEventListener("pointercancel", onPointerCancel);
+            window.removeEventListener("touchmove", onTouchMove);
+            try {
+              if (rowEl.hasPointerCapture?.(pointerId)) {
+                rowEl.releasePointerCapture(pointerId);
+              }
+            } catch {
+              // Ignore unsupported pointer capture release.
+            }
             if (ghostEl) {
               ghostEl.remove();
               ghostEl = null;
             }
             rowEl.classList.remove("is-dragging-placeholder");
-          };
-
-          const onPointerEnd = (endEvent) => {
-            if (endEvent.pointerId !== pointerId) {
-              return;
-            }
             const wasDragging = activeDrag;
-            cleanup();
-            if (wasDragging && sortableList) {
+            activeDrag = false;
+            this._isDraggingSpeaker = false;
+            this._activeSpeakerDragCleanup = null;
+
+            if (shouldCommit && wasDragging && didReorder && sortableList) {
               const nextOrder = Array.from(sortableList.querySelectorAll("[data-speaker-drag-id]"))
                 .map((el) => el.getAttribute("data-speaker-drag-id"))
                 .filter(Boolean);
               if (nextOrder.length > 0) {
                 this._customSpeakerOrder = nextOrder;
                 writeEffectiveCardPref("music_speaker_order", nextOrder, { hass: this._hass });
+                writeJsonStorage(SPEAKER_ORDER_STORAGE_KEY, nextOrder);
                 this._lastRoomsSig = "";
                 this._lastSpeakersSig = "";
                 this._renderAll(true);
               }
+            } else if (wasDragging && this.isConnected && this._hass) {
+              this._renderAll(false);
             }
           };
 
+          const onPointerUp = (endEvent) => {
+            if (endEvent.pointerId !== pointerId) {
+              return;
+            }
+            finishDrag(true);
+          };
+
+          const onPointerCancel = (cancelEvent) => {
+            if (cancelEvent.pointerId !== pointerId) {
+              return;
+            }
+            finishDrag(false);
+          };
+
           window.addEventListener("pointermove", onPointerMove, { passive: false });
-          window.addEventListener("pointerup", onPointerEnd);
-          window.addEventListener("pointercancel", onPointerEnd);
+          window.addEventListener("pointerup", onPointerUp);
+          window.addEventListener("pointercancel", onPointerCancel);
+          window.addEventListener("touchmove", onTouchMove, { passive: false });
         });
       });
     }
@@ -4133,6 +4273,11 @@ class MjMusicCard extends HTMLElement {
         },
         onDragEnd: () => {
           this._isDraggingSlider = false;
+    if (this._activeSpeakerDragCleanup) {
+      this._activeSpeakerDragCleanup();
+      this._activeSpeakerDragCleanup = null;
+    }
+    this._isDraggingSpeaker = false;
         },
       });
     });

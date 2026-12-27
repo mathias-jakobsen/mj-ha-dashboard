@@ -1044,7 +1044,17 @@ class MjAreaCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          line-height: 0;
           --mdc-icon-size: 14px;
+        }
+        .status-dot ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: var(--mdc-icon-size, 14px);
+          height: var(--mdc-icon-size, 14px);
+          line-height: 0;
+          transform-origin: center center;
         }
         .status-dot.is-entering {
           animation: mjDotEnter 180ms var(--mj-ease-decelerate, ease-out);

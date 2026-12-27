@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.0.0-beta02] - 2026-12-27
+
+### Fixed
+- **Music card speaker drag-and-drop reordering:** Fixed swapped drop-target geometry arguments and missing `{ top, bottom }` bounds in `mj-music-card` that prevented speaker rows from reordering, disabled pointer interception on inactive toggle buttons during reorder mode so dragging works from both the drag handle and the row, added transform-safe floating ghost positioning with smooth FLIP sibling transitions, and paused live Speakers tab re-renders during active drags.
+- **Animated fan and dehumidifier icon alignment (Issue #1):** Locked square icon bounds (`--mdc-icon-size`), `line-height: 0`, and `transform-origin: center center` on spinning icons in Area cards, Right now tiles, and Home header chips so rotating fan icons stay dead-center without orbiting off-axis, and restricted continuous 360-degree spin animation to symmetric rotor icons (`mdi:fan`, `mdi:propeller`, `mdi:pinwheel`) so non-fan appliance icons such as dehumidifiers and air purifiers (`mdi:air-purifier`, `mdi:air-humidifier`) use a subtle pulse animation instead of rotating upside down.
+
 ## [v2.0.0-beta01] - 2026-12-27
 
 ### Added

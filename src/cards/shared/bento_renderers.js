@@ -13,7 +13,7 @@ import {
   renderEnergySparklineSvg,
   renderVehicleBatteryBarHtml,
 } from "./bento_widgets.js";
-import { escapeHtml } from "./ui_helpers.js";
+import { escapeHtml, isRotatableFanIcon } from "./ui_helpers.js";
 
 function renderChipsHtml(chips, maxChips = 4) {
   const safe = Array.isArray(chips) ? chips.filter(Boolean).slice(0, maxChips) : [];
@@ -107,10 +107,17 @@ export function renderBentoTileInnerHtml({
   const isFlameAnimated =
     (widget?.type === "heating" && widget.isHeating !== false) ||
     (widget?.type === "explore_climate" && widget.heatingCount > 0);
-  const isFanAnimated = widget?.type === "active_appliances" && widget.isFan === true;
+  const isFanAnimated =
+    widget?.type === "active_appliances" &&
+    widget.isFan === true &&
+    widget.canSpinIcon !== false &&
+    isRotatableFanIcon(item.icon);
+  const isNonSpinningFanAnimated =
+    widget?.type === "active_appliances" && widget.isFan === true && !isFanAnimated;
   const isApplianceGlide = widget?.type === "active_appliances" && widget.isFan === false;
   const isRainAnimated = widget?.type === "rain_now" && widget.isRainingNow === true;
   const isPulseAnimated =
+    isNonSpinningFanAnimated ||
     (widget?.type === "rain_now" && !widget.isRainingNow && widget.isRainSoon === true) ||
     (widget?.type === "vehicle_active" && widget.isCharging === true) ||
     widget?.type === "vehicle_preheat";

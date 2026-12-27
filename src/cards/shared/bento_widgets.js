@@ -993,6 +993,13 @@ export function getBentoWidgetsCss(options = {}) {
       animation: mjFlameBreath 2.8s ease-in-out infinite;
     }
     .bento-icon-fan ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: var(--mdc-icon-size, 20px);
+      height: var(--mdc-icon-size, 20px);
+      line-height: 0;
+      transform-origin: center center;
       animation: mjSpin 3.4s linear infinite;
     }
     .bento-icon-rain ha-icon {

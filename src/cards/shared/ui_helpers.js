@@ -1970,3 +1970,22 @@ export function normalizeComparableText(rawText) {
     .toLowerCase()
     .replace(/[^a-z0-9æøå]+/g, "");
 }
+
+const ROTATABLE_FAN_ICONS = new Set([
+  "mdi:fan",
+  "mdi:propeller",
+  "mdi:pinwheel",
+  "mdi:pinwheel-outline",
+]);
+
+/**
+ * Returns true only for symmetric circular rotor icons where continuous 360-degree
+ * spin animation looks visually natural (excludes boxy appliances like air purifiers,
+ * dehumidifiers, and asymmetric fan badges with numbers or letters).
+ *
+ * @param {string} iconName - MDI icon identifier (e.g. "mdi:fan", "mdi:air-purifier").
+ * @returns {boolean} True when the icon is safe to rotate continuously.
+ */
+export function isRotatableFanIcon(iconName) {
+  return ROTATABLE_FAN_ICONS.has(String(iconName || "").trim().toLowerCase());
+}

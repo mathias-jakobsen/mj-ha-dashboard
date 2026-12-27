@@ -54,6 +54,7 @@ import {
 import {
   escapeHtml,
   getDeviceHierarchy,
+  isRotatableFanIcon,
   navigateToDashboardPath,
   openMoreInfo,
   renderWithPersistentStyle,
@@ -1218,7 +1219,7 @@ class MjHomeBadgesCard extends HTMLElement {
           label,
           icon,
           tone: "teal",
-          spinIcon: first.domain === "fan",
+          spinIcon: first.domain === "fan" && isRotatableFanIcon(icon),
           tapAction: { type: "more-info", entityId: first.entityId },
         },
       ];
@@ -1581,6 +1582,10 @@ class MjHomeBadgesCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          width: var(--mdc-icon-size, 18px);
+          height: var(--mdc-icon-size, 18px);
+          line-height: 0;
+          transform-origin: center center;
           --mdc-icon-size: 18px;
         }
         .chip-icon.is-spinning {

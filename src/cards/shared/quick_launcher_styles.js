@@ -277,9 +277,17 @@ export function getQuickLauncherCardStylesCss() {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          line-height: 0;
         }
         .tile-icon-badge ha-icon {
           --mdc-icon-size: 20px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: var(--mdc-icon-size, 20px);
+          height: var(--mdc-icon-size, 20px);
+          line-height: 0;
+          transform-origin: center center;
         }
         .tile-text {
           display: flex;

@@ -937,18 +937,31 @@ export function getMusicCardStylesCss() {
           --mdc-icon-size: 20px;
         }
         .speaker-row.is-draggable {
-          transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+          cursor: grab;
+          user-select: none;
+          -webkit-user-select: none;
+          touch-action: pan-y;
+        }
+        .speaker-row.is-draggable:active {
+          cursor: grabbing;
+        }
+        .speaker-row.is-draggable .speaker-toggle {
+          pointer-events: none;
         }
         .speaker-row.is-dragging-placeholder {
           opacity: 0.25;
         }
         .speaker-drag-ghost {
           position: fixed;
+          top: 0;
+          left: 0;
+          margin: 0;
           z-index: 9999;
           pointer-events: none;
+          box-sizing: border-box;
           box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
           opacity: 0.96;
-          transform: scale(1.02);
+          will-change: transform;
         }
         .lib-caption {
           padding: 8px 9px;
@@ -975,6 +988,7 @@ export function getMusicCardStylesCss() {
           text-overflow: ellipsis;
         }
         .speakers-list {
+          position: relative;
           display: flex;
           flex-direction: column;
           gap: 8px;
