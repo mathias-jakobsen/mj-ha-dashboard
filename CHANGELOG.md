@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.0.1-beta01] - 2026-12-27
+
+### Fixed
+- **Home header chips reveal in Right now Edit Mode:** Set Home Assistant's `connectedWhileHidden = true` contract on `mj-home-badges-card` (and `mj-nav-tile-card`) so `<hui-badge>` no longer detaches the hidden chip strip from the DOM and tears down its Edit Mode and preference-sync listeners, ensuring **Add header chips** appears immediately when opening **Right now** Edit Mode after hiding all top chips.
+
 ## [v2.0.0] - 2026-12-27
 
 ### Added

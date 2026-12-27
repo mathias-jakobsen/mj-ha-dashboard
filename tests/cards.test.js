@@ -4339,6 +4339,19 @@ test("mj-home-badges-card: hybrid empty state stays editable initially, stays hi
   setEditModeScope(null);
 
   const card = new BadgesCard();
+  assert.equal(
+    card.connectedWhileHidden,
+    true,
+    "mj-home-badges-card must set connectedWhileHidden=true so HA <hui-badge> keeps edit-mode listeners mounted while hidden"
+  );
+  const visibilityEvents = [];
+  const originalDispatch = card.dispatchEvent?.bind(card);
+  card.dispatchEvent = (event) => {
+    if (event?.type === "badge-visibility-changed") {
+      visibilityEvents.push(event.detail?.value);
+    }
+    return originalDispatch ? originalDispatch(event) : true;
+  };
   card.setConfig({
     use_device_prefs: true,
     yaml_badges: { show_lights: false },
@@ -4385,6 +4398,11 @@ test("mj-home-badges-card: hybrid empty state stays editable initially, stays hi
     card.hidden,
     false,
     "Right now Edit Mode must reveal the hidden header chips strip so users are never locked out"
+  );
+  assert.deepEqual(
+    visibilityEvents,
+    [false, true],
+    "Hiding then revealing via Right now Edit Mode must emit badge-visibility-changed false -> true"
   );
   assert.ok(
     card.shadowRoot.innerHTML.includes("mj-empty-add-chips-btn"),

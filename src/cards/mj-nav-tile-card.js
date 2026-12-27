@@ -362,6 +362,9 @@ class MjNavTileCard extends HTMLElement {
     this._hasPendingRender = false;
     this._currentAttentionKey = "";
     this._currentAttentionFingerprint = "";
+    // Keep mounted inside <hui-card> while hidden so Edit Mode and route-sync
+    // listeners stay connected and can un-hide dynamically.
+    this.connectedWhileHidden = true;
     this._attentionSourceId = createAttentionSourceId();
     this._onAttentionSeen = () => {
       if (this.isConnected && this._config?.live_metric && this._hass) {

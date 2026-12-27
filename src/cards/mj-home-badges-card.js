@@ -332,6 +332,9 @@ class MjHomeBadgesCard extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._config = {};
+    // Keep mounted inside <hui-badge> while hidden so Edit Mode and preference-sync
+    // listeners stay connected and can immediately reveal the header chips strip again.
+    this.connectedWhileHidden = true;
     this._hass = null;
     this._lastSignature = "";
     this._throttleTimer = null;
