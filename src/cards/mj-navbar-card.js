@@ -1465,6 +1465,7 @@ const NavbarPortalManager = {
             id="media-group-close-btn"
             aria-label="${escapeHtml(translate("media.group_close", language))}"
           >
+            <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:close"></ha-icon>
           </button>
         </div>
@@ -4044,12 +4045,12 @@ const NavbarPortalManager = {
                     ? `
                       <button
                         type="button"
-                        class="media-btn ${this.groupOpen || primaryPlayer.groupedMembersCount > 1 ? "media-btn-active" : ""}"
+                        class="media-btn media-btn-badged ${this.groupOpen || primaryPlayer.groupedMembersCount > 1 ? "media-btn-active" : ""}"
                         id="media-group-btn"
                         title="${escapeHtml(translate("media.group", language))}"
                         aria-label="${escapeHtml(translate("media.group", language))}"
                       >
-                        <ha-ripple></ha-ripple>
+                        <span class="media-btn-ripple-layer"><ha-ripple></ha-ripple></span>
                         <ha-icon icon="mdi:speaker-multiple"></ha-icon>
                         ${
                           primaryPlayer.groupedMembersCount > 1
@@ -4608,20 +4609,40 @@ const NavbarPortalManager = {
           position: absolute;
           top: -3px;
           right: -3px;
-          min-width: 15px;
-          height: 15px;
-          padding: 0 3px;
+          min-width: 16px;
+          height: 16px;
+          padding: 0 4px;
           box-sizing: border-box;
           border-radius: 999px;
-          background: #4caf50;
+          background: var(--success-color, var(--green-color, #4caf50));
           color: #0b1f0d;
-          font-size: 9.5px;
+          font-size: 10px;
           font-weight: 800;
+          line-height: 1;
+          font-variant-numeric: tabular-nums;
           display: inline-flex;
           align-items: center;
           justify-content: center;
+          z-index: 2;
+          pointer-events: none;
+          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
         }
         ${getNativeRippleSurfaceCss(".media-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        .media-btn.media-btn-badged {
+          overflow: visible;
+        }
+        .media-btn-ripple-layer {
+          position: absolute;
+          inset: 0;
+          border-radius: 50%;
+          overflow: hidden;
+        }
+        ${getNativeRippleSurfaceCss(".media-btn-ripple-layer", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
+        .media-btn.media-btn-badged > ha-icon {
+          position: relative;
+          z-index: 1;
+          pointer-events: none;
+        }
         ${getNativeRippleSurfaceCss(".media-fab", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
         .media-btn:active,
         .media-fab:active {
@@ -4780,8 +4801,15 @@ const NavbarPortalManager = {
           display: flex;
           flex-direction: column;
           gap: 6px;
-          max-height: 230px;
+          max-height: max(140px, min(52vh, calc(100vh - 316px - env(safe-area-inset-bottom, 0px))));
+          max-height: max(140px, min(52dvh, calc(100dvh - 316px - env(safe-area-inset-bottom, 0px))));
           overflow-y: auto;
+          overscroll-behavior: contain;
+          scrollbar-width: thin;
+        }
+        .media-group-drawer.media-desktop .group-peer-list {
+          max-height: max(180px, min(68vh, calc(100vh - 244px)));
+          max-height: max(180px, min(68dvh, calc(100dvh - 244px)));
         }
         .group-peer-row {
           display: flex;

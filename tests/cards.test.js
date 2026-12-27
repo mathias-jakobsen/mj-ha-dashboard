@@ -4031,3 +4031,30 @@ test("mj-quick-launcher-card & mj-nav-tile-card: dynamic Auto tile sizing by liv
   editCard.disconnectedCallback();
   resetBentoPrefs("all");
 });
+
+test("mj-navbar-card: mini player group badge is not clipped by ripple overflow and group drawer scales dynamically with viewport height", () => {
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+
+  assert.ok(
+    navbarSource.includes('class="media-btn media-btn-badged') &&
+      navbarSource.includes('<span class="media-btn-ripple-layer"><ha-ripple></ha-ripple></span>') &&
+      /\.media-btn\.media-btn-badged\s*\{[^}]*overflow:\s*visible;/.test(navbarSource) &&
+      /\.media-btn-ripple-layer\s*\{[^}]*border-radius:\s*50%;[^}]*overflow:\s*hidden;/.test(navbarSource),
+    "Mini player group button must allow badge overflow while clipping <ha-ripple> inside .media-btn-ripple-layer"
+  );
+
+  assert.equal(
+    /\.group-peer-list\s*\{[^}]*max-height:\s*230px;/.test(navbarSource),
+    false,
+    ".group-peer-list must not hardcode a cramped 230px max-height"
+  );
+
+  assert.ok(
+    /\.group-peer-list\s*\{[^}]*max-height:\s*max\(140px,\s*min\(52dvh/.test(navbarSource) &&
+      /\.media-group-drawer\.media-desktop\s+\.group-peer-list\s*\{[^}]*max-height:\s*max\(180px,\s*min\(68dvh/.test(
+        navbarSource
+      ) &&
+      /\.group-peer-list\s*\{[^}]*overscroll-behavior:\s*contain;/.test(navbarSource),
+    "Group drawer peer list must use responsive viewport-aware max-height for mobile and desktop with overscroll containment"
+  );
+});

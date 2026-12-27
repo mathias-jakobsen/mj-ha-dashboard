@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v1.9.0-beta02] - 2026-12-27
+
+### Improved
+- **Mini player speaker group drawer:** Replaced the fixed `230 px` list height cap with a responsive viewport-aware height ceiling on both desktop and mobile so speaker groups with 5+ players expand naturally without forcing unnecessary scrolling, and added native ripple feedback to the drawer close button with contained overscroll.
+
+### Fixed
+- **Mini player speaker group counter badge:** Prevented the circular ripple mask on the speaker group button from clipping the active member count badge at the top-right corner, keeping both the ripple effect and counter badge crisp and fully visible.
+
 ## [v1.9.0-beta01] - 2026-12-27
 
 ### Added
