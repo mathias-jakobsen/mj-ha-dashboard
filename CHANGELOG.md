@@ -4,6 +4,32 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.0.0] - 2026-12-27
+
+### Added
+- **2D Bento grid packing modes (Off / Dense / Gap-free):** Added a 3-state packing selector directly in **Right now** and **Explore** Edit Mode toolbars (plus `options.home.right_now.packing` and `options.more.explore_packing`) backed by a 2D dense placement solver supporting both 2-column (phone/sidebar) and 4-column (tablet) grids.
+- **Music Assistant 2.0 browser & speaker management:** Added **Start radio** (`radio_mode: true`) to Library and Search action menus, **Library sorting** (`Recently played`, `Recently added`, `Most played`, `Name (A-Z)`, `Random`), **Load more** pagination (`offset`) beyond the first 24 items, an **Audiobooks** category, visual favorite heart badges, a **Manage in Music Assistant** menu shortcut, and smooth pointer/touch/keyboard drag-and-drop speaker reordering in the Speakers tab.
+- **Expanded per-user cross-device preference sync (v2):** Extended Home Assistant `frontend/user_data` syncing (with per-device override) beyond Bento layouts and Navigation to also sync Music speaker order, Library view mode and sort order, selected To-do list, and Energy price chart view/range/window preferences across devices.
+- **Live house power & energy section on Energy view:** Surfaced discovered house power and energy sensors in a dedicated **Power & energy** trend-tile section alongside the electricity price chart.
+- **Build-time CSS/HTML template minification:** Added a zero-dependency esbuild template minifier (`scripts/build.mjs`) that strips template-literal CSS whitespace and comments during bundling, trimming the single-file HACS bundle by ~200 KB (~12%).
+
+### Improved
+- **Dynamic state-driven Auto tile sizing in Right now:** Expanded automatic sizing (`1x1`, `2x1`, `1x2`, `2x2`) across System status, Media, Heating, Security & access, Vehicles, Rain & precipitation, Blinds, Cameras, Weather warnings, Indoor air, Active appliances, and Preheat vehicle based on live state and severity, with matching Edit Mode standby previews.
+- **Smart hybrid empty state for Home header chips:** Kept initial empty header chips editable via a subtle **Add header chips** ghost pill, collapsed deliberately hidden chip strips cleanly to 0 px in normal Home view while automatically revealing the **Add header chips** trigger whenever **Right now** Edit Mode is opened, and kept the quiet pencil trigger accessible when only conditional standby chips are enabled.
+- **Performance, memory, and modular architecture:** Consolidated 5 duplicated system-attention scans into a single `WeakMap`-memoized evaluator, added persistent stylesheet shells (`renderWithPersistentStyle`) across Area, Top chips, Automations, Devices, and Sensors cards, paused background media progress tickers when hidden, extracted shared stylesheets and weather astronomy helpers into `src/cards/shared/`, and pruned unused translation keys and dead exports.
+- **Mini player speaker group drawer & viewport edge-swipe guard:** Replaced the fixed `230 px` speaker group list cap with a viewport-aware height ceiling and ignored touch drag/resize gestures starting inside OS screen-edge back-swipe margins.
+- **Light-mode parity, localization, and accessibility:** Removed dark-only CSS fallbacks, un-nested interactive buttons inside card headers, localized all Energy price card editor labels and dropdown options in English and Danish, replaced hardcoded outdoor room-name keywords in Weather with generic icon/ID discovery, and updated `README.md` to document all 22 cards.
+
+### Fixed
+- **Edge back-swipe navigation across Edit Mode, popups, and subviews:** Added capture-phase `popstate` isolation and real `history.back()` subview navigation so screen-edge back-swipes dismiss Edit Mode, popups, and subviews cleanly without leaking into Home Assistant's router or looping subviews.
+- **Animated fan and dehumidifier icon alignment (#1):** Locked square `--mdc-icon-size` bounds, `line-height: 0`, and `transform-origin: center center` on spinning icons in Area cards, Right now tiles, and Home header chips so rotating fan icons stay dead-center, and restricted continuous 360-degree spin animation to symmetric rotor icons (`mdi:fan`, `mdi:propeller`, `mdi:pinwheel`) so dehumidifiers and air purifiers (`mdi:air-purifier`, `mdi:air-humidifier`) use a subtle pulse animation instead of rotating upside down.
+- **Music card speaker reordering & playback edge cases:** Fixed speaker drag-and-drop drop-target geometry, pointer capture, disabled-button event swallowing, FLIP transitions, stale queue favorite highlighting, `transfer_queue`/`unjoin` cleanup, unified TV volume routing, and shared `smartPlayOrPauseSpeaker` behavior across cards.
+- **Mini player group counter badge, vehicle battery exclusions, and Energy card defaults:** Fixed ripple clipping on the mini player speaker group counter badge, fixed custom vehicle label/exclusion forwarding in Right now and Explore system metrics, removed hardcoded entity IDs from `mj-energy-price-card` `getStubConfig()`, and aligned language priority (`hass.locale.language` before `hass.language`).
+
+### Breaking changes
+- **Legacy system detail routes gated on `use_popups: false`:** `system_updates` and `system_unavailable` fallback subviews are now registered only when `options.navigation.use_popups` is `false` (default popup navigation uses `#system-updates` and `#system-unavailable` on More).
+- **Removed deprecated unused YAML options:** Removed unused `options.localization.devices` and `options.home.right_now.mobile_style` defaults (existing YAML containing those keys is safely ignored without errors).
+
 ## [v2.0.0-beta02] - 2026-12-27
 
 ### Fixed

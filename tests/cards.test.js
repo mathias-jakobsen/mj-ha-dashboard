@@ -4325,3 +4325,94 @@ test("Music card speaker reorder drag-and-drop wiring and drop target calculatio
     "Disabled speaker-toggle buttons in reorder mode must not swallow pointerdown events"
   );
 });
+
+test("mj-home-badges-card: hybrid empty state stays editable initially, stays hidden when user hides all chips, and reveals in Right now edit mode", async () => {
+  await import("../src/cards/mj-home-badges-card.js");
+  const { setEditModeScope } = await import("../src/cards/shared/bento_editor.js");
+  const { writeBentoPrefs, resetBentoPrefs } = await import(
+    "../src/cards/shared/right_now_customizer.js"
+  );
+  const BadgesCard = globalThis.customElements.get("mj-home-badges-card");
+  assert.ok(BadgesCard);
+
+  resetBentoPrefs("badges");
+  setEditModeScope(null);
+
+  const card = new BadgesCard();
+  card.setConfig({
+    use_device_prefs: true,
+    yaml_badges: { show_lights: false },
+    badge_entries: [
+      { id: "lights", icon: "mdi:lightbulb-group-outline", color: "amber", entities: ["light.kitchen"] },
+    ],
+  });
+  const baseHass = {
+    language: "da",
+    locale: { language: "da" },
+    entities: {},
+    devices: {},
+    areas: {},
+    states: {
+      "light.kitchen": { state: "off", attributes: { friendly_name: "Kitchen" } },
+    },
+  };
+  card.hass = baseHass;
+
+  // 1. Initial empty state (no device overrides, 0 live chips): must stay visible with Add header chips pill.
+  assert.equal(card.hidden, false, "Initial empty header chips must remain visible for editing");
+  assert.ok(
+    card.shadowRoot.innerHTML.includes("mj-empty-add-chips-btn"),
+    "Initial empty state must render the Add header chips ghost pill"
+  );
+  assert.ok(
+    card.shadowRoot.innerHTML.includes("Tilføj top-chips"),
+    "Ghost pill must render localized Danish label"
+  );
+
+  // 2. User explicitly hides all chips: normal Home view must collapse cleanly to hidden (0px).
+  writeBentoPrefs({ home_badges_hidden: ["lights"] });
+  card._render(true);
+  assert.equal(
+    card.hidden,
+    true,
+    "Explicitly hiding all top chips must collapse the header strip in normal Home view"
+  );
+
+  // 3. Entering Right now Edit Mode must reveal the Add header chips ghost pill again.
+  setEditModeScope("home_right_now");
+  card._render(true);
+  assert.equal(
+    card.hidden,
+    false,
+    "Right now Edit Mode must reveal the hidden header chips strip so users are never locked out"
+  );
+  assert.ok(
+    card.shadowRoot.innerHTML.includes("mj-empty-add-chips-btn"),
+    "Right now Edit Mode must show the Add header chips pill when all chips are hidden"
+  );
+
+  // 4. Switching into home_chips Edit Mode with 0 visible chips shows toolbar + Add header chips pill.
+  setEditModeScope("home_chips");
+  card._render(true);
+  assert.equal(card.hidden, false);
+  assert.ok(card.shadowRoot.innerHTML.includes("mj-chip-edit-controls"));
+  assert.ok(card.shadowRoot.innerHTML.includes("mj-empty-add-chips-btn"));
+
+  // 5. User enables a conditional chip (lights) that is currently off -> quiet pencil trigger only.
+  setEditModeScope(null);
+  writeBentoPrefs({ home_badges_hidden: [] });
+  card._render(true);
+  assert.equal(card.hidden, false);
+  assert.ok(
+    card.shadowRoot.innerHTML.includes("mj-edit-home-chips-btn"),
+    "Customized standby-only chips must keep the subtle pencil trigger accessible"
+  );
+  assert.ok(
+    !card.shadowRoot.innerHTML.includes("mj-empty-add-chips-btn"),
+    "Customized standby-only chips should not show the larger Add header chips pill"
+  );
+
+  setEditModeScope(null);
+  resetBentoPrefs("badges");
+  card.disconnectedCallback();
+});

@@ -1372,8 +1372,10 @@ class MjHomeBadgesCard extends HTMLElement {
       ? this._config.badge_entries
       : [];
     const yamlBadges = this._config.yaml_badges || {};
-    const isEditMode =
-      this._config.use_device_prefs === true && getActiveEditScope() === "home_chips";
+    const activeEditScope =
+      this._config.use_device_prefs === true ? getActiveEditScope() : null;
+    const isEditMode = activeEditScope === "home_chips";
+    const isSiblingHomeEditMode = activeEditScope === "home_right_now";
     const canEditChips = this._config.use_device_prefs === true && catalogEntries.length > 0;
 
     if (this._config.use_device_prefs === true && catalogEntries.length > 0) {
@@ -1462,7 +1464,21 @@ class MjHomeBadgesCard extends HTMLElement {
       }
     }
 
-    const sig = `${language}|${isEditMode ? 1 : 0}|${canEditChips ? 1 : 0}|${canUndoEditSession() ? 1 : 0}|${isPrefsSyncedToUser() ? 1 : 0}|${prefs.hasDeviceOverrides ? 1 : 0}|${shouldShowStandby ? 1 : 0}|${standbyEligibleCount}|${hiddenChipCount}|${chips
+    const enabledEntryCount = orderedEntries.length;
+    const allChipsExplicitlyHidden = prefs.hasDeviceOverrides && enabledEntryCount === 0;
+    const shouldHideEmptyStrip =
+      !isEditMode &&
+      chips.length === 0 &&
+      (!canEditChips || (allChipsExplicitlyHidden && !isSiblingHomeEditMode));
+    const shouldShowEmptyAddPill =
+      canEditChips &&
+      chips.length === 0 &&
+      (isEditMode ||
+        isSiblingHomeEditMode ||
+        !prefs.hasDeviceOverrides ||
+        enabledEntryCount === 0);
+
+    const sig = `${language}|${isEditMode ? 1 : 0}|${isSiblingHomeEditMode ? 1 : 0}|${canEditChips ? 1 : 0}|${enabledEntryCount}|${shouldHideEmptyStrip ? 1 : 0}|${shouldShowEmptyAddPill ? 1 : 0}|${canUndoEditSession() ? 1 : 0}|${isPrefsSyncedToUser() ? 1 : 0}|${prefs.hasDeviceOverrides ? 1 : 0}|${shouldShowStandby ? 1 : 0}|${standbyEligibleCount}|${hiddenChipCount}|${chips
       .map(
         (c) =>
           `${c.key}:${c.editKey || ""}:${c.isStandbyPreview ? 1 : 0}:${c.topLabel || ""}:${c.label}:${c.icon}:${c.tone}:${c.pictureUrl || ""}:${c.pulseDot || ""}:${c.showSoundBars ? 1 : 0}:${c.spinIcon ? 1 : 0}`
@@ -1478,7 +1494,7 @@ class MjHomeBadgesCard extends HTMLElement {
       this._editControllerCleanup = null;
     }
 
-    if (!isEditMode && chips.length === 0) {
+    if (shouldHideEmptyStrip) {
       this._setHiddenState(true);
       const existingRoot = this.shadowRoot.getElementById("mj-badges-root");
       if (existingRoot) {
@@ -1639,6 +1655,51 @@ class MjHomeBadgesCard extends HTMLElement {
           max-width: 100%;
           flex-wrap: wrap !important;
         }
+        .mj-empty-chips-pill {
+          position: relative;
+          overflow: hidden;
+          box-sizing: border-box;
+          appearance: none;
+          height: 36px;
+          padding: 0 13px 0 10px;
+          border-radius: 999px;
+          border: 1px dashed
+            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.32)));
+          background: transparent;
+          color: var(--secondary-text-color);
+          opacity: 0.78;
+          font-family: inherit;
+          font-size: 12.5px;
+          font-weight: 500;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          cursor: pointer;
+          white-space: nowrap;
+          flex-shrink: 0;
+          user-select: none;
+          -webkit-user-select: none;
+          -webkit-tap-highlight-color: transparent;
+          --mdc-icon-size: 17px;
+          transition: opacity 150ms ease, border-color 150ms ease, background-color 150ms ease, color 150ms ease, transform 95ms ease;
+        }
+        ${getNativeRippleSurfaceCss(".mj-empty-chips-pill", { hoverOpacity: "0.06", pressedOpacity: "0.14", includePosition: false })}
+        .mj-empty-chips-pill:hover,
+        .mj-empty-chips-pill:focus-visible {
+          opacity: 1;
+          color: var(--primary-text-color);
+          border-style: solid;
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.08);
+        }
+        .mj-empty-chips-pill:active {
+          transform: scale(var(--mj-press-pill, 0.96));
+        }
+        .mj-empty-chips-pill:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: 2px;
+        }
       </style>
     `;
 
@@ -1727,26 +1788,66 @@ class MjHomeBadgesCard extends HTMLElement {
           })
           .join("")}
         ${
-          canEditChips
+          shouldShowEmptyAddPill
             ? `
               <button
                 type="button"
-                class="mj-chip-edit-trigger ${isEditMode ? "is-active" : ""}"
-                id="mj-edit-home-chips-btn"
-                title="${escapeHtml(translateEditor("toolbar.edit_chips", language))}"
-                aria-label="${escapeHtml(translateEditor("toolbar.edit_chips", language))}"
-                aria-pressed="${isEditMode ? "true" : "false"}"
+                class="mj-empty-chips-pill"
+                id="mj-empty-add-chips-btn"
+                aria-label="${escapeHtml(translateEditor("toolbar.add_chips", language))}"
               >
                 <ha-ripple></ha-ripple>
-                <ha-icon icon="mdi:pencil-outline"></ha-icon>
+                <ha-icon icon="mdi:plus"></ha-icon>
+                <span>${escapeHtml(translateEditor("toolbar.add_chips", language))}</span>
               </button>
             `
-            : ""
+            : canEditChips
+              ? `
+                <button
+                  type="button"
+                  class="mj-chip-edit-trigger ${isEditMode ? "is-active" : ""}"
+                  id="mj-edit-home-chips-btn"
+                  title="${escapeHtml(translateEditor("toolbar.edit_chips", language))}"
+                  aria-label="${escapeHtml(translateEditor("toolbar.edit_chips", language))}"
+                  aria-pressed="${isEditMode ? "true" : "false"}"
+                >
+                  <ha-ripple></ha-ripple>
+                  <ha-icon icon="mdi:pencil-outline"></ha-icon>
+                </button>
+              `
+              : ""
         }
       </div>
     `;
 
     renderWithPersistentStyle(this.shadowRoot, "mj-badges-root", styleMarkup, bodyMarkup);
+
+    const openBadgesAddDialog = () => {
+      openAddItemsDialog({
+        mode: "badges",
+        hass: this._hass,
+        language,
+        yamlBadges,
+        availableBadges: catalogEntries.map((entry) => ({
+          id: entry.id,
+          icon: entry.icon,
+          color: entry.color,
+          label: entry.label || translate(`badge.${entry.id}`, language),
+        })),
+      });
+    };
+
+    this.shadowRoot.getElementById("mj-empty-add-chips-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      if (isEditMode) {
+        openBadgesAddDialog();
+        return;
+      }
+      toggleEditModeScope("home_chips");
+      if (getActiveEditScope() === "home_chips" && enabledEntryCount === 0) {
+        openBadgesAddDialog();
+      }
+    });
 
     this.shadowRoot.getElementById("mj-edit-home-chips-btn")?.addEventListener("click", () => {
       triggerHaptic("selection");
@@ -1790,20 +1891,7 @@ class MjHomeBadgesCard extends HTMLElement {
       });
       const editControlsEl = this.shadowRoot.querySelector(".mj-chip-edit-controls");
       bindEditToolbar(editControlsEl, {
-        onOpenAdd: () => {
-          openAddItemsDialog({
-            mode: "badges",
-            hass: this._hass,
-            language,
-            yamlBadges,
-            availableBadges: catalogEntries.map((entry) => ({
-              id: entry.id,
-              icon: entry.icon,
-              color: entry.color,
-              label: entry.label || translate(`badge.${entry.id}`, language),
-            })),
-          });
-        },
+        onOpenAdd: openBadgesAddDialog,
         onToggleStandby: () => {
           toggleShowStandbyPreviews();
         },
