@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.0.1-beta02] - 2026-12-28
+
+### Fixed
+- **Customize navigation dialog blank body:** Fixed an undefined `label` variable (`entry.label`) in `mj-navbar-card` that threw a `ReferenceError` when rendering draggable middle routes, leaving the **Customize navigation** dialog body empty.
+
 ## [v2.0.1-beta01] - 2026-12-27
 
 ### Fixed

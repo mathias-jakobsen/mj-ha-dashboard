@@ -2646,7 +2646,7 @@ const NavbarPortalManager = {
               const entry = effective.availableById.get(routeId);
               if (!entry) return "";
               return `
-                <div class="nav-cust-row is-draggable" data-nav-drag-id="${escapeHtml(routeId)}" role="listitem" tabindex="0" aria-label="${escapeHtml(label)}">
+                <div class="nav-cust-row is-draggable" data-nav-drag-id="${escapeHtml(routeId)}" role="listitem" tabindex="0" aria-label="${escapeHtml(entry.label)}">
                   <span class="nav-cust-row-left">
                     <span class="nav-cust-drag-handle" data-nav-drag-handle="${escapeHtml(routeId)}" aria-hidden="true">
                       <ha-icon icon="mdi:drag-vertical"></ha-icon>

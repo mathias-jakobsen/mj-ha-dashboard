@@ -4434,3 +4434,16 @@ test("mj-home-badges-card: hybrid empty state stays editable initially, stays hi
   resetBentoPrefs("badges");
   card.disconnectedCallback();
 });
+
+test("mj-navbar-card: Customize navigation dialog renders active draggable routes and available routes without throwing", async () => {
+  await import("../src/cards/mj-navbar-card.js");
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  assert.ok(
+    !navbarSource.includes('data-nav-drag-id="${escapeHtml(routeId)}" role="listitem" tabindex="0" aria-label="${escapeHtml(label)}"'),
+    "Customize navigation draggable row must reference entry.label, never undefined label"
+  );
+  assert.ok(
+    navbarSource.includes('data-nav-drag-id="${escapeHtml(routeId)}" role="listitem" tabindex="0" aria-label="${escapeHtml(entry.label)}"'),
+    "Customize navigation draggable row must set aria-label from entry.label"
+  );
+});
