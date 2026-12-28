@@ -49,7 +49,7 @@ All AI interactions, JavaScript modules, custom cards, workflows, and documentat
   export PATH="$HOME/.local/bin:$PATH"
   npm run check
   ```
-  - This runs `python3 scripts/validate.py`, `npm test` (zero-dependency Node.js `node:test` suites under `tests/*.test.js` + Python `unittest` suites under `tests/test_*.py`), builds `dist/mj-ha-dashboard.js` via `esbuild`, and verifies syntax with `node --check dist/mj-ha-dashboard.js`.
+  - This runs `python3 scripts/validate.py` (including GitHub documentation compliance for `README.md` header/badges/HACS button/sections/Sentence case and `LICENSE` per the workspace `.agents/rules/github-documentation.md` standard), `npm test` (zero-dependency Node.js `node:test` suites under `tests/*.test.js` + Python `unittest` suites under `tests/test_*.py`), builds `dist/mj-ha-dashboard.js` via `esbuild`, and verifies syntax with `node --check dist/mj-ha-dashboard.js`.
   - **Regression test discipline**: Whenever modifying pure helper logic (`src/strategy/helpers/`, `src/cards/shared/`), adding a custom card, or fixing a non-trivial bug, add or update a corresponding unit test in `tests/`.
 - **Single-file HACS / Marketplace bundle**:
   - Source modules live cleanly in `src/cards/` and `src/strategy/` (no `?v=` query suffixes on ES imports).

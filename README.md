@@ -1,31 +1,44 @@
 # MJ Home Dashboard
 
-A self-contained, registry-driven Home Assistant Lovelace dashboard strategy and custom cards suite. Zero third-party HACS card dependencies, built for Home Assistant's native Sections design language, with automatic discovery of floors, areas, devices, lights, climate, blinds, media players, cameras, weather, vehicles, calendars, to-do lists, and system health.
+[![Latest release](https://img.shields.io/github/v/release/mathias-jakobsen/mj-ha-dashboard)](https://github.com/mathias-jakobsen/mj-ha-dashboard/releases)
+[![Validate](https://github.com/mathias-jakobsen/mj-ha-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/mathias-jakobsen/mj-ha-dashboard/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/mathias-jakobsen/mj-ha-dashboard)](LICENSE)
 
-## Key features
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mathias-jakobsen&repository=mj-ha-dashboard&category=plugin)
 
-- **Zero-config auto-discovery**: Generates your entire Home, Room, Media, Energy, Vehicles, Lights, Climate, Security, Sensors, Calendar, Automations, Weather, and System views straight from Home Assistant's Floor, Area, Device, and Entity registries (including Home Assistant 2026+ `parent_device_id` sub-device inheritance).
-- **Zero third-party HACS dependencies**: Ships 22 first-party custom cards bundled into a single minified ES module (`mj-ha-dashboard.js`), including a customizable bottom/side navigation bar (`mj-navbar-card`), native `ha-adaptive-dialog` popups (`mj-popup-card`), Music Assistant browser (`mj-music-card`), TV and standalone media player (`mj-media-player-card`), interactive weather with sun arc, exact moon phases, and hybrid rain radar (`mj-weather-card`), native To-do wrapper with dropdown list switcher (`mj-todo-card`), compact indoor activity monitor (`mj-activity-card`), live system health (`mj-system-health-card`), and more.
-- **Native-first design**: Matches Home Assistant's native tile cards, headings, 42px sliders, and light/dark themes automatically.
-- **Bilingual (English and Danish) + optional display-name localization**: Follows your Home Assistant user language automatically, and supports optional `options.localization` display-name overrides and common-term translation without renaming entities in Home Assistant.
-- **Mobile, foldable, tablet, and desktop ready**: Adaptive 2 + 1 desktop layouts, bottom navigation on mobile, top bar or side rail on desktop, on-page visual edit mode with per-user cross-device sync (plus per-device override), and a floating mini media player.
+Create a complete, polished Home Assistant dashboard in three lines of YAML — with zero third-party card dependencies. Your floors, rooms, lights, climate, blinds, media players, cameras, weather, vehicles, calendars, to-do lists, and system health are discovered automatically from Home Assistant and can be customized visually right on the page.
 
-## Installation via HACS
+## Features
 
-1. Open **HACS** in Home Assistant.
-2. Open the top-right menu (`...`) and select **Custom repositories**.
-3. Add repository URL:
-   ```text
-   https://github.com/mathias-jakobsen/mj-ha-dashboard
-   ```
-   and choose category **Dashboard** (or **Lovelace**).
-4. Search for **MJ Home Dashboard** in HACS and select **Download**.
-   - To receive pre-releases (`vX.Y.Z-betaNN` / `vX.Y.Z-rcNN`), enable **Show beta versions** in the download dialog.
-5. Reload your browser or Home Assistant Companion App.
+- **Automatic discovery**: Builds your Home, Room, Media, Energy, Vehicles, Lights, Climate, Security, Sensors, Calendar, Automations, Weather, and System views straight from Home Assistant's floors, areas, devices, and entities (including sub-device inheritance).
+- **Zero third-party HACS dependencies**: Bundles 22 first-party custom cards into a single file (`mj-ha-dashboard.js`), matching Home Assistant's native Sections layout, tile cards, sliders, and light/dark themes.
+- **Customize directly on screen**: Drag, resize, hide, or add Home tiles, top status chips, Explore cards, and navigation bar shortcuts visually — synced to your Home Assistant user account or overridden per device.
+- **Built for every screen**: Adaptive desktop layouts with top bar or side rail, docked or floating mobile bottom navigation, native adaptive popups, and a floating mini media player.
+- **English and Danish built in**: Follows each logged-in user's Home Assistant language automatically, with optional display-name localization without renaming entities.
 
-## Quick start (3 lines of YAML)
+## Installation
 
-Create a new dashboard in **Settings -> Dashboards -> Add dashboard**, open it, click **Edit dashboard -> Raw configuration editor**, and paste:
+### Install with HACS (recommended)
+
+1. Click the **Open in HACS** button above (or open **HACS -> Custom repositories**, add `https://github.com/mathias-jakobsen/mj-ha-dashboard`, and choose category **Dashboard**).
+2. Search for **MJ Home Dashboard** in HACS and click **Download**.
+   - To try pre-releases (`vX.Y.Z-betaNN`), enable **Show beta versions** in the download dialog.
+3. Reload your browser or Home Assistant Companion App.
+
+<details>
+<summary>Manual installation</summary>
+
+1. Download `mj-ha-dashboard.js` from the latest [GitHub release](https://github.com/mathias-jakobsen/mj-ha-dashboard/releases) and copy it into `/config/www/`.
+2. In Home Assistant, go to **Settings -> Dashboards -> Resources -> Add resource**.
+3. Set URL to `/local/mj-ha-dashboard.js` and resource type to **JavaScript module**.
+4. Reload your browser or Home Assistant Companion App.
+
+</details>
+
+## Quick start
+
+1. Go to **Settings -> Dashboards -> Add dashboard** and create a new dashboard.
+2. Open the dashboard, click **Edit dashboard -> Raw configuration editor**, and paste these three lines:
 
 ```yaml
 title: Home
@@ -33,9 +46,48 @@ strategy:
   type: custom:mj-home
 ```
 
-That is all that is required. `dashboard_path`, floors, areas, entities, weather, sun, moon, and system maintenance are discovered automatically.
+3. Click **Save** and close the editor. Everything — floors, rooms, entities, weather, sun, moon, and system maintenance — is discovered automatically.
 
-## Full configuration reference
+## Customizing in the UI
+
+You can customize **Home -> Right now**, **Home -> Top chips**, **More -> Explore**, and the **navigation bar** directly inside the dashboard without editing YAML.
+
+### Visual on-page edit mode
+
+- **Right now (Home)**: Tap **Edit** above the **Right now** section to drag tiles to reorder, drag the bottom-right corner (or tap the size pill) to switch between `Auto`, `1x1`, `2x1`, `1x2`, and `2x2` in **Bento** mode, switch between **Bento** and **Compact** views, change packing mode (**Off**, **Dense**, or **Gap-free**), preview **Inactive** contextual tiles, or use **+ Add**, **Undo**, **Reset**, and **Save**.
+- **Top chips (Home)**: Tap the pencil icon at the end of the **Top chips** strip to drag chips to reorder, hide chips, preview **Inactive** chips, or open **+ Add chip** for the full 19-chip catalog.
+- **Explore (More)**: Tap **Edit** above **Explore** on the **More** view to reorder, resize, hide, add, or switch **Bento / Compact** on Explore tiles.
+- **Navigation bar**: Open **More -> Customize navigation** (`Mere -> Tilpas menu`), or **hold the More button** in the navigation bar. **Home** and **More** stay pinned while up to **4 middle shortcuts** can be dragged, added, or removed.
+
+### Per-user sync vs. per-device override
+
+| Mode | Icon | Behavior |
+| :--- | :--- | :--- |
+| **Synced** *(default)* | Cloud check (`mdi:cloud-check-outline`) | Automatically synced to your signed-in Home Assistant user account via Home Assistant's native `frontend/user_data` store (cached in `localStorage` for instant zero-flicker startup). Edits on one phone or computer automatically appear on your other devices. |
+| **This device** | Phone (`mdi:cellphone`) | Stores an isolated layout locally on that browser/device only without touching your synced account layout (ideal for wall tablets or dedicated displays). |
+
+Tap the sync button inside any edit toolbar or the **Customize navigation** header to toggle between **Synced** and **This device**.
+
+## Configuration
+
+Most everyday adjustments can be made without YAML using built-in Home Assistant labels in **Settings -> Areas, labels & zones -> Labels** (labels work on both entities and devices, including sub-devices).
+
+### Built-in Home Assistant labels (no YAML required)
+
+| Label ID | Default option | Effect |
+| :--- | :--- | :--- |
+| `vehicle` | `vehicles.label` | Marks a device as a vehicle/EV for the Vehicles view, Home attention tiles, and exclusion from house batteries/sensors. |
+| `security` | `security.label` | Force-includes an entity or device in Security and the `#security` popup (required when `security.require_label: true`). |
+| `ignore_security` | `security.ignore_label` | Excludes an entity or device from Security status, Security alerts, and perimeter views (useful for noisy interior sensors). |
+| `ignore_unavailable` | `system.ignore_unavailable_label` | Excludes an entity or device from System health unavailable alerts. |
+
+### Security vs. security alerts
+
+- **Security (`security_status`)**: Always-available access and perimeter summary tracking alarm panels, locks, doors/windows, cameras, critical alerts, and label-included entities. Tap to open the `#security` popup; hold to open the full **Security** view.
+- **Security alerts (`alerts`)**: Contextual high-priority alert tile shown only when a critical safety sensor triggers (`smoke`, `gas`, `carbon_monoxide`, `moisture`, `safety`, `tamper`, or `problem`).
+
+<details>
+<summary>Full YAML configuration reference (all options are optional)</summary>
 
 All options are optional and merge recursively with defaults:
 
@@ -199,53 +251,47 @@ strategy:
       labels: []
 ```
 
-## Display-name localization (`options.localization`)
+</details>
+
+<details>
+<summary>Display-name localization (`options.localization`)</summary>
 
 If your Home Assistant instance uses English floor, area, or entity names (for example for clean automation IDs) but you want localized labels per user language without renaming entities in Home Assistant, configure `options.localization`.
 
-> Leave `options.language` unset in your dashboard YAML so menus, built-in labels, and per-language `localization` overrides automatically follow each logged-in Home Assistant user's own language preference.
+Leave `options.language` unset in your dashboard YAML so menus, built-in labels, and per-language `localization` overrides automatically follow each logged-in Home Assistant user's own language preference.
 
-### Option A: Language-grouped blocks (recommended for multi-language households)
-
-Overrides nested under a language key (`da`, `en`, etc.) apply **only** when the active user's language matches. Users running another language automatically see the default Home Assistant names (or their own language block if configured):
+**Option A: Language-grouped blocks (recommended for multi-language households)**
 
 ```yaml
 strategy:
   type: custom:mj-home
   options:
     localization:
-      # Auto-translate standard English HA sensor, room, and floor terms when active language is da
       translate_common_terms: true
 
       da:
-        # Override specific floors by floor_id (Settings -> Areas, labels & zones -> Floors)
         floors:
           ground_floor: Stueetage
           first_floor: 1. sal
           outside: Udendørs
 
-        # Override specific areas by area_id
         areas:
           living_room: Stue
           pantry: Spisekammer
           hallway: Gang
 
-        # Override specific entities by entity_id (tiles, covers, media players, sensors, cameras)
         entities:
           light.living_room_table_lamp: Spisebordslampe
           cover.living_room_roller_blind: Rullegardin
           media_player.living_room_tv: Stue TV
           binary_sensor.front_door_contact: Hoveddør
 
-        # Optional custom phrase replacements applied wherever the phrase appears
         terms:
           "Front door": Hoveddør
           "Wall lamp": Væglampe
 ```
 
-### Option B: Per-entry language maps (or global plain strings)
-
-You can also place `{ da: "...", en: "..." }` maps directly under top-level `floors`, `areas`, `entities`, or `terms` (and freely combine both styles). If a map omits the active user's language, it falls back cleanly to the default Home Assistant name. Plain string values on top-level buckets act as intentional global overrides across all languages.
+**Option B: Per-entry language maps (or global plain strings)**
 
 ```yaml
 strategy:
@@ -268,64 +314,14 @@ Resolution priority (highest first):
 4. Built-in common Home Assistant vocabulary (`translate_common_terms: true`, when the active language is `da`).
 5. Original Home Assistant registry/state name unchanged.
 
-Applies across floors, areas, rooms, entity tiles, trend sensors, covers (`mj-cover-card`), TVs (`mj-tv-card`), media players (`mj-media-player-card`), cameras, and Security activity cards.
-
-## Customizing layouts and cross-device sync
-
-You can customize **Home -> Right now**, **Home -> Top chips**, **More -> Explore**, and the **navigation bar** directly inside the dashboard without editing YAML:
-
-### Visual on-page edit mode
-
-- **Right now (Home)**: Tap **Edit** above the **Right now** section to enter edit mode for Right now tiles.
-  - Drag tiles directly on the grid to reorder with smooth live reflow.
-  - Drag the bottom-right corner handle (or tap the top-right `Auto` / size pill) to switch between `Auto`, `1×1`, `2×1`, `1×2`, and `2×2` in **Bento** mode.
-  - Switch between **Bento** and **Compact** views, select packing mode (**Off**, **Dense**, or **Gap-free**), toggle **Inactive** previews on/off to plan contextual tiles (such as Rain, Media, Vehicles, or Alerts), toggle quick scenes, or open **+ Add** to restore hidden tiles.
-  - Use **Undo** (`Ctrl+Z` / `Cmd+Z`) to step back one edit at a time, **Reset** to restore YAML defaults, or **Save** to finish. Navigating away with unsaved edits pauses navigation and asks whether to **Keep editing**, **Discard changes**, or **Save changes**.
-- **Top chips (Home)**: Tap the subtle pencil icon at the end of the **Top chips** strip to enter independent edit mode for header chips.
-  - Drag chips to reorder, tap `×` to hide a chip, toggle **Inactive** chips, open **+ Add chip** for the full 19-chip catalog, or use **Undo**, **Reset**, and **Save**.
-- **Explore (More)**: Tap **Edit** above **Explore** on the **More** view to reorder, resize, hide, add, or switch **Bento / Compact** on Explore tiles.
-- **Navigation bar**: Open **More -> Customize navigation** (`Mere -> Tilpas menu`), or **hold the More button** in the navigation bar. **Home** and **More** remain pinned while up to **4 middle shortcuts** can be dragged to reorder or added/removed cleanly.
-
-### Per-user sync vs per-device override
-
-Layout customizations across **Right now**, **Top chips**, **Explore**, and **Customize navigation** follow a two-mode storage model:
-
-| Mode | Icon | Behavior |
-| :--- | :--- | :--- |
-| **Synced** *(default)* | Cloud check (`mdi:cloud-check-outline`) | Automatically synced to your signed-in Home Assistant user account via Home Assistant's native `frontend/user_data` store (cached in `localStorage` for instant zero-flicker startup). Edits on one phone or computer automatically appear on your other devices. |
-| **This device** | Phone (`mdi:cellphone`) | Stores an isolated layout locally on that browser/device only without touching your synced account layout (ideal for wall tablets or dedicated displays). |
-
-Tap the sync button inside any edit mode toolbar or the **Customize navigation** header to toggle a device between **Synced** and **This device**. Switching to **This device** starts from a copy of your current visible layout so nothing disappears unexpectedly; switching back to **Synced** immediately restores your account layout.
-
-## Configuring security and built-in Home Assistant labels
-
-### Security vs Security alerts
-
-- **Security (`security_status`)**: Always-available access and perimeter summary tracking alarm panels, locks, doors/windows, cameras, critical alerts, and any label-included entities. Turns green when all secure, orange when doors/windows are open or locks are unlocked, and red (with pulsing attention ring) on critical alerts.
-  - **Tap** opens the unified `#security` popup (alarm panels, interactive lock controls, Active / All perimeter filter, and a header button to the full **Security** view).
-  - **Hold** navigates directly to the full **Security** view.
-- **Security alerts (`alerts`)**: Contextual high-priority alert tile that surfaces only when a critical safety sensor triggers (`smoke`, `gas`, `carbon_monoxide`, `moisture`, `safety`, `tamper`, or `problem`), avoiding duplicate alerts for everyday open doors and windows.
-
-### Customizing security with Home Assistant labels (no YAML required)
-
-By default, Security auto-discovers all visible locks, alarm panels, door/window sensors, and critical safety sensors. You can fine-tune what is included directly in **Settings -> Areas, labels & zones -> Labels** (labels work on both entities and devices, including sub-devices):
-
-- Add label **`security`** to any extra device or entity (for example a custom `binary_sensor`, `valve`, `input_boolean`, or `switch`) to include it in Security and the `#security` popup.
-- Add label **`ignore_security`** to any noisy device or entity (for example an interior cabinet or mailbox sensor) to exclude it from Security, Security alerts, and perimeter status.
-- For strict opt-in control where **only** explicitly labeled devices/entities appear in Security, set `options.security.require_label: true` in your dashboard YAML.
-
-### Built-in Home Assistant label reference
-
-| Label ID | Default option | Effect |
-| :--- | :--- | :--- |
-| `vehicle` | `vehicles.label` | Marks a device as a vehicle/EV for the Vehicles view, Home attention tiles, and exclusion from house batteries/sensors. |
-| `security` | `security.label` | Force-includes an entity or device in Security and the `#security` popup (required when `security.require_label: true`). |
-| `ignore_security` | `security.ignore_label` | Excludes an entity or device from Security status, Security alerts, and perimeter views. |
-| `ignore_unavailable` | `system.ignore_unavailable_label` | Excludes an entity or device from System health unavailable alerts. |
+</details>
 
 ## Included custom cards
 
-All cards are bundled automatically and can also be used standalone on any dashboard:
+All 22 custom cards are bundled automatically and can also be used standalone on any Home Assistant dashboard:
+
+<details>
+<summary>View all 22 bundled custom cards</summary>
 
 - `custom:mj-activity-card` — Compact active / all floor -> area sensor overview for Indoor activity, Outdoor activity, and Perimeter safety popups
 - `custom:mj-area-card` — Room summary card with multi-badge indicators and horizontal brightness slide
@@ -350,12 +346,25 @@ All cards are bundled automatically and can also be used standalone on any dashb
 - `custom:mj-vehicle-card` — Generic EV and vehicle status card with interactive charge-limit slider popover and dynamic quick controls
 - `custom:mj-weather-card` — Current weather, 24-hour curve, 7-day temperature bars, sun arc, exact moon phases, Dynamic Weather refresh, and hybrid rain forecast/radar
 
+</details>
+
+## Troubleshooting
+
+- **Dashboard shows "Custom element doesn't exist" after installing or updating**: Perform a hard refresh in your browser (`Ctrl+Shift+R` / `Cmd+Shift+R`) or clear the frontend cache in the Home Assistant Companion App (**Settings -> Companion app -> Troubleshooting -> Reset frontend cache**).
+- **A room, vehicle, or sensor is missing or misclassified**: Verify the device/entity is assigned to an area and floor in Home Assistant, and use the built-in labels (`vehicle`, `security`, `ignore_security`, `ignore_unavailable`) to fine-tune classification.
+- **Layout edits do not appear on another device**: Check that the edit toolbar sync toggle is set to **Synced** (cloud icon) rather than **This device** (phone icon).
+
+## Removal
+
+1. Delete the dashboard under **Settings -> Dashboards** (or replace its YAML strategy).
+2. Uninstall **MJ Home Dashboard** in HACS (or remove `/local/mj-ha-dashboard.js` from **Settings -> Dashboards -> Resources** and delete the file from `/config/www/`).
+3. Reload your browser or Companion App.
+
 ## Development and releases
 
 - Source modules live under `src/cards/` and `src/strategy/`.
-- Run `npm run check` locally to run `scripts/validate.py`, Node and Python unit tests, esbuild bundling (`dist/mj-ha-dashboard.js`), and syntax verification.
-- Push a `vX.Y.Z-betaNN` tag via `python3 scripts/release.py beta` to publish a HACS beta pre-release via GitHub Actions.
-- Push a `vX.Y.Z` tag via `python3 scripts/release.py stable` to publish a stable HACS release.
+- Run `npm run check` locally to run `scripts/validate.py`, Node and Python unit tests, `esbuild` bundling (`dist/mj-ha-dashboard.js`), and syntax verification.
+- Publish a HACS beta pre-release via `python3 scripts/release.py beta` or a stable release via `python3 scripts/release.py stable`.
 
 ## License
 

@@ -29,6 +29,84 @@ DARK_ONLY_FALLBACK_RE = re.compile(
     r"var\(\s*--(?:primary-background-color\s*,\s*#(?:0|1|2)|primary-text-color\s*,\s*#fff)",
     re.IGNORECASE,
 )
+GITHUB_OWNER_REPO = "mathias-jakobsen/mj-ha-dashboard"
+REQUIRED_README_SECTIONS = [
+    "Features",
+    "Installation",
+    "Quick start",
+    "Customizing in the UI",
+    "Configuration",
+    "Included custom cards",
+    "Troubleshooting",
+    "Removal",
+    "Development and releases",
+    "License",
+]
+HEADING_PROPER_NOUNS = {
+    "Home", "Assistant", "HACS", "GitHub", "ESPHome", "YAML", "UI", "CI", "MIT",
+    "LED", "LEDs", "RGB", "UV", "API", "URL", "EV", "TV", "TVs", "CC", "MJ",
+    "Bento", "Compact", "Danish", "English", "Dynamic", "Weather", "Music",
+}
+
+
+def check_readme_documentation(readme_text: str) -> list[str]:
+    """Validate README.md and LICENSE against the workspace GitHub documentation standard."""
+    doc_errors = []
+    license_path = ROOT / "LICENSE"
+    if not license_path.is_file() or "MIT License" not in license_path.read_text(encoding="utf-8"):
+        doc_errors.append("Missing or non-MIT LICENSE file in repository root")
+
+    owner, repo_name = GITHUB_OWNER_REPO.split("/", 1)
+    required_snippets = [
+        (f"img.shields.io/github/v/release/{GITHUB_OWNER_REPO}", "latest release badge"),
+        (f"github.com/{GITHUB_OWNER_REPO}/actions/workflows/ci.yml/badge.svg", "CI validation badge"),
+        (f"img.shields.io/github/license/{GITHUB_OWNER_REPO}", "license badge"),
+        (
+            f"my.home-assistant.io/redirect/hacs_repository/?owner={owner}&repository={repo_name}&category=plugin",
+            "Open in HACS button",
+        ),
+    ]
+    for snippet, label in required_snippets:
+        if snippet not in readme_text:
+            doc_errors.append(f"README.md is missing required {label} ({snippet})")
+
+    in_code_block = False
+    h2_headings = []
+    for line in readme_text.splitlines():
+        if line.strip().startswith("```"):
+            in_code_block = not in_code_block
+            continue
+        if in_code_block:
+            continue
+        heading = None
+        if line.startswith("## "):
+            heading = line[3:].strip()
+            h2_headings.append(heading)
+        elif line.startswith("### "):
+            heading = line[4:].strip()
+        if heading:
+            cleaned = re.sub(r"`[^`]+`", "", heading)
+            cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", cleaned).strip()
+            for segment in re.split(r"\s+-\s+|:\s+|\s+/\s+", cleaned):
+                words = re.findall(r"[A-Za-z][A-Za-z0-9-]*", segment)
+                for word in words[1:]:
+                    if word[0].isupper() and not word.isupper() and word not in HEADING_PROPER_NOUNS:
+                        doc_errors.append(
+                            f"README.md heading '{heading}' appears to use Title Case "
+                            f"(unexpected capitalized word '{word}'); use Sentence case"
+                        )
+
+    last_idx = -1
+    for required in REQUIRED_README_SECTIONS:
+        if required not in h2_headings:
+            doc_errors.append(f"README.md is missing required section '## {required}'")
+            continue
+        idx = h2_headings.index(required)
+        if idx < last_idx:
+            doc_errors.append(f"README.md section '## {required}' is out of canonical order")
+        last_idx = idx
+
+    return doc_errors
 
 
 def check_en_da_parity(src: str):
@@ -228,6 +306,7 @@ def main() -> int:
         errors.append(f"src/strategy/main.js must stay under 100 lines (currently {main_line_count})")
 
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    errors.extend(check_readme_documentation(readme_text))
     card_files = sorted((SRC_DIR / "cards").glob("mj-*-card.js"))
     for card_file in card_files:
         if card_file.name not in main_js:
