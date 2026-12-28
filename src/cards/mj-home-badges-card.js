@@ -52,6 +52,17 @@ import {
   togglePrefsSyncScope,
 } from "./shared/dashboard_prefs_sync.js";
 import {
+  buildCustomEntityKey,
+  evaluateCustomEntityActive,
+  extractCustomEntityId,
+  formatCustomEntityState,
+  isCustomEntityKey,
+  normalizeCustomEntityList,
+  resolveCustomEntityAction,
+  resolveCustomEntityDefaults,
+  resolveCustomEntityIcon,
+} from "./shared/custom_entities.js";
+import {
   escapeHtml,
   getDeviceHierarchy,
   isRotatableFanIcon,
@@ -60,6 +71,7 @@ import {
   renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveEntityDisplayName,
+  showHassToast,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -582,6 +594,13 @@ class MjHomeBadgesCard extends HTMLElement {
       openMoreInfo(this, actionSpec.entityId);
     } else if (actionSpec.type === "navigate" && actionSpec.navigationPath) {
       navigateToDashboardPath(actionSpec.navigationPath);
+    } else if (actionSpec.type === "service" && actionSpec.serviceDomain && actionSpec.serviceName && this._hass) {
+      this._hass.callService(actionSpec.serviceDomain, actionSpec.serviceName, {
+        entity_id: actionSpec.entityId,
+      });
+      if (actionSpec.toastMessage) {
+        showHassToast(this, actionSpec.toastMessage);
+      }
     }
   }
 
@@ -1379,9 +1398,9 @@ class MjHomeBadgesCard extends HTMLElement {
       this._config.use_device_prefs === true ? getActiveEditScope() : null;
     const isEditMode = activeEditScope === "home_chips";
     const isSiblingHomeEditMode = activeEditScope === "home_right_now";
-    const canEditChips = this._config.use_device_prefs === true && catalogEntries.length > 0;
+    const canEditChips = this._config.use_device_prefs === true;
 
-    if (this._config.use_device_prefs === true && catalogEntries.length > 0) {
+    if (this._config.use_device_prefs === true) {
       registerRightNowCustomizerContext({
         hass: this._hass,
         language,
@@ -1400,8 +1419,21 @@ class MjHomeBadgesCard extends HTMLElement {
         ? resolveEffectiveHomeBadgesPrefs(yamlBadges)
         : resolveEffectiveHomeBadgesPrefs(yamlBadges, {});
 
+    const customBadgeEntries = (prefs.customEntities || []).map((record) => ({
+      id: buildCustomEntityKey(record.entity_id),
+      isCustomEntity: true,
+      customRecord: record,
+      entity: record.entity_id,
+      color: record.color || "primary",
+      icon: record.icon || "",
+      label: record.name || "",
+    }));
+
     const orderedEntries = applyPreferredItemOrder(
-      catalogEntries.filter((entry) => entry?.id && !prefs.hiddenIds.has(entry.id)),
+      [
+        ...catalogEntries.filter((entry) => entry?.id && !prefs.hiddenIds.has(entry.id)),
+        ...customBadgeEntries,
+      ],
       prefs.order,
       (entry) => entry.id
     );
@@ -1415,6 +1447,80 @@ class MjHomeBadgesCard extends HTMLElement {
     let standbyEligibleCount = 0;
     const chips = [];
     for (const entry of orderedEntries) {
+      if (entry.isCustomEntity && entry.customRecord) {
+        const record = entry.customRecord;
+        const stateObj = this._hass?.states?.[record.entity_id];
+        const defaults = resolveCustomEntityDefaults(this._hass, record.entity_id);
+        const displayName = record.name || defaults.name || record.entity_id;
+        const resolvedIcon = resolveCustomEntityIcon(this._hass, record.entity_id, record.icon);
+        const isMissing = !stateObj;
+        const isEntityActive = !isMissing && evaluateCustomEntityActive(this._hass, record);
+        const stateText = formatCustomEntityState(this._hass, record.entity_id, language);
+        const isHiddenByRule =
+          isMissing ||
+          (record.visibility === "when_active" && !isEntityActive) ||
+          stateObj?.state === "unavailable" ||
+          stateObj?.state === "unknown";
+
+        if (isHiddenByRule) {
+          if (isEditMode) {
+            if (!isMissing) {
+              standbyEligibleCount += 1;
+              if (!shouldShowStandby) {
+                continue;
+              }
+            }
+            chips.push({
+              key: `custom_edit:${record.entity_id}:${isMissing ? "missing" : "standby"}`,
+              editKey: entry.id,
+              editLabel: displayName,
+              isCustomEntity: true,
+              isTwoLine: true,
+              topLabel: displayName,
+              label: stateText,
+              icon: isMissing ? "mdi:alert-circle-outline" : resolvedIcon,
+              tone: isMissing ? "orange" : record.color || "primary",
+              isStandbyPreview: true,
+            });
+          }
+          continue;
+        }
+
+        const resolvedAction = resolveCustomEntityAction(this._hass, record);
+        let tapAction = { type: "more-info", entityId: record.entity_id };
+        let holdAction = null;
+        if (resolvedAction.kind === "toggle" || resolvedAction.kind === "run") {
+          tapAction = {
+            type: "service",
+            serviceDomain: resolvedAction.serviceDomain,
+            serviceName: resolvedAction.serviceName,
+            entityId: record.entity_id,
+            toastMessage:
+              resolvedAction.kind === "run"
+                ? `${displayName}`
+                : "",
+          };
+          holdAction = { type: "more-info", entityId: record.entity_id };
+        }
+
+        chips.push({
+          key: `custom:${record.entity_id}:${stateText}:${isEntityActive ? 1 : 0}`,
+          editKey: entry.id,
+          editLabel: displayName,
+          isCustomEntity: true,
+          isTwoLine: true,
+          topLabel: displayName,
+          label: stateText,
+          icon: resolvedIcon,
+          tone: record.color || "primary",
+          spinIcon: isEntityActive && isRotatableFanIcon(resolvedIcon),
+          tapAction,
+          holdAction,
+          isStandbyPreview: false,
+        });
+        continue;
+      }
+
       if (isEditMode) {
         if (entry.id === "persons") {
           const personChips = this._resolveEntryChips(entry, language);
@@ -1712,6 +1818,7 @@ class MjHomeBadgesCard extends HTMLElement {
           ? renderChipEditControlsHtml({
               language,
               hiddenCount: hiddenChipCount,
+              allowCustomEntities: true,
               showStandbyPreviews: shouldShowStandby,
               standbyCount: standbyEligibleCount,
               hasOverrides: prefs.hasDeviceOverrides,
@@ -1752,6 +1859,7 @@ class MjHomeBadgesCard extends HTMLElement {
               ? renderChipEditOverlaysHtml({
                   key: chip.editKey || chip.key,
                   label: chip.editLabel || chip.label,
+                  isCustomEntity: Boolean(chip.isCustomEntity),
                   language,
                 })
               : null;
@@ -1770,6 +1878,7 @@ class MjHomeBadgesCard extends HTMLElement {
                   ${leadingHtml}
                   ${labelHtml}
                   ${standbyTagHtml}
+                  ${editOverlays.editButtonHtml || ""}
                   ${editOverlays.removeButtonHtml}
                 </div>
               `;
@@ -1825,12 +1934,13 @@ class MjHomeBadgesCard extends HTMLElement {
 
     renderWithPersistentStyle(this.shadowRoot, "mj-badges-root", styleMarkup, bodyMarkup);
 
-    const openBadgesAddDialog = () => {
+    const openBadgesAddDialog = (editCustomEntityId = "") => {
       openAddItemsDialog({
         mode: "badges",
         hass: this._hass,
         language,
         yamlBadges,
+        editCustomEntityId,
         availableBadges: catalogEntries.map((entry) => ({
           id: entry.id,
           icon: entry.icon,
@@ -1872,9 +1982,28 @@ class MjHomeBadgesCard extends HTMLElement {
           }
         },
         onHide: (hideKey) => {
+          const current = readBentoPrefs();
+          if (isCustomEntityKey(hideKey)) {
+            const targetEntityId = extractCustomEntityId(hideKey);
+            const nextCustom = normalizeCustomEntityList(current.home_badges_custom_entities).filter(
+              (rec) => rec.entity_id !== targetEntityId
+            );
+            const nextPrefs = { ...current, home_badges_custom_entities: nextCustom };
+            if (Array.isArray(current.home_badges_order)) {
+              nextPrefs.home_badges_order = current.home_badges_order.filter((k) => k !== hideKey);
+            }
+            writeBentoPrefs(nextPrefs);
+            return;
+          }
           const nextHidden = new Set(prefs.hiddenIds);
           nextHidden.add(hideKey);
-          writeBentoPrefs({ ...readBentoPrefs(), home_badges_hidden: Array.from(nextHidden) });
+          writeBentoPrefs({ ...current, home_badges_hidden: Array.from(nextHidden) });
+        },
+        onEditCustom: (editKey) => {
+          const entityId = extractCustomEntityId(editKey);
+          if (entityId) {
+            openBadgesAddDialog(entityId);
+          }
         },
         onReorderCommit: (nextVisibleOrder) => {
           const baseOrder =

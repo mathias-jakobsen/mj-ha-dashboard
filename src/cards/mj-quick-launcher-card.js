@@ -31,6 +31,18 @@ import {
   normalizeBentoSize,
 } from "./shared/bento_widgets.js";
 import { renderBentoTileInnerHtml } from "./shared/bento_renderers.js";
+import {
+  buildCustomEntityKey,
+  evaluateCustomEntityActive,
+  extractCustomEntityId,
+  formatCustomEntityState,
+  isCustomEntityKey,
+  normalizeCustomEntityList,
+  resolveCustomEntityAction,
+  resolveCustomEntityAreaId,
+  resolveCustomEntityDefaults,
+  resolveCustomEntityIcon,
+} from "./shared/custom_entities.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
   resolveTvVolumeTarget,
@@ -3873,6 +3885,126 @@ class MjQuickLauncherCard extends HTMLElement {
       });
     }
 
+    // Resolve user-added custom entities stored in synced Bento preferences.
+    const customRecords = Array.isArray(effectivePrefs.customEntities)
+      ? effectivePrefs.customEntities
+      : [];
+    for (const record of customRecords) {
+      const customKey = buildCustomEntityKey(record.entity_id);
+      if (!customKey) {
+        continue;
+      }
+      const stateObject = hass?.states?.[record.entity_id];
+      const defaults = resolveCustomEntityDefaults(hass, record.entity_id);
+      const displayName = record.name || defaults.name || record.entity_id;
+      const resolvedIcon = resolveCustomEntityIcon(hass, record.entity_id, record.icon);
+      const areaId = resolveCustomEntityAreaId(hass, record.entity_id);
+      const areaName = areaId && hass?.areas?.[areaId]?.name ? String(hass.areas[areaId].name) : "";
+      const isMissing = !stateObject;
+      const isEntityActive = !isMissing && evaluateCustomEntityActive(hass, record);
+      const stateText = formatCustomEntityState(hass, record.entity_id, language);
+      const isHiddenByRule = isMissing || (record.visibility === "when_active" && !isEntityActive);
+
+      if (isHiddenByRule) {
+        if (isEditMode) {
+          if (!isMissing) {
+            standbyEligibleCount += 1;
+            if (!shouldShowStandby) {
+              continue;
+            }
+          }
+          resolvedItems.push({
+            index: resolvedItems.length,
+            kind: customKey,
+            itemKey: `${customKey}:${isMissing ? "missing" : "standby"}`,
+            isCustomEntity: true,
+            customRecord: record,
+            entityId: record.entity_id,
+            name: displayName,
+            subtitle: isMissing ? stateText : translateEditor("tile.when_active", language),
+            icon: isMissing ? "mdi:alert-circle-outline" : resolvedIcon,
+            color: isMissing ? "orange" : record.color || "primary",
+            isActive: false,
+            isStandbyPreview: true,
+            defaultBentoSize: "1x1",
+            bentoWidget: {
+              type: "custom_entity",
+              entityId: record.entity_id,
+              stateText,
+              areaName,
+              isActive: false,
+              isMissing,
+              actionKind: "more_info",
+            },
+            tapAction: null,
+            holdAction: null,
+          });
+        }
+        continue;
+      }
+
+      const resolvedAction = resolveCustomEntityAction(hass, record);
+      let tapAction = { type: "more-info", entityId: record.entity_id };
+      let holdAction = null;
+      let actionLabel = "";
+      let actionIcon = "";
+      if (resolvedAction.kind === "toggle") {
+        tapAction = {
+          type: "service",
+          performAction: `${resolvedAction.serviceDomain}.${resolvedAction.serviceName}`,
+          target: { entity_id: record.entity_id },
+        };
+        holdAction = { type: "more-info", entityId: record.entity_id };
+        actionLabel = isEntityActive
+          ? language === "da"
+            ? "Sluk"
+            : "Off"
+          : language === "da"
+            ? "Tænd"
+            : "On";
+        actionIcon = "mdi:power";
+      } else if (resolvedAction.kind === "run") {
+        tapAction = {
+          type: "service",
+          performAction: `${resolvedAction.serviceDomain}.${resolvedAction.serviceName}`,
+          target: { entity_id: record.entity_id },
+          toastMessage: displayName,
+        };
+        holdAction = { type: "more-info", entityId: record.entity_id };
+        actionLabel = language === "da" ? "Kør" : "Run";
+        actionIcon = "mdi:play";
+      }
+
+      const subtitleText = areaName ? `${stateText} · ${areaName}` : stateText;
+      resolvedItems.push({
+        index: resolvedItems.length,
+        kind: customKey,
+        itemKey: customKey,
+        isCustomEntity: true,
+        customRecord: record,
+        entityId: record.entity_id,
+        name: displayName,
+        subtitle: subtitleText,
+        icon: resolvedIcon,
+        color: record.color || "primary",
+        isActive: isEntityActive,
+        defaultBentoSize: "1x1",
+        bentoWidget: {
+          type: "custom_entity",
+          entityId: record.entity_id,
+          stateText,
+          areaName,
+          isActive: isEntityActive,
+          isMissing: false,
+          actionKind: resolvedAction.kind,
+          actionLabel,
+          actionIcon,
+        },
+        tapAction,
+        holdAction,
+      });
+    }
+
     const orderedItems = applyPreferredItemOrder(
       resolvedItems,
       effectivePrefs.order,
@@ -4226,6 +4358,14 @@ class MjQuickLauncherCard extends HTMLElement {
 
     triggerHaptic("light");
     this._pulseActionButton(actionElement);
+
+    if (actionName === "custom_entity_action" && actionTarget) {
+      const targetItem = items.find((item) => item.isCustomEntity && item.entityId === actionTarget);
+      if (targetItem?.tapAction) {
+        this._runAction(targetItem.tapAction, "light", actionElement);
+      }
+      return;
+    }
 
     if (actionName === "lights_all_off") {
       const targetItem = items.find((item) => item.kind === "active_lights");
@@ -4697,6 +4837,7 @@ class MjQuickLauncherCard extends HTMLElement {
                 sizeToken,
                 isUserSized: Boolean(item.isUserSized),
                 isStandbyPreview: Boolean(item.isStandbyPreview),
+                isCustomEntity: Boolean(item.isCustomEntity),
                 showSizeControls: isBentoActive,
                 language,
               })
@@ -4844,6 +4985,7 @@ class MjQuickLauncherCard extends HTMLElement {
           showStandbyPreviews: getShowStandbyPreviews(),
           standbyCount: this._lastStandbyEligibleCount || 0,
           hiddenCount,
+          allowCustomEntities: true,
           hasOverrides: effectivePrefs.hasDeviceOverrides,
           canUndo: canUndoEditSession(),
           isSyncedToUser: isPrefsSyncedToUser(),
@@ -4940,9 +5082,42 @@ class MjQuickLauncherCard extends HTMLElement {
           }
         },
         onHide: (hideKey) => {
+          const current = readBentoPrefs();
+          if (isCustomEntityKey(hideKey)) {
+            const targetEntityId = extractCustomEntityId(hideKey);
+            const nextCustom = normalizeCustomEntityList(current.right_now_custom_entities).filter(
+              (rec) => rec.entity_id !== targetEntityId
+            );
+            const nextPrefs = { ...current, right_now_custom_entities: nextCustom };
+            if (Array.isArray(current.right_now_order)) {
+              nextPrefs.right_now_order = current.right_now_order.filter((k) => k !== hideKey);
+            }
+            if (current.right_now_tile_sizes?.[hideKey]) {
+              const nextSizes = { ...current.right_now_tile_sizes };
+              delete nextSizes[hideKey];
+              nextPrefs.right_now_tile_sizes = nextSizes;
+            }
+            writeBentoPrefs(nextPrefs);
+            return;
+          }
           const nextHidden = new Set(effectivePrefs.hiddenItems);
           nextHidden.add(hideKey);
-          writeBentoPrefs({ ...readBentoPrefs(), right_now_hidden: Array.from(nextHidden) });
+          writeBentoPrefs({ ...current, right_now_hidden: Array.from(nextHidden) });
+        },
+        onEditCustom: (editKey) => {
+          const targetEntityId = extractCustomEntityId(editKey);
+          if (!targetEntityId) return;
+          const availableKinds = (Array.isArray(this._config.items) ? this._config.items : [])
+            .map((entry) => (entry && typeof entry === "object" ? entry.kind : null))
+            .filter(Boolean);
+          openAddItemsDialog({
+            mode: "right_now",
+            hass: this._hass,
+            language,
+            yamlRightNow: this._config,
+            availableKinds,
+            editCustomEntityId: targetEntityId,
+          });
         },
         onSizeSelect: (sizeKey, selectedSize) => {
           const prev = readBentoPrefs();
@@ -4977,9 +5152,14 @@ class MjQuickLauncherCard extends HTMLElement {
           writeBentoPrefs({ ...prev, right_now_tile_sizes: nextSizes });
         },
         onReorderCommit: (nextVisibleOrder) => {
-          const allAvailableKinds = (Array.isArray(this._config.items) ? this._config.items : [])
-            .map((entry) => (entry && typeof entry === "object" ? entry.kind : null))
-            .filter(Boolean);
+          const allAvailableKinds = [
+            ...(Array.isArray(this._config.items) ? this._config.items : [])
+              .map((entry) => (entry && typeof entry === "object" ? entry.kind : null))
+              .filter(Boolean),
+            ...(effectivePrefs.customEntities || []).map((rec) =>
+              buildCustomEntityKey(rec.entity_id)
+            ),
+          ];
           const baseOrder =
             effectivePrefs.order.length > 0 ? effectivePrefs.order : allAvailableKinds;
           const mergedOrder = mergeVisibleOrderPreservingUnlisted(

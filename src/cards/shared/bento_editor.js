@@ -113,6 +113,8 @@ const EDITOR_TRANSLATIONS = {
     "tile.when_active": "When active",
     "tile.demo_badge": "Demo · When active",
     "tile.hide": "Hide {name}",
+    "tile.remove": "Remove {name}",
+    "tile.edit": "Edit {name}",
     "tile.drag": "Drag to reorder {name}",
     "tile.resize": "Drag to resize {name}",
     "tile.size_label": "Tile size",
@@ -157,6 +159,8 @@ const EDITOR_TRANSLATIONS = {
     "tile.when_active": "Når aktiv",
     "tile.demo_badge": "Demo · Når aktiv",
     "tile.hide": "Skjul {name}",
+    "tile.remove": "Fjern {name}",
+    "tile.edit": "Redigér {name}",
     "tile.drag": "Træk for at flytte {name}",
     "tile.resize": "Træk for at ændre størrelse på {name}",
     "tile.size_label": "Flisestørrelse",
@@ -1640,6 +1644,51 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     .mj-chip-remove-btn:active {
       transform: scale(0.9);
     }
+    .mj-chip-edit-custom-btn {
+      appearance: none;
+      border: none;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      margin-left: 2px;
+      border-radius: 50%;
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      color: var(--primary-color, #03a9f4);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      --mdc-icon-size: 13px;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 120ms ease, color 120ms ease, transform 90ms ease;
+    }
+    .mj-chip-edit-custom-btn:hover {
+      background: var(--primary-color, #03a9f4);
+      color: #ffffff;
+    }
+    .mj-edit-custom-btn {
+      appearance: none;
+      border: none;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+      color: var(--primary-color, #03a9f4);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      --mdc-icon-size: 14px;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 120ms ease, color 120ms ease, transform 90ms ease;
+    }
+    .mj-edit-custom-btn:hover {
+      background: var(--primary-color, #03a9f4);
+      color: #ffffff;
+    }
     .mj-chip-add-btn {
       position: relative;
       overflow: hidden;
@@ -1839,6 +1888,7 @@ export function renderEditToolbarHtml({
   showStandbyPreviews = true,
   standbyCount = 0,
   hiddenCount = 0,
+  allowCustomEntities = false,
   hasOverrides = false,
   canUndo = false,
   isSyncedToUser = isPrefsSyncedToUser(),
@@ -1964,7 +2014,7 @@ export function renderEditToolbarHtml({
           type="button"
           class="filter-chip mj-edit-pill is-add"
           data-edit-open-add
-          ${hiddenCount === 0 ? "disabled" : ""}
+          ${hiddenCount === 0 && !allowCustomEntities ? "disabled" : ""}
         >
           <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:plus"></ha-icon>
@@ -2023,6 +2073,7 @@ export function renderEditToolbarHtml({
 export function renderChipEditControlsHtml({
   language = "en",
   hiddenCount = 0,
+  allowCustomEntities = false,
   showStandbyPreviews = true,
   standbyCount = 0,
   hasOverrides = false,
@@ -2050,7 +2101,7 @@ export function renderChipEditControlsHtml({
           type="button"
           class="filter-chip mj-edit-pill is-add"
           data-edit-open-add
-          ${hiddenCount === 0 ? "disabled" : ""}
+          ${hiddenCount === 0 && !allowCustomEntities ? "disabled" : ""}
         >
           <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:plus"></ha-icon>
@@ -2259,6 +2310,7 @@ export function renderTileEditOverlaysHtml({
   sizeToken = "1x1",
   isUserSized = false,
   isStandbyPreview = false,
+  isCustomEntity = false,
   showSizeControls = true,
   language = "en",
 }) {
@@ -2272,9 +2324,9 @@ export function renderTileEditOverlaysHtml({
       type="button"
       class="mj-edit-hide-btn"
       data-edit-hide="${safeKey}"
-      aria-label="${escapeHtml(translateEditor("tile.hide", language, { name: label || key }))}"
+      aria-label="${escapeHtml(translateEditor(isCustomEntity ? "tile.remove" : "tile.hide", language, { name: label || key }))}"
     >
-      <ha-icon icon="mdi:minus"></ha-icon>
+      <ha-icon icon="${isCustomEntity ? "mdi:close" : "mdi:minus"}"></ha-icon>
     </button>
     ${
       isStandbyPreview
@@ -2282,6 +2334,21 @@ export function renderTileEditOverlaysHtml({
         : ""
     }
     <span class="mj-edit-tile-cluster">
+      ${
+        isCustomEntity
+          ? `
+            <button
+              type="button"
+              class="mj-edit-custom-btn"
+              data-edit-custom="${safeKey}"
+              title="${escapeHtml(translateEditor("tile.edit", language, { name: label || key }))}"
+              aria-label="${escapeHtml(translateEditor("tile.edit", language, { name: label || key }))}"
+            >
+              <ha-icon icon="mdi:pencil-outline"></ha-icon>
+            </button>
+          `
+          : ""
+      }
       <span
         class="mj-edit-drag-handle"
         data-edit-drag-handle="${safeKey}"
@@ -2335,7 +2402,12 @@ export function renderTileEditOverlaysHtml({
  * Renders the leading drag grip and trailing circular remove button for a Home header chip
  * in Edit Mode so the chip icon is never obscured.
  */
-export function renderChipEditOverlaysHtml({ key, label, language = "en" }) {
+export function renderChipEditOverlaysHtml({
+  key,
+  label,
+  isCustomEntity = false,
+  language = "en",
+}) {
   const safeKey = escapeHtml(key);
   return {
     dragGripHtml: `
@@ -2347,12 +2419,25 @@ export function renderChipEditOverlaysHtml({ key, label, language = "en" }) {
         <ha-icon icon="mdi:drag-vertical"></ha-icon>
       </span>
     `,
+    editButtonHtml: isCustomEntity
+      ? `
+        <button
+          type="button"
+          class="mj-chip-edit-custom-btn"
+          data-edit-custom="${safeKey}"
+          title="${escapeHtml(translateEditor("tile.edit", language, { name: label || key }))}"
+          aria-label="${escapeHtml(translateEditor("tile.edit", language, { name: label || key }))}"
+        >
+          <ha-icon icon="mdi:pencil-outline"></ha-icon>
+        </button>
+      `
+      : "",
     removeButtonHtml: `
       <button
         type="button"
         class="mj-chip-remove-btn"
         data-edit-hide="${safeKey}"
-        aria-label="${escapeHtml(translateEditor("tile.hide", language, { name: label || key }))}"
+        aria-label="${escapeHtml(translateEditor(isCustomEntity ? "tile.remove" : "tile.hide", language, { name: label || key }))}"
       >
         <ha-icon icon="mdi:close"></ha-icon>
       </button>
@@ -2541,6 +2626,7 @@ export function attachBentoGridEditor({
   showSizeControls = true,
   onGestureStateChange,
   onHide,
+  onEditCustom,
   onSizeSelect,
   onReorderCommit,
   onResizePreview,
@@ -2578,6 +2664,23 @@ export function attachBentoGridEditor({
       onHide?.(key);
     };
     hideButton.addEventListener("click", runHide);
+  });
+
+  // 1b. Edit custom entity pencil buttons
+  gridElement.querySelectorAll("[data-edit-custom]").forEach((editButton) => {
+    const key = editButton.getAttribute("data-edit-custom");
+    if (!key) return;
+    editButton.addEventListener("pointerdown", (pointerEvent) => {
+      pointerEvent.preventDefault();
+      pointerEvent.stopPropagation();
+    });
+    editButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeActiveDropdown();
+      triggerHaptic("selection");
+      onEditCustom?.(key);
+    });
   });
 
   // 2. Size pill dropdown buttons (prevents focus-scroll and pauses live hass re-renders while open)
@@ -2885,11 +2988,27 @@ export function attachChipStripEditor({
   chipSelector = ".home-chip.is-editing",
   onGestureStateChange,
   onHide,
+  onEditCustom,
   onReorderCommit,
 }) {
   if (!shadowRoot || !stripElement) {
     return () => {};
   }
+
+  stripElement.querySelectorAll("[data-edit-custom]").forEach((editButton) => {
+    const key = editButton.getAttribute("data-edit-custom");
+    if (!key) return;
+    editButton.addEventListener("pointerdown", (pointerEvent) => {
+      pointerEvent.preventDefault();
+      pointerEvent.stopPropagation();
+    });
+    editButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      triggerHaptic("selection");
+      onEditCustom?.(key);
+    });
+  });
 
   stripElement.querySelectorAll("[data-edit-hide]").forEach((hideButton) => {
     const key = hideButton.getAttribute("data-edit-hide");

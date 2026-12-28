@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.1.0-beta01] - 2026-12-28
+
+### Added
+- **Custom entities for Home header chips & Right now (`+ Add` -> `Custom entity`):** Added a feature-rich entity picker directly inside the **+ Add** dialog for both **Home header chips** and **Right now**, enabling users to pin any Home Assistant entity without YAML and without clashing with built-in dashboard discovery (`custom:<entity_id>` namespace).
+- **Rich multi-facet entity search & filtering:** Supports multi-token search across display name, entity ID, area, floor, device name, labels, and live state; horizontal domain filter chips with live counts; native Top-Layer **Area / Floor** and **Label** dropdown filters; a **Show hidden & diagnostic** quality toggle (hiding unavailable, hidden, and diagnostic entities by default); and live state pills with **Added** indicators.
+- **Inline custom entity configuration, active rules & 4-size Bento support:** Includes live chip/tile previews, customizable display name, native `<ha-icon-picker>` (with `mdi:` fallback and quick icons), 9 theme accent colors, **Always visible** vs. **Only when active** visibility rules (automatic smart active detection plus optional `Equals` / `Not equals` / `Above` / `Below` sensor rules), domain-smart tap actions (`Toggle`, `Run`, `More info`), full `1x1` / `2x1` / `1x2` / `2x2` Bento tile layouts, inline Edit Mode pencil buttons for re-editing, and automatic Undo/Reset + cross-device Home Assistant user sync.
+
 ## [v2.0.1] - 2026-12-28
 
 ### Fixed

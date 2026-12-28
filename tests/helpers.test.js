@@ -3569,3 +3569,174 @@ test("v2.0.0: unified evaluateSystemAttentionSnapshot, v2 card pref sync, weathe
   assert.equal(isArtworkUrlFailed("https://example.invalid/art.jpg"), true);
   assert.equal(normalizeComparableText("Stue-TV (HDMI 1)!"), "stuetvhdmi1");
 });
+
+test("v2.1.0: custom_entities search, multi-facet filters, active rules, and domain defaults", async () => {
+  const {
+    buildCustomEntityKey,
+    evaluateCustomEntityActive,
+    extractCustomEntityId,
+    formatCustomEntityState,
+    isCustomEntityKey,
+    normalizeCustomEntityList,
+    queryCustomEntityCandidates,
+    resolveCustomEntityAction,
+    resolveCustomEntityDefaults,
+  } = await import("../src/cards/shared/custom_entities.js");
+
+  // 1. Namespace & normalization
+  assert.equal(buildCustomEntityKey("switch.guest_wifi"), "custom:switch.guest_wifi");
+  assert.equal(isCustomEntityKey("custom:switch.guest_wifi"), true);
+  assert.equal(isCustomEntityKey("active_lights"), false);
+  assert.equal(extractCustomEntityId("custom:switch.guest_wifi"), "switch.guest_wifi");
+
+  const normalized = normalizeCustomEntityList([
+    { entity_id: "switch.guest_wifi", color: "green", visibility: "when_active" },
+    { entity_id: "switch.guest_wifi", color: "red" }, // duplicate should be dropped
+    { entity_id: "invalid" }, // invalid entity id dropped
+  ]);
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0].color, "green");
+  assert.equal(normalized[0].visibility, "when_active");
+
+  // 2. Mock Home Assistant state + registries
+  const mockHass = {
+    floors: {
+      ground: { floor_id: "ground", name: "Ground floor", level: 0 },
+    },
+    areas: {
+      kitchen: { area_id: "kitchen", name: "Kitchen", floor_id: "ground" },
+      utility: { area_id: "utility", name: "Utility", floor_id: "ground" },
+    },
+    labels: {
+      appliances: { label_id: "appliances", name: "Appliances" },
+    },
+    devices: {
+      dev_washer: { id: "dev_washer", name: "Washer", area_id: "utility", labels: ["appliances"] },
+      dev_plug: { id: "dev_plug", name: "Coffee plug", parent_device_id: "dev_washer" },
+    },
+    entities: {
+      "sensor.washer_state": { entity_id: "sensor.washer_state", device_id: "dev_washer" },
+      "sensor.washer_power": { entity_id: "sensor.washer_power", device_id: "dev_washer" },
+      "switch.guest_wifi": { entity_id: "switch.guest_wifi", area_id: "kitchen", labels: [] },
+      "script.goodnight": { entity_id: "script.goodnight" },
+      "sensor.hidden_diag": {
+        entity_id: "sensor.hidden_diag",
+        area_id: "utility",
+        entity_category: "diagnostic",
+      },
+      "sensor.offline_temp": { entity_id: "sensor.offline_temp", area_id: "kitchen" },
+    },
+    states: {
+      "sensor.washer_state": { state: "running", attributes: { friendly_name: "Washer status" } },
+      "sensor.washer_power": {
+        state: "850",
+        attributes: { friendly_name: "Washer power", unit_of_measurement: "W", device_class: "power" },
+      },
+      "switch.guest_wifi": { state: "off", attributes: { friendly_name: "Guest Wi-Fi" } },
+      "script.goodnight": { state: "off", attributes: { friendly_name: "Goodnight" } },
+      "sensor.hidden_diag": { state: "ok", attributes: { friendly_name: "Washer RSSI" } },
+      "sensor.offline_temp": { state: "unavailable", attributes: { friendly_name: "Offline sensor" } },
+    },
+  };
+
+  // 3. Active evaluation (smart + explicit sensor rules)
+  assert.equal(
+    evaluateCustomEntityActive(mockHass, { entity_id: "sensor.washer_state", rule_operator: "smart" }),
+    true
+  );
+  assert.equal(
+    evaluateCustomEntityActive(mockHass, { entity_id: "switch.guest_wifi", rule_operator: "smart" }),
+    false
+  );
+  assert.equal(
+    evaluateCustomEntityActive(mockHass, {
+      entity_id: "sensor.washer_power",
+      rule_operator: "above",
+      rule_value: "500",
+    }),
+    true
+  );
+  assert.equal(
+    evaluateCustomEntityActive(mockHass, {
+      entity_id: "sensor.washer_power",
+      rule_operator: "below",
+      rule_value: "500",
+    }),
+    false
+  );
+  assert.equal(
+    evaluateCustomEntityActive(mockHass, {
+      entity_id: "sensor.washer_state",
+      rule_operator: "equals",
+      rule_value: "running",
+    }),
+    true
+  );
+
+  // 4. Actions & state formatting
+  assert.equal(
+    resolveCustomEntityAction(mockHass, { entity_id: "switch.guest_wifi", tap_action: "smart" }).kind,
+    "toggle"
+  );
+  assert.equal(
+    resolveCustomEntityAction(mockHass, { entity_id: "script.goodnight", tap_action: "smart" }).kind,
+    "run"
+  );
+  assert.equal(
+    resolveCustomEntityAction(mockHass, { entity_id: "sensor.washer_power", tap_action: "smart" }).kind,
+    "more_info"
+  );
+  assert.equal(formatCustomEntityState(mockHass, "sensor.washer_power", "da"), "850 W");
+  assert.equal(formatCustomEntityState(mockHass, "switch.guest_wifi", "da"), "Fra");
+  assert.equal(resolveCustomEntityDefaults(mockHass, "sensor.washer_power").icon, "mdi:flash");
+
+  // 5. Multi-facet search & quality filtering
+  const defaultQuery = queryCustomEntityCandidates(
+    mockHass,
+    {},
+    { existingEntityIds: ["switch.guest_wifi"], language: "en" }
+  );
+  assert.equal(
+    defaultQuery.items.some((i) => i.entityId === "sensor.hidden_diag"),
+    false,
+    "Diagnostic entities must be hidden by default"
+  );
+  assert.equal(
+    defaultQuery.items.some((i) => i.entityId === "sensor.offline_temp"),
+    false,
+    "Unavailable entities must be hidden by default"
+  );
+  assert.equal(
+    defaultQuery.items.find((i) => i.entityId === "switch.guest_wifi")?.isAlreadyAdded,
+    true
+  );
+
+  const withHidden = queryCustomEntityCandidates(
+    mockHass,
+    { includeHiddenOrDiagnostic: true },
+    { language: "en" }
+  );
+  assert.equal(
+    withHidden.items.some((i) => i.entityId === "sensor.hidden_diag"),
+    true,
+    "Enabling includeHiddenOrDiagnostic must surface diagnostic entities"
+  );
+
+  const byLabel = queryCustomEntityCandidates(mockHass, { labelId: "appliances" });
+  assert.deepEqual(
+    byLabel.items.map((i) => i.entityId).sort(),
+    ["sensor.washer_power", "sensor.washer_state"]
+  );
+
+  const byFloor = queryCustomEntityCandidates(mockHass, { areaId: "floor:ground", domainGroup: "switch" });
+  assert.deepEqual(
+    byFloor.items.map((i) => i.entityId),
+    ["switch.guest_wifi"]
+  );
+
+  const byStateToken = queryCustomEntityCandidates(mockHass, { query: "utility running" });
+  assert.deepEqual(
+    byStateToken.items.map((i) => i.entityId),
+    ["sensor.washer_state"]
+  );
+});

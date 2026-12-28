@@ -27,6 +27,12 @@ import {
 } from "./bento_editor.js";
 import { normalizeBentoPackingMode, normalizeBentoSize } from "./bento_widgets.js";
 import {
+  buildCustomEntityKey,
+  normalizeCustomEntityList,
+  normalizeCustomEntityRecord,
+} from "./custom_entities.js";
+import { getCustomEntityPickerCss, mountCustomEntityPicker } from "./custom_entity_picker.js";
+import {
   BENTO_PREFS_EVENT_NAME,
   readEffectiveBentoPrefs,
   writeEffectiveBentoPrefs,
@@ -162,10 +168,15 @@ const RIGHT_NOW_PREF_KEYS = [
   "right_now_order",
   "right_now_hidden",
   "right_now_tile_sizes",
+  "right_now_custom_entities",
   "show_quick_scenes",
 ];
 
-const HOME_BADGES_PREF_KEYS = ["home_badges_order", "home_badges_hidden"];
+const HOME_BADGES_PREF_KEYS = [
+  "home_badges_order",
+  "home_badges_hidden",
+  "home_badges_custom_entities",
+];
 
 const EXPLORE_PREF_KEYS = [
   "explore_style",
@@ -180,6 +191,9 @@ const TRANSLATIONS = {
     "dialog.add_right_now_title": "Add to Right now",
     "dialog.add_badges_title": "Add top chip",
     "dialog.add_explore_title": "Add to Explore",
+    "dialog.edit_entity_title": "Edit custom entity",
+    "dialog.tab_builtin": "Built-in",
+    "dialog.tab_custom": "Custom entity",
     "dialog.add_tiles_hint": "Tap any hidden or optional tile to add it to Right now.",
     "dialog.add_badges_hint": "Tap any hidden or optional chip to show it at the top of Home.",
     "dialog.add_explore_hint": "Tap any hidden tile to add it back to Explore.",
@@ -243,6 +257,9 @@ const TRANSLATIONS = {
     "dialog.add_right_now_title": "Tilføj til Lige nu",
     "dialog.add_badges_title": "Tilføj top-chip",
     "dialog.add_explore_title": "Tilføj til Udforsk",
+    "dialog.edit_entity_title": "Redigér egen entitet",
+    "dialog.tab_builtin": "Indbygget",
+    "dialog.tab_custom": "Egen entitet",
     "dialog.add_tiles_hint": "Tryk på en skjult eller valgfri flise for at tilføje den til Lige nu.",
     "dialog.add_badges_hint": "Tryk på en skjult eller valgfri chip for at vise den øverst på forsiden.",
     "dialog.add_explore_hint": "Tryk på en skjult flise for at tilføje den til Udforsk igen.",
@@ -486,6 +503,7 @@ export function resolveEffectiveRightNowPrefs(yamlConfig = {}, overrideStoredPre
       : yamlShowQuickScenes;
 
   const hasDeviceOverrides = RIGHT_NOW_PREF_KEYS.some((key) => stored[key] !== undefined);
+  const customEntities = normalizeCustomEntityList(stored.right_now_custom_entities);
 
   return {
     style: effectiveStyle,
@@ -494,6 +512,7 @@ export function resolveEffectiveRightNowPrefs(yamlConfig = {}, overrideStoredPre
     order: effectiveOrder,
     hiddenItems: effectiveHidden,
     tileSizes: effectiveTileSizes,
+    customEntities,
     showQuickScenes,
     hasDeviceOverrides,
   };
@@ -578,12 +597,13 @@ export function resolveEffectiveHomeBadgesPrefs(yamlBadges = {}, overrideStoredP
     }
   }
 
-  const hasDeviceOverrides =
-    stored.home_badges_order !== undefined || stored.home_badges_hidden !== undefined;
+  const hasDeviceOverrides = HOME_BADGES_PREF_KEYS.some((key) => stored[key] !== undefined);
+  const customEntities = normalizeCustomEntityList(stored.home_badges_custom_entities);
 
   return {
     order,
     hiddenIds,
+    customEntities,
     hasDeviceOverrides,
   };
 }
@@ -730,18 +750,22 @@ export function openAddItemsDialog(options = {}) {
     return;
   }
 
-  const dialogTitleKey = isExploreMode
-    ? "dialog.add_explore_title"
-    : isBadgesMode
-      ? "dialog.add_badges_title"
-      : "dialog.add_right_now_title";
+  const editCustomEntityId = String(options.editCustomEntityId || "").trim();
+  const supportsCustomEntities = !isExploreMode;
+  const dialogTitleKey = editCustomEntityId
+    ? "dialog.edit_entity_title"
+    : isExploreMode
+      ? "dialog.add_explore_title"
+      : isBadgesMode
+        ? "dialog.add_badges_title"
+        : "dialog.add_right_now_title";
   const dialogTitle = translate(dialogTitleKey, language);
   const dialogElement = document.createElement(dialogTag);
   configureAdaptiveDialog(dialogElement, { tagName: dialogTag, allowModeChange: true });
   dialogElement.hass = hass;
   dialogElement.headerTitle = dialogTitle;
   dialogElement.setAttribute("header-title", dialogTitle);
-  dialogElement.style.setProperty("--ha-dialog-max-width", "500px");
+  dialogElement.style.setProperty("--ha-dialog-max-width", "540px");
   dialogElement.style.setProperty("--dialog-content-padding", "0");
 
   // Header action slot (Done) matching native popup header actions.
@@ -759,8 +783,19 @@ export function openAddItemsDialog(options = {}) {
   let isClosing = false;
   let cleanupTimer = null;
   let didPushHistory = false;
+  let activePickerCleanup = null;
+  let activeTab =
+    !supportsCustomEntities
+      ? "builtin"
+      : editCustomEntityId || options.initialTab === "custom"
+        ? "custom"
+        : null;
 
   const finalizeRemoval = () => {
+    if (typeof activePickerCleanup === "function") {
+      activePickerCleanup();
+      activePickerCleanup = null;
+    }
     if (cleanupTimer !== null) {
       window.clearTimeout(cleanupTimer);
       cleanupTimer = null;
@@ -918,6 +953,11 @@ export function openAddItemsDialog(options = {}) {
   `;
 
   const renderDialogBody = () => {
+    if (typeof activePickerCleanup === "function") {
+      activePickerCleanup();
+      activePickerCleanup = null;
+    }
+
     const stored = readBentoPrefs();
     const rightNowPrefs = resolveEffectiveRightNowPrefs(yamlRightNow, stored);
     const explorePrefs = resolveEffectiveExplorePrefs(yamlExplore, stored);
@@ -938,6 +978,14 @@ export function openAddItemsDialog(options = {}) {
       ? resolveBadgesCatalog(activeOrder)
       : resolveItemsCatalog(activeOrder);
     const hiddenItems = orderedCatalog.filter((entry) => activeHidden.has(entry.key));
+
+    if (activeTab === null) {
+      activeTab = supportsCustomEntities && hiddenItems.length === 0 ? "custom" : "builtin";
+    }
+
+    const showTabStrip = supportsCustomEntities && !editCustomEntityId;
+    const customListKey = isBadgesMode ? "home_badges_custom_entities" : "right_now_custom_entities";
+    const orderKey = isBadgesMode ? "home_badges_order" : "right_now_order";
 
     let listHtml = "";
     if (hiddenItems.length === 0) {
@@ -983,6 +1031,48 @@ export function openAddItemsDialog(options = {}) {
           gap: 14px;
           padding: 4px 16px 20px;
           box-sizing: border-box;
+        }
+        .sheet-tabs {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 4px;
+          padding: 4px;
+          border-radius: 12px;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.07);
+        }
+        .sheet-tab-btn {
+          position: relative;
+          overflow: hidden;
+          appearance: none;
+          height: 34px;
+          border: none;
+          border-radius: 9px;
+          background: transparent;
+          color: var(--secondary-text-color);
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 500;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          cursor: pointer;
+          --mdc-icon-size: 16px;
+          transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+        }
+        .sheet-tab-btn.is-active {
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--primary-text-color);
+          font-weight: 600;
+          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+        }
+        .sheet-tab-count {
+          font-size: 11px;
+          padding: 1px 6px;
+          border-radius: 999px;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-color, #03a9f4);
+          font-variant-numeric: tabular-nums;
         }
         .sheet-hint {
           font-size: 13px;
@@ -1084,13 +1174,111 @@ export function openAddItemsDialog(options = {}) {
           color: var(--success-color, #4caf50);
           opacity: 0.85;
         }
+        ${getCustomEntityPickerCss()}
         ${getReducedMotionCss()}
       </style>
       <div class="sheet-body">
-        <p class="sheet-hint">${escapeHtml(translate(hintKey, language))}</p>
-        ${listHtml}
+        ${
+          showTabStrip
+            ? `
+              <div class="sheet-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  class="sheet-tab-btn ${activeTab === "builtin" ? "is-active" : ""}"
+                  aria-selected="${activeTab === "builtin" ? "true" : "false"}"
+                  data-sheet-tab="builtin"
+                >
+                  <ha-icon icon="mdi:view-grid-plus-outline"></ha-icon>
+                  <span>${escapeHtml(translate("dialog.tab_builtin", language))}</span>
+                  ${hiddenItems.length > 0 ? `<span class="sheet-tab-count">${hiddenItems.length}</span>` : ""}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="sheet-tab-btn ${activeTab === "custom" ? "is-active" : ""}"
+                  aria-selected="${activeTab === "custom" ? "true" : "false"}"
+                  data-sheet-tab="custom"
+                >
+                  <ha-icon icon="mdi:magnify-plus-outline"></ha-icon>
+                  <span>${escapeHtml(translate("dialog.tab_custom", language))}</span>
+                </button>
+              </div>
+            `
+            : ""
+        }
+        ${
+          activeTab === "custom"
+            ? `<div id="custom-picker-slot"></div>`
+            : `<p class="sheet-hint">${escapeHtml(translate(hintKey, language))}</p>${listHtml}`
+        }
       </div>
     `;
+
+    shadow.querySelectorAll("[data-sheet-tab]").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => {
+        const nextTab = tabBtn.getAttribute("data-sheet-tab");
+        if (!nextTab || nextTab === activeTab) return;
+        triggerHaptic("selection");
+        activeTab = nextTab;
+        renderDialogBody();
+      });
+    });
+
+    if (activeTab === "custom") {
+      const pickerSlot = shadow.getElementById("custom-picker-slot");
+      activePickerCleanup = mountCustomEntityPicker({
+        container: pickerSlot,
+        hostElement,
+        hass,
+        language,
+        mode,
+        initialEditEntityId: editCustomEntityId,
+        getExistingRecords: () => normalizeCustomEntityList(readBentoPrefs()[customListKey]),
+        onSaveRecord: (draftRecord) => {
+          const clean = normalizeCustomEntityRecord(draftRecord);
+          if (!clean) return;
+          const current = readBentoPrefs();
+          const currentList = normalizeCustomEntityList(current[customListKey]);
+          const existingIdx = currentList.findIndex((item) => item.entity_id === clean.entity_id);
+          const nextList = [...currentList];
+          if (existingIdx >= 0) {
+            nextList[existingIdx] = clean;
+          } else {
+            nextList.push(clean);
+          }
+          const nextPrefs = { ...current, [customListKey]: nextList };
+          const customKey = buildCustomEntityKey(clean.entity_id);
+          if (Array.isArray(current[orderKey]) && !current[orderKey].includes(customKey)) {
+            nextPrefs[orderKey] = [...current[orderKey], customKey];
+          }
+          writeBentoPrefs(nextPrefs);
+          if (editCustomEntityId) {
+            closeDialog();
+          }
+        },
+        onRemoveRecord: (entityIdToRemove) => {
+          const current = readBentoPrefs();
+          const currentList = normalizeCustomEntityList(current[customListKey]);
+          const nextList = currentList.filter((item) => item.entity_id !== entityIdToRemove);
+          const customKey = buildCustomEntityKey(entityIdToRemove);
+          const nextPrefs = { ...current, [customListKey]: nextList };
+          if (Array.isArray(current[orderKey])) {
+            nextPrefs[orderKey] = current[orderKey].filter((k) => k !== customKey);
+          }
+          if (!isBadgesMode && current.right_now_tile_sizes?.[customKey]) {
+            const nextSizes = { ...current.right_now_tile_sizes };
+            delete nextSizes[customKey];
+            nextPrefs.right_now_tile_sizes = nextSizes;
+          }
+          writeBentoPrefs(nextPrefs);
+          if (editCustomEntityId) {
+            closeDialog();
+          }
+        },
+      });
+      return;
+    }
 
     const hiddenKey = isExploreMode
       ? "explore_hidden"

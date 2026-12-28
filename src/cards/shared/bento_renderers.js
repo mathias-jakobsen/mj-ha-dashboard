@@ -108,10 +108,13 @@ export function renderBentoTileInnerHtml({
     (widget?.type === "heating" && widget.isHeating !== false) ||
     (widget?.type === "explore_climate" && widget.heatingCount > 0);
   const isFanAnimated =
-    widget?.type === "active_appliances" &&
-    widget.isFan === true &&
-    widget.canSpinIcon !== false &&
-    isRotatableFanIcon(item.icon);
+    (widget?.type === "active_appliances" &&
+      widget.isFan === true &&
+      widget.canSpinIcon !== false &&
+      isRotatableFanIcon(item.icon)) ||
+    (widget?.type === "custom_entity" &&
+      widget.isActive === true &&
+      isRotatableFanIcon(item.icon));
   const isNonSpinningFanAnimated =
     widget?.type === "active_appliances" && widget.isFan === true && !isFanAnimated;
   const isApplianceGlide = widget?.type === "active_appliances" && widget.isFan === false;
@@ -178,6 +181,39 @@ export function renderBentoTileInnerHtml({
             <span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>
           </span>
           ${badgeHtml}
+          ${chevronHtml}
+        </div>
+      `;
+    }
+
+    if (widget?.type === "custom_entity") {
+      const actionBtnHtml =
+        widget.actionKind === "toggle" || widget.actionKind === "run"
+          ? renderBentoInlineActionHtml({
+              icon: widget.actionIcon || (widget.actionKind === "run" ? "mdi:play" : "mdi:power"),
+              label: widget.actionLabel || "",
+              actionName: "custom_entity_action",
+              actionTarget: widget.entityId || "",
+              ariaLabel: `${widget.actionLabel || item.name}: ${item.name}`,
+              variant: "pill",
+            })
+          : widget.stateText
+            ? `<span class="bento-pill-tag"><span>${escapeHtml(widget.stateText)}</span></span>`
+            : "";
+      const wideSub =
+        widget.actionKind === "toggle" || widget.actionKind === "run"
+          ? item.subtitle
+          : widget.areaName || "";
+      return `
+        <div class="bento-2x1-row">
+          <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
+            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+          </span>
+          <span class="tile-text" style="flex:1 1 auto;">
+            <span class="grid-title">${escapeHtml(item.name)}</span>
+            ${wideSub ? `<span class="grid-subtitle">${escapeHtml(wideSub)}</span>` : ""}
+          </span>
+          ${actionBtnHtml}
           ${chevronHtml}
         </div>
       `;
@@ -479,6 +515,39 @@ export function renderBentoTileInnerHtml({
             <span class="grid-subtitle">${escapeHtml(item.subtitle)}</span>
           </span>
           ${badgeHtml}
+          ${chevronHtml}
+        </div>
+      `;
+    }
+
+    if (widget?.type === "custom_entity") {
+      const actionBtnHtml =
+        widget.actionKind === "toggle" || widget.actionKind === "run"
+          ? renderBentoInlineActionHtml({
+              icon: widget.actionIcon || (widget.actionKind === "run" ? "mdi:play" : "mdi:power"),
+              label: widget.actionLabel || "",
+              actionName: "custom_entity_action",
+              actionTarget: widget.entityId || "",
+              ariaLabel: `${widget.actionLabel || item.name}: ${item.name}`,
+              variant: "pill",
+            })
+          : widget.stateText
+            ? `<span class="bento-pill-tag"><span>${escapeHtml(widget.stateText)}</span></span>`
+            : "";
+      const wideSub =
+        widget.actionKind === "toggle" || widget.actionKind === "run"
+          ? item.subtitle
+          : widget.areaName || "";
+      return `
+        <div class="bento-2x1-row">
+          <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
+            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+          </span>
+          <span class="tile-text" style="flex:1 1 auto;">
+            <span class="grid-title">${escapeHtml(item.name)}</span>
+            ${wideSub ? `<span class="grid-subtitle">${escapeHtml(wideSub)}</span>` : ""}
+          </span>
+          ${actionBtnHtml}
           ${chevronHtml}
         </div>
       `;
@@ -1535,6 +1604,54 @@ export function renderBentoTileInnerHtml({
       <div class="bento-metric-block">
         <span class="bento-title">${escapeHtml(item.subtitle || item.name)}</span>
         <span class="bento-sub">${escapeHtml(widget.lastTriggeredText || item.name)}</span>
+      </div>
+    `;
+  }
+
+  if (isTall && widget?.type === "custom_entity") {
+    const actionBtnHtml =
+      widget.actionKind === "toggle" || widget.actionKind === "run"
+        ? renderBentoInlineActionHtml({
+            icon: widget.actionIcon || (widget.actionKind === "run" ? "mdi:play" : "mdi:power"),
+            label: widget.actionLabel || "",
+            actionName: "custom_entity_action",
+            actionTarget: widget.entityId || "",
+            ariaLabel: `${widget.actionLabel || item.name}: ${item.name}`,
+            variant: "pill",
+          })
+        : "";
+    const detailChips = [];
+    if (widget.areaName) {
+      detailChips.push({ icon: "mdi:home-outline", label: widget.areaName });
+    }
+    if (widget.isMissing) {
+      detailChips.push({ icon: "mdi:alert-circle-outline", label: widget.stateText, tone: "orange" });
+    }
+    return `
+      <div class="bento-top-row">
+        <div class="bento-top-left">
+          <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
+            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+          </span>
+          ${isWide ? `<span class="bento-label">${escapeHtml(item.name)}</span>` : ""}
+        </div>
+        <div class="bento-actions-row">
+          ${actionBtnHtml}
+          ${chevronHtml}
+        </div>
+      </div>
+      <div class="bento-bottom-stack">
+        <div class="bento-metric-block">
+          <span class="bento-kpi">${escapeHtml(widget.stateText || item.subtitle || item.name)}</span>
+          <span class="bento-sub">${escapeHtml(
+            isWide && widget.areaName
+              ? widget.areaName
+              : !isWide
+                ? item.name
+                : widget.domainLabel || item.name
+          )}</span>
+        </div>
+        ${isWide && detailChips.length > 0 ? renderChipsHtml(detailChips, 3) : ""}
       </div>
     `;
   }

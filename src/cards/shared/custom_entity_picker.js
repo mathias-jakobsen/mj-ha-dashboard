@@ -1,0 +1,1361 @@
+/**
+ * Feature-rich Home Assistant custom entity search, multi-facet filter, and inline
+ * configuration UI mounted inside the "+ Add" dialog for Home header chips and Right now.
+ *
+ * Updates search results in-place so the search input never loses focus or jumps scroll,
+ * supports native `<ha-icon-picker>` with clean fallback, and renders live visual previews.
+ */
+
+import {
+  HA_FONT_FAMILY,
+  getDropdownTriggerCss,
+  getNativeRippleSurfaceCss,
+} from "./card_styles.js";
+import {
+  CUSTOM_ENTITY_COLORS,
+  CUSTOM_ENTITY_COLOR_TOKENS,
+  formatCustomEntityState,
+  getEntityDomain,
+  isRunnableDomain,
+  isToggleableDomain,
+  queryCustomEntityCandidates,
+  resolveCustomEntityDefaults,
+  resolveCustomEntityIcon,
+} from "./custom_entities.js";
+import { escapeHtml, openTopLayerDropdownMenu, triggerHaptic } from "./ui_helpers.js";
+
+const PAGE_SIZE = 50;
+
+const QUICK_FALLBACK_ICONS = [
+  "mdi:star-outline",
+  "mdi:flash",
+  "mdi:washing-machine",
+  "mdi:dishwasher",
+  "mdi:trash-can-outline",
+  "mdi:mailbox-outline",
+  "mdi:printer-3d",
+  "mdi:pool",
+  "mdi:heat-pump-outline",
+  "mdi:wifi",
+  "mdi:home-outline",
+  "mdi:bell-outline",
+];
+
+const PICKER_TRANSLATIONS = {
+  en: {
+    "search.placeholder": "Search by name, entity ID, area, device, or state...",
+    "search.clear": "Clear search",
+    "filter.area_all": "All areas",
+    "filter.area_unassigned": "No area",
+    "filter.label_all": "All labels",
+    "filter.show_hidden": "Show hidden & diagnostic",
+    "filter.reset": "Reset filters",
+    "results.count_one": "1 matching entity",
+    "results.count_many": "{count} matching entities",
+    "results.empty": "No entities match your search and filters.",
+    "results.load_more": "Show more ({remaining} left)",
+    "results.added": "Added",
+    "results.add": "Add",
+    "results.edit": "Edit",
+    "domain.all": "All",
+    "domain.sensor": "Sensors",
+    "domain.binary_sensor": "Binary",
+    "domain.switch": "Switches",
+    "domain.light": "Lights",
+    "domain.automation_scene": "Scenes & scripts",
+    "domain.helper": "Helpers",
+    "domain.climate_fan": "Climate & fans",
+    "domain.cover_lock": "Covers & locks",
+    "domain.media": "Media & cameras",
+    "domain.other": "Other",
+    "config.back": "Back to search",
+    "config.preview": "Preview",
+    "config.name": "Display name",
+    "config.name_placeholder": "Automatic from entity",
+    "config.icon": "Icon",
+    "config.icon_placeholder": "e.g. mdi:washing-machine",
+    "config.color": "Accent color",
+    "config.visibility": "Visibility",
+    "config.vis_always": "Always visible",
+    "config.vis_when_active": "Only when active",
+    "config.rule": "Active condition",
+    "config.rule_smart": "Smart automatic",
+    "config.rule_equals": "Equals",
+    "config.rule_not_equals": "Not equals",
+    "config.rule_above": "Above",
+    "config.rule_below": "Below",
+    "config.rule_value_placeholder": "Value (e.g. running or 50)",
+    "config.tap_action": "Tap action",
+    "config.action_smart": "Smart default",
+    "config.action_more_info": "More info",
+    "config.action_toggle": "Toggle",
+    "config.action_run": "Run",
+    "config.save_add": "Add entity",
+    "config.save_update": "Save changes",
+    "config.remove": "Remove",
+  },
+  da: {
+    "search.placeholder": "Søg efter navn, entity ID, område, enhed eller tilstand...",
+    "search.clear": "Ryd søgning",
+    "filter.area_all": "Alle områder",
+    "filter.area_unassigned": "Intet område",
+    "filter.label_all": "Alle etiketter",
+    "filter.show_hidden": "Vis skjulte og diagnostik",
+    "filter.reset": "Nulstil filtre",
+    "results.count_one": "1 matchende entitet",
+    "results.count_many": "{count} matchende entiteter",
+    "results.empty": "Ingen entiteter matcher din søgning og dine filtre.",
+    "results.load_more": "Vis flere ({remaining} tilbage)",
+    "results.added": "Tilføjet",
+    "results.add": "Tilføj",
+    "results.edit": "Redigér",
+    "domain.all": "Alle",
+    "domain.sensor": "Sensorer",
+    "domain.binary_sensor": "Binære",
+    "domain.switch": "Kontakter",
+    "domain.light": "Lys",
+    "domain.automation_scene": "Scener & scripts",
+    "domain.helper": "Hjælpere",
+    "domain.climate_fan": "Klima & blæsere",
+    "domain.cover_lock": "Gardiner & låse",
+    "domain.media": "Medier & kameraer",
+    "domain.other": "Andet",
+    "config.back": "Tilbage til søgning",
+    "config.preview": "Forhåndsvisning",
+    "config.name": "Visningsnavn",
+    "config.name_placeholder": "Automatisk fra entitet",
+    "config.icon": "Ikon",
+    "config.icon_placeholder": "f.eks. mdi:washing-machine",
+    "config.color": "Accentfarve",
+    "config.visibility": "Synlighed",
+    "config.vis_always": "Altid synlig",
+    "config.vis_when_active": "Kun når aktiv",
+    "config.rule": "Aktiv-betingelse",
+    "config.rule_smart": "Automatisk smart",
+    "config.rule_equals": "Er lig med",
+    "config.rule_not_equals": "Ikke lig med",
+    "config.rule_above": "Over",
+    "config.rule_below": "Under",
+    "config.rule_value_placeholder": "Værdi (f.eks. running eller 50)",
+    "config.tap_action": "Tryk-handling",
+    "config.action_smart": "Smart standard",
+    "config.action_more_info": "Mere info",
+    "config.action_toggle": "Skift tilstand",
+    "config.action_run": "Kør",
+    "config.save_add": "Tilføj entitet",
+    "config.save_update": "Gem ændringer",
+    "config.remove": "Fjern",
+  },
+};
+
+function translatePicker(key, language, vars = {}) {
+  const lang = String(language || "en").toLowerCase().startsWith("da") ? "da" : "en";
+  let text = PICKER_TRANSLATIONS[lang]?.[key] || PICKER_TRANSLATIONS.en[key] || key;
+  for (const [varKey, varVal] of Object.entries(vars)) {
+    text = text.replace(`{${varKey}}`, String(varVal));
+  }
+  return text;
+}
+
+export function getCustomEntityPickerCss() {
+  return `
+    .cep-root {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-family: ${HA_FONT_FAMILY};
+    }
+    .cep-search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+      height: 40px;
+      padding: 0 10px 0 12px;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.07);
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+      gap: 8px;
+      box-sizing: border-box;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    .cep-search-box:focus-within {
+      border-color: var(--primary-color, #03a9f4);
+      background: var(--ha-card-background, var(--card-background-color, transparent));
+    }
+    .cep-search-icon {
+      color: var(--secondary-text-color);
+      --mdc-icon-size: 18px;
+      flex-shrink: 0;
+    }
+    .cep-search-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--primary-text-color);
+      font-family: inherit;
+      font-size: 13.5px;
+      padding: 0;
+    }
+    .cep-search-input::placeholder {
+      color: var(--secondary-text-color);
+      opacity: 0.85;
+    }
+    .cep-clear-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--secondary-text-color);
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      --mdc-icon-size: 16px;
+      flex-shrink: 0;
+    }
+    .cep-clear-btn[hidden] {
+      display: none;
+    }
+    .cep-domain-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .cep-domain-strip::-webkit-scrollbar {
+      display: none;
+    }
+    .cep-filter-chip {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.04);
+      color: var(--secondary-text-color);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      --mdc-icon-size: 15px;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    ${getNativeRippleSurfaceCss(".cep-filter-chip", { hoverOpacity: "0.06", pressedOpacity: "0.14", includePosition: false })}
+    .cep-filter-chip.is-active {
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+      color: var(--primary-color, #03a9f4);
+      font-weight: 600;
+    }
+    .cep-chip-count {
+      font-size: 11px;
+      opacity: 0.78;
+      font-variant-numeric: tabular-nums;
+    }
+    .cep-facets-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    ${getDropdownTriggerCss(".cep-dropdown-btn", { height: "32px", fontSize: "12px", fontWeight: "500" })}
+    .cep-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 22px;
+      padding: 0 2px;
+    }
+    .cep-results-count {
+      font-size: 12px;
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+    }
+    .cep-reset-link {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--primary-color, #03a9f4);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    .cep-results-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cep-entity-row {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 54px;
+      padding: 7px 10px;
+      box-sizing: border-box;
+      border-radius: 14px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+      color: var(--primary-text-color);
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: transform 90ms ease;
+    }
+    ${getNativeRippleSurfaceCss(".cep-entity-row", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+    .cep-entity-row:active {
+      transform: scale(0.985);
+    }
+    .cep-entity-row.is-added {
+      border-color: rgba(var(--rgb-success-color, 76, 175, 80), 0.35);
+      background: rgba(var(--rgb-success-color, 76, 175, 80), 0.06);
+    }
+    .cep-entity-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1);
+      color: var(--primary-text-color);
+      --mdc-icon-size: 19px;
+    }
+    .cep-entity-text {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .cep-entity-name {
+      font-size: 13.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cep-entity-sub {
+      font-size: 11.5px;
+      color: var(--secondary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cep-entity-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .cep-state-pill {
+      max-width: 96px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--secondary-text-color);
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+    }
+    .cep-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 26px;
+      padding: 0 9px 0 7px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      --mdc-icon-size: 14px;
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      color: var(--primary-color, #03a9f4);
+    }
+    .cep-status-pill.is-added {
+      background: rgba(var(--rgb-success-color, 76, 175, 80), 0.16);
+      color: var(--success-color, #4caf50);
+    }
+    .cep-load-more {
+      appearance: none;
+      width: 100%;
+      height: 38px;
+      margin-top: 4px;
+      border-radius: 12px;
+      border: 1px dashed var(--divider-color, rgba(127, 127, 127, 0.3));
+      background: transparent;
+      color: var(--primary-color, #03a9f4);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Inline configurator */
+    .cep-config {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .cep-config-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cep-back-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--primary-color, #03a9f4);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 6px 4px 0;
+      cursor: pointer;
+      --mdc-icon-size: 18px;
+    }
+    .cep-entity-id-tag {
+      font-size: 11.5px;
+      color: var(--secondary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 240px;
+    }
+    .cep-preview-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+      border-radius: 14px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+    }
+    .cep-preview-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--secondary-text-color);
+    }
+    .cep-preview-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 13px 0 8px;
+      width: fit-content;
+      max-width: 100%;
+      border-radius: 999px;
+      background: var(--ha-card-background, var(--card-background-color));
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+      --mdc-icon-size: 18px;
+    }
+    .cep-preview-tile {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: var(--ha-card-background, var(--card-background-color));
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+    }
+    .cep-preview-badge {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      --mdc-icon-size: 20px;
+    }
+    .cep-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cep-field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--secondary-text-color);
+    }
+    .cep-input,
+    .cep-select {
+      width: 100%;
+      height: 38px;
+      padding: 0 11px;
+      box-sizing: border-box;
+      border-radius: 10px;
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.26)));
+      background: var(--ha-card-background, var(--card-background-color, transparent));
+      color: var(--primary-text-color);
+      font-family: inherit;
+      font-size: 13.5px;
+      outline: none;
+    }
+    .cep-input:focus,
+    .cep-select:focus {
+      border-color: var(--primary-color, #03a9f4);
+    }
+    .cep-icon-fallback-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .cep-icon-quick-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .cep-icon-quick-btn {
+      appearance: none;
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.04);
+      color: var(--primary-text-color);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      --mdc-icon-size: 17px;
+    }
+    .cep-icon-quick-btn.is-active {
+      border-color: var(--primary-color, #03a9f4);
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      color: var(--primary-color, #03a9f4);
+    }
+    .cep-color-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .cep-color-swatch {
+      appearance: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      --mdc-icon-size: 15px;
+    }
+    .cep-color-swatch.is-active {
+      border-color: var(--primary-text-color);
+      transform: scale(1.08);
+    }
+    .cep-seg-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .cep-seg-btn {
+      appearance: none;
+      flex: 1 1 auto;
+      min-height: 34px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.04);
+      color: var(--secondary-text-color);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .cep-seg-btn.is-active {
+      border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.5);
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      color: var(--primary-color, #03a9f4);
+      font-weight: 600;
+    }
+    .cep-rule-grid {
+      display: grid;
+      grid-template-columns: minmax(120px, 0.9fr) minmax(0, 1.1fr);
+      gap: 8px;
+    }
+    .cep-config-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 4px;
+    }
+    .cep-primary-btn {
+      appearance: none;
+      flex: 1 1 auto;
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 999px;
+      border: none;
+      background: var(--primary-color, #03a9f4);
+      color: var(--text-primary-color, #fff);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .cep-danger-btn {
+      appearance: none;
+      height: 40px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(var(--rgb-error-color, 244, 67, 54), 0.35);
+      background: rgba(var(--rgb-error-color, 244, 67, 54), 0.1);
+      color: var(--error-color, #f44336);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  `;
+}
+
+/**
+ * Mounts the interactive custom entity search, multi-facet filter, and inline configurator
+ * inside a dedicated container element.
+ *
+ * @param {Object} params - Picker mount configuration.
+ * @returns {() => void} Cleanup callback removing open dropdown popovers.
+ */
+export function mountCustomEntityPicker({
+  container,
+  hostElement,
+  hass,
+  language = "en",
+  mode = "right_now",
+  getExistingRecords,
+  initialEditEntityId = "",
+  onSaveRecord,
+  onRemoveRecord,
+}) {
+  if (!container) {
+    return () => {};
+  }
+
+  let activeDropdownCleanup = null;
+  const closeActiveDropdown = () => {
+    if (typeof activeDropdownCleanup === "function") {
+      activeDropdownCleanup();
+      activeDropdownCleanup = null;
+    }
+  };
+
+  const state = {
+    query: "",
+    domainGroup: "all",
+    areaId: "all",
+    labelId: "all",
+    includeHiddenOrDiagnostic: false,
+    limit: PAGE_SIZE,
+    editingDraft: null,
+    isEditingExisting: false,
+    openedDirectlyForEdit: false,
+  };
+
+  const getExistingMap = () => {
+    const list = typeof getExistingRecords === "function" ? getExistingRecords() : [];
+    return new Map((Array.isArray(list) ? list : []).map((rec) => [rec.entity_id, rec]));
+  };
+
+  if (initialEditEntityId) {
+    const existing = getExistingMap().get(initialEditEntityId);
+    if (existing) {
+      state.editingDraft = { ...existing };
+      state.isEditingExisting = true;
+      state.openedDirectlyForEdit = true;
+    }
+  }
+
+  const updatePreviewOnly = () => {
+    const previewSlot = container.querySelector("[data-cep-preview]");
+    if (!previewSlot || !state.editingDraft) {
+      return;
+    }
+    const draft = state.editingDraft;
+    const tokens = CUSTOM_ENTITY_COLOR_TOKENS[draft.color] || CUSTOM_ENTITY_COLOR_TOKENS.primary;
+    const resolvedIcon = resolveCustomEntityIcon(hass, draft.entity_id, draft.icon);
+    const liveState = formatCustomEntityState(hass, draft.entity_id, language);
+    const displayName =
+      String(draft.name || "").trim() ||
+      resolveCustomEntityDefaults(hass, draft.entity_id).name;
+
+    if (mode === "badges") {
+      previewSlot.innerHTML = `
+        <span class="cep-preview-chip">
+          <ha-icon icon="${escapeHtml(resolvedIcon)}" style="color:${tokens.fg};"></ha-icon>
+          <span style="display:flex;flex-direction:column;line-height:1.15;">
+            <span style="font-size:10.5px;color:var(--secondary-text-color);">${escapeHtml(displayName)}</span>
+            <span style="font-size:12px;font-weight:600;color:var(--primary-text-color);">${escapeHtml(liveState)}</span>
+          </span>
+        </span>
+      `;
+    } else {
+      previewSlot.innerHTML = `
+        <div class="cep-preview-tile">
+          <span class="cep-preview-badge" style="background:${tokens.bg};color:${tokens.fg};">
+            <ha-icon icon="${escapeHtml(resolvedIcon)}"></ha-icon>
+          </span>
+          <span class="cep-entity-text">
+            <span class="cep-entity-name">${escapeHtml(displayName)}</span>
+            <span class="cep-entity-sub">${escapeHtml(liveState)}</span>
+          </span>
+        </div>
+      `;
+    }
+  };
+
+  const renderConfigView = () => {
+    closeActiveDropdown();
+    const draft = state.editingDraft;
+    if (!draft) {
+      renderBrowseShell();
+      return;
+    }
+    const domain = getEntityDomain(draft.entity_id);
+    const canToggle = isToggleableDomain(domain);
+    const canRun = isRunnableDomain(domain);
+    const defaults = resolveCustomEntityDefaults(hass, draft.entity_id);
+    const hasNativeIconPicker =
+      typeof customElements !== "undefined" && Boolean(customElements.get("ha-icon-picker"));
+
+    const actionOptions = [
+      { id: "smart", label: translatePicker("config.action_smart", language) },
+      { id: "more_info", label: translatePicker("config.action_more_info", language) },
+    ];
+    if (canToggle) {
+      actionOptions.push({ id: "toggle", label: translatePicker("config.action_toggle", language) });
+    } else if (canRun) {
+      actionOptions.push({ id: "run", label: translatePicker("config.action_run", language) });
+    }
+
+    container.innerHTML = `
+      <div class="cep-root cep-config">
+        <div class="cep-config-header">
+          ${
+            !state.openedDirectlyForEdit
+              ? `
+                <button type="button" class="cep-back-btn" data-cep-back>
+                  <ha-icon icon="mdi:chevron-left"></ha-icon>
+                  <span>${escapeHtml(translatePicker("config.back", language))}</span>
+                </button>
+              `
+              : "<span></span>"
+          }
+          <span class="cep-entity-id-tag">${escapeHtml(draft.entity_id)}</span>
+        </div>
+
+        <div class="cep-preview-box">
+          <span class="cep-preview-label">${escapeHtml(translatePicker("config.preview", language))}</span>
+          <div data-cep-preview></div>
+        </div>
+
+        <div class="cep-field">
+          <label class="cep-field-label" for="cep-name-input">${escapeHtml(translatePicker("config.name", language))}</label>
+          <input
+            id="cep-name-input"
+            class="cep-input"
+            type="text"
+            value="${escapeHtml(draft.name || "")}"
+            placeholder="${escapeHtml(defaults.name || translatePicker("config.name_placeholder", language))}"
+          />
+        </div>
+
+        <div class="cep-field">
+          <label class="cep-field-label">${escapeHtml(translatePicker("config.icon", language))}</label>
+          <div data-cep-icon-slot></div>
+        </div>
+
+        <div class="cep-field">
+          <span class="cep-field-label">${escapeHtml(translatePicker("config.color", language))}</span>
+          <div class="cep-color-row">
+            ${CUSTOM_ENTITY_COLORS.map((colorId) => {
+              const token = CUSTOM_ENTITY_COLOR_TOKENS[colorId];
+              const isSelected = draft.color === colorId;
+              return `
+                <button
+                  type="button"
+                  class="cep-color-swatch ${isSelected ? "is-active" : ""}"
+                  data-cep-color="${colorId}"
+                  aria-label="${escapeHtml(colorId)}"
+                  aria-pressed="${isSelected ? "true" : "false"}"
+                  style="background:${token.bg};color:${token.fg};"
+                >
+                  ${isSelected ? `<ha-icon icon="mdi:check"></ha-icon>` : `<span style="width:10px;height:10px;border-radius:50%;background:${token.fg};"></span>`}
+                </button>
+              `;
+            }).join("")}
+          </div>
+        </div>
+
+        <div class="cep-field">
+          <span class="cep-field-label">${escapeHtml(translatePicker("config.visibility", language))}</span>
+          <div class="cep-seg-row">
+            <button type="button" class="cep-seg-btn ${draft.visibility === "always" ? "is-active" : ""}" data-cep-vis="always">
+              ${escapeHtml(translatePicker("config.vis_always", language))}
+            </button>
+            <button type="button" class="cep-seg-btn ${draft.visibility === "when_active" ? "is-active" : ""}" data-cep-vis="when_active">
+              ${escapeHtml(translatePicker("config.vis_when_active", language))}
+            </button>
+          </div>
+        </div>
+
+        ${
+          draft.visibility === "when_active"
+            ? `
+              <div class="cep-field">
+                <label class="cep-field-label" for="cep-rule-op">${escapeHtml(translatePicker("config.rule", language))}</label>
+                <div class="cep-rule-grid">
+                  <select id="cep-rule-op" class="cep-select">
+                    <option value="smart" ${draft.rule_operator === "smart" ? "selected" : ""}>${escapeHtml(translatePicker("config.rule_smart", language))}</option>
+                    <option value="equals" ${draft.rule_operator === "equals" ? "selected" : ""}>${escapeHtml(translatePicker("config.rule_equals", language))}</option>
+                    <option value="not_equals" ${draft.rule_operator === "not_equals" ? "selected" : ""}>${escapeHtml(translatePicker("config.rule_not_equals", language))}</option>
+                    <option value="above" ${draft.rule_operator === "above" ? "selected" : ""}>${escapeHtml(translatePicker("config.rule_above", language))}</option>
+                    <option value="below" ${draft.rule_operator === "below" ? "selected" : ""}>${escapeHtml(translatePicker("config.rule_below", language))}</option>
+                  </select>
+                  <input
+                    id="cep-rule-val"
+                    class="cep-input"
+                    type="text"
+                    value="${escapeHtml(draft.rule_value || "")}"
+                    placeholder="${escapeHtml(translatePicker("config.rule_value_placeholder", language))}"
+                    ${draft.rule_operator === "smart" ? "disabled" : ""}
+                  />
+                </div>
+              </div>
+            `
+            : ""
+        }
+
+        <div class="cep-field">
+          <span class="cep-field-label">${escapeHtml(translatePicker("config.tap_action", language))}</span>
+          <div class="cep-seg-row">
+            ${actionOptions
+              .map(
+                (opt) => `
+                  <button type="button" class="cep-seg-btn ${draft.tap_action === opt.id ? "is-active" : ""}" data-cep-action="${opt.id}">
+                    ${escapeHtml(opt.label)}
+                  </button>
+                `
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <div class="cep-config-footer">
+          ${
+            state.isEditingExisting
+              ? `<button type="button" class="cep-danger-btn" data-cep-remove>${escapeHtml(translatePicker("config.remove", language))}</button>`
+              : ""
+          }
+          <button type="button" class="cep-primary-btn" data-cep-save>
+            ${escapeHtml(translatePicker(state.isEditingExisting ? "config.save_update" : "config.save_add", language))}
+          </button>
+        </div>
+      </div>
+    `;
+
+    updatePreviewOnly();
+
+    // Mount native <ha-icon-picker> or fallback input + quick icons.
+    const iconSlot = container.querySelector("[data-cep-icon-slot]");
+    if (iconSlot) {
+      if (hasNativeIconPicker) {
+        const pickerEl = document.createElement("ha-icon-picker");
+        pickerEl.hass = hass;
+        pickerEl.value = draft.icon || "";
+        pickerEl.placeholder = defaults.icon;
+        pickerEl.addEventListener("value-changed", (ev) => {
+          draft.icon = String(ev?.detail?.value || "").trim();
+          updatePreviewOnly();
+        });
+        iconSlot.appendChild(pickerEl);
+      } else {
+        iconSlot.innerHTML = `
+          <div class="cep-icon-fallback-row">
+            <input
+              id="cep-icon-input"
+              class="cep-input"
+              type="text"
+              value="${escapeHtml(draft.icon || "")}"
+              placeholder="${escapeHtml(defaults.icon || translatePicker("config.icon_placeholder", language))}"
+            />
+          </div>
+          <div class="cep-icon-quick-strip" style="margin-top:6px;">
+            ${QUICK_FALLBACK_ICONS.map(
+              (iconId) => `
+                <button type="button" class="cep-icon-quick-btn ${draft.icon === iconId ? "is-active" : ""}" data-cep-quick-icon="${iconId}" aria-label="${iconId}">
+                  <ha-icon icon="${iconId}"></ha-icon>
+                </button>
+              `
+            ).join("")}
+          </div>
+        `;
+        iconSlot.querySelector("#cep-icon-input")?.addEventListener("input", (ev) => {
+          draft.icon = String(ev.target?.value || "").trim();
+          updatePreviewOnly();
+        });
+        iconSlot.querySelectorAll("[data-cep-quick-icon]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            triggerHaptic("selection");
+            draft.icon = btn.getAttribute("data-cep-quick-icon") || "";
+            const inputEl = iconSlot.querySelector("#cep-icon-input");
+            if (inputEl) inputEl.value = draft.icon;
+            iconSlot.querySelectorAll("[data-cep-quick-icon]").forEach((b) => {
+              b.classList.toggle("is-active", b.getAttribute("data-cep-quick-icon") === draft.icon);
+            });
+            updatePreviewOnly();
+          });
+        });
+      }
+    }
+
+    container.querySelector("[data-cep-back]")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      state.editingDraft = null;
+      state.isEditingExisting = false;
+      renderBrowseShell();
+    });
+
+    container.querySelector("#cep-name-input")?.addEventListener("input", (ev) => {
+      draft.name = String(ev.target?.value || "");
+      updatePreviewOnly();
+    });
+
+    container.querySelectorAll("[data-cep-color]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        triggerHaptic("selection");
+        draft.color = btn.getAttribute("data-cep-color") || "primary";
+        renderConfigView();
+      });
+    });
+
+    container.querySelectorAll("[data-cep-vis]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        triggerHaptic("selection");
+        draft.visibility = btn.getAttribute("data-cep-vis") === "when_active" ? "when_active" : "always";
+        renderConfigView();
+      });
+    });
+
+    container.querySelector("#cep-rule-op")?.addEventListener("change", (ev) => {
+      draft.rule_operator = String(ev.target?.value || "smart");
+      const valInput = container.querySelector("#cep-rule-val");
+      if (valInput) {
+        valInput.disabled = draft.rule_operator === "smart";
+      }
+    });
+
+    container.querySelector("#cep-rule-val")?.addEventListener("input", (ev) => {
+      draft.rule_value = String(ev.target?.value || "");
+    });
+
+    container.querySelectorAll("[data-cep-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        triggerHaptic("selection");
+        draft.tap_action = btn.getAttribute("data-cep-action") || "smart";
+        container.querySelectorAll("[data-cep-action]").forEach((b) => {
+          b.classList.toggle("is-active", b.getAttribute("data-cep-action") === draft.tap_action);
+        });
+      });
+    });
+
+    container.querySelector("[data-cep-remove]")?.addEventListener("click", () => {
+      triggerHaptic("light");
+      onRemoveRecord?.(draft.entity_id);
+      if (state.openedDirectlyForEdit) {
+        return;
+      }
+      state.editingDraft = null;
+      state.isEditingExisting = false;
+      renderBrowseShell();
+    });
+
+    container.querySelector("[data-cep-save]")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      onSaveRecord?.({ ...draft });
+      if (state.openedDirectlyForEdit) {
+        return;
+      }
+      state.editingDraft = null;
+      state.isEditingExisting = false;
+      renderBrowseShell();
+    });
+  };
+
+  const updateBrowseResultsInPlace = () => {
+    const domainSlot = container.querySelector("[data-cep-domains]");
+    const facetsSlot = container.querySelector("[data-cep-facets]");
+    const metaSlot = container.querySelector("[data-cep-meta]");
+    const listSlot = container.querySelector("[data-cep-list]");
+    const clearBtn = container.querySelector("[data-cep-clear]");
+    if (!domainSlot || !facetsSlot || !metaSlot || !listSlot) {
+      return;
+    }
+    if (clearBtn) {
+      clearBtn.hidden = !state.query;
+    }
+
+    const existingMap = getExistingMap();
+    const result = queryCustomEntityCandidates(
+      hass,
+      {
+        query: state.query,
+        domainGroup: state.domainGroup,
+        areaId: state.areaId,
+        labelId: state.labelId,
+        includeHiddenOrDiagnostic: state.includeHiddenOrDiagnostic,
+      },
+      { existingEntityIds: new Set(existingMap.keys()), language }
+    );
+
+    // 1. Domain quick-filter chips.
+    domainSlot.innerHTML = result.facets.domains
+      .map(
+        (facet) => `
+          <button
+            type="button"
+            class="cep-filter-chip ${state.domainGroup === facet.id ? "is-active" : ""}"
+            data-cep-domain="${facet.id}"
+            aria-pressed="${state.domainGroup === facet.id ? "true" : "false"}"
+          >
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="${escapeHtml(facet.icon)}"></ha-icon>
+            <span>${escapeHtml(translatePicker(`domain.${facet.id}`, language))}</span>
+            <span class="cep-chip-count">${facet.count}</span>
+          </button>
+        `
+      )
+      .join("");
+
+    domainSlot.querySelectorAll("[data-cep-domain]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        triggerHaptic("selection");
+        state.domainGroup = btn.getAttribute("data-cep-domain") || "all";
+        state.limit = PAGE_SIZE;
+        updateBrowseResultsInPlace();
+      });
+    });
+
+    // 2. Area/Floor dropdown, Label dropdown, and hidden/diagnostic toggle.
+    const activeAreaFacet = result.facets.areas.find((f) => f.id === state.areaId);
+    const activeAreaLabel = activeAreaFacet
+      ? activeAreaFacet.isUnassigned
+        ? translatePicker("filter.area_unassigned", language)
+        : activeAreaFacet.label
+      : translatePicker("filter.area_all", language);
+
+    const activeLabelFacet = result.facets.labels.find((f) => f.id === state.labelId);
+    const activeLabelText = activeLabelFacet
+      ? activeLabelFacet.label
+      : translatePicker("filter.label_all", language);
+
+    facetsSlot.innerHTML = `
+      ${
+        result.facets.areas.length > 0
+          ? `
+            <button type="button" class="mj-dropdown-trigger cep-dropdown-btn ${state.areaId !== "all" ? "is-active" : ""}" data-cep-area-btn aria-haspopup="listbox" aria-expanded="false">
+              <ha-icon icon="mdi:home-outline"></ha-icon>
+              <span class="mj-dropdown-label">${escapeHtml(activeAreaLabel)}</span>
+              <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
+            </button>
+          `
+          : ""
+      }
+      ${
+        result.facets.labels.length > 0
+          ? `
+            <button type="button" class="mj-dropdown-trigger cep-dropdown-btn ${state.labelId !== "all" ? "is-active" : ""}" data-cep-label-btn aria-haspopup="listbox" aria-expanded="false">
+              <ha-icon icon="mdi:label-outline"></ha-icon>
+              <span class="mj-dropdown-label">${escapeHtml(activeLabelText)}</span>
+              <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
+            </button>
+          `
+          : ""
+      }
+      <button
+        type="button"
+        class="cep-filter-chip ${state.includeHiddenOrDiagnostic ? "is-active" : ""}"
+        data-cep-toggle-hidden
+        aria-pressed="${state.includeHiddenOrDiagnostic ? "true" : "false"}"
+      >
+        <ha-ripple></ha-ripple>
+        <ha-icon icon="${state.includeHiddenOrDiagnostic ? "mdi:eye-outline" : "mdi:eye-off-outline"}"></ha-icon>
+        <span>${escapeHtml(translatePicker("filter.show_hidden", language))}</span>
+      </button>
+    `;
+
+    facetsSlot.querySelector("[data-cep-area-btn]")?.addEventListener("click", (ev) => {
+      const triggerEl = ev.currentTarget;
+      closeActiveDropdown();
+      const dropdownItems = [
+        {
+          value: "all",
+          label: translatePicker("filter.area_all", language),
+          icon: "mdi:home-group",
+        },
+        ...result.facets.areas.map((f) => ({
+          value: f.id,
+          label: `${f.isUnassigned ? translatePicker("filter.area_unassigned", language) : f.label} (${f.count})`,
+          icon: f.icon,
+        })),
+      ];
+      activeDropdownCleanup = openTopLayerDropdownMenu({
+        hostElement,
+        triggerElement: triggerEl,
+        items: dropdownItems,
+        selectedValue: state.areaId,
+        ariaLabel: translatePicker("filter.area_all", language),
+        onSelect: (val) => {
+          state.areaId = val || "all";
+          state.limit = PAGE_SIZE;
+          updateBrowseResultsInPlace();
+        },
+        onClose: () => {
+          activeDropdownCleanup = null;
+        },
+      });
+    });
+
+    facetsSlot.querySelector("[data-cep-label-btn]")?.addEventListener("click", (ev) => {
+      const triggerEl = ev.currentTarget;
+      closeActiveDropdown();
+      const dropdownItems = [
+        {
+          value: "all",
+          label: translatePicker("filter.label_all", language),
+          icon: "mdi:label-multiple-outline",
+        },
+        ...result.facets.labels.map((f) => ({
+          value: f.id,
+          label: `${f.label} (${f.count})`,
+          icon: f.icon,
+        })),
+      ];
+      activeDropdownCleanup = openTopLayerDropdownMenu({
+        hostElement,
+        triggerElement: triggerEl,
+        items: dropdownItems,
+        selectedValue: state.labelId,
+        ariaLabel: translatePicker("filter.label_all", language),
+        onSelect: (val) => {
+          state.labelId = val || "all";
+          state.limit = PAGE_SIZE;
+          updateBrowseResultsInPlace();
+        },
+        onClose: () => {
+          activeDropdownCleanup = null;
+        },
+      });
+    });
+
+    facetsSlot.querySelector("[data-cep-toggle-hidden]")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      state.includeHiddenOrDiagnostic = !state.includeHiddenOrDiagnostic;
+      state.limit = PAGE_SIZE;
+      updateBrowseResultsInPlace();
+    });
+
+    // 3. Meta count + reset filters.
+    const hasActiveFilters =
+      Boolean(state.query) ||
+      state.domainGroup !== "all" ||
+      state.areaId !== "all" ||
+      state.labelId !== "all" ||
+      state.includeHiddenOrDiagnostic;
+    const countText = translatePicker(
+      result.totalCount === 1 ? "results.count_one" : "results.count_many",
+      language,
+      { count: result.totalCount }
+    );
+    metaSlot.innerHTML = `
+      <span class="cep-results-count">${escapeHtml(countText)}</span>
+      ${
+        hasActiveFilters
+          ? `<button type="button" class="cep-reset-link" data-cep-reset>${escapeHtml(translatePicker("filter.reset", language))}</button>`
+          : ""
+      }
+    `;
+    metaSlot.querySelector("[data-cep-reset]")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      state.query = "";
+      state.domainGroup = "all";
+      state.areaId = "all";
+      state.labelId = "all";
+      state.includeHiddenOrDiagnostic = false;
+      state.limit = PAGE_SIZE;
+      const searchEl = container.querySelector("[data-cep-search]");
+      if (searchEl) searchEl.value = "";
+      updateBrowseResultsInPlace();
+    });
+
+    // 4. Paginated result rows.
+    if (result.items.length === 0) {
+      listSlot.innerHTML = `
+        <div class="empty-state">
+          <ha-icon icon="mdi:magnify-close"></ha-icon>
+          <span>${escapeHtml(translatePicker("results.empty", language))}</span>
+        </div>
+      `;
+      return;
+    }
+
+    const visibleItems = result.items.slice(0, state.limit);
+    const remaining = result.items.length - visibleItems.length;
+
+    listSlot.innerHTML = `
+      ${visibleItems
+        .map((item) => {
+          const metaParts = [];
+          if (item.areaName) metaParts.push(item.areaName);
+          if (item.deviceName && item.deviceName.toLowerCase() !== item.friendlyName.toLowerCase()) {
+            metaParts.push(item.deviceName);
+          }
+          const subLine = metaParts.length > 0 ? `${metaParts.join(" · ")} · ${item.entityId}` : item.entityId;
+          return `
+            <button
+              type="button"
+              class="cep-entity-row ${item.isAlreadyAdded ? "is-added" : ""}"
+              data-cep-pick="${escapeHtml(item.entityId)}"
+            >
+              <ha-ripple></ha-ripple>
+              <span class="cep-entity-icon">
+                <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+              </span>
+              <span class="cep-entity-text">
+                <span class="cep-entity-name">${escapeHtml(item.friendlyName)}</span>
+                <span class="cep-entity-sub">${escapeHtml(subLine)}</span>
+              </span>
+              <span class="cep-entity-right">
+                ${item.stateDisplay ? `<span class="cep-state-pill">${escapeHtml(item.stateDisplay)}</span>` : ""}
+                <span class="cep-status-pill ${item.isAlreadyAdded ? "is-added" : ""}">
+                  <ha-icon icon="${item.isAlreadyAdded ? "mdi:pencil-outline" : "mdi:plus"}"></ha-icon>
+                  <span>${escapeHtml(translatePicker(item.isAlreadyAdded ? "results.added" : "results.add", language))}</span>
+                </span>
+              </span>
+            </button>
+          `;
+        })
+        .join("")}
+      ${
+        remaining > 0
+          ? `<button type="button" class="cep-load-more" data-cep-more>${escapeHtml(translatePicker("results.load_more", language, { remaining }))}</button>`
+          : ""
+      }
+    `;
+
+    listSlot.querySelectorAll("[data-cep-pick]").forEach((rowBtn) => {
+      rowBtn.addEventListener("click", () => {
+        const pickedId = rowBtn.getAttribute("data-cep-pick");
+        if (!pickedId) return;
+        triggerHaptic("selection");
+        const existing = existingMap.get(pickedId);
+        if (existing) {
+          state.editingDraft = { ...existing };
+          state.isEditingExisting = true;
+        } else {
+          state.editingDraft = resolveCustomEntityDefaults(hass, pickedId);
+          state.isEditingExisting = false;
+        }
+        state.openedDirectlyForEdit = false;
+        renderConfigView();
+      });
+    });
+
+    listSlot.querySelector("[data-cep-more]")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      state.limit += PAGE_SIZE;
+      updateBrowseResultsInPlace();
+    });
+  };
+
+  const renderBrowseShell = () => {
+    closeActiveDropdown();
+    container.innerHTML = `
+      <div class="cep-root">
+        <div class="cep-search-box">
+          <ha-icon class="cep-search-icon" icon="mdi:magnify"></ha-icon>
+          <input
+            type="search"
+            class="cep-search-input"
+            data-cep-search
+            value="${escapeHtml(state.query)}"
+            placeholder="${escapeHtml(translatePicker("search.placeholder", language))}"
+            aria-label="${escapeHtml(translatePicker("search.placeholder", language))}"
+          />
+          <button
+            type="button"
+            class="cep-clear-btn"
+            data-cep-clear
+            aria-label="${escapeHtml(translatePicker("search.clear", language))}"
+            ${state.query ? "" : "hidden"}
+          >
+            <ha-icon icon="mdi:close"></ha-icon>
+          </button>
+        </div>
+        <div class="cep-domain-strip" data-cep-domains></div>
+        <div class="cep-facets-row" data-cep-facets></div>
+        <div class="cep-meta-row" data-cep-meta></div>
+        <div class="cep-results-list" data-cep-list></div>
+      </div>
+    `;
+
+    const searchInput = container.querySelector("[data-cep-search]");
+    searchInput?.addEventListener("input", (ev) => {
+      state.query = String(ev.target?.value || "");
+      state.limit = PAGE_SIZE;
+      updateBrowseResultsInPlace();
+    });
+    container.querySelector("[data-cep-clear]")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      state.query = "";
+      state.limit = PAGE_SIZE;
+      if (searchInput) {
+        searchInput.value = "";
+        searchInput.focus();
+      }
+      updateBrowseResultsInPlace();
+    });
+
+    updateBrowseResultsInPlace();
+  };
+
+  if (state.editingDraft) {
+    renderConfigView();
+  } else {
+    renderBrowseShell();
+  }
+
+  return closeActiveDropdown;
+}

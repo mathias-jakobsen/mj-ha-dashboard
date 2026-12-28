@@ -4447,3 +4447,167 @@ test("mj-navbar-card: Customize navigation dialog renders active draggable route
     "Customize navigation draggable row must set aria-label from entry.label"
   );
 });
+
+test("v2.1.0: custom entities render in Header chips, Right now 4-size Bento, and Edit Mode overlays", async () => {
+  await import("../src/cards/mj-home-badges-card.js");
+  await import("../src/cards/mj-quick-launcher-card.js");
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const { setEditModeScope } = await import("../src/cards/shared/bento_editor.js");
+  const { writeBentoPrefs, resetBentoPrefs, resolveEffectiveHomeBadgesPrefs, resolveEffectiveRightNowPrefs } =
+    await import("../src/cards/shared/right_now_customizer.js");
+
+  resetBentoPrefs("all");
+  setEditModeScope(null);
+
+  // 1. Bento 4-size renderer for custom_entity widget
+  const baseCustomItem = {
+    name: "Guest Wi-Fi",
+    subtitle: "On · Office",
+    icon: "mdi:wifi",
+    bentoWidget: {
+      type: "custom_entity",
+      entityId: "switch.guest_wifi",
+      stateText: "On",
+      areaName: "Office",
+      isActive: true,
+      isMissing: false,
+      actionKind: "toggle",
+      actionLabel: "Off",
+      actionIcon: "mdi:power",
+    },
+  };
+  const accent = { fg: "#4caf50", iconBg: "rgba(76, 175, 80, 0.16)" };
+  for (const size of ["1x1", "2x1", "1x2", "2x2"]) {
+    const html = renderBentoTileInnerHtml({ item: { ...baseCustomItem, bentoSize: size }, accent });
+    assert.ok(html.includes("mdi:wifi"), `Custom entity ${size} tile must render icon`);
+    if (size !== "1x1") {
+      assert.ok(
+        html.includes('data-bento-action="custom_entity_action"'),
+        `Custom entity ${size} tile must render inline quick action button for toggleable entities`
+      );
+    }
+  }
+
+  // 2. mj-home-badges-card renders custom chip, respects when_active, keeps + Add enabled, and resets cleanly
+  const BadgesCard = globalThis.customElements.get("mj-home-badges-card");
+  writeBentoPrefs({
+    home_badges_hidden: [],
+    home_badges_custom_entities: [
+      {
+        entity_id: "sensor.dishwasher",
+        name: "Dishwasher",
+        icon: "mdi:dishwasher",
+        color: "teal",
+        visibility: "always",
+      },
+      {
+        entity_id: "switch.guest_wifi",
+        name: "Guest Wi-Fi",
+        icon: "mdi:wifi",
+        color: "green",
+        visibility: "when_active",
+      },
+    ],
+  });
+
+  const badgesCard = new BadgesCard();
+  badgesCard.setConfig({ use_device_prefs: true, badge_entries: [] });
+  badgesCard.hass = {
+    language: "en",
+    locale: { language: "en" },
+    entities: {},
+    devices: {},
+    areas: {},
+    states: {
+      "sensor.dishwasher": { state: "drying", attributes: { friendly_name: "Dishwasher" } },
+      "switch.guest_wifi": { state: "off", attributes: { friendly_name: "Guest Wi-Fi" } },
+    },
+  };
+  assert.equal(badgesCard.hidden, false);
+  assert.ok(badgesCard.shadowRoot.innerHTML.includes("Dishwasher"));
+  assert.ok(
+    !badgesCard.shadowRoot.innerHTML.includes("Guest Wi-Fi"),
+    "when_active custom chip must stay hidden in normal view while inactive"
+  );
+
+  // Enter home_chips Edit Mode: + Add must stay enabled (allowCustomEntities) and custom chip gets pencil button
+  setEditModeScope("home_chips");
+  badgesCard._render(true);
+  assert.ok(
+    badgesCard.shadowRoot.innerHTML.includes('data-edit-custom="custom:sensor.dishwasher"'),
+    "Custom header chips must expose inline edit pencil button in Edit Mode"
+  );
+  assert.ok(
+    !badgesCard.shadowRoot.innerHTML.includes('data-edit-open-add\n          disabled'),
+    "+ Add pill in header chips Edit Mode must stay enabled even with 0 hidden built-in chips"
+  );
+
+  // 3. mj-quick-launcher-card renders custom entity in Right now and exposes edit pencil in Edit Mode
+  const LauncherCard = globalThis.customElements.get("mj-quick-launcher-card");
+  writeBentoPrefs({
+    right_now_custom_entities: [
+      {
+        entity_id: "sensor.dishwasher",
+        name: "Dishwasher",
+        icon: "mdi:dishwasher",
+        color: "teal",
+        visibility: "when_active",
+        rule_operator: "equals",
+        rule_value: "drying",
+      },
+    ],
+  });
+  const launcherCard = new LauncherCard();
+  const launcherItemsSlot = {
+    className: "",
+    innerHTML: "",
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const launcherToolbarSlot = {
+    hidden: true,
+    innerHTML: "",
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  launcherCard.shadowRoot.querySelector = (sel) => {
+    if (sel === "[data-launcher-items]") return launcherItemsSlot;
+    if (sel === "[data-edit-toolbar]") return launcherToolbarSlot;
+    return null;
+  };
+  launcherCard.setConfig({ layout: "grid", use_device_prefs: true, items: [] });
+  launcherCard.hass = {
+    language: "en",
+    locale: { language: "en" },
+    entities: {},
+    devices: {},
+    areas: {},
+    states: {
+      "sensor.dishwasher": { state: "drying", attributes: { friendly_name: "Dishwasher" } },
+    },
+  };
+  launcherCard.connectedCallback();
+  assert.ok(launcherItemsSlot.innerHTML.includes("Dishwasher"));
+
+  setEditModeScope("home_right_now");
+  launcherCard._evaluateAndRender(true);
+  assert.ok(
+    launcherItemsSlot.innerHTML.includes('data-edit-custom="custom:sensor.dishwasher"'),
+    "Custom Right now tiles must expose inline edit pencil button in Edit Mode"
+  );
+  assert.ok(
+    !launcherToolbarSlot.innerHTML.includes('data-edit-open-add\n          disabled'),
+    "+ Add pill in Right now Edit Mode must stay enabled even with 0 hidden built-in tiles"
+  );
+
+  // 4. Reset per scope clears custom entities cleanly
+  resetBentoPrefs("badges");
+  assert.equal(resolveEffectiveHomeBadgesPrefs({}).customEntities.length, 0);
+  assert.equal(resolveEffectiveRightNowPrefs({}).customEntities.length, 1);
+  resetBentoPrefs("right_now");
+  assert.equal(resolveEffectiveRightNowPrefs({}).customEntities.length, 0);
+
+  setEditModeScope(null);
+  badgesCard.disconnectedCallback();
+  launcherCard.disconnectedCallback();
+});
