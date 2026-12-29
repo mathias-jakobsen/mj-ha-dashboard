@@ -4,6 +4,22 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.1.1] - 2026-12-29
+
+### Added
+- **Home floor heading badges:** Added native `type: "heading"` badges on every floor heading (including outdoor floors) displaying `Dynamic Areas` floor temperature and humidity aggregates alongside a contextual **All off** button visible only when at least one light on that floor is on.
+
+### Improved
+- **Unified native `mj-popup-card` settings dialogs:** Retired the separate custom settings and aggregate-sensor popup engines in favor of prewarmed `mj-popup-card` dialogs built with native HA `type: "heading"` (`title` style with icons and status badges) and native `type: "tile"` cards, compact 2-column **Dynamic Lighting** shortcuts and profile popups, native confirmation on **Reset**, direct **Open device in Home Assistant** header navigation, and native HA `More info` on collapsed aggregate sensors.
+- **Streamlined contextual integration controls:** Retired the standalone `integrations_settings` view; **House defaults** is accessible directly from **Lights** (`#house-settings`), room lighting controls use native HA `type: "heading"` badges (`Keep lights on`, contextual **All off**, and `#room-settings`), and admin integration opt-out toggles live in a compact `#dashboard-integrations` popup under **More** with native `<ha-switch>` controls and hover feedback.
+- **Balanced room grids across form factors:** Compact rooms (`<= 2` tiles per control group) now use a balanced `1 + 1` (`max_columns: 2`) desktop grid while larger rooms stay `2 + 1` (`max_columns: 3`); dimmable (2-row) lights are grouped before on/off-only (1-row) lights and room **Scenes** sit cleanly under their own subtitle heading.
+- **Faster Sensors trend graphs and explicit segmented filters:** Eagerly hydrates the first 12 visible graph tiles on **Sensors** with `600px` look-ahead lazy loading, and replaces ambiguous single-label toggle buttons on **Sensors** and **Batteries** with explicit 2-option segmented pills (**Grouped | All**, **By area | Highest**, and **Lowest | By area**).
+
+### Fixed
+- **Needs attention device and area labels (fixes #2):** Fixed `resolveDeviceDisplayName` argument order so low-battery and firmware-update tiles always show the real device name and include the area name on update subtitles across **Needs attention**, **Updates**, and **More**.
+- **Global desktop mini-player bottom clearance:** Added `96px` bottom scroll clearance on desktop views whenever the floating Now Playing mini-player is active.
+- **Customize navigation remove button centering:** Reset button padding and line height on `.nav-cust-icon-btn` so the close icon centers optically inside its circle.
+
 ## [v2.1.1-beta05] - 2026-12-29
 
 ### Improved
