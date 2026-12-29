@@ -5,8 +5,20 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["main"]
+  workflow_dispatch:
 
 jobs:
+  hacs:
+    name: HACS validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Run HACS action
+        uses: hacs/action@main
+        with:
+          category: plugin
+
   build:
     runs-on: ubuntu-latest
     steps:
