@@ -4,6 +4,22 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.1.0] - 2026-12-29
+
+### Added
+- **Custom entities for Home header chips and Right now:** Added a rich multi-facet entity picker inside the **+ Add** dialog with multi-token search, domain filter chips, Area/Floor and Label filters, hidden/diagnostic filtering, custom display names and icons, 9 theme accent colors, smart active-only visibility rules, domain-smart tap actions, full 4-size Bento layouts, inline Edit Mode re-editing, and cross-device Home Assistant user sync.
+- **Optional custom-integration auto-discovery and admin settings hub:** Auto-discovers Dynamic Areas, Dynamic Lighting, Danish Energy Prices, Dynamic Weather, Logic Group Matrix, and Tesla Public Key Server with YAML and live UI opt-out toggles, plus an admin-only **Integrations & settings** hub under **More** for live adjustment of configuration entities.
+- **Integrated Room lights header, custom Zones strip, and unified settings popup:** Replaced boxed room lighting controls with a native-style Lights header combining **Keep lights on**, contextual **All off**, and an admin settings gear opening a grouped adaptive popup for Dynamic Areas and Dynamic Lighting, plus a compact **Zones** strip on the **Lights** view.
+- **Aggregate sensor grouping and drill-down popup:** Visually collapses underlying source sensors per area behind Dynamic Areas and Home Assistant `min_max` aggregate sensors, with a native adaptive drill-down popup showing 24-hour trends, source sensors, and admin threshold controls alongside a **Grouped / All sensors** toggle on the Sensors view.
+- **System and Devices companion cues:** Surfaces Tesla Public Key Server outages in **Needs attention** and shows Logic Group Matrix active overlay badges and one-tap **Sync LEDs** controls on wall controller device rows.
+
+### Improved
+- **Compact popup-driven Integrations & settings hub:** Upgraded to a single-row chip strip, compact clickable scope and profile summary cards, translated select states, hybrid numeric steppers and native sliders, and clean per-area Dynamic Areas sensor placement.
+- **HACS plugin CI validation and standardized documentation:** Added `hacs/action` (`category: plugin`) validation to GitHub Actions and aligned `README.md` with the unified GitHub documentation standard.
+
+### Fixed
+- **Settings icon sizing and numeric sliders:** Fixed icon button CSS sizing units and unified native slider and stepper controls across both settings and aggregate sensor popups.
+
 ## [v2.1.0-beta04] - 2026-12-29
 
 ### Added
