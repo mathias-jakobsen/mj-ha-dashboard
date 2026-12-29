@@ -14,10 +14,13 @@ import {
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
-  renderNativeSliderHtml,
 } from "./card_styles.js";
 import {
-  bindAxisLockedSlider,
+  bindConfigEntityControls,
+  getConfigControlsCss,
+  renderConfigEntityRowHtml,
+} from "./integration_settings_popup.js";
+import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
   detectNativeDialogTag,
@@ -125,10 +128,20 @@ function resolveMatchingDarkContext(hass, options, aggregateInfo) {
     (item) => item.translationKey === "dark_threshold_high"
   )?.entityId;
 
+  const darknessModeEntity = controller.configEntities.find(
+    (item) => item.translationKey === "darkness_mode"
+  )?.entityId;
+  const darknessMode = darknessModeEntity
+    ? String(hass.states?.[darknessModeEntity]?.state || "sensor_fallback_dark")
+    : "sensor_fallback_dark";
+  const usesLuxThresholds = darknessMode !== "always_dark" && darknessMode !== "follow_sun";
+
   return {
+    scopeName: controller.name || "",
+    isHouse: controller.scopeType === "house",
     darkSensor: controller.darkSensor || scope.darkSensor || null,
-    lowEntity: lowEntity || null,
-    highEntity: highEntity || null,
+    lowEntity: usesLuxThresholds ? lowEntity || null : null,
+    highEntity: usesLuxThresholds ? highEntity || null : null,
   };
 }
 
@@ -195,34 +208,12 @@ export function openAggregateSensorPopup({
   const darkState = darkContext?.darkSensor ? hass.states?.[darkContext.darkSensor]?.state : null;
   const isDark = darkState === "on";
 
-  const renderThresholdRow = (label, thresholdEntityId) => {
-    if (!thresholdEntityId || !hass.states?.[thresholdEntityId]) {
-      return "";
-    }
-    const st = hass.states[thresholdEntityId];
-    const current = Number(st.state);
-    const min = Number(st.attributes?.min ?? 0);
-    const max = Math.min(Number(st.attributes?.max ?? 2000), 2000);
-    const step = Number(st.attributes?.step ?? 10);
-    const pct = Number.isFinite(current) && max > min ? Math.max(0, Math.min(100, ((current - min) / (max - min)) * 100)) : 0;
-    const isInherited = st.attributes?.is_inherited === true;
-    return `
-      <div class="threshold-row" data-threshold-entity="${escapeHtml(thresholdEntityId)}" data-min="${min}" data-max="${max}" data-step="${step}">
-        <div class="threshold-head">
-          <span class="threshold-label">${escapeHtml(label)}</span>
-          <span class="threshold-meta">
-            <span class="inherit-pill ${isInherited ? "inherited" : "custom"}">${escapeHtml(tr(isInherited ? "label.inherited" : "label.custom", language))}</span>
-            <span class="threshold-val">${Number.isFinite(current) ? `${Math.round(current)} lx` : "--"}</span>
-          </span>
-        </div>
-        ${renderNativeSliderHtml({
-          percent: pct,
-          ariaLabel: label,
-          accentColor: "var(--amber-color, var(--primary-color))",
-        })}
-      </div>
-    `;
-  };
+  const renderThresholdRow = (label, thresholdEntityId) =>
+    renderConfigEntityRowHtml(hass, thresholdEntityId, language, {
+      scopePrefix: darkContext?.scopeName || "",
+      hideInheritancePill: Boolean(darkContext?.isHouse),
+      customLabel: label,
+    });
 
   const sourcesHtml = info.sourceEntityIds
     .map((sourceId) => {
@@ -248,8 +239,9 @@ export function openAggregateSensorPopup({
         display: block;
         ${getMotionTokensCss()}
       }
-      ${getNativeRippleSurfaceCss(".source-row, .more-info-btn")}
-      ${getNativeSliderCss({ accentColor: "var(--amber-color, var(--primary-color))" })}
+      ${getNativeRippleSurfaceCss(".source-row, .more-info-btn, .cfg-step-btn")}
+      ${getNativeSliderCss()}
+      ${getConfigControlsCss()}
       ${getReducedMotionCss()}
       .body {
         display: flex;
@@ -512,40 +504,8 @@ export function openAggregateSensorPopup({
     });
   });
 
-  // Bind live illuminance threshold sliders (admin-gated)
-  shadow.querySelectorAll?.(".threshold-row").forEach((row) => {
-    const thresholdEntityId = row.getAttribute("data-threshold-entity");
-    const min = Number(row.getAttribute("data-min") || 0);
-    const max = Number(row.getAttribute("data-max") || 2000);
-    const step = Number(row.getAttribute("data-step") || 10);
-    const track = row.querySelector(".mj-slider-track");
-    const fill = row.querySelector(".mj-slider-fill");
-    const valEl = row.querySelector(".threshold-val");
-    if (!thresholdEntityId || !track) {
-      return;
-    }
-    bindAxisLockedSlider(track, {
-      onMove(ratio) {
-        const rawVal = min + ratio * (max - min);
-        const snapped = Math.max(min, Math.min(max, Math.round(rawVal / step) * step));
-        if (fill) {
-          fill.style.width = `${Math.max(0, Math.min(100, ((snapped - min) / (max - min)) * 100))}%`;
-        }
-        if (valEl) {
-          valEl.textContent = `${Math.round(snapped)} lx`;
-        }
-      },
-      onCommit(ratio) {
-        const rawVal = min + ratio * (max - min);
-        const snapped = Math.max(min, Math.min(max, Math.round(rawVal / step) * step));
-        triggerHaptic("selection");
-        hass.callService?.("number", "set_value", {
-          entity_id: thresholdEntityId,
-          value: snapped,
-        });
-      },
-    });
-  });
+  // Bind live illuminance threshold steppers (admin-gated)
+  bindConfigEntityControls(shadow, hass);
 
   dialogEl.appendChild(wrapper);
 

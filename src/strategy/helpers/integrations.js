@@ -124,6 +124,76 @@ export function isDynamicAreasLightGroup(hass, entityId) {
 }
 
 /**
+ * Returns true when entityId is a roll-up Dynamic Areas aggregate sensor
+ * (house, floor, or zone) rather than a single-area aggregate.
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {string} entityId - Sensor entity ID.
+ * @returns {boolean}
+ */
+export function isRollupDynamicAreasAggregate(hass, entityId) {
+  if (!entityId || !String(entityId).startsWith("sensor.")) {
+    return false;
+  }
+  const regEntry = hass?.entities?.[entityId];
+  const attrs = hass?.states?.[entityId]?.attributes;
+  const isDynamicAreas =
+    regEntry?.platform === "dynamic_areas" || Boolean(attrs?.is_dynamic_areas_aggregate);
+  if (!isDynamicAreas) {
+    return false;
+  }
+  const scopeType = String(attrs?.scope_type || "").toLowerCase();
+  if (scopeType && scopeType !== "area") {
+    return true;
+  }
+  const devModel = regEntry?.device_id
+    ? String(hass?.devices?.[regEntry.device_id]?.model || "").toLowerCase()
+    : "";
+  return devModel === "house" || devModel === "floor" || devModel === "zone";
+}
+
+/**
+ * Resolves the effective Home Assistant area_id for a sensor, including Dynamic Areas
+ * single-area aggregate sensors (which intentionally omit device area_id to avoid HA 2026.12
+ * duplicate area name prefixes and expose `scope_type: "area"` + `scope_id` instead).
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {string} entityId - Entity ID.
+ * @returns {string|null}
+ */
+export function resolveSensorEffectiveAreaId(hass, entityId) {
+  if (!hass || !entityId) {
+    return null;
+  }
+  const regEntry = hass.entities?.[entityId];
+  if (regEntry?.area_id) {
+    return regEntry.area_id;
+  }
+  let currentDeviceId = regEntry?.device_id || null;
+  const visited = new Set();
+  while (currentDeviceId && !visited.has(currentDeviceId) && visited.size < 6) {
+    visited.add(currentDeviceId);
+    const device = hass.devices?.[currentDeviceId];
+    if (!device) {
+      break;
+    }
+    if (device.area_id) {
+      return device.area_id;
+    }
+    currentDeviceId = device.parent_device_id || null;
+  }
+  const attrs = hass.states?.[entityId]?.attributes;
+  const isDynamicAreas =
+    regEntry?.platform === "dynamic_areas" ||
+    Boolean(attrs?.is_dynamic_areas_aggregate) ||
+    Boolean(attrs?.is_dynamic_areas_group);
+  if (isDynamicAreas && attrs?.scope_type === "area" && attrs?.scope_id) {
+    return String(attrs.scope_id);
+  }
+  return null;
+}
+
+/**
  * Returns metadata when a sensor entity is an aggregate sensor (works generically for both
  * Dynamic Areas aggregates and Home Assistant Core min_max / group sensors).
  *
@@ -275,6 +345,8 @@ export function discoverDynamicAreas(hass, options = {}) {
         scopeType: null,
         scopeId: null,
         scopeKey: null,
+        memberAreaIds: [],
+        memberAreaNames: [],
         lights: {},
         temperatureSensor: null,
         humiditySensor: null,
@@ -403,20 +475,34 @@ export function discoverDynamicAreas(hass, options = {}) {
     if (bucket.scopeType !== "zone") {
       continue;
     }
-    const zoneLightEntity = bucket.lights.all;
-    const memberLights = zoneLightEntity
-      ? hass?.states?.[zoneLightEntity]?.attributes?.entity_id || []
-      : [];
-    if (Array.isArray(memberLights)) {
-      for (const lightId of memberLights) {
-        const reg = hass?.entities?.[lightId];
+    const memberEntitySources = [
+      bucket.lights.all,
+      bucket.occupiedSensor,
+      bucket.temperatureSensor,
+      bucket.illuminanceSensor,
+    ].filter(Boolean);
+    const memberAreaSet = new Set();
+    for (const sourceGroupId of memberEntitySources) {
+      const members = hass?.states?.[sourceGroupId]?.attributes?.entity_id || [];
+      if (!Array.isArray(members)) {
+        continue;
+      }
+      for (const memberId of members) {
+        const reg = hass?.entities?.[memberId];
         const dev = reg?.device_id ? hass?.devices?.[reg.device_id] : null;
         const memberAreaId = reg?.area_id || dev?.area_id || null;
-        if (memberAreaId && !emptyResult.zoneScopeByAreaId.has(memberAreaId)) {
-          emptyResult.zoneScopeByAreaId.set(memberAreaId, bucket);
+        if (memberAreaId) {
+          memberAreaSet.add(memberAreaId);
+          if (!emptyResult.zoneScopeByAreaId.has(memberAreaId)) {
+            emptyResult.zoneScopeByAreaId.set(memberAreaId, bucket);
+          }
         }
       }
     }
+    bucket.memberAreaIds = Array.from(memberAreaSet);
+    bucket.memberAreaNames = bucket.memberAreaIds
+      .map((aid) => hass?.areas?.[aid]?.name || aid)
+      .sort((a, b) => a.localeCompare(b));
   }
 
   emptyResult.allScopes = Array.from(byDeviceId.values()).sort((a, b) => {

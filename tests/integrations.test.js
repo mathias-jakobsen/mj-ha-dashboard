@@ -15,8 +15,15 @@ import {
   discoverEcosystemIntegrations,
   isDynamicAreasLightGroup,
   isIntegrationEnabled,
+  isRollupDynamicAreasAggregate,
+  resolveSensorEffectiveAreaId,
   setIntegrationUiOverride,
 } from "../src/strategy/helpers/integrations.js";
+import {
+  formatSelectOptionLabel,
+  renderConfigEntityRowHtml,
+  shouldUseSliderForNumber,
+} from "../src/cards/shared/integration_settings_popup.js";
 import {
   getHouseLightEntities,
   resolveMasterLightEntity,
@@ -260,13 +267,13 @@ test("integrations: gates settings UI to admins by default and surfaces views/he
   assert.equal(adminHasSettingsTile, true);
   assert.equal(parentHasSettingsTile, false);
 
-  // Lights view embeds dynamic_lighting_bar; Room view embeds area_controls_bar without duplicate smart lights
+  // Lights view embeds dynamic_lighting_bar; Room view embeds integrated room_lights_header without duplicate smart lights
   const lightsView = generateLightsView(options, adminHass);
   assert.equal(JSON.stringify(lightsView).includes("dynamic_lighting_bar"), true);
 
   const roomView = generateRoomView(options, adminHass, "living");
   const roomJson = JSON.stringify(roomView);
-  assert.equal(roomJson.includes("area_controls_bar"), true);
+  assert.equal(roomJson.includes("room_lights_header"), true);
   assert.equal(roomJson.includes("light.living_lamp"), true);
 
   // Integrations settings view renders hub card
@@ -281,4 +288,74 @@ test("integrations: gates settings UI to admins by default and surfaces views/he
     health.unavailableEntityIds.includes("binary_sensor.tesla_public_key_server_status"),
     true
   );
+});
+
+test("integrations v2.1.0-beta04: scope_id sensor area resolution, roll-up filtering, hybrid controls, and translated selects", () => {
+  installMockStorage();
+  const hass = buildEcosystemHass({ isAdmin: true });
+  // Simulate Dynamic Areas v1.0.0-beta04 where service devices have NO area_id
+  hass.devices.da_living.area_id = null;
+  hass.entities["sensor.living_temperature"].area_id = null;
+  hass.entities["sensor.house_temperature"] = {
+    entity_id: "sensor.house_temperature",
+    device_id: "da_house",
+    platform: "dynamic_areas",
+    translation_key: "temperature",
+  };
+  hass.states["sensor.house_temperature"] = {
+    entity_id: "sensor.house_temperature",
+    state: "21.2",
+    attributes: {
+      friendly_name: "House temperature",
+      device_class: "temperature",
+      unit_of_measurement: "°C",
+      entity_id: ["sensor.living_temp_1", "sensor.living_temp_2"],
+      is_dynamic_areas_aggregate: true,
+      scope_type: "house",
+      scope_id: "house",
+    },
+  };
+  hass.states["select.living_darkness_mode"] = {
+    entity_id: "select.living_darkness_mode",
+    state: "sensor_fallback_dark",
+    attributes: {
+      friendly_name: "Living room Darkness mode",
+      options: ["sensor_fallback_dark", "always_dark"],
+      is_inherited: false,
+    },
+  };
+  hass.formatEntityState = (_st, opt) =>
+    opt === "sensor_fallback_dark" ? "Lyssensor (fallback: altid mørkt)" : "Altid mørkt";
+
+  // Area aggregate without device area_id still resolves to 'living'; house roll-up is flagged
+  assert.equal(resolveSensorEffectiveAreaId(hass, "sensor.living_temperature"), "living");
+  assert.equal(isRollupDynamicAreasAggregate(hass, "sensor.living_temperature"), false);
+  assert.equal(isRollupDynamicAreasAggregate(hass, "sensor.house_temperature"), true);
+
+  // Hybrid number control: lux uses stepper, Kelvin uses slider
+  assert.equal(shouldUseSliderForNumber(hass.states["number.living_dark_threshold_low"]), false);
+  assert.equal(shouldUseSliderForNumber(hass.states["number.house_circadian_min_kelvin"]), true);
+
+  const stepperHtml = renderConfigEntityRowHtml(hass, "number.living_dark_threshold_low", "da", {
+    scopePrefix: "Living room",
+  });
+  assert.equal(stepperHtml.includes("cfg-number-stepper"), true);
+
+  const sliderHtml = renderConfigEntityRowHtml(hass, "number.house_circadian_min_kelvin", "da", {
+    scopePrefix: "House circadian",
+    hideInheritancePill: true,
+  });
+  assert.equal(sliderHtml.includes("cfg-number-slider"), true);
+  assert.equal(sliderHtml.includes('aria-valuenow="2200"'), true);
+
+  // Select options use translated labels and strip redundant scope prefix
+  assert.equal(
+    formatSelectOptionLabel(hass, hass.states["select.living_darkness_mode"], "sensor_fallback_dark"),
+    "Lyssensor (fallback: altid mørkt)"
+  );
+  const selectHtml = renderConfigEntityRowHtml(hass, "select.living_darkness_mode", "da", {
+    scopePrefix: "Living room",
+  });
+  assert.equal(selectHtml.includes("Lyssensor (fallback: altid mørkt)"), true);
+  assert.equal(selectHtml.includes(">Darkness mode<"), true);
 });

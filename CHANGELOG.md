@@ -4,6 +4,19 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.1.0-beta04] - 2026-12-29
+
+### Added
+- **Integrated Room lights header & unified Room/Zone settings popup (`room.js`, `mj-integrations-settings-card.js`, `integration_settings_popup.js`):** Replaced the separate boxed controls card below room lights with a frameless native-style Lights header row combining everyday **Keep lights on**, contextual **All off**, and a crisp admin-only settings gear button. Tapping the gear opens a grouped `<ha-adaptive-dialog>` showing live status, zone ownership notice, **Automatic lighting** / **Keep lights on**, conditionally shown `Dynamic Areas` sections (hiding lux thresholds under Always dark / Follow sun and hiding time pickers unless Time window is active), and matching `Dynamic Lighting` profile settings.
+- **Custom Zones strip on Lights view (`secondary.js`, `mj-integrations-settings-card.js`):** Added a compact **Zones** section below **Dynamic Lighting** on the **Lights** view showing each custom `Dynamic Areas` zone with member rooms, live active light counts, 1-tap toggle, **Keep lights on**, and admin settings popup.
+
+### Improved
+- **Compact popup-driven Integrations & settings hub (`mj-integrations-settings-card.js`, `integration_settings_popup.js`):** Replaced the broken 2-column tab bar with a single-row horizontal chip strip, replaced the 100-row inline form wall with compact clickable scope and profile summary cards that open the unified settings popup, translated `select` options via Home Assistant's `formatEntityState`, stripped redundant scope name prefixes, suppressed `Custom` badges on `House` root defaults, and added hybrid numeric controls (native `- / input / +` steppers for seconds/lux/prices and native sliders for `%` / `K`).
+- **Per-area Dynamic Areas sensor placement & collapsing (`mj-sensors-card.js`, `mj-room-context-card.js`, `integrations.js`):** Mapped `Dynamic Areas` single-area aggregate sensors cleanly into their own Floor -> Area sections via `scope_id`, excluded `house`/`floor`/`zone` roll-up aggregates from **Other sensors**, scoped aggregate collapsing strictly per area, and rendered area aggregates as standalone metric tiles rather than synthetic lightbulb device cards.
+
+### Fixed
+- **Giant settings gear icon & collapsed number sliders (`mj-integrations-settings-card.js`, `integration_settings_popup.js`, `aggregate_sensor_popup.js`):** Fixed missing `"px"` units in `getIconButtonCss` calls (`"34px"`, `"18px"`) and replaced invalid `renderNativeSliderHtml({ percent })` calls with `{ value, min, max }` and shared native steppers across both settings and aggregate sensor popups.
+
 ## [v2.1.0-beta03] - 2026-12-29
 
 ### Improved

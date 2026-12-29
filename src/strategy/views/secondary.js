@@ -38,7 +38,7 @@ import {
   resolveMasterLightEntity,
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
-import { discoverDynamicLighting } from "../helpers/integrations.js";
+import { discoverDynamicAreas, discoverDynamicLighting } from "../helpers/integrations.js";
 import { localizeAreaName, localizeFloorName, localizeTerm } from "../helpers/localization.js";
 import { isTvMediaPlayer } from "../helpers/tv_remote.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
@@ -147,7 +147,11 @@ export function generateLightsView(options, hass) {
   const houseLightEntities = getHouseLightEntities(hass, options, vehicleEntityIdSet);
   const houseSceneEntities = getEntitiesByDomain(hass, "scene", options, filterOptions);
   const masterLightEntity = resolveMasterLightEntity(hass, options);
+  const dynamicAreasBundle = discoverDynamicAreas(hass, options);
   const dynamicLightingBundle = discoverDynamicLighting(hass, options);
+  const customZoneScopes = dynamicAreasBundle.enabled
+    ? dynamicAreasBundle.allScopes.filter((scope) => scope.scopeType === "zone" && scope.lights?.all)
+    : [];
   const turnOffAllTarget =
     masterLightEntity && hass?.states?.[masterLightEntity]
       ? masterLightEntity
@@ -206,6 +210,24 @@ export function generateLightsView(options, hass) {
         {
           type: "custom:mj-integrations-settings-card",
           mode: "dynamic_lighting_bar",
+          settings_visibility: options?.integrations?.settings_visibility || "admin",
+          integrations: options?.integrations || {},
+          grid_options: { columns: "full", rows: "auto" },
+        },
+      ],
+    });
+  }
+
+  // 1c. Optional Dynamic Areas custom Zones strip (shared open-plan room controllers).
+  if (customZoneScopes.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        buildSectionHeading(t("lights.zones", language), "mdi:floor-plan"),
+        {
+          type: "custom:mj-integrations-settings-card",
+          mode: "zones_bar",
           settings_visibility: options?.integrations?.settings_visibility || "admin",
           integrations: options?.integrations || {},
           grid_options: { columns: "full", rows: "auto" },

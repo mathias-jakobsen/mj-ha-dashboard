@@ -39,6 +39,7 @@ export const TRANSLATIONS = {
     "lights.unassigned": "Other lights",
     "lights.scenes": "Scenes",
     "lights.dynamic_lighting": "Dynamic Lighting",
+    "lights.zones": "Zones",
     "lights.all_off": "All lights are off",
     "lights.no_lights": "No lights found",
 
@@ -164,6 +165,7 @@ export const TRANSLATIONS = {
     "lights.unassigned": "Øvrige lys",
     "lights.scenes": "Scener",
     "lights.dynamic_lighting": "Dynamic Lighting",
+    "lights.zones": "Zoner",
     "lights.all_off": "Alt lys er slukket",
     "lights.no_lights": "Ingen lys fundet",
 

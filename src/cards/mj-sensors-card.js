@@ -26,7 +26,11 @@ import {
   renderFilterChipHtml,
 } from "./shared/card_styles.js";
 import { openAggregateSensorPopup } from "./shared/aggregate_sensor_popup.js";
-import { collapseAggregateSensors } from "../strategy/helpers/integrations.js";
+import {
+  collapseAggregateSensors,
+  isRollupDynamicAreasAggregate,
+  resolveSensorEffectiveAreaId,
+} from "../strategy/helpers/integrations.js";
 
 const TRANSLATIONS = {
   en: {
@@ -531,8 +535,11 @@ class MjSensorsCard extends HTMLElement {
         continue;
       }
 
-      const inheritedDeviceArea = deviceChain.find((dev) => dev.area_id)?.area_id || null;
-      const areaId = entityEntry?.area_id || inheritedDeviceArea;
+      if (isRollupDynamicAreasAggregate(hass, entityId)) {
+        continue;
+      }
+
+      const areaId = resolveSensorEffectiveAreaId(hass, entityId);
       if (areaId && excludedAreas.has(areaId)) {
         continue;
       }
@@ -599,12 +606,31 @@ class MjSensorsCard extends HTMLElement {
     }
 
     const collapseEnabled = this._showAllIndividual !== true;
-    const { visibleEntityIds, aggregateInfoById } = collapseAggregateSensors(
-      hass,
-      records.map((r) => r.entityId),
-      { collapsed: collapseEnabled }
-    );
-    const visibleSet = new Set(visibleEntityIds);
+    const recordsByArea = new Map();
+    for (const record of records) {
+      const bucketKey = record.areaId || "__unassigned__";
+      if (!recordsByArea.has(bucketKey)) {
+        recordsByArea.set(bucketKey, []);
+      }
+      recordsByArea.get(bucketKey).push(record);
+    }
+
+    const visibleSet = new Set();
+    const aggregateInfoById = new Map();
+    for (const areaRecords of recordsByArea.values()) {
+      const { visibleEntityIds, aggregateInfoById: areaAggMap } = collapseAggregateSensors(
+        hass,
+        areaRecords.map((r) => r.entityId),
+        { collapsed: collapseEnabled }
+      );
+      for (const eid of visibleEntityIds) {
+        visibleSet.add(eid);
+      }
+      for (const [eid, info] of areaAggMap.entries()) {
+        aggregateInfoById.set(eid, info);
+      }
+    }
+
     return records
       .filter((r) => visibleSet.has(r.entityId))
       .map((r) => {
@@ -1137,9 +1163,12 @@ class MjSensorsCard extends HTMLElement {
 
         if (useDeviceGrouping) {
           const byDevice = new Map();
+          const aggregateStandalone = [];
           const standalone = [];
           for (const record of group.items) {
-            if (record.deviceId && record.deviceName) {
+            if (record.aggregateInfo?.isDynamicAreas) {
+              aggregateStandalone.push(record);
+            } else if (record.deviceId && record.deviceName) {
               if (!byDevice.has(record.deviceId)) {
                 byDevice.set(record.deviceId, { name: record.deviceName, items: [] });
               }
@@ -1159,6 +1188,9 @@ class MjSensorsCard extends HTMLElement {
           }
           multiSensorDevices.sort((a, b) => a.name.localeCompare(b.name));
 
+          for (const record of aggregateStandalone) {
+            gridEl.appendChild(this._buildTileSlot(record, false));
+          }
           for (const devGroup of multiSensorDevices) {
             gridEl.appendChild(this._buildDeviceSensorCard(devGroup.name, devGroup.items));
           }

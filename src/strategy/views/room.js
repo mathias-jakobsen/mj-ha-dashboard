@@ -271,50 +271,65 @@ export function generateRoomView(options, hass, areaId) {
       dynamicAreasBundle?.smartLightEntity && hass?.states?.[dynamicAreasBundle.smartLightEntity]
         ? dynamicAreasBundle.smartLightEntity
         : orderedLightEntities;
-    const lightHeadingBadges =
-      orderedLightEntities.length > 1
-        ? [
-            {
-              type: "button",
-              text: t("rooms.turn_off_area_lights", language),
-              icon: "mdi:lightbulb-off-outline",
-              visibility: [
-                orCondition(orderedLightEntities.map((lightId) => stateCondition(lightId, "on"))),
-              ],
-              tap_action: {
-                action: "perform-action",
-                perform_action: "light.turn_off",
-                target: { entity_id: turnOffAreaTarget },
-              },
-            },
-          ]
-        : undefined;
-
-    leftControlCards.push(
-      buildSectionHeading(t("rooms.lights", language), "mdi:lightbulb-group-outline", {
-        badges: lightHeadingBadges,
-      }),
-      ...orderedLightEntities.map((entityId) =>
-        buildEntityTileCard(hass, entityId, {
-          useEntityNameOnly: true,
-          featuresPosition: "bottom",
-          gridOptions: { columns: 6 },
-          options,
-          language,
-        })
-      )
-    );
 
     if (dynamicAreasBundle) {
-      leftControlCards.push({
-        type: "custom:mj-integrations-settings-card",
-        mode: "area_controls_bar",
-        area_id: areaId,
-        area_light_entities: orderedLightEntities,
-        settings_visibility: options?.integrations?.settings_visibility || "admin",
-        integrations: options?.integrations || {},
-        grid_options: { columns: "full", rows: "auto" },
-      });
+      leftControlCards.push(
+        {
+          type: "custom:mj-integrations-settings-card",
+          mode: "room_lights_header",
+          title: t("rooms.lights", language),
+          area_id: areaId,
+          area_name: localizeAreaName(areaEntry, options, language),
+          area_light_entities: orderedLightEntities,
+          turn_off_target: turnOffAreaTarget,
+          settings_visibility: options?.integrations?.settings_visibility || "admin",
+          integrations: options?.integrations || {},
+          grid_options: { columns: "full", rows: "auto" },
+        },
+        ...orderedLightEntities.map((entityId) =>
+          buildEntityTileCard(hass, entityId, {
+            useEntityNameOnly: true,
+            featuresPosition: "bottom",
+            gridOptions: { columns: 6 },
+            options,
+            language,
+          })
+        )
+      );
+    } else {
+      const lightHeadingBadges =
+        orderedLightEntities.length > 1
+          ? [
+              {
+                type: "button",
+                text: t("rooms.turn_off_area_lights", language),
+                icon: "mdi:lightbulb-off-outline",
+                visibility: [
+                  orCondition(orderedLightEntities.map((lightId) => stateCondition(lightId, "on"))),
+                ],
+                tap_action: {
+                  action: "perform-action",
+                  perform_action: "light.turn_off",
+                  target: { entity_id: turnOffAreaTarget },
+                },
+              },
+            ]
+          : undefined;
+
+      leftControlCards.push(
+        buildSectionHeading(t("rooms.lights", language), "mdi:lightbulb-group-outline", {
+          badges: lightHeadingBadges,
+        }),
+        ...orderedLightEntities.map((entityId) =>
+          buildEntityTileCard(hass, entityId, {
+            useEntityNameOnly: true,
+            featuresPosition: "bottom",
+            gridOptions: { columns: 6 },
+            options,
+            language,
+          })
+        )
+      );
     }
 
     if (deduplicatedSceneAndModeEntities.length > 0) {

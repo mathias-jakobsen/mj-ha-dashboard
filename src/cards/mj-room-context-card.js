@@ -51,7 +51,10 @@ import {
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 import { openAggregateSensorPopup } from "./shared/aggregate_sensor_popup.js";
-import { collapseAggregateSensors } from "../strategy/helpers/integrations.js";
+import {
+  collapseAggregateSensors,
+  resolveSensorEffectiveAreaId,
+} from "../strategy/helpers/integrations.js";
 
 const TRANSLATIONS = {
   en: {
@@ -618,7 +621,7 @@ class MjRoomContextCard extends HTMLElement {
       if (deviceChain.some((dev) => dev.disabled_by != null)) {
         continue;
       }
-      const resolvedArea = entry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || null;
+      const resolvedArea = resolveSensorEffectiveAreaId(hass, entityId);
       if (resolvedArea !== areaId) {
         continue;
       }
