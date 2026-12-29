@@ -1297,6 +1297,8 @@ export function getNavbarPortalStylesCss() {
           color: var(--primary-text-color);
           width: 34px;
           height: 34px;
+          padding: 0;
+          line-height: 0;
           border-radius: 50%;
           display: inline-flex;
           align-items: center;
@@ -1305,6 +1307,11 @@ export function getNavbarPortalStylesCss() {
           --mdc-icon-size: 18px;
           transition: transform 90ms ease;
           -webkit-tap-highlight-color: transparent;
+        }
+        .nav-cust-icon-btn ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
         }
         ${getNativeRippleSurfaceCss(".nav-cust-icon-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
         .nav-cust-icon-btn:active:not(:disabled) {

@@ -73,6 +73,8 @@ export const TRANSLATIONS = {
     "rooms.no_entities": "No visible entities in this area",
     "rooms.no_devices": "No devices assigned to this area",
     "rooms.turn_off_area_lights": "All off",
+    "rooms.keep_lights_on": "Keep lights on",
+    "rooms.area_settings": "Area settings",
 
     // Vehicles
     "vehicles.charging_control": "Charging control",
@@ -112,6 +114,16 @@ export const TRANSLATIONS = {
     "system.ha_admin": "Home Assistant",
     "more.integrations_settings": "Integrations & settings",
     "more.integrations_settings_subtitle": "Tune thresholds and detected integrations",
+    "integrations.dynamic_areas": "Dynamic Areas",
+    "integrations.dynamic_lighting": "Dynamic Lighting",
+    "integrations.energy_prices": "Energy prices",
+    "integrations.active_integrations": "Active dashboard integrations",
+    "integrations.house_defaults": "House defaults",
+    "integrations.zones": "Zones",
+    "integrations.areas": "Areas",
+    "integrations.open_in_ha": "Open in HA",
+    "integrations.admin_only": "Integration settings are restricted to Home Assistant administrators.",
+    "integrations.none_detected": "No supported custom integrations detected in Home Assistant.",
 
     // Actions & More
     "actions.turn_off_all": "All off",
@@ -199,6 +211,8 @@ export const TRANSLATIONS = {
     "rooms.no_entities": "Ingen synlige entiteter i dette område",
     "rooms.no_devices": "Ingen enheder tilknyttet dette område",
     "rooms.turn_off_area_lights": "Sluk alt",
+    "rooms.keep_lights_on": "Hold lys tændt",
+    "rooms.area_settings": "Områdeindstillinger",
 
     // Vehicles
     "vehicles.charging_control": "Opladning",
@@ -238,6 +252,16 @@ export const TRANSLATIONS = {
     "system.ha_admin": "Home Assistant",
     "more.integrations_settings": "Integrationer & indstillinger",
     "more.integrations_settings_subtitle": "Justér grænser og aktive integrationer",
+    "integrations.dynamic_areas": "Dynamic Areas",
+    "integrations.dynamic_lighting": "Dynamic Lighting",
+    "integrations.energy_prices": "Elpriser",
+    "integrations.active_integrations": "Aktive dashboard-integrationer",
+    "integrations.house_defaults": "Husets standarder",
+    "integrations.zones": "Zoner",
+    "integrations.areas": "Områder",
+    "integrations.open_in_ha": "Åbn i HA",
+    "integrations.admin_only": "Integrationsindstillinger er begrænset til Home Assistant-administratorer.",
+    "integrations.none_detected": "Ingen understøttede custom integrationer fundet i Home Assistant.",
 
     // Actions & More
     "actions.turn_off_all": "Sluk alt",

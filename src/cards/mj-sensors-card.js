@@ -25,7 +25,6 @@ import {
   getStripOverflowFadeCss,
   renderFilterChipHtml,
 } from "./shared/card_styles.js";
-import { openAggregateSensorPopup } from "./shared/aggregate_sensor_popup.js";
 import { syncOpenIntegrationPopups } from "./shared/integration_settings_popup.js";
 import {
   collapseAggregateSensors,
@@ -1011,19 +1010,6 @@ class MjSensorsCard extends HTMLElement {
   _buildTileSlot(record, showArea) {
     const slotEl = document.createElement("div");
     slotEl.className = `tile-slot${record.hasGraph ? " is-graph-slot" : ""}`;
-    if (record.aggregateInfo) {
-      slotEl.addEventListener("hass-more-info", (ev) => {
-        ev.stopPropagation();
-        const language = resolveLanguage(this._config, this._hass);
-        openAggregateSensorPopup({
-          hostElement: this,
-          hass: this._hass,
-          entityId: record.entityId,
-          language,
-          options: this._config,
-        });
-      });
-    }
     const { cacheKey } = this._getTileCacheKey(record, showArea);
     const cachedTile = this._peekCachedNativeTile(cacheKey);
     if (cachedTile) {

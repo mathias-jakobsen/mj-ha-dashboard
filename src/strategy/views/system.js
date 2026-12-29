@@ -8,6 +8,7 @@
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
+import { buildEmptyStateCard } from "../builders/cards.js";
 import { buildSectionHeading } from "../builders/headings.js";
 import { buildNavbarCard } from "../builders/navbar.js";
 import {
@@ -15,6 +16,10 @@ import {
   buildSystemUnavailablePopup,
   buildSystemUpdatesPopup,
 } from "../builders/popups.js";
+import {
+  canViewIntegrationSettings,
+  discoverEcosystemIntegrations,
+} from "../helpers/integrations.js";
 import {
   getAllActiveDevices,
   getSystemMaintenanceCollections,
@@ -245,28 +250,193 @@ export function generateSystemDetailView(options, hass, detailMode) {
 
 /**
  * Generates the admin-gated unified Integrations & settings view reachable from More.
+ * Uses genuine Home Assistant Sections with native `type: "heading"` (title/subtitle)
+ * and native `type: "entities"` cards, keeping opt-out controls calm at the bottom.
  */
 export function generateIntegrationsSettingsView(options, hass) {
   const language = resolveLanguage(options, hass);
   const vehicleDiscovery = discoverVehicles(hass, options);
   const { vehicles, vehicleEntityIdSet } = vehicleDiscovery;
   const navbarFlags = getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet);
+  const sections = [];
 
-  const sections = [
-    {
+  if (!canViewIntegrationSettings(hass, options)) {
+    sections.push({
       type: "grid",
       column_span: 3,
-      cards: [
-        {
-          type: "custom:mj-integrations-settings-card",
-          mode: "hub",
-          settings_visibility: options?.integrations?.settings_visibility || "admin",
-          integrations: options?.integrations || {},
-          grid_options: { columns: "full" },
+      cards: [buildEmptyStateCard(t("integrations.admin_only", language), "mdi:shield-lock-outline")],
+    });
+  } else {
+    const eco = discoverEcosystemIntegrations(hass, options);
+    const settingsVisibility = options?.integrations?.settings_visibility || "admin";
+    const integrationsOpts = options?.integrations || {};
+    const anyDetected = [
+      eco.dynamicAreas,
+      eco.dynamicLighting,
+      eco.danishEnergyPrices,
+      eco.dynamicWeather,
+      eco.logicGroupMatrix,
+      eco.teslaPublicKey,
+    ].some((item) => item?.detected);
+
+    const openInHaBadge = (domain) => [
+      {
+        type: "button",
+        text: t("integrations.open_in_ha", language),
+        icon: "mdi:home-assistant",
+        tap_action: {
+          action: "navigate",
+          navigation_path: `/config/integrations/integration/${domain}`,
         },
-      ],
-    },
-  ];
+      },
+    ];
+
+    if (!anyDetected) {
+      sections.push({
+        type: "grid",
+        column_span: 3,
+        cards: [buildEmptyStateCard(t("integrations.none_detected", language), "mdi:puzzle-outline")],
+      });
+    } else {
+      // 1. Dynamic Areas (House defaults, Zones, Areas with native subtitle headings)
+      if (eco.dynamicAreas.enabled) {
+        const scopesWithConfig = eco.dynamicAreas.allScopes.filter(
+          (s) => s.configEntities.length > 0
+        );
+        const hasHouse = scopesWithConfig.some((s) => s.scopeType === "house");
+        const hasZones = scopesWithConfig.some((s) => s.scopeType === "zone");
+        const hasAreas = scopesWithConfig.some((s) => s.scopeType === "area");
+        if (hasHouse || hasZones || hasAreas) {
+          const daCards = [
+            buildSectionHeading(t("integrations.dynamic_areas", language), "mdi:floor-plan", {
+              badges: openInHaBadge("dynamic_areas"),
+            }),
+          ];
+          if (hasHouse) {
+            daCards.push(
+              buildSectionHeading(t("integrations.house_defaults", language), undefined, {
+                headingStyle: "subtitle",
+              }),
+              {
+                type: "custom:mj-integrations-settings-card",
+                mode: "da_scope_list",
+                scope_type: "house",
+                settings_visibility: settingsVisibility,
+                integrations: integrationsOpts,
+                grid_options: { columns: "full", rows: "auto" },
+              }
+            );
+          }
+          if (hasZones) {
+            daCards.push(
+              buildSectionHeading(t("integrations.zones", language), undefined, {
+                headingStyle: "subtitle",
+              }),
+              {
+                type: "custom:mj-integrations-settings-card",
+                mode: "da_scope_list",
+                scope_type: "zone",
+                settings_visibility: settingsVisibility,
+                integrations: integrationsOpts,
+                grid_options: { columns: "full", rows: "auto" },
+              }
+            );
+          }
+          if (hasAreas) {
+            daCards.push(
+              buildSectionHeading(t("integrations.areas", language), undefined, {
+                headingStyle: "subtitle",
+              }),
+              {
+                type: "custom:mj-integrations-settings-card",
+                mode: "da_scope_list",
+                scope_type: "area",
+                settings_visibility: settingsVisibility,
+                integrations: integrationsOpts,
+                grid_options: { columns: "full", rows: "auto" },
+              }
+            );
+          }
+          sections.push({ type: "grid", column_span: 3, cards: daCards });
+        }
+      }
+
+      // 2. Dynamic Lighting profiles
+      if (eco.dynamicLighting.enabled && eco.dynamicLighting.profiles.length > 0) {
+        sections.push({
+          type: "grid",
+          column_span: 3,
+          cards: [
+            buildSectionHeading(
+              t("integrations.dynamic_lighting", language),
+              "mdi:sun-clock-outline",
+              { badges: openInHaBadge("dynamic_lighting") }
+            ),
+            {
+              type: "custom:mj-integrations-settings-card",
+              mode: "dl_profile_list",
+              settings_visibility: settingsVisibility,
+              integrations: integrationsOpts,
+              grid_options: { columns: "full", rows: "auto" },
+            },
+          ],
+        });
+      }
+
+      // 3. Energy prices thresholds (genuine native HA entities card, zero wrapper)
+      if (
+        eco.danishEnergyPrices.enabled &&
+        eco.danishEnergyPrices.thresholdEntities.length > 0
+      ) {
+        const thresholdRows = eco.danishEnergyPrices.thresholdEntities
+          .filter((eid) => Boolean(hass?.states?.[eid]))
+          .map((eid) => {
+            const rawName = String(hass.states[eid]?.attributes?.friendly_name || eid).trim();
+            const cleanName = rawName.replace(/^Danish Energy Prices\s+/i, "").trim() || rawName;
+            return { entity: eid, name: cleanName };
+          });
+        if (thresholdRows.length > 0) {
+          sections.push({
+            type: "grid",
+            column_span: 3,
+            cards: [
+              buildSectionHeading(
+                t("integrations.energy_prices", language),
+                "mdi:flash-outline",
+                { badges: openInHaBadge("danish_energy_prices") }
+              ),
+              {
+                type: "entities",
+                show_header_toggle: false,
+                state_color: true,
+                entities: thresholdRows,
+                grid_options: { columns: "full" },
+              },
+            ],
+          });
+        }
+      }
+
+      // 4. Active dashboard integrations (calm opt-out controls at the bottom)
+      sections.push({
+        type: "grid",
+        column_span: 3,
+        cards: [
+          buildSectionHeading(
+            t("integrations.active_integrations", language),
+            "mdi:puzzle-outline"
+          ),
+          {
+            type: "custom:mj-integrations-settings-card",
+            mode: "opt_out_grid",
+            settings_visibility: settingsVisibility,
+            integrations: integrationsOpts,
+            grid_options: { columns: "full", rows: "auto" },
+          },
+        ],
+      });
+    }
+  }
 
   const overlaySection = buildOverlayFooterSection(
     [buildNavbarCard(options, language, navbarFlags)],

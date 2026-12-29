@@ -37,6 +37,8 @@ import {
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
 import {
+  canViewIntegrationSettings,
+  findDynamicLightingProfilesForLights,
   isDynamicAreasLightGroup,
   resolveAreaDynamicAreasBundle,
 } from "../helpers/integrations.js";
@@ -266,71 +268,112 @@ export function generateRoomView(options, hass, areaId) {
   const leftControlCards = [];
   const rightContextCards = [];
 
+  let roomSettingsPopupCard = null;
+
   if (orderedLightEntities.length > 0) {
     const turnOffAreaTarget =
       dynamicAreasBundle?.smartLightEntity && hass?.states?.[dynamicAreasBundle.smartLightEntity]
         ? dynamicAreasBundle.smartLightEntity
         : orderedLightEntities;
 
-    if (dynamicAreasBundle) {
-      leftControlCards.push(
-        {
-          type: "custom:mj-integrations-settings-card",
-          mode: "room_lights_header",
-          title: t("rooms.lights", language),
-          area_id: areaId,
-          area_name: localizeAreaName(areaEntry, options, language),
-          area_light_entities: orderedLightEntities,
-          turn_off_target: turnOffAreaTarget,
-          settings_visibility: options?.integrations?.settings_visibility || "admin",
-          integrations: options?.integrations || {},
-          grid_options: { columns: "full", rows: "auto" },
-        },
-        ...orderedLightEntities.map((entityId) =>
-          buildEntityTileCard(hass, entityId, {
-            useEntityNameOnly: true,
-            featuresPosition: "bottom",
-            gridOptions: { columns: 6 },
-            options,
-            language,
-          })
-        )
+    const ctrl = dynamicAreasBundle?.controllerScope || null;
+    const matchingDlProfiles = findDynamicLightingProfilesForLights(
+      hass,
+      options,
+      orderedLightEntities
+    );
+    const hasAreaSettings =
+      canViewIntegrationSettings(hass, options) &&
+      Boolean(
+        ctrl &&
+          (ctrl.configEntities.length > 0 ||
+            ctrl.autoLightingSwitch ||
+            matchingDlProfiles.some((p) => p.configEntities.length > 0))
       );
-    } else {
-      const lightHeadingBadges =
-        orderedLightEntities.length > 1
-          ? [
-              {
-                type: "button",
-                text: t("rooms.turn_off_area_lights", language),
-                icon: "mdi:lightbulb-off-outline",
-                visibility: [
-                  orCondition(orderedLightEntities.map((lightId) => stateCondition(lightId, "on"))),
-                ],
-                tap_action: {
-                  action: "perform-action",
-                  perform_action: "light.turn_off",
-                  target: { entity_id: turnOffAreaTarget },
-                },
-              },
-            ]
-          : undefined;
 
-      leftControlCards.push(
-        buildSectionHeading(t("rooms.lights", language), "mdi:lightbulb-group-outline", {
-          badges: lightHeadingBadges,
-        }),
-        ...orderedLightEntities.map((entityId) =>
-          buildEntityTileCard(hass, entityId, {
-            useEntityNameOnly: true,
-            featuresPosition: "bottom",
-            gridOptions: { columns: 6 },
-            options,
-            language,
-          })
-        )
+    const lightHeadingBadges = [];
+
+    // Everyday "Keep lights on" native heading toggle (two conditional button badges so HA renders
+    // neutral outline when off and amber filled when on, running 100 % through HA's native action engine).
+    if (ctrl?.presenceHoldSwitch && hass?.states?.[ctrl.presenceHoldSwitch]) {
+      lightHeadingBadges.push(
+        {
+          type: "button",
+          text: t("rooms.keep_lights_on", language),
+          icon: "mdi:hand-back-right-outline",
+          visibility: [stateCondition(ctrl.presenceHoldSwitch, "off")],
+          tap_action: {
+            action: "perform-action",
+            perform_action: "switch.turn_on",
+            target: { entity_id: ctrl.presenceHoldSwitch },
+          },
+        },
+        {
+          type: "button",
+          text: t("rooms.keep_lights_on", language),
+          icon: "mdi:hand-back-right",
+          color: "amber",
+          visibility: [stateCondition(ctrl.presenceHoldSwitch, "on")],
+          tap_action: {
+            action: "perform-action",
+            perform_action: "switch.turn_off",
+            target: { entity_id: ctrl.presenceHoldSwitch },
+          },
+        }
       );
     }
+
+    if (orderedLightEntities.length > 1) {
+      lightHeadingBadges.push({
+        type: "button",
+        text: t("rooms.turn_off_area_lights", language),
+        icon: "mdi:lightbulb-off-outline",
+        visibility: [
+          orCondition(orderedLightEntities.map((lightId) => stateCondition(lightId, "on"))),
+        ],
+        tap_action: {
+          action: "perform-action",
+          perform_action: "light.turn_off",
+          target: { entity_id: turnOffAreaTarget },
+        },
+      });
+    }
+
+    if (hasAreaSettings) {
+      lightHeadingBadges.push({
+        type: "button",
+        icon: "mdi:cog-outline",
+        tap_action: {
+          action: "navigate",
+          navigation_path: "#room-settings",
+        },
+      });
+      roomSettingsPopupCard = {
+        type: "custom:mj-integrations-settings-card",
+        mode: "room_settings_popup",
+        hash: "#room-settings",
+        area_id: areaId,
+        area_name: localizeAreaName(areaEntry, options, language),
+        area_light_entities: orderedLightEntities,
+        settings_visibility: options?.integrations?.settings_visibility || "admin",
+        integrations: options?.integrations || {},
+      };
+    }
+
+    leftControlCards.push(
+      buildSectionHeading(t("rooms.lights", language), "mdi:lightbulb-group-outline", {
+        badges: lightHeadingBadges.length > 0 ? lightHeadingBadges : undefined,
+      }),
+      ...orderedLightEntities.map((entityId) =>
+        buildEntityTileCard(hass, entityId, {
+          useEntityNameOnly: true,
+          featuresPosition: "bottom",
+          gridOptions: { columns: 6 },
+          options,
+          language,
+        })
+      )
+    );
 
     if (deduplicatedSceneAndModeEntities.length > 0) {
       leftControlCards.push(
@@ -563,7 +606,7 @@ export function generateRoomView(options, hass, areaId) {
   }
 
   const overlayFooterSection = buildOverlayFooterSection(
-    [buildNavbarCard(options, language, { hasEnergy, hasVehicles })],
+    [roomSettingsPopupCard, buildNavbarCard(options, language, { hasEnergy, hasVehicles })],
     3
   );
   if (overlayFooterSection) {

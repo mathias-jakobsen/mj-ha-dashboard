@@ -46,10 +46,11 @@ import {
   resolveWeatherEntity,
 } from "../helpers/registries.js";
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
+import { discoverDynamicAreas } from "../helpers/integrations.js";
 import { localizeFloorName } from "../helpers/localization.js";
 import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
-import { screenCondition } from "../helpers/visibility.js";
+import { orCondition, screenCondition, stateCondition } from "../helpers/visibility.js";
 import {
   discoverWeatherLocations,
   isWeatherRadarCameraEntity,
@@ -417,14 +418,91 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
 /**
  * Builds the consolidated Floors & Areas card list in Home Assistant's exact floor/area registry order.
  */
-function buildFloorsAreasCards(hass, options, language) {
+function buildFloorHeadingBadges(hass, options, language, floorGroup, dynamicAreas, houseLightEntities) {
+  const floorId = floorGroup?.floor?.floor_id;
+  const floorScope =
+    dynamicAreas?.enabled && floorId
+      ? dynamicAreas.scopesByKey.get(`floor:${floorId}`) || null
+      : null;
+  const badges = [];
+
+  if (floorScope?.temperatureSensor && hass?.states?.[floorScope.temperatureSensor]) {
+    badges.push({
+      type: "entity",
+      entity: floorScope.temperatureSensor,
+      color: "red",
+      tap_action: { action: "more-info" },
+    });
+  }
+  if (floorScope?.humiditySensor && hass?.states?.[floorScope.humiditySensor]) {
+    badges.push({
+      type: "entity",
+      entity: floorScope.humiditySensor,
+      color: "light-blue",
+      tap_action: { action: "more-info" },
+    });
+  }
+
+  const floorAreaIds = new Set((floorGroup?.areas || []).map((area) => area.area_id));
+  const floorSmartLight =
+    floorScope?.lights?.all && hass?.states?.[floorScope.lights.all]
+      ? floorScope.lights.all
+      : null;
+  const floorPhysicalLights = (houseLightEntities || []).filter((entityId) => {
+    const areaId = resolveEntityAreaId(hass, entityId);
+    return Boolean(areaId && floorAreaIds.has(areaId));
+  });
+
+  if (floorSmartLight) {
+    badges.push({
+      type: "button",
+      text: t("rooms.turn_off_area_lights", language),
+      icon: "mdi:lightbulb-off-outline",
+      visibility: [stateCondition(floorSmartLight, "on")],
+      tap_action: {
+        action: "perform-action",
+        perform_action: "light.turn_off",
+        target: { entity_id: floorSmartLight },
+      },
+    });
+  } else if (floorPhysicalLights.length > 0) {
+    badges.push({
+      type: "button",
+      text: t("rooms.turn_off_area_lights", language),
+      icon: "mdi:lightbulb-off-outline",
+      visibility: [orCondition(floorPhysicalLights.map((lightId) => stateCondition(lightId, "on")))],
+      tap_action: {
+        action: "perform-action",
+        perform_action: "light.turn_off",
+        target: { entity_id: floorPhysicalLights },
+      },
+    });
+  }
+
+  return badges.length > 0 ? badges : undefined;
+}
+
+function buildFloorsAreasCards(hass, options, language, houseLightEntities = []) {
   const { floorGroups, unassignedAreas } = getAreasByFloor(hass, options);
+  const dynamicAreas = discoverDynamicAreas(hass, options);
   const cards = [];
 
   for (const floorGroup of floorGroups) {
     const floorEntry = floorGroup.floor;
+    const floorBadges = buildFloorHeadingBadges(
+      hass,
+      options,
+      language,
+      floorGroup,
+      dynamicAreas,
+      houseLightEntities
+    );
     cards.push(
-      buildSectionHeading(localizeFloorName(floorEntry, options, language), resolveFloorIcon(floorEntry)),
+      buildSectionHeading(
+        localizeFloorName(floorEntry, options, language),
+        resolveFloorIcon(floorEntry),
+        floorBadges ? { badges: floorBadges } : {}
+      ),
       ...floorGroup.areas.map((areaEntry) => buildAreaCard(areaEntry, options, language))
     );
   }
@@ -579,7 +657,7 @@ export function generateHomeView(options, hass) {
   const floorsAreasSection = {
     type: "grid",
     column_span: hasLauncherItems ? 2 : 3,
-    cards: buildFloorsAreasCards(hass, options, language),
+    cards: buildFloorsAreasCards(hass, options, language, houseLightEntities),
   };
 
   const desktopLauncherSection = hasLauncherItems

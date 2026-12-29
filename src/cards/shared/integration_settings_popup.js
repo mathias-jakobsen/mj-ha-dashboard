@@ -2,16 +2,19 @@
  * Shared native <ha-adaptive-dialog> settings popups powered by genuine embedded
  * Home Assistant `type: "entities"` cards (`loadSharedCardHelpers().createCardElement`).
  *
- * Features:
- * - 100 % native Home Assistant controls (<ha-switch>, Material 3 <ha-select>, 24h
- *   <ha-time-input>, native number rows, live state updates, and native validation toasts).
- * - Clean 2-tab layout (Area/Zone | Dynamic Lighting) when both integrations apply.
- * - Live conditional sections: illuminance thresholds hide under Always dark / Follow sun
- *   and time window pickers appear only when Active schedule is set to Time window.
+ * Key architectural guarantees:
+ * - Mounts `<ha-adaptive-dialog>` inside `hostElement.shadowRoot` (inside `<home-assistant>`),
+ *   so `<ha-entity-toggle>` / `<ha-switch>` inherits HA theme tokens and `hass-more-info`
+ *   events bubble directly to `<home-assistant>` on 1-tap.
+ * - Clean 2-tab segmented switcher with sliding indicator (`syncSegmentedTabIndicator`)
+ *   when both Dynamic Areas and Dynamic Lighting apply.
+ * - Native borderless header actions (`slot="headerActionItems"`): `mdi:restore` (with inline
+ *   confirmation before pressing) and `mdi:devices` jumping straight to the HA Device page.
  * - Live `hass` synchronization across all open popups via `syncOpenIntegrationPopups(hass)`.
  */
 
 import {
+  getDialogHeaderActionCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
@@ -26,6 +29,7 @@ import {
   loadSharedCardHelpers,
   navigateToDashboardPath,
   stripAreaPrefix,
+  syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./ui_helpers.js";
 
@@ -48,7 +52,7 @@ export function registerOpenPopupSyncer(syncFn) {
 }
 
 /**
- * Pushes a fresh `hass` snapshot to all currently open settings and aggregate-sensor popups.
+ * Pushes a fresh `hass` snapshot to all currently open settings popups.
  *
  * @param {Object} hass - Latest Home Assistant state object.
  */
@@ -71,7 +75,12 @@ const TRANSLATIONS = {
     "label.custom_count": "{count} custom",
     "action.reset_inherited": "Reset to inherited defaults",
     "action.reset_overrides": "Reset manual overrides",
-    "action.open_ha_integration": "Open in Home Assistant",
+    "action.open_device": "Open device in Home Assistant",
+    "action.open_ha_integration": "Open integration in Home Assistant",
+    "confirm.reset_inherited": "Reset all settings for {name} to inherited defaults?",
+    "confirm.reset_overrides": "Reset manual lighting overrides for {name}?",
+    "confirm.cancel": "Cancel",
+    "confirm.confirm": "Reset",
     "section.controls": "Controls",
     "section.presence_turn_off": "Presence & turn-off",
     "section.darkness_illuminance": "Darkness & illuminance",
@@ -97,7 +106,12 @@ const TRANSLATIONS = {
     "label.custom_count": "{count} tilpasset",
     "action.reset_inherited": "Nulstil til arvede standarder",
     "action.reset_overrides": "Nulstil manuelle overstyringer",
-    "action.open_ha_integration": "Åbn i Home Assistant",
+    "action.open_device": "Åbn enhed i Home Assistant",
+    "action.open_ha_integration": "Åbn integration i Home Assistant",
+    "confirm.reset_inherited": "Nulstil alle indstillinger for {name} til arvede standarder?",
+    "confirm.reset_overrides": "Nulstil manuelle lysoverstyringer for {name}?",
+    "confirm.cancel": "Annullér",
+    "confirm.confirm": "Nulstil",
     "section.controls": "Styring",
     "section.presence_turn_off": "Tilstedeværelse & slukning",
     "section.darkness_illuminance": "Mørke & lysniveau",
@@ -424,36 +438,46 @@ export function mountNativeEntitiesCard(container, initialHass, initialConfig) {
   };
 }
 
-function getSharedPopupActionCss() {
+/**
+ * Resolves an in-tree dialog mount host inside `hostElement.shadowRoot` (inside `<home-assistant>`)
+ * so embedded `<ha-switch>` / `<ha-entity-toggle>` inherits HA theme tokens and `hass-more-info`
+ * events bubble directly to `<home-assistant>`.
+ */
+function ensureInTreeDialogMount(hostElement) {
+  const root = hostElement?.shadowRoot || hostElement || document.body;
+  if (!root) {
+    return null;
+  }
+  if (typeof root.querySelector === "function" && !root.querySelector('style[data-mj-dlg-hdr="1"]')) {
+    const styleEl = document.createElement("style");
+    styleEl.setAttribute("data-mj-dlg-hdr", "1");
+    styleEl.textContent = `
+      ${getDialogHeaderActionCss()}
+      .dialog-header-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+      .header-icon-btn[hidden] {
+        display: none !important;
+      }
+    `;
+    root.appendChild(styleEl);
+  }
+  let mountEl =
+    typeof root.querySelector === "function"
+      ? root.querySelector('[data-mj-settings-dialog-mount="1"]')
+      : null;
+  if (!mountEl) {
+    mountEl = document.createElement("div");
+    mountEl.setAttribute("data-mj-settings-dialog-mount", "1");
+    root.appendChild(mountEl);
+  }
+  return mountEl;
+}
+
+function getSharedPopupBodyCss() {
   return `
-    .dlg-footer {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      padding-top: 2px;
-    }
-    .dlg-action-btn {
-      position: relative;
-      overflow: hidden;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      width: 100%;
-      padding: 10px 14px;
-      border-radius: var(--ha-card-border-radius, 12px);
-      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-      background: var(--ha-card-background, var(--card-background-color));
-      color: var(--primary-text-color);
-      font: inherit;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .dlg-action-btn ha-icon {
-      --mdc-icon-size: 18px;
-      color: var(--secondary-text-color);
-    }
     .dlg-sec {
       display: flex;
       flex-direction: column;
@@ -487,6 +511,51 @@ function getSharedPopupActionCss() {
       font-size: 13px;
       color: var(--secondary-text-color);
       padding: 8px 4px;
+    }
+    .confirm-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      border-radius: var(--ha-card-border-radius, 12px);
+      background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.14);
+      border: 1px solid rgba(var(--rgb-warning-color, 255, 152, 0), 0.36);
+      font-size: 13px;
+      color: var(--primary-text-color);
+    }
+    .confirm-banner[hidden] {
+      display: none !important;
+    }
+    .confirm-text {
+      flex: 1 1 180px;
+      line-height: 1.35;
+    }
+    .confirm-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
+    .confirm-btn {
+      position: relative;
+      overflow: hidden;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.28));
+      background: var(--ha-card-background, var(--card-background-color));
+      color: var(--primary-text-color);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .confirm-btn.danger {
+      background: var(--error-color, #db4437);
+      border-color: var(--error-color, #db4437);
+      color: #fff;
     }
   `;
 }
@@ -539,10 +608,10 @@ function buildStatusStripHtml(hass, scope, customCount, totalCount, language) {
 
 /**
  * Opens the unified native Home Assistant Room / Zone / House settings popup with:
- * - Clean non-duplicated header subtitle (House defaults / Zone · Member areas / Area)
- * - Compact live status & inheritance summary pills
- * - 2-tab segmented view (Area/Zone | Dynamic Lighting) when both apply
- * - Genuine embedded Home Assistant `type: "entities"` cards with live conditional sections
+ * - In-tree Shadow DOM mount so `<ha-switch>` and 1-tap `More info` work 100 % natively.
+ * - Clean 2-tab segmented switcher with sliding indicator (`syncSegmentedTabIndicator`).
+ * - Borderless header actions (`mdi:restore` with inline confirmation + `mdi:devices` to HA Device page).
+ * - Zero bulky footer buttons.
  */
 export function openScopeSettingsPopup({
   hostElement,
@@ -551,12 +620,17 @@ export function openScopeSettingsPopup({
   areaName = "",
   dynamicLightingProfiles = [],
   language = "en",
+  onClose = null,
 } = {}) {
   if (!hostElement || !hass || !scope) {
     return null;
   }
   const dialogTag = detectNativeDialogTag({ allowLegacyDialog: true });
   if (!dialogTag) {
+    return null;
+  }
+  const mountEl = ensureInTreeDialogMount(hostElement);
+  if (!mountEl) {
     return null;
   }
 
@@ -583,6 +657,7 @@ export function openScopeSettingsPopup({
   const hasDynamicAreas = initialPlan.sections.length > 0;
   const hasDynamicLighting = validDlProfiles.length > 0;
   const showTabs = hasDynamicAreas && hasDynamicLighting;
+  let activeTab = hasDynamicAreas ? "scope" : "dl";
 
   const primaryTabLabel = isHouse
     ? tr("tab.house", language)
@@ -606,6 +681,79 @@ export function openScopeSettingsPopup({
   dialogEl.setAttribute("header-subtitle-position", "above");
   dialogEl.headerSubtitlePosition = "above";
   dialogEl.hass = currentHass;
+
+  // Native borderless header actions matching HA dialogs & Customize navigation
+  const actionsSlot = document.createElement("div");
+  actionsSlot.setAttribute("slot", "headerActionItems");
+  actionsSlot.className = "dialog-header-actions";
+
+  const resetHeaderBtn = document.createElement("button");
+  resetHeaderBtn.type = "button";
+  resetHeaderBtn.className = "header-icon-btn";
+  resetHeaderBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:restore"></ha-icon>`;
+
+  const deviceHeaderBtn = document.createElement("button");
+  deviceHeaderBtn.type = "button";
+  deviceHeaderBtn.className = "header-icon-btn";
+  deviceHeaderBtn.title = tr("action.open_device", language);
+  deviceHeaderBtn.setAttribute("aria-label", tr("action.open_device", language));
+  deviceHeaderBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:devices"></ha-icon>`;
+
+  actionsSlot.appendChild(resetHeaderBtn);
+  actionsSlot.appendChild(deviceHeaderBtn);
+  dialogEl.appendChild(actionsSlot);
+
+  const resolveActiveResetAction = () => {
+    if (activeTab === "dl") {
+      const targetProfile = validDlProfiles.find(
+        (p) => p.resetOverridesButton && currentHass.states?.[p.resetOverridesButton]
+      );
+      if (!targetProfile) {
+        return null;
+      }
+      return {
+        entityId: targetProfile.resetOverridesButton,
+        tooltip: tr("action.reset_overrides", language),
+        confirmText: tr("confirm.reset_overrides", language, { name: targetProfile.name }),
+      };
+    }
+    if (!isHouse && scope.resetButton && currentHass.states?.[scope.resetButton]) {
+      return {
+        entityId: scope.resetButton,
+        tooltip: tr("action.reset_inherited", language),
+        confirmText: tr("confirm.reset_inherited", language, { name: title }),
+      };
+    }
+    return null;
+  };
+
+  const resolveActiveDevicePath = () => {
+    if (activeTab === "dl") {
+      const devId = validDlProfiles[0]?.deviceId;
+      return devId
+        ? `/config/devices/device/${devId}`
+        : "/config/integrations/integration/dynamic_lighting";
+    }
+    return scope.deviceId
+      ? `/config/devices/device/${scope.deviceId}`
+      : "/config/integrations/integration/dynamic_areas";
+  };
+
+  const syncHeaderButtons = () => {
+    const resetSpec = resolveActiveResetAction();
+    resetHeaderBtn.hidden = !resetSpec;
+    if (resetSpec) {
+      resetHeaderBtn.title = resetSpec.tooltip;
+      resetHeaderBtn.setAttribute("aria-label", resetSpec.tooltip);
+    }
+    const deviceLabel =
+      (activeTab === "dl" ? validDlProfiles[0]?.deviceId : scope.deviceId)
+        ? tr("action.open_device", language)
+        : tr("action.open_ha_integration", language);
+    deviceHeaderBtn.title = deviceLabel;
+    deviceHeaderBtn.setAttribute("aria-label", deviceLabel);
+  };
+  syncHeaderButtons();
 
   const wrapper = document.createElement("div");
   const shadow = wrapper.attachShadow ? wrapper.attachShadow({ mode: "open" }) : wrapper;
@@ -646,17 +794,6 @@ export function openScopeSettingsPopup({
             <span class="dlg-sec-meta" data-dl-meta="${idx}">${escapeHtml(summary)}</span>
           </div>
           <div class="dlg-card-slot" data-dl-slot="${idx}"></div>
-          ${
-            profile.resetOverridesButton && currentHass.states?.[profile.resetOverridesButton]
-              ? `
-                <button type="button" class="dlg-action-btn" data-press-button="${escapeHtml(profile.resetOverridesButton)}">
-                  <ha-ripple></ha-ripple>
-                  <ha-icon icon="mdi:restore"></ha-icon>
-                  <span>${escapeHtml(tr("action.reset_overrides", language))}</span>
-                </button>
-              `
-              : ""
-          }
         </div>
       `;
     })
@@ -673,9 +810,9 @@ export function openScopeSettingsPopup({
   shadow.innerHTML = `
     <style>
       :host { display: block; ${getMotionTokensCss()} }
-      ${getNativeRippleSurfaceCss(".dlg-action-btn")}
+      ${getNativeRippleSurfaceCss(".confirm-btn")}
       ${getSegmentedTabsCss(".mj-tabs", ".mj-tab")}
-      ${getSharedPopupActionCss()}
+      ${getSharedPopupBodyCss()}
       ${getReducedMotionCss()}
       .dlg-body { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 8px; }
       .status-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
@@ -695,10 +832,18 @@ export function openScopeSettingsPopup({
       .kelvin-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
     </style>
     <div class="dlg-body">
+      <div class="confirm-banner" data-confirm-banner="1" hidden>
+        <span class="confirm-text" data-confirm-text="1"></span>
+        <div class="confirm-actions">
+          <button type="button" class="confirm-btn" data-confirm-cancel="1"><ha-ripple></ha-ripple>${escapeHtml(tr("confirm.cancel", language))}</button>
+          <button type="button" class="confirm-btn danger" data-confirm-ok="1"><ha-ripple></ha-ripple>${escapeHtml(tr("confirm.confirm", language))}</button>
+        </div>
+      </div>
       ${
         showTabs
           ? `
-            <div class="mj-tabs" role="tablist">
+            <div class="mj-tabs has-indicator" role="tablist" data-tab-track="1">
+              <span class="mj-tab-indicator" aria-hidden="true"></span>
               <button type="button" class="mj-tab active" role="tab" aria-selected="true" data-popup-tab="scope">
                 <ha-ripple></ha-ripple>
                 <ha-icon icon="${escapeHtml(primaryTabIcon)}"></ha-icon>
@@ -719,24 +864,6 @@ export function openScopeSettingsPopup({
             <div class="tab-panel" data-panel="scope">
               <div class="status-strip" data-status-strip="1">${statusHtml}</div>
               ${scopeSectionsMarkup}
-              <div class="dlg-footer">
-                ${
-                  !isHouse && scope.resetButton && currentHass.states?.[scope.resetButton]
-                    ? `
-                      <button type="button" class="dlg-action-btn" data-press-button="${escapeHtml(scope.resetButton)}">
-                        <ha-ripple></ha-ripple>
-                        <ha-icon icon="mdi:restore"></ha-icon>
-                        <span>${escapeHtml(tr("action.reset_inherited", language))}</span>
-                      </button>
-                    `
-                    : ""
-                }
-                <button type="button" class="dlg-action-btn" data-open-domain="dynamic_areas">
-                  <ha-ripple></ha-ripple>
-                  <ha-icon icon="mdi:home-assistant"></ha-icon>
-                  <span>${escapeHtml(tr("action.open_ha_integration", language))}</span>
-                </button>
-              </div>
             </div>
           `
           : ""
@@ -746,13 +873,6 @@ export function openScopeSettingsPopup({
           ? `
             <div class="tab-panel" data-panel="dl" ${showTabs ? "hidden" : ""}>
               ${dlProfilesMarkup}
-              <div class="dlg-footer">
-                <button type="button" class="dlg-action-btn" data-open-domain="dynamic_lighting">
-                  <ha-ripple></ha-ripple>
-                  <ha-icon icon="mdi:home-assistant"></ha-icon>
-                  <span>${escapeHtml(tr("action.open_ha_integration", language))}</span>
-                </button>
-              </div>
             </div>
           `
           : ""
@@ -797,14 +917,70 @@ export function openScopeSettingsPopup({
     });
   });
 
-  // Bind 2-tab switcher
+  // Inline confirmation banner wiring
+  const confirmBannerEl = shadow.querySelector('[data-confirm-banner="1"]');
+  const confirmTextEl = shadow.querySelector('[data-confirm-text="1"]');
+  let pendingResetEntityId = null;
+
+  const hideResetConfirm = () => {
+    pendingResetEntityId = null;
+    if (confirmBannerEl) {
+      confirmBannerEl.hidden = true;
+    }
+  };
+
+  resetHeaderBtn.addEventListener("click", () => {
+    const spec = resolveActiveResetAction();
+    if (!spec) {
+      return;
+    }
+    triggerHaptic("light");
+    if (pendingResetEntityId === spec.entityId && confirmBannerEl && !confirmBannerEl.hidden) {
+      hideResetConfirm();
+      return;
+    }
+    pendingResetEntityId = spec.entityId;
+    if (confirmTextEl) {
+      confirmTextEl.textContent = spec.confirmText;
+    }
+    if (confirmBannerEl) {
+      confirmBannerEl.hidden = false;
+    }
+  });
+
+  shadow.querySelector('[data-confirm-cancel="1"]')?.addEventListener("click", () => {
+    triggerHaptic("light");
+    hideResetConfirm();
+  });
+
+  shadow.querySelector('[data-confirm-ok="1"]')?.addEventListener("click", () => {
+    const targetEntity = pendingResetEntityId;
+    hideResetConfirm();
+    if (!targetEntity) {
+      return;
+    }
+    triggerHaptic("selection");
+    currentHass.callService?.("button", "press", { entity_id: targetEntity });
+  });
+
+  deviceHeaderBtn.addEventListener("click", () => {
+    triggerHaptic("light");
+    const targetPath = resolveActiveDevicePath();
+    dialogEl.open = false;
+    navigateToDashboardPath(hostElement, targetPath);
+  });
+
+  // Bind 2-tab switcher with sliding indicator animation
+  const tabTrackEl = shadow.querySelector('[data-tab-track="1"]');
   shadow.querySelectorAll("[data-popup-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const targetTab = btn.getAttribute("data-popup-tab");
-      if (!targetTab) {
+      if (!targetTab || targetTab === activeTab) {
         return;
       }
       triggerHaptic("light");
+      activeTab = targetTab;
+      hideResetConfirm();
       shadow.querySelectorAll("[data-popup-tab]").forEach((tabEl) => {
         const isActive = tabEl.getAttribute("data-popup-tab") === targetTab;
         tabEl.classList.toggle("active", isActive);
@@ -813,29 +989,10 @@ export function openScopeSettingsPopup({
       shadow.querySelectorAll("[data-panel]").forEach((panelEl) => {
         panelEl.hidden = panelEl.getAttribute("data-panel") !== targetTab;
       });
-    });
-  });
-
-  // Bind native action buttons (reset + open in Home Assistant)
-  shadow.querySelectorAll("[data-press-button]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const entityId = btn.getAttribute("data-press-button");
-      if (!entityId) {
-        return;
+      if (tabTrackEl) {
+        syncSegmentedTabIndicator(tabTrackEl, btn, { animate: true });
       }
-      triggerHaptic("light");
-      currentHass.callService?.("button", "press", { entity_id: entityId });
-    });
-  });
-
-  shadow.querySelectorAll("[data-open-domain]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const domain = btn.getAttribute("data-open-domain");
-      if (domain) {
-        triggerHaptic("light");
-        dialogEl.open = false;
-        navigateToDashboardPath(hostElement, `/config/integrations/integration/${domain}`);
-      }
+      syncHeaderButtons();
     });
   });
 
@@ -897,12 +1054,18 @@ export function openScopeSettingsPopup({
         }
       }
     }
+    syncHeaderButtons();
   };
 
   const unregisterSync = registerOpenPopupSyncer(syncHass);
 
   dialogEl.appendChild(wrapper);
+  let closed = false;
   const cleanup = () => {
+    if (closed) {
+      return;
+    }
+    closed = true;
     unregisterSync();
     for (const handle of daCardHandles.values()) {
       handle.destroy();
@@ -913,10 +1076,23 @@ export function openScopeSettingsPopup({
     if (dialogEl.parentNode) {
       dialogEl.parentNode.removeChild(dialogEl);
     }
+    if (typeof onClose === "function") {
+      onClose();
+    }
   };
   bindNativeDialogClose(dialogEl, cleanup, { tagName: dialogTag });
-  (document.body || hostElement).appendChild(dialogEl);
+  mountEl.innerHTML = "";
+  mountEl.appendChild(dialogEl);
   dialogEl.open = true;
+
+  if (tabTrackEl) {
+    const initialActiveBtn = tabTrackEl.querySelector(".mj-tab.active");
+    if (initialActiveBtn) {
+      window.requestAnimationFrame(() => {
+        syncSegmentedTabIndicator(tabTrackEl, initialActiveBtn, { animate: false });
+      });
+    }
+  }
 
   return {
     syncHass,
@@ -929,15 +1105,20 @@ export function openScopeSettingsPopup({
 
 /**
  * Opens a generic native Home Assistant adaptive settings dialog containing one or more
- * embedded `type: "entities"` cards (used for Dynamic Lighting profiles and companion integrations).
+ * embedded `type: "entities"` cards (used for Dynamic Lighting profiles).
  */
 export function openIntegrationSettingsPopup({
   hostElement,
   hass,
   title,
   subtitle = "",
+  deviceId = null,
+  domain = "",
+  resetButton = null,
+  resetConfirmText = "",
   sections = [],
   language = "en",
+  onClose = null,
 } = {}) {
   if (!hostElement || !hass) {
     return null;
@@ -946,8 +1127,14 @@ export function openIntegrationSettingsPopup({
   if (!dialogTag) {
     return null;
   }
+  const mountEl = ensureInTreeDialogMount(hostElement);
+  if (!mountEl) {
+    return null;
+  }
 
   let currentHass = hass;
+  const resolvedDomain = domain || sections.find((s) => s?.domain)?.domain || "";
+  const resolvedResetButton = resetButton || sections.find((s) => s?.resetButton)?.resetButton || null;
   const dialogEl = document.createElement(dialogTag);
   configureAdaptiveDialog(dialogEl, { tagName: dialogTag });
   dialogEl.setAttribute("width", "medium");
@@ -962,17 +1149,58 @@ export function openIntegrationSettingsPopup({
   }
   dialogEl.hass = currentHass;
 
+  const actionsSlot = document.createElement("div");
+  actionsSlot.setAttribute("slot", "headerActionItems");
+  actionsSlot.className = "dialog-header-actions";
+
+  let resetHeaderBtn = null;
+  if (resolvedResetButton && currentHass.states?.[resolvedResetButton]) {
+    const resetTitle =
+      resolvedDomain === "dynamic_lighting"
+        ? tr("action.reset_overrides", language)
+        : tr("action.reset_inherited", language);
+    resetHeaderBtn = document.createElement("button");
+    resetHeaderBtn.type = "button";
+    resetHeaderBtn.className = "header-icon-btn";
+    resetHeaderBtn.title = resetTitle;
+    resetHeaderBtn.setAttribute("aria-label", resetTitle);
+    resetHeaderBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:restore"></ha-icon>`;
+    actionsSlot.appendChild(resetHeaderBtn);
+  }
+
+  if (deviceId || resolvedDomain) {
+    const deviceLabel = deviceId
+      ? tr("action.open_device", language)
+      : tr("action.open_ha_integration", language);
+    const deviceHeaderBtn = document.createElement("button");
+    deviceHeaderBtn.type = "button";
+    deviceHeaderBtn.className = "header-icon-btn";
+    deviceHeaderBtn.title = deviceLabel;
+    deviceHeaderBtn.setAttribute("aria-label", deviceLabel);
+    deviceHeaderBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:devices"></ha-icon>`;
+    deviceHeaderBtn.addEventListener("click", () => {
+      triggerHaptic("light");
+      dialogEl.open = false;
+      navigateToDashboardPath(
+        hostElement,
+        deviceId
+          ? `/config/devices/device/${deviceId}`
+          : `/config/integrations/integration/${resolvedDomain}`
+      );
+    });
+    actionsSlot.appendChild(deviceHeaderBtn);
+  }
+
+  if (actionsSlot.childNodes.length > 0) {
+    dialogEl.appendChild(actionsSlot);
+  }
+
   const wrapper = document.createElement("div");
   const shadow = wrapper.attachShadow ? wrapper.attachShadow({ mode: "open" }) : wrapper;
 
   const sectionsHtml = sections
     .map((sec, idx) => {
       const hasEntities = Array.isArray(sec.entities) && sec.entities.length > 0;
-      const resetLabel =
-        sec.resetLabel ||
-        (sec.domain === "dynamic_lighting"
-          ? tr("action.reset_overrides", language)
-          : tr("action.reset_inherited", language));
       return `
         <div class="dlg-sec">
           ${
@@ -985,44 +1213,35 @@ export function openIntegrationSettingsPopup({
               ? `<div class="dlg-card-slot" data-sec-slot="${idx}"></div>`
               : `<div class="dlg-empty">${escapeHtml(tr("empty.no_config", language))}</div>`
           }
-          <div class="dlg-footer">
-            ${
-              sec.resetButton && currentHass.states?.[sec.resetButton]
-                ? `
-                  <button type="button" class="dlg-action-btn" data-press-button="${escapeHtml(sec.resetButton)}">
-                    <ha-ripple></ha-ripple>
-                    <ha-icon icon="mdi:restore"></ha-icon>
-                    <span>${escapeHtml(resetLabel)}</span>
-                  </button>
-                `
-                : ""
-            }
-            ${
-              sec.domain
-                ? `
-                  <button type="button" class="dlg-action-btn" data-open-domain="${escapeHtml(sec.domain)}">
-                    <ha-ripple></ha-ripple>
-                    <ha-icon icon="mdi:home-assistant"></ha-icon>
-                    <span>${escapeHtml(tr("action.open_ha_integration", language))}</span>
-                  </button>
-                `
-                : ""
-            }
-          </div>
         </div>
       `;
     })
     .join("");
 
+  const resolvedConfirmText =
+    resetConfirmText ||
+    (resolvedDomain === "dynamic_lighting"
+      ? tr("confirm.reset_overrides", language, { name: title })
+      : tr("confirm.reset_inherited", language, { name: title }));
+
   shadow.innerHTML = `
     <style>
       :host { display: block; ${getMotionTokensCss()} }
-      ${getNativeRippleSurfaceCss(".dlg-action-btn")}
-      ${getSharedPopupActionCss()}
+      ${getNativeRippleSurfaceCss(".confirm-btn")}
+      ${getSharedPopupBodyCss()}
       ${getReducedMotionCss()}
       .dlg-body { display: flex; flex-direction: column; gap: 16px; padding: 4px 0 8px; }
     </style>
-    <div class="dlg-body">${sectionsHtml}</div>
+    <div class="dlg-body">
+      <div class="confirm-banner" data-confirm-banner="1" hidden>
+        <span class="confirm-text">${escapeHtml(resolvedConfirmText)}</span>
+        <div class="confirm-actions">
+          <button type="button" class="confirm-btn" data-confirm-cancel="1"><ha-ripple></ha-ripple>${escapeHtml(tr("confirm.cancel", language))}</button>
+          <button type="button" class="confirm-btn danger" data-confirm-ok="1"><ha-ripple></ha-ripple>${escapeHtml(tr("confirm.confirm", language))}</button>
+        </div>
+      </div>
+      ${sectionsHtml}
+    </div>
   `;
 
   const cardHandles = [];
@@ -1038,26 +1257,28 @@ export function openIntegrationSettingsPopup({
     cardHandles.push(mountNativeEntitiesCard(slot, currentHass, cfg));
   });
 
-  shadow.querySelectorAll("[data-press-button]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const entityId = btn.getAttribute("data-press-button");
-      if (!entityId) {
-        return;
-      }
-      triggerHaptic("light");
-      currentHass.callService?.("button", "press", { entity_id: entityId });
-    });
+  const confirmBannerEl = shadow.querySelector('[data-confirm-banner="1"]');
+  resetHeaderBtn?.addEventListener("click", () => {
+    triggerHaptic("light");
+    if (confirmBannerEl) {
+      confirmBannerEl.hidden = !confirmBannerEl.hidden;
+    }
   });
-
-  shadow.querySelectorAll("[data-open-domain]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const domain = btn.getAttribute("data-open-domain");
-      if (domain) {
-        triggerHaptic("light");
-        dialogEl.open = false;
-        navigateToDashboardPath(hostElement, `/config/integrations/integration/${domain}`);
-      }
-    });
+  shadow.querySelector('[data-confirm-cancel="1"]')?.addEventListener("click", () => {
+    triggerHaptic("light");
+    if (confirmBannerEl) {
+      confirmBannerEl.hidden = true;
+    }
+  });
+  shadow.querySelector('[data-confirm-ok="1"]')?.addEventListener("click", () => {
+    if (confirmBannerEl) {
+      confirmBannerEl.hidden = true;
+    }
+    if (!resolvedResetButton) {
+      return;
+    }
+    triggerHaptic("selection");
+    currentHass.callService?.("button", "press", { entity_id: resolvedResetButton });
   });
 
   const syncHass = (nextHass) => {
@@ -1074,7 +1295,12 @@ export function openIntegrationSettingsPopup({
   const unregisterSync = registerOpenPopupSyncer(syncHass);
 
   dialogEl.appendChild(wrapper);
+  let closed = false;
   const cleanup = () => {
+    if (closed) {
+      return;
+    }
+    closed = true;
     unregisterSync();
     for (const handle of cardHandles) {
       handle.destroy();
@@ -1082,9 +1308,13 @@ export function openIntegrationSettingsPopup({
     if (dialogEl.parentNode) {
       dialogEl.parentNode.removeChild(dialogEl);
     }
+    if (typeof onClose === "function") {
+      onClose();
+    }
   };
   bindNativeDialogClose(dialogEl, cleanup, { tagName: dialogTag });
-  (document.body || hostElement).appendChild(dialogEl);
+  mountEl.innerHTML = "";
+  mountEl.appendChild(dialogEl);
   dialogEl.open = true;
 
   return {

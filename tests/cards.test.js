@@ -4611,3 +4611,67 @@ test("v2.1.0: custom entities render in Header chips, Right now 4-size Bento, an
   badgesCard.disconnectedCallback();
   launcherCard.disconnectedCallback();
 });
+
+test("GitHub Issue #2: mj-system-health-card resolves real device names and area subtitles on batteries and firmware updates", async () => {
+  const { resolveBatteryDisplayName, resolveEntityDisplayName } = await import(
+    "../src/cards/mj-system-health-card.js"
+  );
+  const hass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: {
+      living: { area_id: "living", name: "Living room" },
+      kitchen: { area_id: "kitchen", name: "Kitchen" },
+    },
+    devices: {
+      dev_motion: { id: "dev_motion", name: "Living room Presence sensor", area_id: "living" },
+      dev_switch: { id: "dev_switch", name: "Wall controller", area_id: "kitchen" },
+    },
+    entities: {
+      "sensor.presence_battery": {
+        entity_id: "sensor.presence_battery",
+        device_id: "dev_motion",
+        area_id: "living",
+      },
+      "update.wall_controller_firmware": {
+        entity_id: "update.wall_controller_firmware",
+        device_id: "dev_switch",
+        area_id: "kitchen",
+      },
+    },
+    states: {
+      "sensor.presence_battery": {
+        entity_id: "sensor.presence_battery",
+        state: "15",
+        attributes: { friendly_name: "Battery", device_class: "battery" },
+      },
+      "update.wall_controller_firmware": {
+        entity_id: "update.wall_controller_firmware",
+        state: "on",
+        attributes: { friendly_name: "Firmware", installed_version: "1.0", latest_version: "1.1" },
+      },
+    },
+  };
+
+  assert.equal(
+    resolveBatteryDisplayName(hass, "sensor.presence_battery", "Living room", [hass.devices.dev_motion]),
+    "Presence sensor"
+  );
+  assert.equal(
+    resolveEntityDisplayName(hass, "update.wall_controller_firmware", "Kitchen", [hass.devices.dev_switch]),
+    "Wall controller"
+  );
+
+  // Rendered Needs attention card includes area name on firmware update subtitle and device name on battery title
+  const HealthCardCtor = customElements.get("mj-system-health-card");
+  const card = new HealthCardCtor();
+  card.setConfig({ mode: "attention", low_battery_threshold: 25 });
+  card.isConnected = true;
+  card.hass = hass;
+  card._render(true);
+  const html = card.shadowRoot.innerHTML;
+  assert.equal(html.includes("Presence sensor"), true);
+  assert.equal(html.includes("15% · Living room"), true);
+  assert.equal(html.includes("Wall controller"), true);
+  assert.equal(html.includes("Kitchen · 1.0 → 1.1"), true);
+});

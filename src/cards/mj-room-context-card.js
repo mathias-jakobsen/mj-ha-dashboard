@@ -50,7 +50,6 @@ import {
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
-import { openAggregateSensorPopup } from "./shared/aggregate_sensor_popup.js";
 import { syncOpenIntegrationPopups } from "./shared/integration_settings_popup.js";
 import {
   collapseAggregateSensors,
@@ -1574,18 +1573,6 @@ class MjRoomContextCard extends HTMLElement {
       for (const item of filteredSpecs) {
         const slotEl = document.createElement("div");
         slotEl.className = "tile-slot";
-        if (item.aggregateInfo) {
-          slotEl.addEventListener("hass-more-info", (ev) => {
-            ev.stopPropagation();
-            openAggregateSensorPopup({
-              hostElement: this,
-              hass: this._hass,
-              entityId: item.fallback.entityId,
-              language,
-              options: this._config,
-            });
-          });
-        }
         let nativeEl = null;
         if (isPopup) {
           const cacheKey = JSON.stringify(item.tileConfig);

@@ -121,26 +121,54 @@ function navigateToTarget(navigationPath) {
   );
 }
 
-function resolveEntityDisplayName(hass, entityId, areaName = "", deviceChain = []) {
-  const stateObject = hass?.states?.[entityId];
-  const friendlyName = String(stateObject?.attributes?.friendly_name || entityId).trim();
-  const deviceName = resolveDeviceDisplayName(deviceChain);
-  let combined = friendlyName;
-  if (
-    deviceName &&
-    !friendlyName.toLowerCase().includes(deviceName.toLowerCase()) &&
-    friendlyName.toLowerCase() !== areaName.toLowerCase()
-  ) {
-    combined = `${deviceName} ${friendlyName}`;
+function resolveDeviceNameFromChain(hass, deviceChain = [], areaName = "") {
+  if (!Array.isArray(deviceChain) || deviceChain.length === 0) {
+    return "";
   }
-  return stripAreaPrefix(combined, areaName) || friendlyName;
+  for (const dev of deviceChain) {
+    if (!dev) {
+      continue;
+    }
+    const viaHelper = dev.id ? resolveDeviceDisplayName(hass, dev.id, areaName) : "";
+    if (viaHelper) {
+      return viaHelper;
+    }
+    const directRaw = String(dev.name_by_user || dev.name || "").trim();
+    if (directRaw) {
+      return stripAreaPrefix(directRaw, areaName) || directRaw;
+    }
+  }
+  return "";
 }
 
-function resolveBatteryDisplayName(hass, entityId, areaName = "", deviceChain = []) {
+export function resolveEntityDisplayName(hass, entityId, areaName = "", deviceChain = []) {
   const stateObject = hass?.states?.[entityId];
   const friendlyName = String(stateObject?.attributes?.friendly_name || entityId).trim();
-  const deviceName = resolveDeviceDisplayName(deviceChain);
-  const baseName = stripAreaPrefix(deviceName || friendlyName, areaName);
+  const deviceName = resolveDeviceNameFromChain(hass, deviceChain, areaName);
+  const strippedFriendly = stripAreaPrefix(friendlyName, areaName) || friendlyName;
+  if (deviceName) {
+    const lowerFriendly = strippedFriendly.toLowerCase();
+    const lowerDevice = deviceName.toLowerCase();
+    if (
+      !lowerFriendly.includes(lowerDevice) &&
+      lowerFriendly !== areaName.toLowerCase()
+    ) {
+      if (
+        /^(firmware|update|opdatering|software|battery|batteri)$/i.test(strippedFriendly)
+      ) {
+        return deviceName;
+      }
+      return `${deviceName} ${strippedFriendly}`;
+    }
+  }
+  return strippedFriendly;
+}
+
+export function resolveBatteryDisplayName(hass, entityId, areaName = "", deviceChain = []) {
+  const stateObject = hass?.states?.[entityId];
+  const friendlyName = String(stateObject?.attributes?.friendly_name || entityId).trim();
+  const deviceName = resolveDeviceNameFromChain(hass, deviceChain, areaName);
+  const baseName = deviceName || stripAreaPrefix(friendlyName, areaName) || friendlyName;
   const withoutBatterySuffix = baseName
     .replace(/[\s\-–—·:]+(battery(\s+level)?|batteri(niveau)?)$/i, "")
     .trim();
@@ -668,10 +696,11 @@ class MjSystemHealthCard extends HTMLElement {
                   : item.installedVersion && item.latestVersion
                     ? `${item.installedVersion} → ${item.latestVersion}`
                     : translate("status.update_available", language);
+                const subtitle = item.areaName ? `${item.areaName} · ${versionText}` : versionText;
                 return renderTileHtml({
                   entityId: item.entityId,
                   title: item.displayName,
-                  subtitle: versionText,
+                  subtitle,
                   icon: "mdi:update",
                   tone: "blue",
                 });
@@ -804,11 +833,12 @@ class MjSystemHealthCard extends HTMLElement {
             : item.installedVersion && item.latestVersion
               ? `${item.installedVersion} → ${item.latestVersion}`
               : translate("status.update_available", language);
+          const subtitle = item.areaName ? `${item.areaName} · ${versionText}` : versionText;
           tilesHtml.push(
             renderTileHtml({
               entityId: item.entityId,
               title: item.displayName,
-              subtitle: versionText,
+              subtitle,
               icon: "mdi:update",
               tone: "blue",
               fullWidth: true,

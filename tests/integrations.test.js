@@ -34,6 +34,7 @@ import {
 } from "../src/strategy/helpers/registries.js";
 import { evaluateSystemAttentionSnapshot } from "../src/strategy/helpers/system_health.js";
 import { generateLightsView } from "../src/strategy/views/secondary.js";
+import { generateHomeView } from "../src/strategy/views/home.js";
 import { generateMoreView } from "../src/strategy/views/more.js";
 import { generateRoomView } from "../src/strategy/views/room.js";
 import { generateIntegrationsSettingsView } from "../src/strategy/views/system.js";
@@ -277,13 +278,17 @@ test("integrations: gates settings UI to admins by default and surfaces views/he
 
   const roomView = generateRoomView(options, adminHass, "living");
   const roomJson = JSON.stringify(roomView);
-  assert.equal(roomJson.includes("room_lights_header"), true);
+  assert.equal(roomJson.includes("#room-settings"), true);
+  assert.equal(roomJson.includes("room_settings_popup"), true);
   assert.equal(roomJson.includes("light.living_lamp"), true);
 
-  // Integrations settings view renders hub card
+  // Integrations settings view renders native HA Sections with headings, scope lists, and opt_out_grid
   const settingsView = generateIntegrationsSettingsView(options, adminHass);
   assert.equal(settingsView.path, "integrations_settings");
-  assert.equal(JSON.stringify(settingsView).includes("mj-integrations-settings-card"), true);
+  const settingsJson = JSON.stringify(settingsView);
+  assert.equal(settingsJson.includes("da_scope_list"), true);
+  assert.equal(settingsJson.includes("dl_profile_list"), true);
+  assert.equal(settingsJson.includes("opt_out_grid"), true);
 
   // Tesla Public Key Server offline surfaces in Needs attention
   const health = evaluateSystemAttentionSnapshot(adminHass, options);
@@ -449,13 +454,26 @@ test("integrations v2.1.0-beta05: native entities popup config, conditional sect
     ["light.living_table", "light.living_lamp", "light.living_candles"]
   );
 
-  // Room view separates Scenes under a subtitle heading after grouped lights
+  // Room view uses native heading with Keep lights on + All off + #room-settings gear badges,
+  // and separates Scenes under a subtitle heading after grouped lights
   const roomView = generateRoomView(resolveStrategyOptions(DEFAULT_OPTIONS), hass, "living");
   const lightsSection = roomView.sections.find((sec) =>
-    (sec.cards || []).some((c) => c.type === "custom:mj-integrations-settings-card")
+    (sec.cards || []).some(
+      (c) => c.type === "heading" && c.icon === "mdi:lightbulb-group-outline"
+    )
   );
   assert.ok(lightsSection);
   const leftCards = lightsSection.cards;
+  const lightsHeading = leftCards[0];
+  assert.equal(lightsHeading.type, "heading");
+  assert.equal(
+    lightsHeading.badges.some((b) => b.tap_action?.navigation_path === "#room-settings"),
+    true
+  );
+  assert.equal(
+    lightsHeading.badges.some((b) => b.tap_action?.perform_action === "switch.turn_on"),
+    true
+  );
   const lightIdsInOrder = leftCards
     .filter((c) => c.type === "tile" && String(c.entity || "").startsWith("light."))
     .map((c) => c.entity);
@@ -465,6 +483,61 @@ test("integrations v2.1.0-beta05: native entities popup config, conditional sect
   );
   const sceneCardIdx = leftCards.findIndex((c) => c.type === "custom:mj-scene-card");
   assert.ok(sceneHeadingIdx > 0 && sceneCardIdx === sceneHeadingIdx + 1);
+
+  // Home view floor headings include Dynamic Areas temperature/humidity badges and contextual All off
+  hass.devices.da_ground = { id: "da_ground", name: "Ground floor", model: "Floor" };
+  hass.entities["sensor.ground_floor_temperature"] = {
+    entity_id: "sensor.ground_floor_temperature",
+    device_id: "da_ground",
+    platform: "dynamic_areas",
+    translation_key: "temperature",
+  };
+  hass.entities["sensor.ground_floor_humidity"] = {
+    entity_id: "sensor.ground_floor_humidity",
+    device_id: "da_ground",
+    platform: "dynamic_areas",
+    translation_key: "humidity",
+  };
+  hass.entities["light.ground_floor_lights"] = {
+    entity_id: "light.ground_floor_lights",
+    device_id: "da_ground",
+    platform: "dynamic_areas",
+    translation_key: "lights",
+  };
+  hass.states["sensor.ground_floor_temperature"] = {
+    entity_id: "sensor.ground_floor_temperature",
+    state: "21.4",
+    attributes: { device_class: "temperature", scope_type: "floor", scope_id: "ground" },
+  };
+  hass.states["sensor.ground_floor_humidity"] = {
+    entity_id: "sensor.ground_floor_humidity",
+    state: "43",
+    attributes: { device_class: "humidity", scope_type: "floor", scope_id: "ground" },
+  };
+  hass.states["light.ground_floor_lights"] = {
+    entity_id: "light.ground_floor_lights",
+    state: "on",
+    attributes: { is_dynamic_areas_group: true, group_scope: "floor", group_role: "all", scope_id: "ground" },
+  };
+  const homeView = generateHomeView(resolveStrategyOptions(DEFAULT_OPTIONS), hass);
+  const floorHeading = homeView.sections
+    .flatMap((sec) => sec.cards || [])
+    .find((c) => c.type === "heading" && c.heading === "Ground floor");
+  assert.ok(floorHeading);
+  assert.equal(
+    floorHeading.badges.some((b) => b.entity === "sensor.ground_floor_temperature"),
+    true
+  );
+  assert.equal(
+    floorHeading.badges.some((b) => b.entity === "sensor.ground_floor_humidity"),
+    true
+  );
+  assert.equal(
+    floorHeading.badges.some(
+      (b) => b.tap_action?.perform_action === "light.turn_off" && b.tap_action?.target?.entity_id === "light.ground_floor_lights"
+    ),
+    true
+  );
 
   // Desktop bottom spacer accounts for floating mini-player across all navbar positions
   assert.equal(

@@ -4,6 +4,22 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.1.1-beta02] - 2026-12-29
+
+### Added
+- **Home floor heading badges (`home.js`):** Added native `type: "heading"` badges on each floor heading (including outdoor floors) showing `Dynamic Areas` floor temperature and humidity aggregates alongside a contextual **All off** button visible only when at least one light on that floor is on.
+
+### Improved
+- **Native Sections redesign of Integrations & settings (`system.js`, `mj-integrations-settings-card.js`):** Rebuilt **Integrations & settings** using genuine Home Assistant Sections and native `type: "heading"` (`title` and `subtitle`) cards for **Dynamic Areas** (`House defaults`, `Zones`, `Areas`), **Dynamic Lighting**, and **Energy prices** (native `entities` card), removing redundant filter chips and empty/noisy tabs, and moving **Active dashboard integrations** opt-out controls cleanly to the bottom with wider cards (no truncated titles), full `<ha-ripple>` + mouse hover feedback, and 1-tap navigation to each integration in Home Assistant.
+- **Native Room lights heading with `#room-settings` (`room.js`, `mj-integrations-settings-card.js`):** Replaced the custom `room_lights_header` card with Home Assistant's native `type: "heading"` card using native **Keep lights on**, contextual **All off**, and admin-only `#room-settings` gear badges powered by HA's built-in action engine.
+- **Settings dialog header actions and sliding tabs (`integration_settings_popup.js`):** Added borderless native `slot="headerActionItems"` actions for **Reset** (with inline confirmation before pressing) and **Open device in Home Assistant** (`/config/devices/device/<id>`), removed bulky footer buttons, and added the sliding `.mj-tab-indicator` animation between **Area / Zone** and **Dynamic Lighting** tabs.
+- **Direct native More info for aggregate sensors (`mj-sensors-card.js`, `mj-room-context-card.js`):** Retired the custom aggregate sensor popup so tapping collapsed aggregate sensors (such as `Illuminance · 2`) opens Home Assistant's native **More info** directly while preserving visual grouping and the **Grouped / All sensors** toggle.
+
+### Fixed
+- **Missing switches and broken More info inside settings popups (`integration_settings_popup.js`):** Mounted `<ha-adaptive-dialog>` inside `hostElement.shadowRoot` (inside `<home-assistant>`) instead of `document.body`, fixing missing `<ha-switch>` toggles in embedded `entities` cards and restoring 1-tap `hass-more-info` on all popup entities.
+- **Needs attention device and area labels (`mj-system-health-card.js`, fixes #2):** Fixed `resolveDeviceDisplayName` argument order so low-battery and firmware-update tiles always resolve the real device name (never bare `Battery` or `Firmware`) and show the area name in firmware update subtitles across **Needs attention**, **Updates**, and **More**.
+- **Customize navigation remove icon centering (`navbar_styles.js`):** Added `padding: 0; line-height: 0;` to `.nav-cust-icon-btn` so the close `X` icon centers optically inside its circular button.
+
 ## [v2.1.1-beta01] - 2026-12-29
 
 ### Improved
