@@ -318,10 +318,10 @@ Resolution priority (highest first):
 
 ## Included custom cards
 
-All 22 custom cards are bundled automatically and can also be used standalone on any Home Assistant dashboard:
+All 23 custom cards are bundled automatically and can also be used standalone on any Home Assistant dashboard:
 
 <details>
-<summary>View all 22 bundled custom cards</summary>
+<summary>View all 23 bundled custom cards</summary>
 
 - `custom:mj-activity-card` — Compact active / all floor -> area sensor overview for Indoor activity, Outdoor activity, and Perimeter safety popups
 - `custom:mj-area-card` — Room summary card with multi-badge indicators and horizontal brightness slide
@@ -331,6 +331,7 @@ All 22 custom cards are bundled automatically and can also be used standalone on
 - `custom:mj-devices-card` — Live device browser grouped by area
 - `custom:mj-energy-price-card` — Responsive 1:1 hourly spot price chart, cheapest-window planner, and inline price threshold steppers
 - `custom:mj-home-badges-card` — Configurable 19-chip Home header status strip with on-page edit mode
+- `custom:mj-integrations-settings-card` — Admin-gated Integrations & settings hub with UI opt-out toggles plus contextual Dynamic Lighting and Dynamic Areas control bars
 - `custom:mj-media-player-card` — Calm single-row smart display, receiver, and standalone media player card
 - `custom:mj-music-card` — Music Assistant player, per-user library/private playlist scoping, global search, speaker grouping, and queue
 - `custom:mj-nav-tile-card` — Native tile-matched navigation and live-metric status card

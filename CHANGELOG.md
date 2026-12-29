@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.1.0-beta02] - 2026-12-29
+
+### Added
+- **Optional custom-integration auto-discovery & opt-out:** Added generic auto-discovery across Dynamic Areas, Dynamic Lighting, Danish Energy Prices, Dynamic Weather, Logic Group Matrix, and Tesla Public Key Server with both YAML (`options.integrations`) and live UI opt-out toggles synced via Home Assistant user data.
+- **Admin-gated Integrations & settings hub (`custom:mj-integrations-settings-card`):** Added a calm, admin-only **Integrations & settings** view under **More** (and contextual gear dialogs on Rooms and Lights) for live adjustment of `EntityCategory.CONFIG` thresholds while keeping everyday surfaces clutter-free for non-admin household members.
+- **Dynamic Areas & Dynamic Lighting integration:** Auto-discovers Dynamic Areas' house smart light group as default `all_lights_entity`, deduplicates synthetic smart light groups from bulb counts, uses area smart groups behind Area card and Room actions, adds everyday **Keep lights on** and **Automatic lighting** room controls, and surfaces live circadian Kelvin, brightness, sleep mode, and override controls on the Lights view.
+- **Aggregate sensor grouping & drill-down popup:** Visually collapses underlying source sensors behind aggregate sensors (both Dynamic Areas and Home Assistant Core `min_max`) with a native adaptive drill-down popup showing the 24-hour trend, source sensors, and live dark/illuminance threshold sliders for admins, plus a **Grouped / All sensors** toggle on the Sensors view.
+- **System & Devices companion cues:** Surfaces Tesla Public Key Server outages in **Needs attention** and shows Logic Group Matrix active overlay badges and one-tap **Sync LEDs** controls on wall controller device rows.
+
 ## [v2.1.0-beta01] - 2026-12-28
 
 ### Added

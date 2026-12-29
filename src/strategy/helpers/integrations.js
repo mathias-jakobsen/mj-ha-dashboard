@@ -1,0 +1,743 @@
+/**
+ * Generic, optional custom-integration discovery and ecosystem contract helpers.
+ *
+ * All custom integrations remain 100% optional:
+ * - Auto-discovered from Home Assistant registries (`platform`, `translation_key`,
+ *   `entity_category`, `device_id`) and standardized state attributes.
+ * - Can be opted out via YAML (`options.integrations.<domain>: false`) or live UI
+ *   toggles persisted in `dashboard_prefs_sync.js` (`integrations_overrides`).
+ * - Admin-gated settings visibility (`options.integrations.settings_visibility`) keeps
+ *   the everyday interface calm for non-technical household members.
+ */
+
+import { readEffectiveCardPref, writeEffectiveCardPref } from "../../cards/shared/dashboard_prefs_sync.js";
+
+export const INTEGRATIONS_PREF_KEY = "integrations_overrides";
+
+export const SUPPORTED_INTEGRATION_DOMAINS = [
+  "dynamic_areas",
+  "dynamic_lighting",
+  "danish_energy_prices",
+  "dynamic_weather",
+  "logic_group_matrix",
+  "tesla_public_key",
+];
+
+/**
+ * Reads live UI integration enable/disable overrides from synced dashboard preferences.
+ *
+ * @returns {Record<string, boolean>} Map of domain -> enabled override.
+ */
+export function readIntegrationUiOverrides() {
+  const raw = readEffectiveCardPref(INTEGRATIONS_PREF_KEY, {});
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+}
+
+/**
+ * Persists a UI enable/disable toggle for a custom integration domain.
+ *
+ * @param {string} domain - Integration domain (e.g. "dynamic_areas").
+ * @param {boolean|null} enabled - Explicit true/false override, or null to reset to auto.
+ * @param {Object|null} [hass=null] - Home Assistant instance for user-data sync.
+ */
+export function setIntegrationUiOverride(domain, enabled, hass = null) {
+  if (!domain) {
+    return;
+  }
+  const current = { ...readIntegrationUiOverrides() };
+  if (enabled === null || enabled === undefined) {
+    delete current[domain];
+  } else {
+    current[domain] = Boolean(enabled);
+  }
+  writeEffectiveCardPref(INTEGRATIONS_PREF_KEY, current, { hass });
+}
+
+/**
+ * Returns true if a custom integration domain is allowed to enhance the dashboard.
+ * YAML `false` strictly disables; otherwise synced UI toggle applies; defaults to auto (true).
+ *
+ * @param {string} domain - Integration domain.
+ * @param {Object} [options={}] - Strategy options.
+ * @returns {boolean} True when enabled.
+ */
+export function isIntegrationEnabled(domain, options = {}) {
+  const yamlSetting = options?.integrations?.[domain];
+  if (yamlSetting === false || yamlSetting === "disabled" || yamlSetting === "off") {
+    return false;
+  }
+  const uiOverrides = readIntegrationUiOverrides();
+  if (Object.prototype.hasOwnProperty.call(uiOverrides, domain)) {
+    return Boolean(uiOverrides[domain]);
+  }
+  return true;
+}
+
+/**
+ * Returns true when the current Home Assistant user is allowed to see CONFIG settings popups
+ * and the unified Integrations & settings view.
+ *
+ * Default policy: `"admin"` (admins only, keeping everyday surfaces calm for parents/guests).
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {Object} [options={}] - Strategy options or card config.
+ * @returns {boolean} True when settings UI should be visible.
+ */
+export function canViewIntegrationSettings(hass, options = {}) {
+  const visibility = String(
+    options?.integrations?.settings_visibility ??
+      options?.settings_visibility ??
+      "admin"
+  )
+    .trim()
+    .toLowerCase();
+
+  if (visibility === "hidden" || visibility === "none" || visibility === "false") {
+    return false;
+  }
+  if (visibility === "all" || visibility === "everyone") {
+    return true;
+  }
+  // Default: "admin"
+  if (!hass?.user) {
+    return false;
+  }
+  return Boolean(hass.user.is_admin);
+}
+
+/**
+ * Returns true if entityId is a Dynamic Areas synthetic smart light group.
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {string} entityId - Light entity ID.
+ * @returns {boolean}
+ */
+export function isDynamicAreasLightGroup(hass, entityId) {
+  if (!entityId || !String(entityId).startsWith("light.")) {
+    return false;
+  }
+  const regEntry = hass?.entities?.[entityId];
+  if (regEntry?.platform === "dynamic_areas") {
+    return true;
+  }
+  return Boolean(hass?.states?.[entityId]?.attributes?.is_dynamic_areas_group);
+}
+
+/**
+ * Returns metadata when a sensor entity is an aggregate sensor (works generically for both
+ * Dynamic Areas aggregates and Home Assistant Core min_max / group sensors).
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {string} entityId - Sensor entity ID.
+ * @returns {Object|null} Aggregate descriptor or null.
+ */
+export function getAggregateSensorInfo(hass, entityId) {
+  if (!entityId || !String(entityId).startsWith("sensor.")) {
+    return null;
+  }
+  const stateObj = hass?.states?.[entityId];
+  const attrs = stateObj?.attributes;
+  if (!attrs) {
+    return null;
+  }
+  const rawSources = attrs.entity_id;
+  const sourceEntityIds = Array.isArray(rawSources)
+    ? rawSources.filter((id) => typeof id === "string" && id.includes(".") && id !== entityId)
+    : [];
+
+  const regEntry = hass?.entities?.[entityId];
+  const isDynamicAreas =
+    regEntry?.platform === "dynamic_areas" || Boolean(attrs.is_dynamic_areas_aggregate);
+  const isCoreMinMax = regEntry?.platform === "min_max";
+
+  if (!isDynamicAreas && !isCoreMinMax && sourceEntityIds.length === 0) {
+    return null;
+  }
+  if (sourceEntityIds.length === 0) {
+    return null;
+  }
+
+  return {
+    entityId,
+    sourceEntityIds,
+    isDynamicAreas,
+    method: attrs.aggregation_method || (isCoreMinMax ? "aggregate" : null),
+    minValue: attrs.min_value ?? null,
+    maxValue: attrs.max_value ?? null,
+    sourceCount: Number.isFinite(Number(attrs.source_count))
+      ? Number(attrs.source_count)
+      : sourceEntityIds.length,
+    scopeType: attrs.scope_type || null,
+    scopeId: attrs.scope_id || null,
+    deviceClass: attrs.device_class || null,
+  };
+}
+
+/**
+ * Collapses underlying source sensors visually behind their aggregate sensor without hiding
+ * any entity in Home Assistant's entity registry.
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {Array<string>} sensorEntityIds - Candidate sensor entity IDs.
+ * @param {{ collapsed?: boolean }} [opts={}] - Collapse behavior flag.
+ * @returns {{ visibleEntityIds: Array<string>, aggregateInfoById: Map<string, Object>, collapsedSourceIds: Set<string> }}
+ */
+export function collapseAggregateSensors(hass, sensorEntityIds, { collapsed = true } = {}) {
+  const aggregateInfoById = new Map();
+  const collapsedSourceIds = new Set();
+
+  if (!Array.isArray(sensorEntityIds) || sensorEntityIds.length === 0) {
+    return { visibleEntityIds: [], aggregateInfoById, collapsedSourceIds };
+  }
+
+  const candidateSet = new Set(sensorEntityIds);
+  for (const entityId of sensorEntityIds) {
+    const info = getAggregateSensorInfo(hass, entityId);
+    if (!info) {
+      continue;
+    }
+    // Only collapse when at least one source exists (even if single-source aggregate is present)
+    aggregateInfoById.set(entityId, info);
+    if (collapsed) {
+      for (const sourceId of info.sourceEntityIds) {
+        if (candidateSet.has(sourceId)) {
+          collapsedSourceIds.add(sourceId);
+        }
+      }
+    }
+  }
+
+  const visibleEntityIds = collapsed
+    ? sensorEntityIds.filter((entityId) => !collapsedSourceIds.has(entityId))
+    : [...sensorEntityIds];
+
+  return { visibleEntityIds, aggregateInfoById, collapsedSourceIds };
+}
+
+function getActiveRegistryEntriesForPlatform(hass, platformName) {
+  const results = [];
+  const entitiesMap = hass?.entities || {};
+  for (const [entityId, regEntry] of Object.entries(entitiesMap)) {
+    if (!regEntry || regEntry.platform !== platformName) {
+      continue;
+    }
+    if (regEntry.disabled_by != null || regEntry.hidden === true || regEntry.hidden_by != null) {
+      continue;
+    }
+    if (!hass?.states?.[entityId]) {
+      continue;
+    }
+    results.push({ entityId, regEntry, stateObj: hass.states[entityId] });
+  }
+  return results;
+}
+
+/**
+ * Discovers Dynamic Areas scopes (house, floors, zones, areas), smart light groups,
+ * aggregate sensors, occupancy/dark binary sensors, everyday switches, and CONFIG entities.
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {Object} [options={}] - Strategy options.
+ * @returns {Object} Structured Dynamic Areas bundle.
+ */
+export function discoverDynamicAreas(hass, options = {}) {
+  const enabled = isIntegrationEnabled("dynamic_areas", options);
+  const rawEntries = getActiveRegistryEntriesForPlatform(hass, "dynamic_areas");
+  const detected = rawEntries.length > 0;
+
+  const emptyResult = {
+    detected,
+    enabled: enabled && detected,
+    houseLightEntity: null,
+    scopesByDeviceId: new Map(),
+    scopesByKey: new Map(),
+    areaScopeByAreaId: new Map(),
+    zoneScopeByAreaId: new Map(),
+    floorScopeByFloorId: new Map(),
+    houseScope: null,
+    allScopes: [],
+  };
+
+  if (!detected || !enabled) {
+    return emptyResult;
+  }
+
+  const byDeviceId = new Map();
+  for (const item of rawEntries) {
+    const deviceId = item.regEntry.device_id || "dynamic_areas_default";
+    if (!byDeviceId.has(deviceId)) {
+      const deviceEntry = hass?.devices?.[deviceId];
+      byDeviceId.set(deviceId, {
+        deviceId,
+        name: deviceEntry?.name_by_user || deviceEntry?.name || "Dynamic Areas",
+        model: String(deviceEntry?.model || "").toLowerCase(),
+        areaId: deviceEntry?.area_id || null,
+        scopeType: null,
+        scopeId: null,
+        scopeKey: null,
+        lights: {},
+        temperatureSensor: null,
+        humiditySensor: null,
+        illuminanceSensor: null,
+        occupiedSensor: null,
+        darkSensor: null,
+        autoLightingSwitch: null,
+        presenceHoldSwitch: null,
+        configEntities: [],
+        resetButton: null,
+        allEntityIds: [],
+      });
+    }
+    const bucket = byDeviceId.get(deviceId);
+    const { entityId, regEntry, stateObj } = item;
+    const attrs = stateObj.attributes || {};
+    const domain = entityId.split(".")[0];
+    const translationKey = String(regEntry.translation_key || "").toLowerCase();
+
+    bucket.allEntityIds.push(entityId);
+    if (!bucket.scopeType && (attrs.group_scope || attrs.scope_type)) {
+      bucket.scopeType = String(attrs.group_scope || attrs.scope_type);
+    }
+    if (!bucket.scopeId && attrs.scope_id) {
+      bucket.scopeId = String(attrs.scope_id);
+    }
+
+    if (domain === "light") {
+      const role = String(attrs.group_role || translationKey || "all");
+      bucket.lights[role] = entityId;
+      if (bucket.scopeType === "house" && role === "all") {
+        emptyResult.houseLightEntity = entityId;
+      }
+    } else if (domain === "sensor") {
+      const dc = String(attrs.device_class || translationKey);
+      if (dc === "temperature") bucket.temperatureSensor = entityId;
+      else if (dc === "humidity") bucket.humiditySensor = entityId;
+      else if (dc === "illuminance") bucket.illuminanceSensor = entityId;
+    } else if (domain === "binary_sensor") {
+      if (translationKey === "occupied" || attrs.device_class === "occupancy") {
+        bucket.occupiedSensor = entityId;
+      } else if (translationKey === "dark" || entityId.endsWith("_dark")) {
+        bucket.darkSensor = entityId;
+      }
+    } else if (domain === "switch") {
+      if (translationKey === "auto_lighting" || entityId.includes("automatic_lighting")) {
+        bucket.autoLightingSwitch = entityId;
+      } else if (translationKey === "presence_hold" || entityId.includes("keep_lights_on")) {
+        bucket.presenceHoldSwitch = entityId;
+      }
+    } else if (regEntry.entity_category === "config") {
+      if (domain === "button" && translationKey === "reset_to_inherited") {
+        bucket.resetButton = entityId;
+      } else {
+        bucket.configEntities.push({
+          entityId,
+          domain,
+          translationKey,
+        });
+      }
+    }
+  }
+
+  // Finalize scopeType, scopeKey, and cross-index by house/floor/zone/area
+  const CONFIG_ORDER = [
+    "clear_delay",
+    "dark_threshold_low",
+    "dark_threshold_high",
+    "bright_delay",
+    "turn_off_scope",
+    "no_lux_behavior",
+  ];
+  const SCOPE_SORT = { house: 0, floor: 1, zone: 2, area: 3 };
+
+  for (const bucket of byDeviceId.values()) {
+    if (!bucket.scopeType) {
+      if (["house", "floor", "zone", "area"].includes(bucket.model)) {
+        bucket.scopeType = bucket.model;
+      } else if (bucket.areaId) {
+        bucket.scopeType = "area";
+      } else {
+        bucket.scopeType = "area";
+      }
+    }
+    if (!bucket.scopeId) {
+      if (bucket.scopeType === "house") bucket.scopeId = "house";
+      else if (bucket.areaId) bucket.scopeId = bucket.areaId;
+      else bucket.scopeId = bucket.deviceId;
+    }
+    bucket.scopeKey =
+      bucket.scopeType === "house" ? "house" : `${bucket.scopeType}:${bucket.scopeId}`;
+
+    bucket.configEntities.sort((a, b) => {
+      const idxA = CONFIG_ORDER.indexOf(a.translationKey);
+      const idxB = CONFIG_ORDER.indexOf(b.translationKey);
+      const rankA = idxA === -1 ? 99 : idxA;
+      const rankB = idxB === -1 ? 99 : idxB;
+      return rankA - rankB || a.entityId.localeCompare(b.entityId);
+    });
+
+    emptyResult.scopesByDeviceId.set(bucket.deviceId, bucket);
+    emptyResult.scopesByKey.set(bucket.scopeKey, bucket);
+    if (bucket.scopeType === "house") {
+      emptyResult.houseScope = bucket;
+      if (!emptyResult.houseLightEntity && bucket.lights.all) {
+        emptyResult.houseLightEntity = bucket.lights.all;
+      }
+    } else if (bucket.scopeType === "floor") {
+      emptyResult.floorScopeByFloorId.set(bucket.scopeId, bucket);
+    } else if (bucket.scopeType === "area") {
+      emptyResult.areaScopeByAreaId.set(bucket.scopeId, bucket);
+      if (bucket.areaId && bucket.areaId !== bucket.scopeId) {
+        emptyResult.areaScopeByAreaId.set(bucket.areaId, bucket);
+      }
+    }
+  }
+
+  // Match custom zones to their member areas using the lights/sensors inside each zone
+  for (const bucket of byDeviceId.values()) {
+    if (bucket.scopeType !== "zone") {
+      continue;
+    }
+    const zoneLightEntity = bucket.lights.all;
+    const memberLights = zoneLightEntity
+      ? hass?.states?.[zoneLightEntity]?.attributes?.entity_id || []
+      : [];
+    if (Array.isArray(memberLights)) {
+      for (const lightId of memberLights) {
+        const reg = hass?.entities?.[lightId];
+        const dev = reg?.device_id ? hass?.devices?.[reg.device_id] : null;
+        const memberAreaId = reg?.area_id || dev?.area_id || null;
+        if (memberAreaId && !emptyResult.zoneScopeByAreaId.has(memberAreaId)) {
+          emptyResult.zoneScopeByAreaId.set(memberAreaId, bucket);
+        }
+      }
+    }
+  }
+
+  emptyResult.allScopes = Array.from(byDeviceId.values()).sort((a, b) => {
+    const typeDiff = (SCOPE_SORT[a.scopeType] ?? 9) - (SCOPE_SORT[b.scopeType] ?? 9);
+    if (typeDiff !== 0) {
+      return typeDiff;
+    }
+    return a.name.localeCompare(b.name);
+  });
+
+  return emptyResult;
+}
+
+/**
+ * Resolves the Dynamic Areas bundle for a specific HA area, including its own smart light
+ * group and aggregate sensors plus its effective lighting controller (area or owning Zone).
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {Object} options - Strategy options.
+ * @param {string} areaId - Home Assistant area ID.
+ * @returns {Object|null}
+ */
+export function resolveAreaDynamicAreasBundle(hass, options, areaId) {
+  if (!areaId) {
+    return null;
+  }
+  const da = discoverDynamicAreas(hass, options);
+  if (!da.enabled) {
+    return null;
+  }
+  const areaScope = da.areaScopeByAreaId.get(areaId) || null;
+  const zoneScope = da.zoneScopeByAreaId.get(areaId) || null;
+  const controllerScope =
+    zoneScope && (zoneScope.autoLightingSwitch || zoneScope.presenceHoldSwitch || zoneScope.configEntities.length > 0)
+      ? zoneScope
+      : areaScope;
+
+  if (!areaScope && !controllerScope) {
+    return null;
+  }
+
+  return {
+    areaScope,
+    zoneScope,
+    controllerScope,
+    isControlledByZone: Boolean(zoneScope && controllerScope === zoneScope),
+    smartLightEntity: areaScope?.lights?.all || null,
+    temperatureSensor: areaScope?.temperatureSensor || null,
+    humiditySensor: areaScope?.humiditySensor || null,
+    illuminanceSensor: areaScope?.illuminanceSensor || controllerScope?.illuminanceSensor || null,
+    darkSensor: controllerScope?.darkSensor || areaScope?.darkSensor || null,
+    occupiedSensor: controllerScope?.occupiedSensor || areaScope?.occupiedSensor || null,
+  };
+}
+
+/**
+ * Discovers Dynamic Lighting profiles, live circadian sensors, override diagnostics,
+ * and live CONFIG entities.
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {Object} [options={}] - Strategy options.
+ * @returns {Object} Structured Dynamic Lighting bundle.
+ */
+export function discoverDynamicLighting(hass, options = {}) {
+  const enabled = isIntegrationEnabled("dynamic_lighting", options);
+  const rawEntries = getActiveRegistryEntriesForPlatform(hass, "dynamic_lighting");
+  const detected = rawEntries.length > 0;
+
+  if (!detected || !enabled) {
+    return {
+      detected,
+      enabled: enabled && detected,
+      profiles: [],
+    };
+  }
+
+  const byDeviceId = new Map();
+  for (const { entityId, regEntry, stateObj } of rawEntries) {
+    const deviceId = regEntry.device_id || "dynamic_lighting_default";
+    if (!byDeviceId.has(deviceId)) {
+      const deviceEntry = hass?.devices?.[deviceId];
+      byDeviceId.set(deviceId, {
+        deviceId,
+        name: deviceEntry?.name_by_user || deviceEntry?.name || "Dynamic Lighting",
+        enabledSwitch: null,
+        adaptBrightnessSwitch: null,
+        adaptColorSwitch: null,
+        sleepModeSwitch: null,
+        colorTempSensor: null,
+        brightnessSensor: null,
+        circadianProgressSensor: null,
+        manualOverridesSensor: null,
+        pausedBinarySensor: null,
+        applyNowButton: null,
+        resetOverridesButton: null,
+        configEntities: [],
+        managedLights: [],
+      });
+    }
+    const profile = byDeviceId.get(deviceId);
+    const domain = entityId.split(".")[0];
+    const tKey = String(regEntry.translation_key || "").toLowerCase();
+
+    if (domain === "switch") {
+      if (tKey === "adapt_brightness") profile.adaptBrightnessSwitch = entityId;
+      else if (tKey === "adapt_color") profile.adaptColorSwitch = entityId;
+      else if (tKey === "sleep_mode") profile.sleepModeSwitch = entityId;
+      else if (!profile.enabledSwitch) profile.enabledSwitch = entityId;
+    } else if (domain === "sensor") {
+      if (tKey === "color_temperature") profile.colorTempSensor = entityId;
+      else if (tKey === "brightness") profile.brightnessSensor = entityId;
+      else if (tKey === "circadian_progress") profile.circadianProgressSensor = entityId;
+      else if (tKey === "manual_overrides") {
+        profile.manualOverridesSensor = entityId;
+        const managed = stateObj?.attributes?.managed_lights;
+        if (Array.isArray(managed)) {
+          profile.managedLights = managed.filter((id) => typeof id === "string");
+        }
+      }
+    } else if (domain === "binary_sensor") {
+      if (tKey === "paused") profile.pausedBinarySensor = entityId;
+    } else if (domain === "button") {
+      if (tKey === "apply_now") profile.applyNowButton = entityId;
+      else if (tKey === "reset_manual_overrides") profile.resetOverridesButton = entityId;
+    } else if (regEntry.entity_category === "config") {
+      profile.configEntities.push({
+        entityId,
+        domain,
+        translationKey: tKey,
+      });
+    }
+  }
+
+  const DL_CONFIG_ORDER = [
+    "calculation_mode",
+    "curve_shape",
+    "min_kelvin",
+    "max_kelvin",
+    "min_brightness_pct",
+    "max_brightness_pct",
+    "sleep_kelvin",
+    "sleep_brightness_pct",
+    "turn_on_transition_seconds",
+    "adaptation_transition_seconds",
+    "time_morning_start",
+    "time_peak_start",
+    "time_peak_end",
+    "time_evening_end",
+    "winter_hold_until",
+  ];
+
+  const profiles = Array.from(byDeviceId.values())
+    .map((profile) => {
+      profile.configEntities.sort((a, b) => {
+        const rankA = DL_CONFIG_ORDER.indexOf(a.translationKey);
+        const rankB = DL_CONFIG_ORDER.indexOf(b.translationKey);
+        return (rankA === -1 ? 99 : rankA) - (rankB === -1 ? 99 : rankB) || a.entityId.localeCompare(b.entityId);
+      });
+      return profile;
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return {
+    detected: true,
+    enabled: true,
+    profiles,
+  };
+}
+
+/**
+ * Finds Dynamic Lighting profiles covering one or more concrete lights in an area.
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {Object} options - Strategy options.
+ * @param {Array<string>} areaLightEntityIds - Light entities in the area.
+ * @returns {Array<Object>} Matching Dynamic Lighting profiles.
+ */
+export function findDynamicLightingProfilesForLights(hass, options, areaLightEntityIds) {
+  const dl = discoverDynamicLighting(hass, options);
+  if (!dl.enabled || dl.profiles.length === 0) {
+    return [];
+  }
+  const lightSet = new Set(areaLightEntityIds || []);
+  if (lightSet.size === 0) {
+    return [];
+  }
+  return dl.profiles.filter((profile) => {
+    if (!Array.isArray(profile.managedLights) || profile.managedLights.length === 0) {
+      return false;
+    }
+    return profile.managedLights.some((eid) => lightSet.has(eid));
+  });
+}
+
+/**
+ * Discovers Logic Group Matrix hub and per-wall-controller overlay / LED sync entities.
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {Object} [options={}] - Strategy options.
+ * @returns {Object}
+ */
+export function discoverLogicGroupMatrix(hass, options = {}) {
+  const enabled = isIntegrationEnabled("logic_group_matrix", options);
+  const rawEntries = getActiveRegistryEntriesForPlatform(hass, "logic_group_matrix");
+  const detected = rawEntries.length > 0;
+  const byDeviceId = new Map();
+  let activeOverlaysSensor = null;
+
+  if (detected && enabled) {
+    for (const { entityId, regEntry } of rawEntries) {
+      const domain = entityId.split(".")[0];
+      const tKey = String(regEntry.translation_key || "").toLowerCase();
+      if (domain === "sensor" && tKey === "active_overlays") {
+        activeOverlaysSensor = entityId;
+        continue;
+      }
+      if (!regEntry.device_id) {
+        continue;
+      }
+      if (!byDeviceId.has(regEntry.device_id)) {
+        byDeviceId.set(regEntry.device_id, {
+          deviceId: regEntry.device_id,
+          overlayActiveBinarySensor: null,
+          syncLedsButton: null,
+        });
+      }
+      const entry = byDeviceId.get(regEntry.device_id);
+      if (domain === "binary_sensor" && tKey === "overlay_active") {
+        entry.overlayActiveBinarySensor = entityId;
+      } else if (domain === "button" && tKey === "sync_leds") {
+        entry.syncLedsButton = entityId;
+      }
+    }
+  }
+
+  return {
+    detected,
+    enabled: enabled && detected,
+    activeOverlaysSensor,
+    byDeviceId,
+  };
+}
+
+/**
+ * Discovers Tesla Public Key Server diagnostic status entity for System health monitoring.
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {Object} [options={}] - Strategy options.
+ * @returns {Object}
+ */
+export function discoverTeslaPublicKey(hass, options = {}) {
+  const enabled = isIntegrationEnabled("tesla_public_key", options);
+  const rawEntries = getActiveRegistryEntriesForPlatform(hass, "tesla_public_key");
+  const detected = rawEntries.length > 0;
+  let serverStatusEntity = null;
+  let keyFingerprintEntity = null;
+
+  if (detected && enabled) {
+    for (const { entityId, regEntry } of rawEntries) {
+      const tKey = String(regEntry.translation_key || "").toLowerCase();
+      if (entityId.startsWith("binary_sensor.") && tKey === "server_status") {
+        serverStatusEntity = entityId;
+      } else if (entityId.startsWith("sensor.") && tKey === "key_fingerprint") {
+        keyFingerprintEntity = entityId;
+      }
+    }
+  }
+
+  return {
+    detected,
+    enabled: enabled && detected,
+    serverStatusEntity,
+    keyFingerprintEntity,
+  };
+}
+
+/**
+ * Discovers all supported MJ ecosystem integrations currently installed in Home Assistant.
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {Object} [options={}] - Strategy options.
+ * @returns {Object} Summary across all supported integration domains.
+ */
+export function discoverEcosystemIntegrations(hass, options = {}) {
+  const dynamicAreas = discoverDynamicAreas(hass, options);
+  const dynamicLighting = discoverDynamicLighting(hass, options);
+  const logicGroupMatrix = discoverLogicGroupMatrix(hass, options);
+  const teslaPublicKey = discoverTeslaPublicKey(hass, options);
+
+  const energyEntries = getActiveRegistryEntriesForPlatform(hass, "danish_energy_prices");
+  const weatherEntries = getActiveRegistryEntriesForPlatform(hass, "dynamic_weather");
+
+  const danishEnergyPrices = {
+    detected: energyEntries.length > 0,
+    enabled: energyEntries.length > 0 && isIntegrationEnabled("danish_energy_prices", options),
+    thresholdEntities: energyEntries
+      .filter((e) => e.entityId.startsWith("number.") && e.regEntry.entity_category === "config")
+      .map((e) => e.entityId),
+  };
+
+  const dynamicWeather = {
+    detected: weatherEntries.length > 0,
+    enabled: weatherEntries.length > 0 && isIntegrationEnabled("dynamic_weather", options),
+    weatherEntities: weatherEntries
+      .filter((e) => e.entityId.startsWith("weather."))
+      .map((e) => e.entityId),
+    refreshButtons: weatherEntries
+      .filter((e) => e.entityId.startsWith("button."))
+      .map((e) => e.entityId),
+  };
+
+  const detectedCount = [
+    dynamicAreas.detected,
+    dynamicLighting.detected,
+    danishEnergyPrices.detected,
+    dynamicWeather.detected,
+    logicGroupMatrix.detected,
+    teslaPublicKey.detected,
+  ].filter(Boolean).length;
+
+  return {
+    detectedCount,
+    dynamicAreas,
+    dynamicLighting,
+    danishEnergyPrices,
+    dynamicWeather,
+    logicGroupMatrix,
+    teslaPublicKey,
+  };
+}

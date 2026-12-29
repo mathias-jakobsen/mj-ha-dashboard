@@ -3,6 +3,7 @@
  */
 
 import { discoverEnergyPriceSetup } from "./energy.js";
+import { discoverDynamicAreas, isDynamicAreasLightGroup } from "./integrations.js";
 import {
   buildSystemHealthFilterConfig,
   createUnavailableFilterContext,
@@ -751,7 +752,28 @@ export function getPersonEntities(hass, options) {
 }
 
 /**
- * Returns visible house light entities, excluding configured master all_lights_entity and vehicle lights.
+ * Resolves the house-wide master light group: explicit options.lighting.all_lights_entity first,
+ * falling back automatically to Dynamic Areas' house smart light group when detected and enabled.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {Object} options - Merged strategy options.
+ * @returns {string|null} Master light entity ID or null.
+ */
+export function resolveMasterLightEntity(hass, options) {
+  const configured = options?.lighting?.all_lights_entity;
+  if (configured && hass?.states?.[configured]) {
+    return configured;
+  }
+  const da = discoverDynamicAreas(hass, options);
+  if (da.enabled && da.houseLightEntity && hass?.states?.[da.houseLightEntity]) {
+    return da.houseLightEntity;
+  }
+  return configured || null;
+}
+
+/**
+ * Returns visible house light entities, excluding configured master all_lights_entity,
+ * synthetic Dynamic Areas smart light groups, and vehicle lights.
  *
  * @param {Object} hass - Home Assistant state object.
  * @param {Object} options - Merged strategy options.
@@ -759,10 +781,13 @@ export function getPersonEntities(hass, options) {
  * @returns {Array<string>} House light entity IDs.
  */
 export function getHouseLightEntities(hass, options, excludedVehicleEntitySet = null) {
-  const masterLightEntity = options?.lighting?.all_lights_entity || null;
+  const masterLightEntity = resolveMasterLightEntity(hass, options);
   const lightEntities = getEntitiesByDomain(hass, "light", options, {
     excludedVehicleEntitySet,
-  }).filter((entityId) => entityId !== masterLightEntity);
+  }).filter(
+    (entityId) =>
+      entityId !== masterLightEntity && !isDynamicAreasLightGroup(hass, entityId)
+  );
 
   return sortLightEntitiesByPriority(hass, lightEntities, options?.lighting?.priority_labels);
 }

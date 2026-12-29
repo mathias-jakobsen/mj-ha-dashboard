@@ -44,6 +44,7 @@ import {
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
+import { discoverLogicGroupMatrix } from "../strategy/helpers/integrations.js";
 
 const TRANSLATIONS = {
   en: {
@@ -56,6 +57,8 @@ const TRANSLATIONS = {
     "status.offline": "Offline",
     "status.unavailable": "Unavailable",
     "status.low_battery": "Low battery",
+    "status.overlay_active": "Overlay active",
+    "action.sync_leds": "Sync LEDs",
     "empty.no_devices": "No devices found",
     "empty.no_matches": "No devices match this filter",
     "section.unassigned": "Other devices",
@@ -81,6 +84,8 @@ const TRANSLATIONS = {
     "status.offline": "Offline",
     "status.unavailable": "Utilgængelig",
     "status.low_battery": "Lavt batteri",
+    "status.overlay_active": "Overlay aktivt",
+    "action.sync_leds": "Synk. LEDs",
     "empty.no_devices": "Ingen enheder fundet",
     "empty.no_matches": "Ingen enheder matcher filteret",
     "section.unassigned": "Øvrige enheder",
@@ -728,6 +733,22 @@ class MjDevicesCard extends HTMLElement {
       );
     }
 
+    const matrixBundle = discoverLogicGroupMatrix(this._hass, this._config);
+    const matrixInfo = matrixBundle.enabled ? matrixBundle.byDeviceId.get(record.id) : null;
+    if (
+      matrixInfo?.overlayActiveBinarySensor &&
+      this._hass?.states?.[matrixInfo.overlayActiveBinarySensor]?.state === "on"
+    ) {
+      badgesHtml.push(
+        `<span class="pill pill-info"><ha-icon icon="mdi:layers-triple"></ha-icon>${escapeHtml(translate("status.overlay_active", language))}</span>`
+      );
+    }
+    if (matrixInfo?.syncLedsButton) {
+      badgesHtml.push(
+        `<span class="pill pill-neutral matrix-sync-pill" role="button" tabindex="0" data-matrix-sync="${escapeHtml(matrixInfo.syncLedsButton)}" title="${escapeHtml(translate("action.sync_leds", language))}"><ha-icon icon="mdi:led-on"></ha-icon>${escapeHtml(translate("action.sync_leds", language))}</span>`
+      );
+    }
+
     const rowClass = record.needsAttention ? "device-row attention" : "device-row";
     const iconClass = record.needsAttention ? "device-icon attention" : "device-icon";
     const subtitleHtml = record.subtitle
@@ -813,6 +834,16 @@ class MjDevicesCard extends HTMLElement {
     if (!this.shadowRoot) {
       return;
     }
+    this.shadowRoot.querySelectorAll("[data-matrix-sync]").forEach((syncEl) => {
+      syncEl.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const buttonEntityId = syncEl.getAttribute("data-matrix-sync");
+        if (buttonEntityId && this._hass) {
+          triggerHaptic("light");
+          this._hass.callService?.("button", "press", { entity_id: buttonEntityId });
+        }
+      });
+    });
     this.shadowRoot.querySelectorAll(".device-row").forEach((rowElement) => {
       rowElement.addEventListener("click", () => {
         const deviceId = rowElement.getAttribute("data-device-id");

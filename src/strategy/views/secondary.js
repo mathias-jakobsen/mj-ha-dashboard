@@ -35,8 +35,10 @@ import {
   hasEnergyView,
   resolveEntityAreaId,
   resolveFloorIcon,
+  resolveMasterLightEntity,
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
+import { discoverDynamicLighting } from "../helpers/integrations.js";
 import { localizeAreaName, localizeFloorName, localizeTerm } from "../helpers/localization.js";
 import { isTvMediaPlayer } from "../helpers/tv_remote.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
@@ -144,7 +146,8 @@ export function generateLightsView(options, hass) {
 
   const houseLightEntities = getHouseLightEntities(hass, options, vehicleEntityIdSet);
   const houseSceneEntities = getEntitiesByDomain(hass, "scene", options, filterOptions);
-  const masterLightEntity = options?.lighting?.all_lights_entity;
+  const masterLightEntity = resolveMasterLightEntity(hass, options);
+  const dynamicLightingBundle = discoverDynamicLighting(hass, options);
   const turnOffAllTarget =
     masterLightEntity && hass?.states?.[masterLightEntity]
       ? masterLightEntity
@@ -188,6 +191,24 @@ export function generateLightsView(options, hass) {
             },
           ],
           grid_options: { columns: "full" },
+        },
+      ],
+    });
+  }
+
+  // 1b. Optional Dynamic Lighting live circadian profiles strip (auto-discovered, opt-outable).
+  if (dynamicLightingBundle.enabled && dynamicLightingBundle.profiles.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        buildSectionHeading(t("lights.dynamic_lighting", language), "mdi:sun-clock-outline"),
+        {
+          type: "custom:mj-integrations-settings-card",
+          mode: "dynamic_lighting_bar",
+          settings_visibility: options?.integrations?.settings_visibility || "admin",
+          integrations: options?.integrations || {},
+          grid_options: { columns: "full", rows: "auto" },
         },
       ],
     });

@@ -32,8 +32,13 @@ import {
   hasEnergyView,
   isRoomGraphSensor,
   isRoomStatusBinarySensor,
+  resolveMasterLightEntity,
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
+import {
+  isDynamicAreasLightGroup,
+  resolveAreaDynamicAreasBundle,
+} from "../helpers/integrations.js";
 import { buildDeviceCardUnavailableConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { orCondition, screenCondition, stateCondition } from "../helpers/visibility.js";
@@ -67,10 +72,24 @@ export function generateRoomView(options, hass, areaId) {
   const hasEnergy = hasEnergyView(hass, options, vehicleEntityIdSet);
   const hasVehicles = vehicles.length > 0;
 
-  const masterLightEntity = options?.lighting?.all_lights_entity || null;
+  const masterLightEntity = resolveMasterLightEntity(hass, options);
+  const dynamicAreasBundle = resolveAreaDynamicAreasBundle(hass, options, areaId);
+  const dynamicAreasHandledSwitches = new Set(
+    [
+      dynamicAreasBundle?.controllerScope?.autoLightingSwitch,
+      dynamicAreasBundle?.controllerScope?.presenceHoldSwitch,
+      dynamicAreasBundle?.areaScope?.autoLightingSwitch,
+      dynamicAreasBundle?.areaScope?.presenceHoldSwitch,
+    ].filter(Boolean)
+  );
   const areaEntities = getAreaEntities(hass, areaId, options, {
     excludedVehicleEntitySet: vehicleEntityIdSet,
-  }).filter((entityId) => entityId !== masterLightEntity);
+  }).filter(
+    (entityId) =>
+      entityId !== masterLightEntity &&
+      !isDynamicAreasLightGroup(hass, entityId) &&
+      !dynamicAreasHandledSwitches.has(entityId)
+  );
 
   const lightEntities = [];
   const sceneAndModeEntities = [];
@@ -234,6 +253,10 @@ export function generateRoomView(options, hass, areaId) {
   const rightContextCards = [];
 
   if (orderedLightEntities.length > 0) {
+    const turnOffAreaTarget =
+      dynamicAreasBundle?.smartLightEntity && hass?.states?.[dynamicAreasBundle.smartLightEntity]
+        ? dynamicAreasBundle.smartLightEntity
+        : orderedLightEntities;
     const lightHeadingBadges =
       orderedLightEntities.length > 1
         ? [
@@ -247,7 +270,7 @@ export function generateRoomView(options, hass, areaId) {
               tap_action: {
                 action: "perform-action",
                 perform_action: "light.turn_off",
-                target: { entity_id: orderedLightEntities },
+                target: { entity_id: turnOffAreaTarget },
               },
             },
           ]
@@ -267,6 +290,18 @@ export function generateRoomView(options, hass, areaId) {
         })
       )
     );
+
+    if (dynamicAreasBundle) {
+      leftControlCards.push({
+        type: "custom:mj-integrations-settings-card",
+        mode: "area_controls_bar",
+        area_id: areaId,
+        area_light_entities: orderedLightEntities,
+        settings_visibility: options?.integrations?.settings_visibility || "admin",
+        integrations: options?.integrations || {},
+        grid_options: { columns: "full", rows: "auto" },
+      });
+    }
 
     if (deduplicatedSceneAndModeEntities.length > 0) {
       leftControlCards.push(...buildRoomSceneAndModeCards(hass, deduplicatedSceneAndModeEntities));

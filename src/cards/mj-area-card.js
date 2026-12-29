@@ -31,6 +31,10 @@ import {
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 import { localizeAreaName } from "../strategy/helpers/localization.js";
+import {
+  isDynamicAreasLightGroup,
+  resolveAreaDynamicAreasBundle,
+} from "../strategy/helpers/integrations.js";
 
 const TRANSLATIONS = {
   en: {
@@ -45,6 +49,7 @@ const TRANSLATIONS = {
     "status.playing": "Playing",
     "status.heating": "Heating",
     "status.fan": "Fan active",
+    "status.keep_on": "Lights held on",
     "action.toggle_lights": "Toggle lights",
     "editor.area_id": "Area",
     "editor.navigation_path": "Navigation path",
@@ -67,6 +72,7 @@ const TRANSLATIONS = {
     "status.playing": "Afspiller",
     "status.heating": "Opvarmer",
     "status.fan": "Blæser aktiv",
+    "status.keep_on": "Lys holdes tændt",
     "action.toggle_lights": "Skift lys",
     "editor.area_id": "Område",
     "editor.navigation_path": "Navigationssti",
@@ -503,6 +509,9 @@ class MjAreaCard extends HTMLElement {
 
         const domain = entityId.split(".")[0];
         if (domain === "light") {
+          if (isDynamicAreasLightGroup(hass, entityId)) {
+            continue;
+          }
           lightEntityIds.push(entityId);
           if (stateObject.state === "on") {
             const rawBrightness = stateObject.attributes?.brightness;
@@ -584,11 +593,24 @@ class MjAreaCard extends HTMLElement {
         : averageBrightnessPercent;
     const sceneColors = selectDistinctSceneColors(activeLightColors);
 
-    const tempText = areaEntry.temperature_entity_id
-      ? formatNumericSensor(hass?.states?.[areaEntry.temperature_entity_id], "°C")
+    const daBundle = resolveAreaDynamicAreasBundle(hass, this._config, areaId);
+    const smartLightEntity =
+      daBundle?.smartLightEntity && hass?.states?.[daBundle.smartLightEntity]
+        ? daBundle.smartLightEntity
+        : null;
+    const isPresenceHoldActive = Boolean(
+      daBundle?.controllerScope?.presenceHoldSwitch &&
+        hass?.states?.[daBundle.controllerScope.presenceHoldSwitch]?.state === "on"
+    );
+
+    const effectiveTempEntityId = areaEntry.temperature_entity_id || daBundle?.temperatureSensor || null;
+    const effectiveHumidityEntityId = areaEntry.humidity_entity_id || daBundle?.humiditySensor || null;
+
+    const tempText = effectiveTempEntityId
+      ? formatNumericSensor(hass?.states?.[effectiveTempEntityId], "°C")
       : null;
-    const humidityText = areaEntry.humidity_entity_id
-      ? formatNumericSensor(hass?.states?.[areaEntry.humidity_entity_id], "%")
+    const humidityText = effectiveHumidityEntityId
+      ? formatNumericSensor(hass?.states?.[effectiveHumidityEntityId], "%")
       : null;
 
     const metricSegments = [];
@@ -660,17 +682,27 @@ class MjAreaCard extends HTMLElement {
           motion: "fan",
         });
       }
+      if (isPresenceHoldActive) {
+        statusBadges.push({
+          key: "keep_on",
+          icon: "mdi:hand-back-right",
+          label: translate("status.keep_on", language),
+          tone: "warning",
+          pulse: false,
+        });
+      }
     }
 
     const visibleBadges = statusBadges.slice(0, 4);
     const badgeSig = visibleBadges.map((badge) => `${badge.key}:${badge.icon}`).join(",");
     const colorSignature = sceneColors.map((rgb) => rgb.join(",")).join(";");
-    const signature = `${language}|${areaEntry.name}|${areaEntry.icon}|${metricSegments.join("·")}|${lightEntityIds.length}|${activeLightsCount}|${activeDimmableLightIds.length}|${averageBrightnessPercent}|${dimmableAverageBrightnessPercent}|${colorSignature}|${isHeating ? 1 : 0}|${badgeSig}`;
+    const signature = `${language}|${areaEntry.name}|${areaEntry.icon}|${metricSegments.join("·")}|${lightEntityIds.length}|${activeLightsCount}|${activeDimmableLightIds.length}|${averageBrightnessPercent}|${dimmableAverageBrightnessPercent}|${colorSignature}|${isHeating ? 1 : 0}|${badgeSig}|${smartLightEntity || ""}`;
 
     return {
       language,
       areaEntry,
       lightEntityIds,
+      smartLightEntity,
       activeDimmableLightIds,
       activeMediaEntityIds,
       activeLightsCount,
@@ -750,7 +782,7 @@ class MjAreaCard extends HTMLElement {
     triggerHaptic("medium");
     if (snapshot.isAnyLightOn && snapshot.lightEntityIds.length > 0) {
       this._hass.callService("light", "turn_off", {
-        entity_id: snapshot.lightEntityIds,
+        entity_id: snapshot.smartLightEntity || snapshot.lightEntityIds,
       });
     }
     if (snapshot.activeMediaEntityIds.length > 0) {
@@ -775,7 +807,7 @@ class MjAreaCard extends HTMLElement {
     }
     const targetService = snapshot.isAnyLightOn ? "turn_off" : "turn_on";
     this._hass.callService("light", targetService, {
-      entity_id: snapshot.lightEntityIds,
+      entity_id: snapshot.smartLightEntity || snapshot.lightEntityIds,
     });
   }
 
@@ -1355,7 +1387,7 @@ class MjAreaCard extends HTMLElement {
         }
         lastSentPct = clampedPct;
         this._hass.callService("light", "turn_on", {
-          entity_id: activeDimmableLightIds,
+          entity_id: snapshot.smartLightEntity || activeDimmableLightIds,
           brightness_pct: clampedPct,
         });
       };

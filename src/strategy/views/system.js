@@ -242,3 +242,48 @@ export function generateSystemDetailView(options, hass, detailMode) {
     sections,
   };
 }
+
+/**
+ * Generates the admin-gated unified Integrations & settings view reachable from More.
+ */
+export function generateIntegrationsSettingsView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const vehicleDiscovery = discoverVehicles(hass, options);
+  const { vehicles, vehicleEntityIdSet } = vehicleDiscovery;
+  const navbarFlags = getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet);
+
+  const sections = [
+    {
+      type: "grid",
+      column_span: 3,
+      cards: [
+        {
+          type: "custom:mj-integrations-settings-card",
+          mode: "hub",
+          settings_visibility: options?.integrations?.settings_visibility || "admin",
+          integrations: options?.integrations || {},
+          grid_options: { columns: "full" },
+        },
+      ],
+    },
+  ];
+
+  const overlaySection = buildOverlayFooterSection(
+    [buildNavbarCard(options, language, navbarFlags)],
+    3
+  );
+  if (overlaySection) {
+    sections.push(overlaySection);
+  }
+
+  return {
+    title: t("views.integrations_settings", language),
+    path: "integrations_settings",
+    icon: "mdi:tune-variant",
+    subview: true,
+    type: "sections",
+    max_columns: 3,
+    dense_section_placement: true,
+    sections,
+  };
+}

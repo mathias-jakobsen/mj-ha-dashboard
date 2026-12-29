@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "2.1.0-beta01";
+export const STRATEGY_VERSION = "2.1.0-beta02";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -80,6 +80,15 @@ export const DEFAULT_OPTIONS = {
   lighting: {
     all_lights_entity: null,
     priority_labels: [],
+  },
+  integrations: {
+    settings_visibility: "admin",
+    dynamic_areas: "auto",
+    dynamic_lighting: "auto",
+    danish_energy_prices: "auto",
+    dynamic_weather: "auto",
+    logic_group_matrix: "auto",
+    tesla_public_key: "auto",
   },
   weather: {
     entity: null,

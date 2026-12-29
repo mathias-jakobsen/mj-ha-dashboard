@@ -129,6 +129,17 @@ export function generateDashboardConfig(options, hass) {
     });
   }
 
+  views.push({
+    title: t("views.integrations_settings", language),
+    path: "integrations_settings",
+    icon: "mdi:tune-variant",
+    subview: true,
+    strategy: {
+      type: "custom:mj-home-integrations-settings",
+      options,
+    },
+  });
+
   return {
     title: options.title || t("views.home", language),
     views,

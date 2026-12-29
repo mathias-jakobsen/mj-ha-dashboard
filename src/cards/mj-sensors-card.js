@@ -25,6 +25,8 @@ import {
   getStripOverflowFadeCss,
   renderFilterChipHtml,
 } from "./shared/card_styles.js";
+import { openAggregateSensorPopup } from "./shared/aggregate_sensor_popup.js";
+import { collapseAggregateSensors } from "../strategy/helpers/integrations.js";
 
 const TRANSLATIONS = {
   en: {
@@ -40,6 +42,8 @@ const TRANSLATIONS = {
     "filter.other": "Other",
     "sort.by_area": "By area",
     "sort.by_value": "Highest first",
+    "group.grouped": "Grouped",
+    "group.all": "All sensors",
     "group.other_areas": "Other sensors",
     "empty.no_sensors": "No sensors match this filter",
     "search.placeholder": "Search sensors...",
@@ -61,6 +65,8 @@ const TRANSLATIONS = {
     "filter.other": "Øvrige",
     "sort.by_area": "Efter rum",
     "sort.by_value": "Højest først",
+    "group.grouped": "Grupperet",
+    "group.all": "Alle sensorer",
     "group.other_areas": "Øvrige sensorer",
     "empty.no_sensors": "Ingen sensorer matcher dette filter",
     "search.placeholder": "Søg i sensorer...",
@@ -592,7 +598,19 @@ class MjSensorsCard extends HTMLElement {
       });
     }
 
-    return records;
+    const collapseEnabled = this._showAllIndividual !== true;
+    const { visibleEntityIds, aggregateInfoById } = collapseAggregateSensors(
+      hass,
+      records.map((r) => r.entityId),
+      { collapsed: collapseEnabled }
+    );
+    const visibleSet = new Set(visibleEntityIds);
+    return records
+      .filter((r) => visibleSet.has(r.entityId))
+      .map((r) => {
+        const aggregateInfo = aggregateInfoById.get(r.entityId) || null;
+        return aggregateInfo ? { ...r, aggregateInfo } : r;
+      });
   }
 
   _resolveTileTitle(record, showArea) {
@@ -840,7 +858,7 @@ class MjSensorsCard extends HTMLElement {
             .map((record) => `${record.entityId}:${record.haColor}`)
             .sort()
             .join("|");
-    return `${language}#${this._cardHelpers ? 1 : 0}#${this._activeFilter}#${this._sortMode}#${this._searchOpen ? 1 : 0}#${this._searchQuery}#${digest}`;
+    return `${language}#${this._cardHelpers ? 1 : 0}#${this._activeFilter}#${this._sortMode}#${this._showAllIndividual ? 1 : 0}#${this._searchOpen ? 1 : 0}#${this._searchQuery}#${digest}`;
   }
 
   _getTileCacheKey(record, showArea) {
@@ -965,6 +983,19 @@ class MjSensorsCard extends HTMLElement {
   _buildTileSlot(record, showArea) {
     const slotEl = document.createElement("div");
     slotEl.className = `tile-slot${record.hasGraph ? " is-graph-slot" : ""}`;
+    if (record.aggregateInfo) {
+      slotEl.addEventListener("hass-more-info", (ev) => {
+        ev.stopPropagation();
+        const language = resolveLanguage(this._config, this._hass);
+        openAggregateSensorPopup({
+          hostElement: this,
+          hass: this._hass,
+          entityId: record.entityId,
+          language,
+          options: this._config,
+        });
+      });
+    }
     const { cacheKey } = this._getTileCacheKey(record, showArea);
     const cachedTile = this._peekCachedNativeTile(cacheKey);
     if (cachedTile) {
@@ -1215,6 +1246,11 @@ class MjSensorsCard extends HTMLElement {
                 .join("")}
             </div>
             <div class="toolbar-actions">
+              <button type="button" class="sort-btn" id="toggle-grouped">
+                <ha-ripple></ha-ripple>
+                <ha-icon icon="${this._showAllIndividual ? "mdi:format-list-bulleted" : "mdi:layers-outline"}"></ha-icon>
+                <span class="filter-chip-label">${escapeHtml(translate(this._showAllIndividual ? "group.all" : "group.grouped", language))}</span>
+              </button>
               <button type="button" class="sort-btn" id="toggle-sort">
                 <ha-ripple></ha-ripple>
                 <ha-icon icon="${this._sortMode === "value" ? "mdi:sort-numeric-descending" : "mdi:floor-plan"}"></ha-icon>
@@ -1646,6 +1682,16 @@ class MjSensorsCard extends HTMLElement {
         this._render();
       });
     });
+
+    const groupedBtn = this.shadowRoot.getElementById("toggle-grouped");
+    if (groupedBtn) {
+      groupedBtn.addEventListener("click", () => {
+        this._animateNextResults = true;
+        this._showAllIndividual = !this._showAllIndividual;
+        this._lastLayoutSignature = "";
+        this._render();
+      });
+    }
 
     const sortBtn = this.shadowRoot.getElementById("toggle-sort");
     if (sortBtn) {

@@ -19,6 +19,7 @@ export const TRANSLATIONS = {
     "views.weather": "Weather",
     "views.automations": "Automations",
     "views.system": "System",
+    "views.integrations_settings": "Integrations & settings",
     "views.devices": "Devices",
     "views.batteries": "Batteries",
     "views.updates": "Updates",
@@ -37,6 +38,7 @@ export const TRANSLATIONS = {
     "sections.preheat_vehicles": "Preheat vehicle",
     "lights.unassigned": "Other lights",
     "lights.scenes": "Scenes",
+    "lights.dynamic_lighting": "Dynamic Lighting",
     "lights.all_off": "All lights are off",
     "lights.no_lights": "No lights found",
 
@@ -107,6 +109,8 @@ export const TRANSLATIONS = {
     "system.all_good": "All clear",
     "system.open_settings": "Settings",
     "system.ha_admin": "Home Assistant",
+    "more.integrations_settings": "Integrations & settings",
+    "more.integrations_settings_subtitle": "Tune thresholds and detected integrations",
 
     // Actions & More
     "actions.turn_off_all": "All off",
@@ -140,6 +144,7 @@ export const TRANSLATIONS = {
     "views.weather": "Vejr",
     "views.automations": "Automatiseringer",
     "views.system": "System",
+    "views.integrations_settings": "Integrationer & indstillinger",
     "views.devices": "Enheder",
     "views.batteries": "Batterier",
     "views.updates": "Opdateringer",
@@ -158,6 +163,7 @@ export const TRANSLATIONS = {
     "sections.preheat_vehicles": "Forvarm bil",
     "lights.unassigned": "Øvrige lys",
     "lights.scenes": "Scener",
+    "lights.dynamic_lighting": "Dynamic Lighting",
     "lights.all_off": "Alt lys er slukket",
     "lights.no_lights": "Ingen lys fundet",
 
@@ -228,6 +234,8 @@ export const TRANSLATIONS = {
     "system.all_good": "Alt i orden",
     "system.open_settings": "Indstillinger",
     "system.ha_admin": "Home Assistant",
+    "more.integrations_settings": "Integrationer & indstillinger",
+    "more.integrations_settings_subtitle": "Justér grænser og aktive integrationer",
 
     // Actions & More
     "actions.turn_off_all": "Sluk alt",

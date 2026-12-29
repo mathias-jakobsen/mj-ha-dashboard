@@ -50,6 +50,8 @@ import {
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
+import { openAggregateSensorPopup } from "./shared/aggregate_sensor_popup.js";
+import { collapseAggregateSensors } from "../strategy/helpers/integrations.js";
 
 const TRANSLATIONS = {
   en: {
@@ -1372,14 +1374,26 @@ class MjRoomContextCard extends HTMLElement {
       });
     }
 
-    for (const sensorId of sensorCollection.sensors) {
+    const { visibleEntityIds: visibleSensorIds, aggregateInfoById } = collapseAggregateSensors(
+      hass,
+      sensorCollection.sensors,
+      { collapsed: true }
+    );
+
+    for (const sensorId of visibleSensorIds) {
       const st = hass?.states?.[sensorId];
       if (!st) continue;
       const category = resolveSensorCategoryKey(st);
       const visual = resolveSensorCategoryVisual(st);
-      const label = stripAreaPrefix(st.attributes?.friendly_name || sensorId, areaName);
+      const aggregateInfo = aggregateInfoById.get(sensorId) || null;
+      const baseLabel = stripAreaPrefix(st.attributes?.friendly_name || sensorId, areaName);
+      const label =
+        aggregateInfo && aggregateInfo.sourceEntityIds.length > 1
+          ? `${baseLabel} · ${aggregateInfo.sourceEntityIds.length}`
+          : baseLabel;
       specs.push({
         category,
+        aggregateInfo,
         searchText: `${label} ${sensorId} ${st.attributes?.device_class || ""}`.toLowerCase(),
         tileConfig: {
           type: "tile",
@@ -1555,6 +1569,18 @@ class MjRoomContextCard extends HTMLElement {
       for (const item of filteredSpecs) {
         const slotEl = document.createElement("div");
         slotEl.className = "tile-slot";
+        if (item.aggregateInfo) {
+          slotEl.addEventListener("hass-more-info", (ev) => {
+            ev.stopPropagation();
+            openAggregateSensorPopup({
+              hostElement: this,
+              hass: this._hass,
+              entityId: item.fallback.entityId,
+              language,
+              options: this._config,
+            });
+          });
+        }
         let nativeEl = null;
         if (isPopup) {
           const cacheKey = JSON.stringify(item.tileConfig);

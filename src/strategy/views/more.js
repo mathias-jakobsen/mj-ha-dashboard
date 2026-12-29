@@ -28,9 +28,14 @@ import {
   getHouseSecurityCollections,
   getSystemMaintenanceCollections,
   hasEnergyView,
+  resolveMasterLightEntity,
   resolveWeatherEntity,
 } from "../helpers/registries.js";
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
+import {
+  canViewIntegrationSettings,
+  discoverEcosystemIntegrations,
+} from "../helpers/integrations.js";
 import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 
@@ -154,7 +159,7 @@ export function generateMoreView(options, hass) {
       live_metric: "lights",
       live_config: {
         entities: houseLightEntities,
-        master_entity: options?.lighting?.all_lights_entity || null,
+        master_entity: resolveMasterLightEntity(hass, options) || null,
       },
     },
     {
@@ -401,6 +406,20 @@ export function generateMoreView(options, hass) {
         "mdi:dock-bottom",
         "primary",
         "#customize-navbar",
+        12
+      )
+    );
+  }
+
+  const ecosystemSummary = discoverEcosystemIntegrations(hass, options);
+  if (canViewIntegrationSettings(hass, options) && ecosystemSummary.detectedCount > 0) {
+    rightCards.push(
+      buildMoreTile(
+        t("more.integrations_settings", language),
+        t("more.integrations_settings_subtitle", language),
+        "mdi:tune-variant",
+        "primary",
+        "integrations_settings",
         12
       )
     );

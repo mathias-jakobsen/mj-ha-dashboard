@@ -8,6 +8,7 @@
  */
 
 import { KNOWN_ENERGY_PRICE_PLATFORMS, hasPriceSeriesAttributes } from "./energy.js";
+import { discoverTeslaPublicKey } from "./integrations.js";
 
 export const DEFAULT_UNAVAILABLE_MIN_MINUTES = 15;
 export const DEFAULT_IGNORE_UNAVAILABLE_LABEL = "ignore_unavailable";
@@ -794,6 +795,28 @@ export function evaluateSystemAttentionSnapshot(hass, config = {}, nowMs = Date.
           backupErrorEntity = entityId;
         }
       }
+    }
+  }
+
+  // Surface Tesla Public Key Server outage in Needs attention when installed & enabled.
+  const teslaKey = discoverTeslaPublicKey(hass, config);
+  if (teslaKey.enabled && teslaKey.serverStatusEntity) {
+    const serverStateObj = states[teslaKey.serverStatusEntity];
+    if (
+      serverStateObj &&
+      (serverStateObj.state === "off" || serverStateObj.state === "unavailable") &&
+      !unavailableEntityIds.includes(teslaKey.serverStatusEntity)
+    ) {
+      unavailableEntityIds.push(teslaKey.serverStatusEntity);
+      unavailableEntries.push({
+        entityId: teslaKey.serverStatusEntity,
+        stateObject: serverStateObj,
+        entityEntry: entities[teslaKey.serverStatusEntity] || null,
+        deviceChain: [],
+        areaId: null,
+        areaName: "",
+        areaIcon: "mdi:key-variant",
+      });
     }
   }
 
