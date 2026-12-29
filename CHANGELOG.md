@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.2.0-beta03] - 2026-12-29
+
+### Fixed
+- **Area-scoped Dynamic Areas Occupied sensor in room Sensors (including zoned rooms):** Room views now inject strictly the room's own `areaScope` Dynamic Areas aggregate sensors (temperature, humidity, illuminance, and `occupied` binary sensor — never falling back to a parent Zone's sensors), so underlying room presence and PIR sensors cleanly collapse behind the area's **Occupied** aggregate even when the room is part of a Zone.
+- **Smooth first-open Weather, Energy, and Calendar popups:** Re-enabled `prewarm` on `#weather`, `#energy`, and `#calendar` popups to eliminate first-tap open jank.
+
 ## [v2.2.0-beta02] - 2026-12-29
 
 ### Improved

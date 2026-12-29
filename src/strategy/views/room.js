@@ -156,17 +156,28 @@ export function generateRoomView(options, hass, areaId) {
     }
   }
 
-  // Ensure Dynamic Areas aggregate sensors (temperature, humidity, illuminance) are included
-  // in room graph sensors even when Dynamic Areas service devices are not assigned to an HA area.
-  if (dynamicAreasBundle) {
+  // Ensure this area's own Dynamic Areas aggregate sensors (temperature, humidity, illuminance,
+  // and occupied binary sensor) are included in room sensors even when Dynamic Areas service
+  // devices are not assigned to an HA area. Always use areaScope (never zone/controllerScope)
+  // so rooms belonging to a Zone still show and collapse strictly their own area sensors.
+  const areaDynamicScope = dynamicAreasBundle?.areaScope || null;
+  if (areaDynamicScope) {
     for (const aggSensorId of [
-      dynamicAreasBundle.temperatureSensor,
-      dynamicAreasBundle.humiditySensor,
-      dynamicAreasBundle.illuminanceSensor,
+      areaDynamicScope.temperatureSensor,
+      areaDynamicScope.humiditySensor,
+      areaDynamicScope.illuminanceSensor,
     ]) {
       if (aggSensorId && hass?.states?.[aggSensorId] && !graphSensorEntities.includes(aggSensorId)) {
         graphSensorEntities.unshift(aggSensorId);
       }
+    }
+    const areaOccupiedId = areaDynamicScope.occupiedSensor;
+    if (
+      areaOccupiedId &&
+      hass?.states?.[areaOccupiedId] &&
+      !statusBinaryEntities.includes(areaOccupiedId)
+    ) {
+      statusBinaryEntities.unshift(areaOccupiedId);
     }
   }
 

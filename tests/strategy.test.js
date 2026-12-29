@@ -1015,7 +1015,7 @@ test("v2.2.0: 1280px form-factor splits, HA 2026.12 tile features, and admin vs.
     { type: "timer-actions", actions: ["start", "pause", "cancel"] },
   ]);
 
-  // 2. Heavy Home popups (#weather, #energy, #calendar) disable prewarm while light popups keep it.
+  // 2. Primary Home popups (#weather, #energy, #calendar, #covers) stay prewarmed for jank-free first open.
   const options = resolveStrategyOptions({});
   const popupHass = {
     language: "en",
@@ -1043,9 +1043,9 @@ test("v2.2.0: 1280px form-factor splits, HA 2026.12 tile features, and admin vs.
   const weatherPopup = buildWeatherPopup(popupHass, options, "en");
   const calendarPopup = buildCalendarPopup(popupHass, options, "en", ["calendar.family"]);
   const coversPopup = buildCoversPopup(popupHass, options, "en", ["cover.blind"]);
-  assert.equal(Boolean(weatherPopup?.prewarm), false);
-  assert.equal(Boolean(energyPopup?.prewarm), false);
-  assert.equal(Boolean(calendarPopup?.prewarm), false);
+  assert.equal(weatherPopup?.prewarm, true);
+  assert.equal(energyPopup?.prewarm, true);
+  assert.equal(calendarPopup?.prewarm, true);
   assert.equal(coversPopup?.prewarm, true);
 
   // 3. Lights uses max_columns: 2 and Energy power trend tiles span 12 columns.
@@ -1145,4 +1145,104 @@ test("v2.2.0: 1280px form-factor splits, HA 2026.12 tile features, and admin vs.
   // Navbar builder forwards admin_only flag.
   const navbarCfg = buildNavbarCard(options, "en", {});
   assert.equal(navbarCfg.admin_only, true);
+
+  // 5. Room in a Dynamic Areas Zone injects strictly areaScope occupied/illuminance sensors (not zoneScope).
+  const zonedRoomHass = {
+    language: "en",
+    locale: { language: "en" },
+    floors: {},
+    areas: {
+      living: { area_id: "living", name: "Living room" },
+      kitchen: { area_id: "kitchen", name: "Kitchen" },
+    },
+    devices: {
+      da_area_living: { id: "da_area_living", name: "Living room", model: "area" },
+      da_zone_open: { id: "da_zone_open", name: "Living area", model: "zone" },
+    },
+    entities: {
+      "binary_sensor.living_occupied": {
+        entity_id: "binary_sensor.living_occupied",
+        platform: "dynamic_areas",
+        device_id: "da_area_living",
+        translation_key: "occupied",
+      },
+      "binary_sensor.living_area_occupied": {
+        entity_id: "binary_sensor.living_area_occupied",
+        platform: "dynamic_areas",
+        device_id: "da_zone_open",
+        translation_key: "occupied",
+      },
+      "sensor.living_area_lux": {
+        entity_id: "sensor.living_area_lux",
+        platform: "dynamic_areas",
+        device_id: "da_zone_open",
+        translation_key: "illuminance",
+      },
+      "switch.living_area_auto_lighting": {
+        entity_id: "switch.living_area_auto_lighting",
+        platform: "dynamic_areas",
+        device_id: "da_zone_open",
+        translation_key: "auto_lighting",
+      },
+      "binary_sensor.living_pir": { entity_id: "binary_sensor.living_pir", area_id: "living" },
+      "binary_sensor.living_mmwave": { entity_id: "binary_sensor.living_mmwave", area_id: "living" },
+    },
+    states: {
+      "binary_sensor.living_occupied": {
+        state: "off",
+        attributes: {
+          friendly_name: "Living room Occupied",
+          device_class: "occupancy",
+          scope_type: "area",
+          scope_id: "living",
+          entity_id: ["binary_sensor.living_pir", "binary_sensor.living_mmwave"],
+        },
+      },
+      "binary_sensor.living_area_occupied": {
+        state: "off",
+        attributes: {
+          friendly_name: "Living area Occupied",
+          device_class: "occupancy",
+          scope_type: "zone",
+          scope_id: "living_area",
+          entity_id: ["binary_sensor.living_pir", "binary_sensor.living_mmwave"],
+        },
+      },
+      "sensor.living_area_lux": {
+        state: "12",
+        attributes: {
+          friendly_name: "Living area Illuminance",
+          device_class: "illuminance",
+          unit_of_measurement: "lx",
+          scope_type: "zone",
+          scope_id: "living_area",
+        },
+      },
+      "switch.living_area_auto_lighting": {
+        state: "on",
+        attributes: { friendly_name: "Living area Auto lighting", scope_type: "zone", scope_id: "living_area" },
+      },
+      "binary_sensor.living_pir": { state: "off", attributes: { friendly_name: "PIR", device_class: "motion" } },
+      "binary_sensor.living_mmwave": { state: "off", attributes: { friendly_name: "Presence", device_class: "occupancy" } },
+    },
+  };
+  const zonedRoomView = generateRoomView(options, zonedRoomHass, "living");
+  const zonedContext = zonedRoomView.sections
+    .flatMap((s) => s.cards || [])
+    .find((c) => c.type === "custom:mj-room-context-card");
+  assert.equal(
+    zonedContext?.binary_sensor_entities?.includes("binary_sensor.living_occupied"),
+    true,
+    "Room Sensors must include areaScope.occupiedSensor even when the room belongs to a Zone"
+  );
+  assert.equal(
+    zonedContext?.binary_sensor_entities?.includes("binary_sensor.living_area_occupied"),
+    false,
+    "Room Sensors must never inject zoneScope.occupiedSensor"
+  );
+  assert.equal(
+    zonedContext?.sensor_entities?.includes("sensor.living_area_lux"),
+    false,
+    "Room Sensors must never inject zoneScope illuminance sensor into an area room view"
+  );
 });

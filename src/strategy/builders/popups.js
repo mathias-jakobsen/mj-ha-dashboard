@@ -103,7 +103,7 @@ export function buildEnergyPopup(hass, options, language) {
     [chartCard],
     {
       widthDesktop: "680px",
-      prewarm: false,
+      prewarm: true,
       subButtons: [
         {
           name: t("energy.open_full_view", language),
@@ -955,7 +955,7 @@ export function buildWeatherPopup(hass, options, language) {
     ],
     {
       widthDesktop: "780px",
-      prewarm: false,
+      prewarm: true,
       subButtons: [
         {
           name: t("energy.open_full_view", language),
@@ -1118,7 +1118,7 @@ export function buildCalendarPopup(
     contentCards,
     {
       widthDesktop: "680px",
-      prewarm: false,
+      prewarm: true,
       subButtons: [
         {
           name: t("energy.open_full_view", language),
