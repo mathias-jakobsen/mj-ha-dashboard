@@ -302,7 +302,17 @@ export function discoverDynamicAreas(hass, options = {}) {
       bucket.scopeId = String(attrs.scope_id);
     }
 
-    if (domain === "light") {
+    if (regEntry.entity_category === "config") {
+      if (domain === "button" && translationKey === "reset_to_inherited") {
+        bucket.resetButton = entityId;
+      } else {
+        bucket.configEntities.push({
+          entityId,
+          domain,
+          translationKey,
+        });
+      }
+    } else if (domain === "light") {
       const role = String(attrs.group_role || translationKey || "all");
       bucket.lights[role] = entityId;
       if (bucket.scopeType === "house" && role === "all") {
@@ -325,26 +335,22 @@ export function discoverDynamicAreas(hass, options = {}) {
       } else if (translationKey === "presence_hold" || entityId.includes("keep_lights_on")) {
         bucket.presenceHoldSwitch = entityId;
       }
-    } else if (regEntry.entity_category === "config") {
-      if (domain === "button" && translationKey === "reset_to_inherited") {
-        bucket.resetButton = entityId;
-      } else {
-        bucket.configEntities.push({
-          entityId,
-          domain,
-          translationKey,
-        });
-      }
     }
   }
 
   // Finalize scopeType, scopeKey, and cross-index by house/floor/zone/area
   const CONFIG_ORDER = [
-    "clear_delay",
+    "darkness_mode",
     "dark_threshold_low",
     "dark_threshold_high",
     "bright_delay",
+    "clear_delay",
     "turn_off_scope",
+    "sleep_behavior",
+    "schedule_mode",
+    "active_after",
+    "active_before",
+    "block_if_any_light_on",
     "no_lux_behavior",
   ];
   const SCOPE_SORT = { house: 0, floor: 1, zone: 2, area: 3 };

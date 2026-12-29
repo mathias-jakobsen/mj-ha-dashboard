@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.1.0-beta03] - 2026-12-29
+
+### Improved
+- **Dynamic Areas `v1.0.0-beta04` parity (`integrations.js`, `room.js`):** Categorized `EntityCategory.CONFIG` switches (such as **Block turn-on when any light is on**) and new `time` / `select` configuration entities (`Darkness mode`, `Sleep lighting behavior`, `Active schedule`, `Active after`, `Active before`) in logical order inside the admin settings hub and popups, and injected Dynamic Areas aggregate sensors into room views by `scope_id` so collapsing and drill-down popups work even when Dynamic Areas devices are not assigned to Home Assistant areas.
+
 ## [v2.1.0-beta02] - 2026-12-29
 
 ### Added

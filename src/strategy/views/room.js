@@ -145,6 +145,20 @@ export function generateRoomView(options, hass, areaId) {
     }
   }
 
+  // Ensure Dynamic Areas aggregate sensors (temperature, humidity, illuminance) are included
+  // in room graph sensors even when Dynamic Areas service devices are not assigned to an HA area.
+  if (dynamicAreasBundle) {
+    for (const aggSensorId of [
+      dynamicAreasBundle.temperatureSensor,
+      dynamicAreasBundle.humiditySensor,
+      dynamicAreasBundle.illuminanceSensor,
+    ]) {
+      if (aggSensorId && hass?.states?.[aggSensorId] && !graphSensorEntities.includes(aggSensorId)) {
+        graphSensorEntities.unshift(aggSensorId);
+      }
+    }
+  }
+
   // Track sibling My position buttons already embedded directly inside mj-cover-card.
   const embeddedCoverButtons = new Set();
   for (const coverEntityId of coverEntities) {
