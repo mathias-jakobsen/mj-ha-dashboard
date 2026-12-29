@@ -26,6 +26,7 @@ import {
   renderFilterChipHtml,
 } from "./shared/card_styles.js";
 import { openAggregateSensorPopup } from "./shared/aggregate_sensor_popup.js";
+import { syncOpenIntegrationPopups } from "./shared/integration_settings_popup.js";
 import {
   collapseAggregateSensors,
   isRollupDynamicAreasAggregate,
@@ -392,6 +393,7 @@ class MjSensorsCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    syncOpenIntegrationPopups(hass);
     if (!this._config) {
       return;
     }

@@ -39,6 +39,7 @@ import {
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
 import { discoverDynamicAreas, discoverDynamicLighting } from "../helpers/integrations.js";
+import { groupLightsByBrightnessSupport } from "../helpers/capabilities.js";
 import { localizeAreaName, localizeFloorName, localizeTerm } from "../helpers/localization.js";
 import { isTvMediaPlayer } from "../helpers/tv_remote.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
@@ -266,10 +267,9 @@ export function generateLightsView(options, hass) {
     groupEntitiesByFloorAndArea(hass, houseLightEntities, options);
 
   const buildAreaLightsCards = (areaGroup) => {
-    const orderedAreaLights = sortLightEntitiesByPriority(
+    const orderedAreaLights = groupLightsByBrightnessSupport(
       hass,
-      areaGroup.entities,
-      options?.lighting?.priority_labels
+      sortLightEntitiesByPriority(hass, areaGroup.entities, options?.lighting?.priority_labels)
     );
     const areaBadges =
       orderedAreaLights.length > 1

@@ -37,7 +37,10 @@ import {
   resolveTvVolumeTarget,
   smartPlayOrPauseSpeaker,
 } from "./shared/music_playback.js";
-import { getNavbarPortalStylesCss } from "./shared/navbar_styles.js";
+import {
+  computeNavbarSpacerHeight,
+  getNavbarPortalStylesCss,
+} from "./shared/navbar_styles.js";
 import {
   HA_FONT_FAMILY,
   getDialogHeaderActionCss,
@@ -5190,33 +5193,31 @@ class MjNavbarCard extends HTMLElement {
 
   _applyLayoutClearance(isDesktop, desktopPosition, mobileMode, hasMediaOverlay = false) {
     const spacer = this.shadowRoot?.querySelector(".spacer");
+    const spacerHeight = computeNavbarSpacerHeight({
+      isDesktop,
+      desktopPosition,
+      mobileMode,
+      hasMediaOverlay,
+    });
+
     if (!isDesktop) {
       this._clearDesktopPadding();
       if (spacer) {
-        const baseHeight = mobileMode === "floating" ? 96 : 90;
-        spacer.style.height = `${baseHeight + (hasMediaOverlay ? 94 : 0)}px`;
+        spacer.style.height = `${spacerHeight}px`;
       }
       return;
     }
 
-    if (desktopPosition === "top") {
+    if (desktopPosition === "top" || desktopPosition === "bottom") {
       this._clearDesktopPadding();
       if (spacer) {
-        spacer.style.height = "0px";
-      }
-      return;
-    }
-
-    if (desktopPosition === "bottom") {
-      this._clearDesktopPadding();
-      if (spacer) {
-        spacer.style.height = "84px";
+        spacer.style.height = `${spacerHeight}px`;
       }
       return;
     }
 
     if (spacer) {
-      spacer.style.height = "0px";
+      spacer.style.height = `${spacerHeight}px`;
     }
     const container = findEnclosingSectionsContainer(this);
     if (container) {

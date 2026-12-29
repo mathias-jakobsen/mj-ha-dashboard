@@ -3,22 +3,24 @@
  * (Dynamic Areas temperature/humidity/illuminance aggregates and HA Core min_max sensors).
  *
  * Displays:
- * - Aggregate live value, aggregation method, min/max range, and 1-tap native More info link.
+ * - Aggregate live value, aggregation method, min/max range, and 1-tap native History link.
  * - Embedded native 24h trend-graph tile for the aggregate sensor.
- * - Contextual Dark/Bright status and admin-gated low/high lux threshold sliders for illuminance.
- * - List of all underlying physical source sensors with live values and 1-tap native More info.
+ * - Contextual Dark/Bright status and admin-gated native HA `entities` card for illuminance
+ *   low/high thresholds when `darkness_mode` uses a lux sensor.
+ * - Embedded native HA `entities` card listing all underlying physical source sensors
+ *   (automatic live updates and 1-tap HA native More info).
  */
 
 import {
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
-  getNativeSliderCss,
   getReducedMotionCss,
 } from "./card_styles.js";
 import {
-  bindConfigEntityControls,
-  getConfigControlsCss,
-  renderConfigEntityRowHtml,
+  buildEntitiesCardConfig,
+  isDarknessModeUsingLuxSensor,
+  mountNativeEntitiesCard,
+  registerOpenPopupSyncer,
 } from "./integration_settings_popup.js";
 import {
   bindNativeDialogClose,
@@ -50,8 +52,6 @@ const TRANSLATIONS = {
     "status.bright": "Bright",
     "label.threshold_low": "Dark threshold low",
     "label.threshold_high": "Dark threshold high",
-    "label.inherited": "Inherited",
-    "label.custom": "Custom",
   },
   da: {
     "method.median": "Median",
@@ -67,8 +67,6 @@ const TRANSLATIONS = {
     "status.bright": "Lyst",
     "label.threshold_low": "Mørkegrænse lav",
     "label.threshold_high": "Mørkegrænse høj",
-    "label.inherited": "Arvet",
-    "label.custom": "Tilpasset",
   },
 };
 
@@ -113,7 +111,6 @@ function resolveMatchingDarkContext(hass, options, aggregateInfo) {
   if (!scope) {
     return null;
   }
-  // If an area is controlled by a custom zone, resolve the zone's dark sensor & thresholds
   let controller = scope;
   if (scope.scopeType === "area" && scope.scopeId) {
     const zone = da.zoneScopeByAreaId.get(scope.scopeId);
@@ -134,11 +131,10 @@ function resolveMatchingDarkContext(hass, options, aggregateInfo) {
   const darknessMode = darknessModeEntity
     ? String(hass.states?.[darknessModeEntity]?.state || "sensor_fallback_dark")
     : "sensor_fallback_dark";
-  const usesLuxThresholds = darknessMode !== "always_dark" && darknessMode !== "follow_sun";
+  const usesLuxThresholds = isDarknessModeUsingLuxSensor(darknessMode);
 
   return {
     scopeName: controller.name || "",
-    isHouse: controller.scopeType === "house",
     darkSensor: controller.darkSensor || scope.darkSensor || null,
     lowEntity: usesLuxThresholds ? lowEntity || null : null,
     highEntity: usesLuxThresholds ? highEntity || null : null,
@@ -149,7 +145,7 @@ function resolveMatchingDarkContext(hass, options, aggregateInfo) {
  * Opens a native <ha-adaptive-dialog> drill-down popup for an aggregate sensor.
  *
  * @param {{ hostElement: HTMLElement, hass: Object, entityId: string, language?: string, options?: Object }} params
- * @returns {{ close: Function } | null}
+ * @returns {{ syncHass: Function, close: Function } | null}
  */
 export function openAggregateSensorPopup({
   hostElement,
@@ -173,15 +169,18 @@ export function openAggregateSensorPopup({
     return null;
   }
 
-  const stateObj = hass.states?.[entityId];
+  let currentHass = hass;
+  const stateObj = currentHass.states?.[entityId];
   const title = stateObj?.attributes?.friendly_name || entityId;
   const unit = stateObj?.attributes?.unit_of_measurement || "";
-  const methodLabel = info.method ? tr(`method.${info.method}`, language) : tr("method.aggregate", language);
-  const darkContext = resolveMatchingDarkContext(hass, options, info);
+  const methodLabel = info.method
+    ? tr(`method.${info.method}`, language)
+    : tr("method.aggregate", language);
+  const darkContext = resolveMatchingDarkContext(currentHass, options, info);
   const showThresholdControls = Boolean(
     darkContext &&
       (darkContext.lowEntity || darkContext.highEntity) &&
-      canViewIntegrationSettings(hass, options)
+      canViewIntegrationSettings(currentHass, options)
   );
 
   const dialogEl = document.createElement(dialogTag);
@@ -194,44 +193,22 @@ export function openAggregateSensorPopup({
   dialogEl.headerSubtitle = `${methodLabel} · ${info.sourceEntityIds.length}`;
   dialogEl.setAttribute("header-subtitle-position", "above");
   dialogEl.headerSubtitlePosition = "above";
-  dialogEl.hass = hass;
+  dialogEl.hass = currentHass;
 
   const wrapper = document.createElement("div");
   wrapper.className = "mj-agg-popup-root";
   const shadow = wrapper.attachShadow ? wrapper.attachShadow({ mode: "open" }) : wrapper;
 
-  const rangeText =
-    info.minValue !== null && info.maxValue !== null
-      ? `${info.minValue}${unit ? ` ${unit}` : ""} – ${info.maxValue}${unit ? ` ${unit}` : ""}`
-      : "";
+  const formatRangeSubtitle = (aggInfo) => {
+    const rText =
+      aggInfo && aggInfo.minValue !== null && aggInfo.maxValue !== null
+        ? `${aggInfo.minValue}${unit ? ` ${unit}` : ""} – ${aggInfo.maxValue}${unit ? ` ${unit}` : ""}`
+        : "";
+    return rText ? `${methodLabel} · ${tr("label.range", language)}: ${rText}` : methodLabel;
+  };
 
-  const darkState = darkContext?.darkSensor ? hass.states?.[darkContext.darkSensor]?.state : null;
+  const darkState = darkContext?.darkSensor ? currentHass.states?.[darkContext.darkSensor]?.state : null;
   const isDark = darkState === "on";
-
-  const renderThresholdRow = (label, thresholdEntityId) =>
-    renderConfigEntityRowHtml(hass, thresholdEntityId, language, {
-      scopePrefix: darkContext?.scopeName || "",
-      hideInheritancePill: Boolean(darkContext?.isHouse),
-      customLabel: label,
-    });
-
-  const sourcesHtml = info.sourceEntityIds
-    .map((sourceId) => {
-      const sourceState = hass.states?.[sourceId];
-      const sourceName = sourceState?.attributes?.friendly_name || sourceId;
-      const sourceIcon = sourceState?.attributes?.icon || stateObj?.attributes?.icon || "mdi:gauge";
-      const sourceVal = formatStateValue(sourceState);
-      return `
-        <button type="button" class="source-row" data-source-id="${escapeHtml(sourceId)}">
-          <ha-ripple></ha-ripple>
-          <span class="source-icon"><ha-icon icon="${escapeHtml(sourceIcon)}"></ha-icon></span>
-          <span class="source-name">${escapeHtml(sourceName)}</span>
-          <span class="source-val">${escapeHtml(sourceVal)}</span>
-          <ha-icon class="source-chevron" icon="mdi:chevron-right"></ha-icon>
-        </button>
-      `;
-    })
-    .join("");
 
   shadow.innerHTML = `
     <style>
@@ -239,9 +216,7 @@ export function openAggregateSensorPopup({
         display: block;
         ${getMotionTokensCss()}
       }
-      ${getNativeRippleSurfaceCss(".source-row, .more-info-btn, .cfg-step-btn")}
-      ${getNativeSliderCss()}
-      ${getConfigControlsCss()}
+      ${getNativeRippleSurfaceCss(".more-info-btn")}
       ${getReducedMotionCss()}
       .body {
         display: flex;
@@ -289,39 +264,37 @@ export function openAggregateSensorPopup({
         font-size: 13px;
         font-weight: 500;
         cursor: pointer;
+        flex-shrink: 0;
       }
       .more-info-btn ha-icon {
         --mdc-icon-size: 16px;
       }
-      .trend-slot:empty {
+      .slot:empty {
         display: none;
+      }
+      .section-block {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 0 4px;
       }
       .section-title {
         font-size: 12px;
         font-weight: 600;
         color: var(--secondary-text-color);
-        letter-spacing: 0.02em;
-        margin: 2px 2px 6px;
-      }
-      .dark-box {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        padding: 12px 14px;
-        border-radius: var(--ha-card-border-radius, 12px);
-        background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-      }
-      .dark-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
+        letter-spacing: 0.01em;
       }
       .dark-pill {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 4px 10px;
+        gap: 5px;
+        padding: 3px 10px;
         border-radius: 999px;
         font-size: 12px;
         font-weight: 600;
@@ -334,107 +307,15 @@ export function openAggregateSensorPopup({
         background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.18);
         color: var(--amber-color, #b28704);
       }
-      .threshold-row {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-      .threshold-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        font-size: 13px;
-      }
-      .threshold-label {
-        color: var(--primary-text-color);
-        font-weight: 500;
-      }
-      .threshold-meta {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .threshold-val {
-        font-weight: 600;
-        color: var(--primary-text-color);
-        min-width: 52px;
-        text-align: right;
-      }
-      .inherit-pill {
-        font-size: 11px;
-        padding: 2px 7px;
-        border-radius: 999px;
-        background: rgba(127, 127, 127, 0.14);
-        color: var(--secondary-text-color);
-      }
-      .inherit-pill.custom {
-        background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15);
-        color: var(--primary-color);
-      }
-      .source-list {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-      .source-row {
-        position: relative;
-        overflow: hidden;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        width: 100%;
-        padding: 10px 12px;
-        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.16));
-        border-radius: var(--ha-card-border-radius, 12px);
-        background: var(--ha-card-background, var(--card-background-color));
-        color: var(--primary-text-color);
-        font: inherit;
-        text-align: left;
-        cursor: pointer;
-      }
-      .source-icon {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
-        color: var(--primary-color);
-        flex-shrink: 0;
-      }
-      .source-icon ha-icon {
-        --mdc-icon-size: 18px;
-      }
-      .source-name {
-        flex: 1;
-        min-width: 0;
-        font-size: 14px;
-        font-weight: 500;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .source-val {
-        font-size: 14px;
-        font-weight: 600;
-        color: var(--primary-text-color);
-        flex-shrink: 0;
-      }
-      .source-chevron {
-        --mdc-icon-size: 18px;
-        color: var(--secondary-text-color);
-        flex-shrink: 0;
+      .dark-pill ha-icon {
+        --mdc-icon-size: 14px;
       }
     </style>
     <div class="body">
       <div class="summary-row">
         <div class="summary-main">
-          <div class="summary-val">${escapeHtml(formatStateValue(stateObj))}</div>
-          <div class="summary-sub">${escapeHtml(
-            rangeText ? `${methodLabel} · ${tr("label.range", language)}: ${rangeText}` : methodLabel
-          )}</div>
+          <div class="summary-val" data-summary-val="1">${escapeHtml(formatStateValue(stateObj))}</div>
+          <div class="summary-sub" data-summary-sub="1">${escapeHtml(formatRangeSubtitle(info))}</div>
         </div>
         <button type="button" class="more-info-btn" data-action="more-info">
           <ha-ripple></ha-ripple>
@@ -442,32 +323,34 @@ export function openAggregateSensorPopup({
           <span>${escapeHtml(tr("label.more_info", language))}</span>
         </button>
       </div>
-      <div class="trend-slot" id="trend-slot"></div>
+      <div class="slot" id="trend-slot"></div>
       ${
         darkContext && darkState !== null
           ? `
-        <div class="dark-box">
-          <div class="dark-head">
-            <span class="section-title" style="margin:0;">${escapeHtml(tr("label.dark_status", language))}</span>
-            <span class="dark-pill ${isDark ? "is-dark" : "is-bright"}">
-              <ha-icon icon="${isDark ? "mdi:weather-night" : "mdi:weather-sunny"}" style="--mdc-icon-size:15px;"></ha-icon>
+        <div class="section-block">
+          <div class="section-head">
+            <span class="section-title">${escapeHtml(tr("label.dark_status", language))}</span>
+            <span class="dark-pill ${isDark ? "is-dark" : "is-bright"}" data-dark-pill="1">
+              <ha-icon icon="${isDark ? "mdi:weather-night" : "mdi:weather-sunny"}"></ha-icon>
               <span>${escapeHtml(tr(isDark ? "status.dark" : "status.bright", language))}</span>
             </span>
           </div>
-          ${showThresholdControls ? renderThresholdRow(tr("label.threshold_low", language), darkContext.lowEntity) : ""}
-          ${showThresholdControls ? renderThresholdRow(tr("label.threshold_high", language), darkContext.highEntity) : ""}
+          ${showThresholdControls ? '<div class="slot" id="threshold-slot"></div>' : ""}
         </div>
       `
           : ""
       }
-      <div>
-        <div class="section-title">${escapeHtml(tr("label.sources", language))}</div>
-        <div class="source-list">${sourcesHtml}</div>
+      <div class="section-block">
+        <div class="section-head">
+          <span class="section-title">${escapeHtml(tr("label.sources", language))}</span>
+        </div>
+        <div class="slot" id="sources-slot"></div>
       </div>
     </div>
   `;
 
-  // Mount embedded native 24h trend-graph tile asynchronously when helpers are available
+  // 1. Mount embedded native 24h trend-graph tile
+  let trendTileEl = null;
   const trendSlot = shadow.getElementById?.("trend-slot");
   if (trendSlot) {
     void loadSharedCardHelpers().then((helpers) => {
@@ -481,35 +364,105 @@ export function openAggregateSensorPopup({
           features_position: "bottom",
           features: [{ type: "trend-graph" }],
         });
-        tileEl.hass = hass;
+        tileEl.hass = currentHass;
         trendSlot.appendChild(tileEl);
+        trendTileEl = tileEl;
       } catch {
         // Ignore if trend-graph tile is unavailable in test environment.
       }
     });
   }
 
-  // Bind More info & source sensor rows
+  // 2. Mount native HA `entities` card for illuminance thresholds (admin-gated)
+  let thresholdCardHandle = null;
+  const thresholdSlot = shadow.getElementById?.("threshold-slot");
+  if (thresholdSlot && showThresholdControls && darkContext) {
+    const thresholdItems = [
+      darkContext.lowEntity
+        ? { entityId: darkContext.lowEntity, customLabel: tr("label.threshold_low", language) }
+        : null,
+      darkContext.highEntity
+        ? { entityId: darkContext.highEntity, customLabel: tr("label.threshold_high", language) }
+        : null,
+    ].filter(Boolean);
+    const thresholdCfg = buildEntitiesCardConfig(currentHass, thresholdItems, {
+      scopePrefix: darkContext.scopeName,
+    });
+    thresholdCardHandle = mountNativeEntitiesCard(thresholdSlot, currentHass, thresholdCfg);
+  }
+
+  // 3. Mount native HA `entities` card for all underlying physical source sensors
+  let sourcesCardHandle = null;
+  const sourcesSlot = shadow.getElementById?.("sources-slot");
+  if (sourcesSlot) {
+    const sourcesCfg = buildEntitiesCardConfig(currentHass, info.sourceEntityIds);
+    sourcesCardHandle = mountNativeEntitiesCard(sourcesSlot, currentHass, sourcesCfg);
+  }
+
+  // Bind More info button
   shadow.querySelector?.('[data-action="more-info"]')?.addEventListener("click", () => {
     triggerHaptic("light");
     openMoreInfo(hostElement, entityId);
   });
-  shadow.querySelectorAll?.(".source-row").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const sourceId = btn.getAttribute("data-source-id");
-      if (sourceId) {
-        triggerHaptic("light");
-        openMoreInfo(hostElement, sourceId);
-      }
-    });
-  });
 
-  // Bind live illuminance threshold steppers (admin-gated)
-  bindConfigEntityControls(shadow, hass);
+  // Live `hass` sync for summary value, dark pill, trend tile, and embedded native entities cards
+  const syncHass = (nextHass) => {
+    if (!nextHass || !dialogEl.isConnected) {
+      return;
+    }
+    currentHass = nextHass;
+    dialogEl.hass = nextHass;
+
+    const nextStateObj = nextHass.states?.[entityId];
+    const valEl = shadow.querySelector('[data-summary-val="1"]');
+    if (valEl) {
+      const nextVal = formatStateValue(nextStateObj);
+      if (valEl.textContent !== nextVal) {
+        valEl.textContent = nextVal;
+      }
+    }
+    const nextInfo = getAggregateSensorInfo(nextHass, entityId);
+    const subEl = shadow.querySelector('[data-summary-sub="1"]');
+    if (subEl && nextInfo) {
+      const nextSub = formatRangeSubtitle(nextInfo);
+      if (subEl.textContent !== nextSub) {
+        subEl.textContent = nextSub;
+      }
+    }
+
+    if (darkContext?.darkSensor) {
+      const pillEl = shadow.querySelector('[data-dark-pill="1"]');
+      if (pillEl) {
+        const nextIsDark = nextHass.states?.[darkContext.darkSensor]?.state === "on";
+        pillEl.classList.toggle("is-dark", nextIsDark);
+        pillEl.classList.toggle("is-bright", !nextIsDark);
+        const iconEl = pillEl.querySelector("ha-icon");
+        if (iconEl) {
+          iconEl.setAttribute("icon", nextIsDark ? "mdi:weather-night" : "mdi:weather-sunny");
+        }
+        const labelEl = pillEl.querySelector("span");
+        if (labelEl) {
+          labelEl.textContent = tr(nextIsDark ? "status.dark" : "status.bright", language);
+        }
+      }
+    }
+
+    if (trendTileEl) {
+      trendTileEl.hass = nextHass;
+    }
+    thresholdCardHandle?.updateHass(nextHass);
+    sourcesCardHandle?.updateHass(nextHass);
+  };
+
+  const unregisterSync = registerOpenPopupSyncer(syncHass);
 
   dialogEl.appendChild(wrapper);
 
   const cleanup = () => {
+    unregisterSync();
+    thresholdCardHandle?.destroy();
+    sourcesCardHandle?.destroy();
+    trendTileEl = null;
     if (dialogEl.parentNode) {
       dialogEl.parentNode.removeChild(dialogEl);
     }
@@ -521,6 +474,7 @@ export function openAggregateSensorPopup({
   dialogEl.open = true;
 
   return {
+    syncHass,
     close() {
       dialogEl.open = false;
       cleanup();

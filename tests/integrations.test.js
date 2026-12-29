@@ -20,10 +20,14 @@ import {
   setIntegrationUiOverride,
 } from "../src/strategy/helpers/integrations.js";
 import {
-  formatSelectOptionLabel,
-  renderConfigEntityRowHtml,
-  shouldUseSliderForNumber,
+  buildEntitiesCardConfig,
+  buildScopeDynamicAreasSections,
+  countCustomConfigEntities,
+  isDarknessModeUsingLuxSensor,
 } from "../src/cards/shared/integration_settings_popup.js";
+import { renderFilterChipHtml } from "../src/cards/shared/card_styles.js";
+import { computeNavbarSpacerHeight } from "../src/cards/shared/navbar_styles.js";
+import { groupLightsByBrightnessSupport } from "../src/strategy/helpers/capabilities.js";
 import {
   getHouseLightEntities,
   resolveMasterLightEntity,
@@ -290,10 +294,10 @@ test("integrations: gates settings UI to admins by default and surfaces views/he
   );
 });
 
-test("integrations v2.1.0-beta04: scope_id sensor area resolution, roll-up filtering, hybrid controls, and translated selects", () => {
+test("integrations v2.1.0-beta05: native entities popup config, conditional sections, filter chips, light grouping, and desktop clearance", () => {
   installMockStorage();
   const hass = buildEcosystemHass({ isAdmin: true });
-  // Simulate Dynamic Areas v1.0.0-beta04 where service devices have NO area_id
+  // Simulate Dynamic Areas v1.0.0-beta04+ where service devices have NO area_id
   hass.devices.da_living.area_id = null;
   hass.entities["sensor.living_temperature"].area_id = null;
   hass.entities["sensor.house_temperature"] = {
@@ -315,47 +319,168 @@ test("integrations v2.1.0-beta04: scope_id sensor area resolution, roll-up filte
       scope_id: "house",
     },
   };
+  hass.entities["select.living_darkness_mode"] = {
+    entity_id: "select.living_darkness_mode",
+    device_id: "da_living",
+    platform: "dynamic_areas",
+    entity_category: "config",
+    translation_key: "darkness_mode",
+  };
+  hass.entities["select.living_schedule_mode"] = {
+    entity_id: "select.living_schedule_mode",
+    device_id: "da_living",
+    platform: "dynamic_areas",
+    entity_category: "config",
+    translation_key: "schedule_mode",
+  };
+  hass.entities["time.living_active_after"] = {
+    entity_id: "time.living_active_after",
+    device_id: "da_living",
+    platform: "dynamic_areas",
+    entity_category: "config",
+    translation_key: "active_after",
+  };
   hass.states["select.living_darkness_mode"] = {
     entity_id: "select.living_darkness_mode",
     state: "sensor_fallback_dark",
     attributes: {
       friendly_name: "Living room Darkness mode",
-      options: ["sensor_fallback_dark", "always_dark"],
+      options: ["sensor_fallback_dark", "always_dark", "follow_sun"],
       is_inherited: false,
     },
   };
-  hass.formatEntityState = (_st, opt) =>
-    opt === "sensor_fallback_dark" ? "Lyssensor (fallback: altid mørkt)" : "Altid mørkt";
+  hass.states["select.living_schedule_mode"] = {
+    entity_id: "select.living_schedule_mode",
+    state: "always",
+    attributes: {
+      friendly_name: "Living room Active schedule",
+      options: ["always", "time_window"],
+      is_inherited: true,
+    },
+  };
+  hass.states["time.living_active_after"] = {
+    entity_id: "time.living_active_after",
+    state: "07:00:00",
+    attributes: {
+      friendly_name: "Living room Active after",
+      is_inherited: true,
+    },
+  };
 
   // Area aggregate without device area_id still resolves to 'living'; house roll-up is flagged
   assert.equal(resolveSensorEffectiveAreaId(hass, "sensor.living_temperature"), "living");
   assert.equal(isRollupDynamicAreasAggregate(hass, "sensor.living_temperature"), false);
   assert.equal(isRollupDynamicAreasAggregate(hass, "sensor.house_temperature"), true);
 
-  // Hybrid number control: lux uses stepper, Kelvin uses slider
-  assert.equal(shouldUseSliderForNumber(hass.states["number.living_dark_threshold_low"]), false);
-  assert.equal(shouldUseSliderForNumber(hass.states["number.house_circadian_min_kelvin"]), true);
-
-  const stepperHtml = renderConfigEntityRowHtml(hass, "number.living_dark_threshold_low", "da", {
-    scopePrefix: "Living room",
+  // Filter chip attrs render data-tab cleanly for Integrations & settings tab switching
+  const chipHtml = renderFilterChipHtml({
+    label: "Dynamic Lighting",
+    icon: "mdi:sun-clock-outline",
+    isActive: false,
+    attrs: 'data-tab="dynamic_lighting" role="tab"',
   });
-  assert.equal(stepperHtml.includes("cfg-number-stepper"), true);
+  assert.equal(chipHtml.includes('data-tab="dynamic_lighting"'), true);
 
-  const sliderHtml = renderConfigEntityRowHtml(hass, "number.house_circadian_min_kelvin", "da", {
-    scopePrefix: "House circadian",
-    hideInheritancePill: true,
-  });
-  assert.equal(sliderHtml.includes("cfg-number-slider"), true);
-  assert.equal(sliderHtml.includes('aria-valuenow="2200"'), true);
-
-  // Select options use translated labels and strip redundant scope prefix
-  assert.equal(
-    formatSelectOptionLabel(hass, hass.states["select.living_darkness_mode"], "sensor_fallback_dark"),
-    "Lyssensor (fallback: altid mørkt)"
+  // Native entities card builder strips redundant scope prefix and filters missing entities
+  const entitiesCard = buildEntitiesCardConfig(
+    hass,
+    ["select.living_darkness_mode", "number.living_dark_threshold_low", "sensor.does_not_exist"],
+    { scopePrefix: "Living room" }
   );
-  const selectHtml = renderConfigEntityRowHtml(hass, "select.living_darkness_mode", "da", {
-    scopePrefix: "Living room",
-  });
-  assert.equal(selectHtml.includes("Lyssensor (fallback: altid mørkt)"), true);
-  assert.equal(selectHtml.includes(">Darkness mode<"), true);
+  assert.equal(entitiesCard.type, "entities");
+  assert.equal(entitiesCard.show_header_toggle, false);
+  assert.equal(entitiesCard.state_color, true);
+  assert.equal(entitiesCard.entities.length, 2);
+  assert.equal(entitiesCard.entities[0].name, "Darkness mode");
+
+  // Conditional scope sections hide lux thresholds under always_dark and hide time window unless selected
+  const da = discoverDynamicAreas(hass, resolveStrategyOptions({}));
+  const livingScope = da.scopesByKey.get("area:living");
+  assert.ok(livingScope);
+  const planSensor = buildScopeDynamicAreasSections(hass, livingScope, "da");
+  assert.equal(planSensor.showLuxRows, true);
+  assert.equal(planSensor.showTimeRows, false);
+  assert.equal(planSensor.customCount, 1);
+  assert.equal(countCustomConfigEntities(hass, livingScope).customCount, 1);
+  const darknessSec = planSensor.sections.find((s) => s.key === "darkness");
+  assert.equal(darknessSec.entities.some((e) => e.translationKey === "dark_threshold_low"), true);
+  const scheduleSec = planSensor.sections.find((s) => s.key === "schedule");
+  assert.equal(scheduleSec.entities.some((e) => e.translationKey === "active_after"), false);
+
+  // Switch to always_dark + time_window -> lux hides, time window appears
+  assert.equal(isDarknessModeUsingLuxSensor("always_dark"), false);
+  hass.states["select.living_darkness_mode"].state = "always_dark";
+  hass.states["select.living_schedule_mode"].state = "time_window";
+  const planAlwaysDark = buildScopeDynamicAreasSections(hass, livingScope, "da");
+  assert.equal(planAlwaysDark.showLuxRows, false);
+  assert.equal(planAlwaysDark.showTimeRows, true);
+  const darknessSec2 = planAlwaysDark.sections.find((s) => s.key === "darkness");
+  assert.equal(darknessSec2.entities.some((e) => e.translationKey === "dark_threshold_low"), false);
+  const scheduleSec2 = planAlwaysDark.sections.find((s) => s.key === "schedule");
+  assert.equal(scheduleSec2.entities.some((e) => e.translationKey === "active_after"), true);
+
+  // Light brightness grouping puts dimmable (2-row) lights before on/off-only (1-row) lights
+  hass.entities["light.living_candles"] = { entity_id: "light.living_candles", area_id: "living", platform: "zha" };
+  hass.entities["light.living_table"] = { entity_id: "light.living_table", area_id: "living", platform: "zha" };
+  hass.entities["scene.living_gaming"] = { entity_id: "scene.living_gaming", area_id: "living", platform: "homeassistant" };
+  hass.states["light.living_candles"] = {
+    entity_id: "light.living_candles",
+    state: "off",
+    attributes: { friendly_name: "Candles", supported_color_modes: ["onoff"] },
+  };
+  hass.states["light.living_table"] = {
+    entity_id: "light.living_table",
+    state: "on",
+    attributes: { friendly_name: "Table lamp", supported_color_modes: ["color_temp"], brightness: 200 },
+  };
+  hass.states["light.living_lamp"].attributes.supported_color_modes = ["brightness"];
+  hass.states["scene.living_gaming"] = {
+    entity_id: "scene.living_gaming",
+    state: "scening",
+    attributes: { friendly_name: "Gaming" },
+  };
+
+  assert.deepEqual(
+    groupLightsByBrightnessSupport(hass, [
+      "light.living_candles",
+      "light.living_table",
+      "light.living_lamp",
+    ]),
+    ["light.living_table", "light.living_lamp", "light.living_candles"]
+  );
+
+  // Room view separates Scenes under a subtitle heading after grouped lights
+  const roomView = generateRoomView(resolveStrategyOptions(DEFAULT_OPTIONS), hass, "living");
+  const lightsSection = roomView.sections.find((sec) =>
+    (sec.cards || []).some((c) => c.type === "custom:mj-integrations-settings-card")
+  );
+  assert.ok(lightsSection);
+  const leftCards = lightsSection.cards;
+  const lightIdsInOrder = leftCards
+    .filter((c) => c.type === "tile" && String(c.entity || "").startsWith("light."))
+    .map((c) => c.entity);
+  assert.equal(lightIdsInOrder[lightIdsInOrder.length - 1], "light.living_candles");
+  const sceneHeadingIdx = leftCards.findIndex(
+    (c) => c.type === "heading" && c.heading_style === "subtitle" && c.icon === "mdi:palette-outline"
+  );
+  const sceneCardIdx = leftCards.findIndex((c) => c.type === "custom:mj-scene-card");
+  assert.ok(sceneHeadingIdx > 0 && sceneCardIdx === sceneHeadingIdx + 1);
+
+  // Desktop bottom spacer accounts for floating mini-player across all navbar positions
+  assert.equal(
+    computeNavbarSpacerHeight({ isDesktop: true, desktopPosition: "top", hasMediaOverlay: false }),
+    0
+  );
+  assert.equal(
+    computeNavbarSpacerHeight({ isDesktop: true, desktopPosition: "top", hasMediaOverlay: true }),
+    96
+  );
+  assert.equal(
+    computeNavbarSpacerHeight({ isDesktop: true, desktopPosition: "bottom", hasMediaOverlay: true }),
+    180
+  );
+  assert.equal(
+    computeNavbarSpacerHeight({ isDesktop: false, mobileMode: "docked", hasMediaOverlay: true }),
+    184
+  );
 });

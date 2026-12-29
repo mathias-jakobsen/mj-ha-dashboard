@@ -55,6 +55,31 @@ export function supportsLightBrightness(hass, entityId) {
 }
 
 /**
+ * Groups light entities into dimmable (2-row slider tiles) first and on/off-only
+ * (1-row compact tiles) second while preserving the input order within each group.
+ * Prevents ragged CSS Grid holes when mixing tall and short light tiles.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {Array<string>} lightEntityIds - Ordered light entity IDs.
+ * @returns {Array<string>} Grouped light entity IDs.
+ */
+export function groupLightsByBrightnessSupport(hass, lightEntityIds) {
+  if (!Array.isArray(lightEntityIds) || lightEntityIds.length <= 1) {
+    return Array.isArray(lightEntityIds) ? [...lightEntityIds] : [];
+  }
+  const dimmable = [];
+  const onOffOnly = [];
+  for (const entityId of lightEntityIds) {
+    if (supportsLightBrightness(hass, entityId)) {
+      dimmable.push(entityId);
+    } else {
+      onOffOnly.push(entityId);
+    }
+  }
+  return [...dimmable, ...onOffOnly];
+}
+
+/**
  * Checks whether a cover entity supports position slider control.
  *
  * @param {Object} hass - Home Assistant state object.

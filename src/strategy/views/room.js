@@ -9,6 +9,7 @@
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
+import { groupLightsByBrightnessSupport } from "../helpers/capabilities.js";
 import { localizeAreaName } from "../helpers/localization.js";
 import { isTvMediaPlayer } from "../helpers/tv_remote.js";
 import {
@@ -253,10 +254,9 @@ export function generateRoomView(options, hass, areaId) {
     return true;
   });
 
-  const orderedLightEntities = sortLightEntitiesByPriority(
+  const orderedLightEntities = groupLightsByBrightnessSupport(
     hass,
-    lightEntities,
-    options?.lighting?.priority_labels
+    sortLightEntitiesByPriority(hass, lightEntities, options?.lighting?.priority_labels)
   );
 
   // Organize desktop into a balanced 2 + 1 layout (max_columns: 3):
@@ -333,7 +333,12 @@ export function generateRoomView(options, hass, areaId) {
     }
 
     if (deduplicatedSceneAndModeEntities.length > 0) {
-      leftControlCards.push(...buildRoomSceneAndModeCards(hass, deduplicatedSceneAndModeEntities));
+      leftControlCards.push(
+        buildSectionHeading(t("lights.scenes", language), "mdi:palette-outline", {
+          headingStyle: "subtitle",
+        }),
+        ...buildRoomSceneAndModeCards(hass, deduplicatedSceneAndModeEntities)
+      );
     }
   } else if (deduplicatedSceneAndModeEntities.length > 0) {
     leftControlCards.push(

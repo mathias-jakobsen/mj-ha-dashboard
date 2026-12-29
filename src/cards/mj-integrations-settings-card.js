@@ -1,18 +1,16 @@
 /**
  * MJ Integrations & settings card (`custom:mj-integrations-settings-card`).
  *
- * First-party native-feeling card supporting four cohesive modes:
- * - `"hub"`: Unified admin-gated Integrations & settings hub with UI opt-out toggles
- *   (persisted via `dashboard_prefs_sync.js`), single-row horizontal integration chips,
- *   and compact clickable scope/profile cards that open the unified settings popup.
+ * First-party native Home Assistant card supporting four cohesive modes:
+ * - `"hub"`: Unified admin-gated Integrations & settings hub with native `<ha-switch>`
+ *   opt-out toggles, single-row horizontal filter chips, compact clickable scope/profile
+ *   rows that open the unified native `entities`-powered popup, and inline native HA
+ *   `entities` cards for simple companion integrations.
  * - `"room_lights_header"` (and legacy `"area_controls_bar"`): Integrated native-style
  *   Lights section header row combining the section title, everyday "Keep lights on" pill,
- *   contextual "All off" action, and a subtle admin-only gear icon opening the Room/Zone
- *   settings popup (zero extra boxed card).
- * - `"zones_bar"`: Compact custom Zone controller strip on the Lights view (toggle zone
- *   lights, active bulb count, "Keep lights on", and admin gear popup).
- * - `"dynamic_lighting_bar"`: Compact live circadian status strip on the Lights view
- *   (Kelvin color pill, brightness %, sleep toggle, manual overrides + reset/apply, admin gear).
+ *   contextual "All off" action (compact on narrow phones), and an admin-only gear icon.
+ * - `"zones_bar"`: Native tile-matched custom Zone controller strip on the Lights view.
+ * - `"dynamic_lighting_bar"`: Native tile-matched live circadian status strip on the Lights view.
  */
 
 import {
@@ -20,7 +18,6 @@ import {
   getIconButtonCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
-  getNativeSliderCss,
   getReducedMotionCss,
   renderFilterChipHtml,
 } from "./shared/card_styles.js";
@@ -29,11 +26,11 @@ import {
   ensureDashboardPrefsSynced,
 } from "./shared/dashboard_prefs_sync.js";
 import {
-  bindConfigEntityControls,
-  getConfigControlsCss,
+  buildEntitiesCardConfig,
+  mountNativeEntitiesCard,
   openIntegrationSettingsPopup,
   openScopeSettingsPopup,
-  renderConfigEntityRowHtml,
+  syncOpenIntegrationPopups,
 } from "./shared/integration_settings_popup.js";
 import {
   escapeHtml,
@@ -74,6 +71,7 @@ const TRANSLATIONS = {
     "dl.reset": "Reset",
     "dl.apply": "Apply now",
     "dl.settings": "Profile settings",
+    "dl.enabled": "Dynamic lighting",
     "area.lights": "Lights",
     "area.all_off": "All off",
     "area.keep_on": "Keep lights on",
@@ -86,8 +84,7 @@ const TRANSLATIONS = {
     "zone.lights_on": "{active}/{total} on",
     "zone.lights_off": "All off",
     "action.open_ha": "Open in Home Assistant",
-    "status.server_ok": "Server online",
-    "status.server_down": "Server offline",
+    "empty.no_controls": "No configurable entities available for this integration.",
   },
   da: {
     "title.hub": "Integrationer & indstillinger",
@@ -111,6 +108,7 @@ const TRANSLATIONS = {
     "dl.reset": "Nulstil",
     "dl.apply": "Anvend nu",
     "dl.settings": "Profilindstillinger",
+    "dl.enabled": "Dynamic Lighting",
     "area.lights": "Lys",
     "area.all_off": "Sluk alle",
     "area.keep_on": "Hold lys tændt",
@@ -123,8 +121,7 @@ const TRANSLATIONS = {
     "zone.lights_on": "{active}/{total} tændt",
     "zone.lights_off": "Slukket",
     "action.open_ha": "Åbn i Home Assistant",
-    "status.server_ok": "Server online",
-    "status.server_down": "Server offline",
+    "empty.no_controls": "Ingen konfigurerbare entiteter fundet for denne integration.",
   },
 };
 
@@ -193,6 +190,39 @@ function summarizeDynamicAreasScope(hass, scope, lang) {
   return parts.join(" · ");
 }
 
+function getInlineEntitiesSpec(eco, domain) {
+  if (domain === "danish_energy_prices" && eco.danishEnergyPrices.enabled) {
+    return {
+      entities: eco.danishEnergyPrices.thresholdEntities || [],
+      scopePrefix: "Danish Energy Prices",
+    };
+  }
+  if (domain === "dynamic_weather" && eco.dynamicWeather.enabled) {
+    return {
+      entities: eco.dynamicWeather.refreshButtons || [],
+      scopePrefix: "",
+    };
+  }
+  if (domain === "logic_group_matrix" && eco.logicGroupMatrix.enabled) {
+    const syncButtons = Array.from(eco.logicGroupMatrix.byDeviceId.values())
+      .map((d) => d.syncLedsButton)
+      .filter(Boolean);
+    return {
+      entities: syncButtons,
+      scopePrefix: "",
+    };
+  }
+  if (domain === "tesla_public_key" && eco.teslaPublicKey.enabled) {
+    return {
+      entities: eco.teslaPublicKey.serverStatusEntity
+        ? [eco.teslaPublicKey.serverStatusEntity]
+        : [],
+      scopePrefix: "",
+    };
+  }
+  return null;
+}
+
 class MjIntegrationsSettingsCard extends HTMLElement {
   static getConfigForm() {
     return {
@@ -241,6 +271,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     this._hass = null;
     this._activeTab = null;
     this._lastSignature = "";
+    this._inlineCardHandles = [];
     this._onPrefsChanged = () => {
       this._lastSignature = "";
       this._render();
@@ -256,6 +287,14 @@ class MjIntegrationsSettingsCard extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener(CARD_PREFS_EVENT_NAME, this._onPrefsChanged);
+    this._destroyInlineCards();
+  }
+
+  _destroyInlineCards() {
+    for (const handle of this._inlineCardHandles) {
+      handle.destroy();
+    }
+    this._inlineCardHandles = [];
   }
 
   setConfig(config) {
@@ -273,6 +312,10 @@ class MjIntegrationsSettingsCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     void ensureDashboardPrefsSynced(hass);
+    syncOpenIntegrationPopups(hass);
+    for (const handle of this._inlineCardHandles) {
+      handle.updateHass(hass);
+    }
     this._render();
   }
 
@@ -361,18 +404,41 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       eco.logicGroupMatrix.detected ? (eco.logicGroupMatrix.enabled ? "1" : "0") : "-",
       eco.teslaPublicKey.detected ? (eco.teslaPublicKey.enabled ? "1" : "0") : "-",
     ].join("");
-    const scopeSig = eco.dynamicAreas.allScopes
-      .filter((s) => s.configEntities.length > 0)
-      .map((s) => {
-        const autoSt = s.autoLightingSwitch ? hass?.states?.[s.autoLightingSwitch]?.state : "";
-        const holdSt = s.presenceHoldSwitch ? hass?.states?.[s.presenceHoldSwitch]?.state : "";
-        const cfgVals = s.configEntities
-          .map((c) => `${hass?.states?.[c.entityId]?.state || ""}:${hass?.states?.[c.entityId]?.attributes?.is_inherited ? "i" : "c"}`)
-          .join(",");
-        return `${s.scopeKey}:${autoSt}:${holdSt}:${cfgVals}`;
-      })
-      .join("|");
-    return `${mode}|${lang}|${isAdmin}|${this._activeTab || ""}|${enabledMask}|${scopeSig}|${eco.dynamicLighting.profiles.length}`;
+
+    // Only track hub-level summary states for Dynamic Areas & Dynamic Lighting;
+    // inline HA `entities` cards receive live hass updates directly without re-rendering the hub DOM.
+    const daSig =
+      this._activeTab === "dynamic_areas"
+        ? eco.dynamicAreas.allScopes
+            .filter((s) => s.configEntities.length > 0)
+            .map((s) => {
+              const autoSt = s.autoLightingSwitch ? hass?.states?.[s.autoLightingSwitch]?.state : "";
+              const holdSt = s.presenceHoldSwitch ? hass?.states?.[s.presenceHoldSwitch]?.state : "";
+              const cfgVals = s.configEntities
+                .map(
+                  (c) =>
+                    `${hass?.states?.[c.entityId]?.state || ""}:${
+                      hass?.states?.[c.entityId]?.attributes?.is_inherited ? "i" : "c"
+                    }`
+                )
+                .join(",");
+              return `${s.scopeKey}:${autoSt}:${holdSt}:${cfgVals}`;
+            })
+            .join("|")
+        : "";
+    const dlSig =
+      this._activeTab === "dynamic_lighting"
+        ? eco.dynamicLighting.profiles
+            .map((p) => {
+              const en = p.enabledSwitch ? hass?.states?.[p.enabledSwitch]?.state : "";
+              const ct = p.colorTempSensor ? hass?.states?.[p.colorTempSensor]?.state : "";
+              const br = p.brightnessSensor ? hass?.states?.[p.brightnessSensor]?.state : "";
+              return `${p.deviceId}:${en}:${ct}:${br}`;
+            })
+            .join("|")
+        : String(eco.dynamicLighting.profiles.length);
+
+    return `${mode}|${lang}|${isAdmin}|${this._activeTab || ""}|${enabledMask}|${daSig}|${dlSig}`;
   }
 
   _render() {
@@ -384,6 +450,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       return;
     }
     this._lastSignature = sig;
+    this._destroyInlineCards();
 
     const mode = this._config.mode || "hub";
     if (mode === "dynamic_lighting_bar") {
@@ -429,7 +496,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     this.style.display = "";
     this.shadowRoot.innerHTML = `
       <style>
-        :host { display: block; ${getMotionTokensCss()} }
+        :host { display: block; container-type: inline-size; ${getMotionTokensCss()} }
         ${getNativeRippleSurfaceCss(".hdr-pill, .icon-btn")}
         ${getIconButtonCss(".icon-btn", { size: "34px", iconSize: "18px" })}
         ${getReducedMotionCss()}
@@ -446,6 +513,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           align-items: center;
           gap: 8px;
           min-width: 0;
+          flex-shrink: 0;
           font-size: var(--ha-heading-card-title-font-size, 16px);
           font-weight: var(--ha-heading-card-title-font-weight, 500);
           color: var(--ha-heading-card-title-color, var(--primary-text-color));
@@ -460,19 +528,20 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          flex-wrap: wrap;
           justify-content: flex-end;
+          min-width: 0;
         }
         .hdr-pill {
           position: relative;
           overflow: hidden;
           display: inline-flex;
           align-items: center;
+          justify-content: center;
           gap: 5px;
           height: 32px;
           padding: 0 11px;
           border-radius: 999px;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.22));
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--ha-card-background, var(--card-background-color));
           color: var(--primary-text-color);
           font: inherit;
@@ -488,6 +557,37 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         }
         .hdr-pill ha-icon {
           --mdc-icon-size: 16px;
+          flex-shrink: 0;
+        }
+        @container (max-width: 400px) {
+          .hdr-pill {
+            padding: 0 9px;
+            font-size: 11px;
+          }
+          .hdr-pill.all-off-pill {
+            width: 34px;
+            height: 34px;
+            padding: 0;
+            border-radius: 50%;
+          }
+          .hdr-pill.all-off-pill span {
+            display: none;
+          }
+        }
+        @media (max-width: 420px) {
+          .hdr-pill {
+            padding: 0 9px;
+            font-size: 11px;
+          }
+          .hdr-pill.all-off-pill {
+            width: 34px;
+            height: 34px;
+            padding: 0;
+            border-radius: 50%;
+          }
+          .hdr-pill.all-off-pill span {
+            display: none;
+          }
         }
       </style>
       <div class="hdr-row">
@@ -503,7 +603,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           }
           ${
             showAllOff
-              ? `<button type="button" class="hdr-pill" data-turn-off-lights="1"><ha-ripple></ha-ripple><ha-icon icon="mdi:lightbulb-off-outline"></ha-icon><span>${escapeHtml(translate("area.all_off", lang))}</span></button>`
+              ? `<button type="button" class="hdr-pill all-off-pill" data-turn-off-lights="1" title="${escapeHtml(translate("area.all_off", lang))}" aria-label="${escapeHtml(translate("area.all_off", lang))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:lightbulb-off-outline"></ha-icon><span>${escapeHtml(translate("area.all_off", lang))}</span></button>`
               : ""
           }
           ${
@@ -552,9 +652,10 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         const isOn = lightSt?.state === "on";
         const activeCount = Number(lightSt?.attributes?.active_lights_count ?? 0);
         const totalCount = Number(lightSt?.attributes?.total_lights_count ?? 0);
-        const statusText = isOn && totalCount > 0
-          ? translate("zone.lights_on", lang, { active: activeCount, total: totalCount })
-          : translate("zone.lights_off", lang);
+        const statusText =
+          isOn && totalCount > 0
+            ? translate("zone.lights_on", lang, { active: activeCount, total: totalCount })
+            : translate("zone.lights_off", lang);
         const memberSubtitle =
           Array.isArray(zone.memberAreaNames) && zone.memberAreaNames.length > 0
             ? `${zone.memberAreaNames.join(", ")} · ${statusText}`
@@ -564,18 +665,18 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           : false;
 
         return `
-          <div class="zone-card ${isOn ? "is-on" : ""}">
-            <div class="zone-left">
-              <button type="button" class="zone-bulb-btn ${isOn ? "is-on" : ""}" data-toggle-light="${escapeHtml(lightEntity)}" aria-label="${escapeHtml(zone.name)}">
+          <div class="tile-strip-card ${isOn ? "is-on" : ""}">
+            <div class="tile-main">
+              <button type="button" class="tile-icon-btn ${isOn ? "is-on" : ""}" data-toggle-light="${escapeHtml(lightEntity)}" aria-label="${escapeHtml(zone.name)}">
                 <ha-ripple></ha-ripple>
                 <ha-icon icon="mdi:floor-plan"></ha-icon>
               </button>
-              <div class="zone-text">
-                <div class="zone-title">${escapeHtml(zone.name)}</div>
-                <div class="zone-sub">${escapeHtml(memberSubtitle)}</div>
+              <div class="tile-info">
+                <div class="tile-primary">${escapeHtml(zone.name)}</div>
+                <div class="tile-secondary">${escapeHtml(memberSubtitle)}</div>
               </div>
             </div>
-            <div class="zone-actions">
+            <div class="tile-actions">
               ${
                 zone.presenceHoldSwitch
                   ? `<button type="button" class="pill-btn ${isHoldOn ? "hold-active" : ""}" data-toggle-switch="${escapeHtml(zone.presenceHoldSwitch)}"><ha-ripple></ha-ripple><ha-icon icon="mdi:hand-back-right"></ha-icon><span>${escapeHtml(translate("area.keep_on", lang))}</span></button>`
@@ -595,23 +696,29 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; ${getMotionTokensCss()} }
-        ${getNativeRippleSurfaceCss(".zone-bulb-btn, .pill-btn, .icon-btn")}
+        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn")}
         ${getIconButtonCss(".icon-btn", { size: "34px", iconSize: "18px" })}
         ${getReducedMotionCss()}
-        .zone-grid {
+        .tile-strip-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
           gap: 8px;
         }
-        .zone-card {
-          display: flex; align-items: center; justify-content: space-between; gap: 10px;
-          padding: 10px 12px;
+        .tile-strip-card {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          flex-wrap: wrap;
+          min-height: 56px;
+          padding: 10px;
+          box-sizing: border-box;
           border-radius: var(--ha-card-border-radius, 12px);
           background: var(--ha-card-background, var(--card-background-color));
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
         }
-        .zone-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
-        .zone-bulb-btn {
+        .tile-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 160px; }
+        .tile-icon-btn {
           position: relative; overflow: hidden; width: 36px; height: 36px; border-radius: 50%;
           border: none;
           background: rgba(127, 127, 127, 0.14);
@@ -619,21 +726,30 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           display: inline-flex; align-items: center; justify-content: center;
           cursor: pointer; flex-shrink: 0; padding: 0;
         }
-        .zone-bulb-btn.is-on {
+        .tile-icon-btn.is-on {
           background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.22);
           color: var(--amber-color, #e6a800);
         }
-        .zone-bulb-btn ha-icon { --mdc-icon-size: 18px; }
-        .zone-text { min-width: 0; }
-        .zone-title { font-size: 14px; font-weight: 500; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .zone-sub { font-size: 12px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
-        .zone-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+        .tile-icon-btn ha-icon { --mdc-icon-size: 20px; }
+        .tile-info { min-width: 0; flex: 1; }
+        .tile-primary {
+          font-size: 14px; font-weight: 500; line-height: 20px; letter-spacing: 0.1px;
+          color: var(--primary-text-color);
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .tile-secondary {
+          font-size: 12px; font-weight: 400; line-height: 16px; letter-spacing: 0.4px;
+          color: var(--secondary-text-color);
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .tile-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
         .pill-btn {
           position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 5px;
           height: 32px; padding: 0 10px; border-radius: 999px;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
           color: var(--primary-text-color); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+          white-space: nowrap;
         }
         .pill-btn.hold-active {
           background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.2);
@@ -641,7 +757,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         }
         .pill-btn ha-icon { --mdc-icon-size: 15px; }
       </style>
-      <div class="zone-grid">${rowsHtml}</div>
+      <div class="tile-strip-grid">${rowsHtml}</div>
     `;
 
     this.shadowRoot.querySelectorAll("[data-toggle-light]").forEach((btn) => {
@@ -665,7 +781,6 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           hostElement: this,
           hass,
           scope: zone,
-          isControlledByZone: false,
           dynamicLightingProfiles: dlProfiles,
           language: lang,
         });
@@ -712,25 +827,28 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           : 0;
         const rgb = Number.isFinite(kelvinRaw) ? kelvinToRgb(kelvinRaw) : [255, 200, 130];
         const dotColor = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+        const metaParts = [
+          Number.isFinite(kelvinRaw) ? `${Math.round(kelvinRaw)} K` : "",
+          Number.isFinite(brightnessRaw) ? `${Math.round(brightnessRaw)}%` : "",
+        ].filter(Boolean);
 
         return `
-          <div class="bar-card ${isEnabled ? "" : "is-off"}" data-dl-profile="${escapeHtml(profile.deviceId)}">
-            <div class="bar-left">
-              <button type="button" class="status-dot-btn" data-toggle-switch="${escapeHtml(profile.enabledSwitch || "")}" title="${escapeHtml(profile.name)}">
+          <div class="tile-strip-card ${isEnabled ? "" : "is-off"}" data-dl-profile="${escapeHtml(profile.deviceId)}">
+            <div class="tile-main">
+              <button type="button" class="tile-icon-btn" data-toggle-switch="${escapeHtml(profile.enabledSwitch || "")}" title="${escapeHtml(profile.name)}" aria-label="${escapeHtml(profile.name)}">
                 <ha-ripple></ha-ripple>
                 <span class="kelvin-dot" style="background:${dotColor};"></span>
               </button>
-              <div class="bar-text">
-                <div class="bar-title">${escapeHtml(profile.name)}</div>
-                <div class="bar-meta">
-                  ${Number.isFinite(kelvinRaw) ? `<span>${Math.round(kelvinRaw)} K</span>` : ""}
-                  ${Number.isFinite(brightnessRaw) ? `<span>${Math.round(brightnessRaw)}%</span>` : ""}
+              <div class="tile-info">
+                <div class="tile-primary">${escapeHtml(profile.name)}</div>
+                <div class="tile-secondary-row">
+                  ${metaParts.length > 0 ? `<span>${escapeHtml(metaParts.join(" · "))}</span>` : ""}
                   ${isPaused ? `<span class="chip warn">${escapeHtml(translate("dl.paused", lang))}</span>` : ""}
                   ${overridesCount > 0 ? `<span class="chip info">${escapeHtml(translate("dl.overrides", lang, { count: overridesCount }))}</span>` : ""}
                 </div>
               </div>
             </div>
-            <div class="bar-actions">
+            <div class="tile-actions">
               ${
                 profile.sleepModeSwitch
                   ? `<button type="button" class="pill-btn ${isSleep ? "active" : ""}" data-toggle-switch="${escapeHtml(profile.sleepModeSwitch)}"><ha-ripple></ha-ripple><ha-icon icon="mdi:weather-night"></ha-icon><span>${escapeHtml(translate("dl.sleep", lang))}</span></button>`
@@ -760,44 +878,68 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; ${getMotionTokensCss()} }
-        ${getNativeRippleSurfaceCss(".status-dot-btn, .pill-btn, .icon-btn")}
+        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn")}
         ${getIconButtonCss(".icon-btn", { size: "34px", iconSize: "18px" })}
         ${getReducedMotionCss()}
-        .bar-stack { display: flex; flex-direction: column; gap: 8px; }
-        .bar-card {
-          display: flex; align-items: center; justify-content: space-between; gap: 10px;
-          flex-wrap: wrap; padding: 10px 12px;
+        .tile-strip-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+          gap: 8px;
+        }
+        .tile-strip-card {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          flex-wrap: wrap;
+          min-height: 56px;
+          padding: 10px;
+          box-sizing: border-box;
           border-radius: var(--ha-card-border-radius, 12px);
           background: var(--ha-card-background, var(--card-background-color));
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
         }
-        .bar-card.is-off { opacity: 0.68; }
-        .bar-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
-        .status-dot-btn {
+        .tile-strip-card.is-off { opacity: 0.68; }
+        .tile-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 160px; }
+        .tile-icon-btn {
           position: relative; overflow: hidden; width: 36px; height: 36px; border-radius: 50%;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
-          background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-          display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+          border: none;
+          background: rgba(127, 127, 127, 0.14);
+          display: inline-flex; align-items: center; justify-content: center;
+          cursor: pointer; flex-shrink: 0; padding: 0;
         }
-        .kelvin-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 8px rgba(255, 193, 7, 0.45); }
-        .bar-text { min-width: 0; }
-        .bar-title { font-size: 14px; font-weight: 500; color: var(--primary-text-color); }
-        .bar-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; }
+        .kelvin-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 8px rgba(255, 193, 7, 0.4); }
+        .tile-info { min-width: 0; flex: 1; }
+        .tile-primary {
+          font-size: 14px; font-weight: 500; line-height: 20px; letter-spacing: 0.1px;
+          color: var(--primary-text-color);
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .tile-secondary-row {
+          display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+          font-size: 12px; line-height: 16px; color: var(--secondary-text-color);
+          margin-top: 1px;
+        }
         .chip { padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
         .chip.warn { background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.16); color: var(--orange-color, #e65100); }
         .chip.info { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15); color: var(--primary-color); }
-        .bar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .tile-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
         .pill-btn {
-          position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 6px;
-          height: 32px; padding: 0 11px; border-radius: 999px;
-          border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
+          position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 5px;
+          height: 32px; padding: 0 10px; border-radius: 999px;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
           color: var(--primary-text-color); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+          white-space: nowrap;
         }
-        .pill-btn.active { background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.18); border-color: var(--indigo-color, var(--primary-color)); color: var(--indigo-color, var(--primary-color)); }
-        .pill-btn ha-icon { --mdc-icon-size: 16px; }
+        .pill-btn.active {
+          background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.18);
+          border-color: var(--indigo-color, var(--primary-color));
+          color: var(--indigo-color, var(--primary-color));
+        }
+        .pill-btn ha-icon { --mdc-icon-size: 15px; }
       </style>
-      <div class="bar-stack">${rowsHtml}</div>
+      <div class="tile-strip-grid">${rowsHtml}</div>
     `;
 
     this._bindCommonActions(profiles, lang);
@@ -805,6 +947,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
 
   _bindCommonActions(dlProfiles = [], lang = "en", areaBundle = null) {
     const hass = this._hass;
+
     this.shadowRoot.querySelectorAll("[data-toggle-switch]").forEach((btn) => {
       btn.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -812,6 +955,21 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         if (!entityId) return;
         triggerHaptic("selection");
         hass.callService?.("switch", "toggle", { entity_id: entityId });
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("ha-switch[data-switch-entity]").forEach((sw) => {
+      sw.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+      });
+      sw.addEventListener("change", (ev) => {
+        ev.stopPropagation();
+        const entityId = sw.getAttribute("data-switch-entity");
+        if (!entityId) return;
+        triggerHaptic("selection");
+        hass.callService?.("switch", sw.checked ? "turn_on" : "turn_off", {
+          entity_id: entityId,
+        });
       });
     });
 
@@ -842,10 +1000,13 @@ class MjIntegrationsSettingsCard extends HTMLElement {
               title: translate("dl.settings", lang),
               domain: "dynamic_lighting",
               scopePrefix: profile.name,
-              hideInheritancePill: true,
               entities: [
-                ...(profile.enabledSwitch ? [profile.enabledSwitch] : []),
-                ...(profile.sleepModeSwitch ? [profile.sleepModeSwitch] : []),
+                ...(profile.enabledSwitch
+                  ? [{ entityId: profile.enabledSwitch, customLabel: translate("dl.enabled", lang) }]
+                  : []),
+                ...(profile.sleepModeSwitch
+                  ? [{ entityId: profile.sleepModeSwitch, customLabel: translate("dl.sleep", lang) }]
+                  : []),
                 ...profile.configEntities,
               ],
               resetButton: profile.resetOverridesButton,
@@ -863,7 +1024,6 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         hass,
         scope: areaBundle.controllerScope,
         areaName: this._config.area_name || "",
-        isControlledByZone: areaBundle.isControlledByZone,
         dynamicLightingProfiles: dlProfiles,
         language: lang,
       });
@@ -877,7 +1037,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
 
     if (!canViewIntegrationSettings(hass, opts)) {
       this.shadowRoot.innerHTML = `
-        <style>:host { display: block; ${getMotionTokensCss()} } ${getReducedMotionCss()} .notice { padding: 16px; border-radius: 12px; background: var(--ha-card-background, var(--card-background-color)); color: var(--secondary-text-color); font-size: 14px; }</style>
+        <style>:host { display: block; ${getMotionTokensCss()} } ${getReducedMotionCss()} .notice { padding: 16px; border-radius: var(--ha-card-border-radius, 12px); background: var(--ha-card-background, var(--card-background-color)); color: var(--secondary-text-color); font-size: 14px; }</style>
         <div class="notice">${escapeHtml(translate("status.admin_only", lang))}</div>
       `;
       return;
@@ -895,7 +1055,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
 
     if (catalog.length === 0) {
       this.shadowRoot.innerHTML = `
-        <style>:host { display: block; ${getMotionTokensCss()} } ${getReducedMotionCss()} .notice { padding: 16px; border-radius: 12px; background: var(--ha-card-background, var(--card-background-color)); color: var(--secondary-text-color); font-size: 14px; }</style>
+        <style>:host { display: block; ${getMotionTokensCss()} } ${getReducedMotionCss()} .notice { padding: 16px; border-radius: var(--ha-card-border-radius, 12px); background: var(--ha-card-background, var(--card-background-color)); color: var(--secondary-text-color); font-size: 14px; }</style>
         <div class="notice">${escapeHtml(translate("empty.none", lang))}</div>
       `;
       return;
@@ -909,18 +1069,23 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     const togglesHtml = catalog
       .map((item) => {
         const isEnabled = isIntegrationEnabled(item.domain, opts);
+        const label = translate(`tab.${item.domain}`, lang);
         return `
           <div class="int-toggle-card">
             <div class="int-toggle-head">
-              <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
-              <div>
-                <div class="int-name">${escapeHtml(translate(`tab.${item.domain}`, lang))}</div>
+              <span class="int-icon ${isEnabled ? "" : "is-off"}">
+                <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+              </span>
+              <div class="int-text">
+                <div class="int-name">${escapeHtml(label)}</div>
                 <div class="int-sub">${escapeHtml(translate(isEnabled ? "status.enabled" : "status.disabled", lang))}</div>
               </div>
             </div>
-            <button type="button" class="cfg-toggle ${isEnabled ? "on" : ""}" data-opt-domain="${escapeHtml(item.domain)}" aria-pressed="${isEnabled ? "true" : "false"}">
-              <span class="cfg-toggle-knob"></span>
-            </button>
+            <ha-switch
+              ${isEnabled ? "checked" : ""}
+              data-opt-domain="${escapeHtml(item.domain)}"
+              aria-label="${escapeHtml(label)}"
+            ></ha-switch>
           </div>
         `;
       })
@@ -932,34 +1097,45 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           label: translate(`tab.${item.domain}`, lang),
           icon: item.icon,
           isActive: item.domain === this._activeTab,
-          dataAttrs: `data-tab="${escapeHtml(item.domain)}"`,
+          attrs: `data-tab="${escapeHtml(item.domain)}" role="tab" aria-selected="${
+            item.domain === this._activeTab ? "true" : "false"
+          }"`,
         })
       )
       .join("");
 
-    const panelHtml = this._renderHubTabPanel(eco, this._activeTab, lang);
+    const inlineSpec = getInlineEntitiesSpec(eco, this._activeTab);
+    const panelHtml = this._renderHubTabPanel(eco, this._activeTab, lang, inlineSpec);
 
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; ${getMotionTokensCss()} }
-        ${getNativeRippleSurfaceCss(".cfg-action-btn, .cfg-step-btn, .summary-row")}
+        ${getNativeRippleSurfaceCss(".hub-action-btn, .summary-row")}
         ${getFilterChipCss(".filter-chip")}
-        ${getNativeSliderCss()}
-        ${getConfigControlsCss()}
         ${getReducedMotionCss()}
-        .hub-wrap { display: flex; flex-direction: column; gap: 18px; padding-bottom: 72px; }
+        .hub-wrap { display: flex; flex-direction: column; gap: 18px; padding-bottom: 12px; }
         .sec-label { font-size: 13px; font-weight: 600; color: var(--secondary-text-color); margin: 0 2px 8px; }
-        .toggle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+        .toggle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 8px; }
         .int-toggle-card {
           display: flex; align-items: center; justify-content: space-between; gap: 10px;
-          padding: 12px 14px; border-radius: var(--ha-card-border-radius, 12px);
+          min-height: 56px;
+          padding: 10px 12px; box-sizing: border-box;
+          border-radius: var(--ha-card-border-radius, 12px);
           background: var(--ha-card-background, var(--card-background-color));
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
         }
-        .int-toggle-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-        .int-toggle-head ha-icon { --mdc-icon-size: 20px; color: var(--primary-color); flex-shrink: 0; }
-        .int-name { font-size: 14px; font-weight: 500; color: var(--primary-text-color); }
-        .int-sub { font-size: 12px; color: var(--secondary-text-color); }
+        .int-toggle-head { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+        .int-icon {
+          width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
+          display: inline-flex; align-items: center; justify-content: center;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+          color: var(--primary-color);
+        }
+        .int-icon.is-off { background: rgba(127, 127, 127, 0.14); color: var(--secondary-text-color); }
+        .int-icon ha-icon { --mdc-icon-size: 18px; }
+        .int-text { min-width: 0; flex: 1; }
+        .int-name { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .int-sub { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
         .chip-strip {
           display: flex; align-items: center; gap: 8px;
           overflow-x: auto; scrollbar-width: none; padding: 2px 0;
@@ -969,19 +1145,20 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         .group-block { display: flex; flex-direction: column; gap: 8px; }
         .summary-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
           gap: 8px;
         }
         .summary-row {
           position: relative; overflow: hidden;
           display: flex; align-items: center; justify-content: space-between; gap: 12px;
-          padding: 12px 14px;
+          min-height: 56px;
+          padding: 10px 12px; box-sizing: border-box;
           border-radius: var(--ha-card-border-radius, 12px);
           background: var(--ha-card-background, var(--card-background-color));
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
           cursor: pointer; text-align: left;
         }
-        .summary-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+        .summary-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
         .summary-icon {
           width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
           display: inline-flex; align-items: center; justify-content: center;
@@ -991,18 +1168,40 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         .summary-icon ha-icon { --mdc-icon-size: 18px; }
         .summary-icon.is-off { background: rgba(127, 127, 127, 0.14); color: var(--secondary-text-color); }
         .summary-text { min-width: 0; flex: 1; }
-        .summary-title { font-size: 14px; font-weight: 500; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .summary-sub { font-size: 12px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+        .summary-title { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .summary-sub { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
         .summary-right { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
         .summary-chevron { --mdc-icon-size: 18px; color: var(--secondary-text-color); }
         .kelvin-dot { width: 16px; height: 16px; border-radius: 50%; }
-        .scope-card {
-          padding: 14px; border-radius: var(--ha-card-border-radius, 12px);
+        .inline-slot { display: block; }
+        .inline-slot:empty { display: none; }
+        .empty-note {
+          padding: 14px;
+          border-radius: var(--ha-card-border-radius, 12px);
           background: var(--ha-card-background, var(--card-background-color));
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
-          display: flex; flex-direction: column; gap: 10px;
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+          font-size: 13px;
+          color: var(--secondary-text-color);
         }
-        .scope-card-title { font-size: 15px; font-weight: 500; color: var(--primary-text-color); }
+        .hub-action-btn {
+          position: relative;
+          overflow: hidden;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          width: 100%;
+          padding: 10px 14px;
+          border-radius: var(--ha-card-border-radius, 12px);
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--primary-text-color);
+          font: inherit;
+          font-size: 13px;
+          font-weight: 500;
+          cursor: pointer;
+        }
+        .hub-action-btn ha-icon { --mdc-icon-size: 18px; color: var(--secondary-text-color); }
       </style>
       <div class="hub-wrap">
         <div>
@@ -1014,18 +1213,31 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       </div>
     `;
 
-    // Bind opt-in / opt-out toggles
-    this.shadowRoot.querySelectorAll("[data-opt-domain]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const domain = btn.getAttribute("data-opt-domain");
+    // Mount inline native HA `entities` card when viewing a simple companion integration tab
+    if (inlineSpec) {
+      const slot = this.shadowRoot.querySelector('[data-inline-entities-slot="1"]');
+      if (slot) {
+        const cfg = buildEntitiesCardConfig(hass, inlineSpec.entities, {
+          scopePrefix: inlineSpec.scopePrefix,
+          title: translate(`tab.${this._activeTab}`, lang),
+        });
+        if (cfg) {
+          this._inlineCardHandles.push(mountNativeEntitiesCard(slot, hass, cfg));
+        }
+      }
+    }
+
+    // Bind native <ha-switch> opt-in / opt-out toggles
+    this.shadowRoot.querySelectorAll("ha-switch[data-opt-domain]").forEach((sw) => {
+      sw.addEventListener("change", () => {
+        const domain = sw.getAttribute("data-opt-domain");
         if (!domain) return;
-        const currentlyOn = btn.classList.contains("on");
         triggerHaptic("selection");
-        setIntegrationUiOverride(domain, !currentlyOn, hass);
+        setIntegrationUiOverride(domain, Boolean(sw.checked), hass);
       });
     });
 
-    // Bind integration chip tabs
+    // Bind integration filter-chip tabs
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((tabBtn) => {
       tabBtn.addEventListener("click", () => {
         const nextTab = tabBtn.getAttribute("data-tab");
@@ -1037,9 +1249,9 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       });
     });
 
-    // Bind clickable Dynamic Areas scope rows -> open unified settings popup
+    // Bind clickable Dynamic Areas scope rows -> open unified native settings popup
     this.shadowRoot.querySelectorAll("[data-hub-scope-key]").forEach((rowEl) => {
-      rowEl.addEventListener("click", () => {
+      const openRow = () => {
         const key = rowEl.getAttribute("data-hub-scope-key");
         const scope = eco.dynamicAreas.scopesByKey.get(key);
         if (!scope) return;
@@ -1052,16 +1264,25 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           hostElement: this,
           hass,
           scope,
-          isControlledByZone: false,
           dynamicLightingProfiles: scope.scopeType === "house" ? [] : dlProfiles,
           language: lang,
         });
+      };
+      rowEl.addEventListener("click", (ev) => {
+        if (ev.target?.closest?.("ha-switch")) return;
+        openRow();
+      });
+      rowEl.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          openRow();
+        }
       });
     });
 
-    // Bind clickable Dynamic Lighting profile rows -> open profile popup
+    // Bind clickable Dynamic Lighting profile rows -> open unified native profile popup
     this.shadowRoot.querySelectorAll("[data-hub-dl-id]").forEach((rowEl) => {
-      rowEl.addEventListener("click", () => {
+      const openRow = () => {
         const devId = rowEl.getAttribute("data-hub-dl-id");
         const profile = eco.dynamicLighting.profiles.find((p) => p.deviceId === devId);
         if (!profile) return;
@@ -1077,21 +1298,33 @@ class MjIntegrationsSettingsCard extends HTMLElement {
               title: translate("dl.settings", lang),
               domain: "dynamic_lighting",
               scopePrefix: profile.name,
-              hideInheritancePill: true,
               entities: [
-                ...(profile.enabledSwitch ? [profile.enabledSwitch] : []),
-                ...(profile.sleepModeSwitch ? [profile.sleepModeSwitch] : []),
+                ...(profile.enabledSwitch
+                  ? [{ entityId: profile.enabledSwitch, customLabel: translate("dl.enabled", lang) }]
+                  : []),
+                ...(profile.sleepModeSwitch
+                  ? [{ entityId: profile.sleepModeSwitch, customLabel: translate("dl.sleep", lang) }]
+                  : []),
                 ...profile.configEntities,
               ],
               resetButton: profile.resetOverridesButton,
             },
           ],
         });
+      };
+      rowEl.addEventListener("click", (ev) => {
+        if (ev.target?.closest?.("ha-switch")) return;
+        openRow();
+      });
+      rowEl.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          openRow();
+        }
       });
     });
 
     this._bindCommonActions(eco.dynamicLighting.profiles, lang, null);
-    bindConfigEntityControls(this.shadowRoot, hass);
     this.shadowRoot.querySelectorAll("[data-open-domain]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const domain = btn.getAttribute("data-open-domain");
@@ -1103,10 +1336,10 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     });
   }
 
-  _renderHubTabPanel(eco, domain, lang) {
+  _renderHubTabPanel(eco, domain, lang, inlineSpec = null) {
     const hass = this._hass;
     const haLinkBtn = `
-      <button type="button" class="cfg-action-btn" data-open-domain="${escapeHtml(domain)}">
+      <button type="button" class="hub-action-btn" data-open-domain="${escapeHtml(domain)}">
         <ha-ripple></ha-ripple>
         <ha-icon icon="mdi:home-assistant"></ha-icon>
         <span>${escapeHtml(translate("action.open_ha", lang))}</span>
@@ -1152,7 +1385,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
             <div class="summary-right">
               ${
                 scope.autoLightingSwitch
-                  ? `<button type="button" class="cfg-toggle ${isAutoOn ? "on" : ""}" data-toggle-switch="${escapeHtml(scope.autoLightingSwitch)}" aria-pressed="${isAutoOn ? "true" : "false"}" aria-label="${escapeHtml(scope.name)}"><span class="cfg-toggle-knob"></span></button>`
+                  ? `<ha-switch ${isAutoOn ? "checked" : ""} data-switch-entity="${escapeHtml(scope.autoLightingSwitch)}" aria-label="${escapeHtml(scope.name)}"></ha-switch>`
                   : ""
               }
               <ha-icon class="summary-chevron" icon="mdi:chevron-right"></ha-icon>
@@ -1215,7 +1448,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
               <div class="summary-right">
                 ${
                   profile.enabledSwitch
-                    ? `<button type="button" class="cfg-toggle ${isEnabled ? "on" : ""}" data-toggle-switch="${escapeHtml(profile.enabledSwitch)}" aria-pressed="${isEnabled ? "true" : "false"}" aria-label="${escapeHtml(profile.name)}"><span class="cfg-toggle-knob"></span></button>`
+                    ? `<ha-switch ${isEnabled ? "checked" : ""} data-switch-entity="${escapeHtml(profile.enabledSwitch)}" aria-label="${escapeHtml(profile.name)}"></ha-switch>`
                     : ""
                 }
                 <ha-icon class="summary-chevron" icon="mdi:chevron-right"></ha-icon>
@@ -1228,64 +1461,14 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       return `<div class="summary-grid">${profileRows}</div>${haLinkBtn}`;
     }
 
-    if (domain === "danish_energy_prices" && eco.danishEnergyPrices.enabled) {
+    if (inlineSpec) {
+      const hasEntities = inlineSpec.entities.some((eid) => Boolean(hass.states?.[eid]));
       return `
-        <div class="scope-card">
-          <div class="scope-card-title">${escapeHtml(translate("tab.danish_energy_prices", lang))}</div>
-          <div class="cfg-list">
-            ${eco.danishEnergyPrices.thresholdEntities
-              .map((eid) =>
-                renderConfigEntityRowHtml(hass, eid, lang, {
-                  scopePrefix: "Danish Energy Prices",
-                  hideInheritancePill: true,
-                })
-              )
-              .join("")}
-          </div>
-        </div>
-        ${haLinkBtn}
-      `;
-    }
-
-    if (domain === "dynamic_weather" && eco.dynamicWeather.enabled) {
-      return `
-        <div class="scope-card">
-          <div class="scope-card-title">${escapeHtml(translate("tab.dynamic_weather", lang))}</div>
-          <div class="cfg-list">
-            ${eco.dynamicWeather.refreshButtons
-              .map((eid) => renderConfigEntityRowHtml(hass, eid, lang))
-              .join("")}
-          </div>
-        </div>
-        ${haLinkBtn}
-      `;
-    }
-
-    if (domain === "logic_group_matrix" && eco.logicGroupMatrix.enabled) {
-      const syncButtons = Array.from(eco.logicGroupMatrix.byDeviceId.values())
-        .map((d) => d.syncLedsButton)
-        .filter(Boolean);
-      return `
-        <div class="scope-card">
-          <div class="scope-card-title">${escapeHtml(translate("tab.logic_group_matrix", lang))}</div>
-          <div class="cfg-list">
-            ${syncButtons.map((eid) => renderConfigEntityRowHtml(hass, eid, lang)).join("")}
-          </div>
-        </div>
-        ${haLinkBtn}
-      `;
-    }
-
-    if (domain === "tesla_public_key" && eco.teslaPublicKey.enabled) {
-      const st = eco.teslaPublicKey.serverStatusEntity
-        ? hass.states?.[eco.teslaPublicKey.serverStatusEntity]?.state
-        : null;
-      const statusText = translate(st === "on" ? "status.server_ok" : "status.server_down", lang);
-      return `
-        <div class="scope-card">
-          <div class="scope-card-title">${escapeHtml(translate("tab.tesla_public_key", lang))}</div>
-          <div class="int-sub">${escapeHtml(statusText)}</div>
-        </div>
+        ${
+          hasEntities
+            ? '<div class="inline-slot" data-inline-entities-slot="1"></div>'
+            : `<div class="empty-note">${escapeHtml(translate("empty.no_controls", lang))}</div>`
+        }
         ${haLinkBtn}
       `;
     }

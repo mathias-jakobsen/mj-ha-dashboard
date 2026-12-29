@@ -14,6 +14,31 @@ import {
   getSoundIndicatorCss,
 } from "./card_styles.js";
 
+/**
+ * Computes the bottom scroll-clearance spacer height (in pixels) needed to prevent
+ * the docked/floating navbar or floating Now Playing mini-player from covering bottom cards
+ * across mobile, fold, tablet, and desktop form factors.
+ *
+ * @param {{ isDesktop: boolean, desktopPosition?: string, mobileMode?: string, hasMediaOverlay?: boolean }} params
+ * @returns {number} Spacer height in pixels.
+ */
+export function computeNavbarSpacerHeight({
+  isDesktop = false,
+  desktopPosition = "top",
+  mobileMode = "docked",
+  hasMediaOverlay = false,
+} = {}) {
+  if (!isDesktop) {
+    const baseHeight = mobileMode === "floating" ? 96 : 90;
+    return baseHeight + (hasMediaOverlay ? 94 : 0);
+  }
+  const desktopMediaClearance = hasMediaOverlay ? 96 : 0;
+  if (desktopPosition === "bottom") {
+    return 84 + desktopMediaClearance;
+  }
+  return desktopMediaClearance;
+}
+
 export function getNavbarPortalStylesCss() {
   return `
         :host {

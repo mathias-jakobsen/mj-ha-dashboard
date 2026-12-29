@@ -14,11 +14,22 @@ The format follows a Sentence case adaptation of [Keep a Changelog](https://keep
 - **System and Devices companion cues:** Surfaces Tesla Public Key Server outages in **Needs attention** and shows Logic Group Matrix active overlay badges and one-tap **Sync LEDs** controls on wall controller device rows.
 
 ### Improved
-- **Compact popup-driven Integrations & settings hub:** Upgraded to a single-row chip strip, compact clickable scope and profile summary cards, translated select states, hybrid numeric steppers and native sliders, and clean per-area Dynamic Areas sensor placement.
+- **Native Home Assistant settings popups and Integrations & settings hub:** Embedded genuine Home Assistant `entities` cards inside 2-tab adaptive dialogs and aggregate sensor drill-down popups, switched all integration toggles to native `<ha-switch>`, unified the Zones and Dynamic Lighting strips to native tile styling, aligned room Lights and Scenes grids cleanly across form factors, and added global desktop mini-player bottom scroll clearance.
 - **HACS plugin CI validation and standardized documentation:** Added `hacs/action` (`category: plugin`) validation to GitHub Actions and aligned `README.md` with the unified GitHub documentation standard.
 
 ### Fixed
-- **Settings icon sizing and numeric sliders:** Fixed icon button CSS sizing units and unified native slider and stepper controls across both settings and aggregate sensor popups.
+- **Integrations & settings filter chips, icon sizing, and responsive header:** Fixed filter-chip tab switching (`attrs` wiring), icon button CSS sizing units, narrow-phone Room lights header compacting, and global desktop mini-player overlap.
+
+## [v2.1.0-beta05] - 2026-12-29
+
+### Improved
+- **100 % native Home Assistant settings and aggregate sensor popups (`integration_settings_popup.js`, `aggregate_sensor_popup.js`):** Replaced hand-built HTML controls (raw `<select>`, AM/PM `<input type="time">`, custom toggles, steppers, and green media sliders) with genuine embedded Home Assistant `type: "entities"` cards (`<ha-switch>`, Material 3 `<ha-select>`, 24-hour `<ha-time-input>`, native `number` controls, live `hass` reactivity, and native validation toasts). Added a clean 2-tab segmented switcher (**Area / Zone** | **Dynamic Lighting**) when both integrations apply, removed the duplicate zone info banner, and replaced aggregate sensor source lists and illuminance thresholds with embedded native `entities` cards.
+- **Native `<ha-switch>`, inline native cards, and tile-matched strips (`mj-integrations-settings-card.js`):** Replaced custom `.cfg-toggle` buttons with native `<ha-switch>`, embedded inline native HA `entities` cards for simple companion integration tabs (`Energy prices`, `Weather`, `Matrix`, `Tesla key`), aligned the **Zones** and **Dynamic Lighting** strips to Home Assistant native tile proportions across mobile, fold, and desktop, and compacted the **Room lights** header on narrow phones (`<= 420px`).
+- **Clean Lights and Scenes grid alignment (`capabilities.js`, `room.js`, `secondary.js`):** Grouped dimmable (2-row) lights before on/off-only (1-row) lights while preserving label priority within each group, and separated room **Scenes** under a clean native subtitle heading to eliminate ragged CSS Grid holes.
+
+### Fixed
+- **Integrations & settings filter-chip tab switching (`mj-integrations-settings-card.js`):** Fixed `renderFilterChipHtml` argument name (`attrs` instead of `dataAttrs`) so clicking integration chips switches tabs reliably.
+- **Global desktop mini-player bottom clearance (`mj-navbar-card.js`, `navbar_styles.js`):** Updated `_applyLayoutClearance` to add `96px` bottom scroll clearance on desktop views whenever the floating Now Playing mini-player is active so bottom cards are never covered.
 
 ## [v2.1.0-beta04] - 2026-12-29
 
