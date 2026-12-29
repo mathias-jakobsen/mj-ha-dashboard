@@ -1265,30 +1265,17 @@ function buildDynamicLightingProfileCards(
     if (profilePopupHash) {
       dlBadges.push({
         type: "button",
+        text: t("system.open_settings", language),
         icon: "mdi:tune-variant",
         tap_action: {
           action: "navigate",
           navigation_path: profilePopupHash,
         },
       });
-    }
-    if (profile.resetOverridesButton && hass?.states?.[profile.resetOverridesButton]) {
+    } else if (profile.deviceId) {
       dlBadges.push({
         type: "button",
-        icon: "mdi:restore",
-        tap_action: {
-          action: "perform-action",
-          perform_action: "button.press",
-          target: { entity_id: profile.resetOverridesButton },
-          confirmation: {
-            text: t("confirm.reset_overrides", language, { name: profile.name }),
-          },
-        },
-      });
-    }
-    if (profile.deviceId) {
-      dlBadges.push({
-        type: "button",
+        text: t("integrations.open_in_ha", language),
         icon: "mdi:devices",
         tap_action: {
           action: "navigate",
@@ -1302,6 +1289,9 @@ function buildDynamicLightingProfileCards(
         "mdi:sun-clock-outline",
         {
           headingStyle: "title",
+          tapAction: profilePopupHash
+            ? { action: "navigate", navigation_path: profilePopupHash }
+            : undefined,
           badges: dlBadges.length > 0 ? dlBadges : undefined,
         }
       )

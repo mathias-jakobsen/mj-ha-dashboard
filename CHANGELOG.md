@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.1.1-beta05] - 2026-12-29
+
+### Improved
+- **Balanced 1 + 1 desktop layout for compact rooms (`room.js`):** Rooms with `<= 2` tiles per control group (such as Kitchen, Toilet, Wardrobe, or Entrance) now use a balanced `1 + 1` (`max_columns: 2`) desktop grid instead of `2 + 1`, eliminating empty middle whitespace and aligning the **Lights** heading badges (**Keep lights on**, **All off**, settings gear) flush above the light tiles. Larger rooms (`> 2` lights/controls) automatically stay `2 + 1` (`max_columns: 3`).
+- **Dynamic Lighting shortcut button hover (`popups.js`):** Replaced the 3 icon-only heading badges on the Dynamic Lighting shortcut inside room popups with a clickable heading plus a native pill **Settings** button with full hover feedback (reset and device actions live inside the profile popup header).
+
 ## [v2.1.1-beta04] - 2026-12-29
 
 ### Improved

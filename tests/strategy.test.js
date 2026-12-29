@@ -313,12 +313,15 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const weatherPopup = buildWeatherPopup(hass, options, "en");
   assert.equal(weatherPopup?.cards?.[0]?.show_radar, false);
 
-  // Verify room view emits mobile top pills (<1024px) + balanced 2 + 1 desktop layout (>=1024px).
-  assert.equal(livingRoomView.max_columns, 3);
+  // Verify room view emits mobile top pills (<1024px) + balanced 1 + 1 desktop layout for compact rooms
+  // (<= 2 tiles per control group) and automatically expands to 2 + 1 (max_columns: 3) for wider rooms.
+  assert.equal(livingRoomView.max_columns, 2);
   const mobilePillsSection = livingRoomView.sections.find(
     (section) => section.visibility?.[0]?.media_query === "(max-width: 1023px)"
   );
-  const desktopControlsSection = livingRoomView.sections.find((section) => section.column_span === 2);
+  const desktopControlsSection = livingRoomView.sections.find(
+    (section) => section.column_span === 1 && !section.visibility
+  );
   const desktopSidebarSection = livingRoomView.sections.find(
     (section) => section.column_span === 1 && section.visibility?.[0]?.media_query === "(min-width: 1024px)"
   );

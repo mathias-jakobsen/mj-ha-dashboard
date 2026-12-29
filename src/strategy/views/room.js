@@ -571,12 +571,26 @@ export function generateRoomView(options, hass, areaId) {
   const sections = [];
   const hasLeftColumn = leftControlCards.length > 0;
   const hasRightColumn = rightContextCards.length > 0;
+  const climateTotalCount =
+    climateEntities.length +
+    coverEntities.length +
+    fanEntities.length +
+    climateSiblingControls.length +
+    climateButtons.length;
+  const hasWideLeftGroup =
+    orderedLightEntities.length > 2 ||
+    deduplicatedSceneAndModeEntities.length > 2 ||
+    climateTotalCount > 2 ||
+    mediaEntities.length > 1 ||
+    remainingControlEntities.length + otherButtons.length > 2;
+  const isCompactTwoColumnRoom = hasLeftColumn && hasRightColumn && !hasWideLeftGroup;
+  const viewMaxColumns = isCompactTwoColumnRoom ? 2 : 3;
 
   // Mobile & tablet (< 1024px): compact top pills opening native popups (zero Overview section at bottom).
   if (sharedRoomContextConfig) {
     sections.push({
       type: "grid",
-      column_span: 3,
+      column_span: viewMaxColumns,
       visibility: [screenCondition("(max-width: 1023px)")],
       cards: [
         {
@@ -591,14 +605,14 @@ export function generateRoomView(options, hass, areaId) {
   if (hasLeftColumn) {
     sections.push({
       type: "grid",
-      column_span: hasRightColumn ? 2 : 3,
+      column_span: hasRightColumn ? (isCompactTwoColumnRoom ? 1 : 2) : viewMaxColumns,
       cards: leftControlCards,
     });
   }
   if (hasRightColumn) {
     sections.push({
       type: "grid",
-      column_span: hasLeftColumn ? 1 : 3,
+      column_span: hasLeftColumn ? 1 : viewMaxColumns,
       visibility: [screenCondition("(min-width: 1024px)")],
       cards: rightContextCards,
     });
@@ -607,7 +621,7 @@ export function generateRoomView(options, hass, areaId) {
   if (sections.length === 0) {
     sections.push({
       type: "grid",
-      column_span: 3,
+      column_span: viewMaxColumns,
       cards: [
         buildEmptyStateCard(t("rooms.no_entities", language), areaEntry.icon || "mdi:home-outline"),
       ],
@@ -616,7 +630,7 @@ export function generateRoomView(options, hass, areaId) {
 
   const overlayFooterSection = buildOverlayFooterSection(
     [roomSettingsPopupCard, ...roomDlProfilePopups, buildNavbarCard(options, language, { hasEnergy, hasVehicles })],
-    3
+    viewMaxColumns
   );
   if (overlayFooterSection) {
     sections.push(overlayFooterSection);
@@ -628,7 +642,7 @@ export function generateRoomView(options, hass, areaId) {
     icon: areaEntry.icon || "mdi:home-outline",
     subview: true,
     type: "sections",
-    max_columns: 3,
+    max_columns: viewMaxColumns,
     dense_section_placement: true,
     sections,
   };
