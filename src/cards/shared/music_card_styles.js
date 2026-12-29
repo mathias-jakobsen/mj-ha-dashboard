@@ -1189,14 +1189,14 @@ export function getMusicCardStylesCss() {
           gap: 10px;
           padding: 20px 12px;
         }
-        @container musiccard (min-width: 780px) {
+        @container musiccard (min-width: 640px) {
           ha-card.music-shell {
             padding: 16px;
             gap: 14px;
           }
           .music-body {
             display: grid;
-            grid-template-columns: minmax(296px, 348px) minmax(0, 1fr);
+            grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
             gap: 16px;
             align-items: stretch;
           }
@@ -1312,6 +1312,11 @@ export function getMusicCardStylesCss() {
           }
           .library-grid {
             grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+          }
+        }
+        @container musiccard (min-width: 860px) {
+          .music-body {
+            grid-template-columns: minmax(296px, 348px) minmax(0, 1fr);
           }
         }
         @container musiccard (min-width: 960px) {

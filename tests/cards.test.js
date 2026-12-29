@@ -4922,4 +4922,89 @@ test("v2.2.0: native <ha-switch>, non-admin scene/devices/health/energy guards, 
     true,
     "TV and media popups must wire observeHomeAssistantUpdates"
   );
+
+  // 7. v2.2.0-beta02 regressions: chip edit trigger CSS always loaded, zero leftover FORECAST_CACHE,
+  //    2-col music card at 640px for tablets/foldables, and binary_sensor Presence collapsing.
+  const badgesCard = new (customElements.get("mj-home-badges-card"))();
+  badgesCard.setConfig({ badges: [{ kind: "weather", entity: "weather.home" }] });
+  badgesCard.isConnected = true;
+  badgesCard.hass = {
+    ...nonAdminHass,
+    user: { is_admin: true },
+    states: {
+      ...nonAdminHass.states,
+      "weather.home": { entity_id: "weather.home", state: "sunny", attributes: { temperature: 20 } },
+    },
+  };
+  assert.equal(
+    badgesCard.shadowRoot.innerHTML.includes(".mj-chip-edit-trigger {"),
+    true,
+    "mj-home-badges-card must always include .mj-chip-edit-trigger CSS even outside Edit Mode"
+  );
+
+  const weatherSrc = fs.readFileSync(path.join(cardsDir, "mj-weather-card.js"), "utf8");
+  assert.equal(
+    weatherSrc.includes("FORECAST_CACHE"),
+    false,
+    "mj-weather-card must use getSharedWeatherForecastEntry instead of removed FORECAST_CACHE"
+  );
+
+  const musicStylesSrc = fs.readFileSync(path.join(cardsDir, "shared/music_card_styles.js"), "utf8");
+  assert.equal(
+    musicStylesSrc.includes("@container musiccard (min-width: 640px)"),
+    true,
+    "mj-music-card must switch to 2-column desktop layout at 640px for tablets and unfolded foldables"
+  );
+
+  const { collapseAggregateSensors } = await import("../src/strategy/helpers/integrations.js");
+  const binaryCollapseHass = {
+    entities: {
+      "binary_sensor.living_presence": { entity_id: "binary_sensor.living_presence", platform: "dynamic_areas" },
+      "binary_sensor.living_dark": { entity_id: "binary_sensor.living_dark", platform: "dynamic_areas" },
+      "binary_sensor.presence_2_occupancy": { entity_id: "binary_sensor.presence_2_occupancy" },
+      "binary_sensor.presence_2_pir": { entity_id: "binary_sensor.presence_2_pir" },
+      "binary_sensor.front_door": { entity_id: "binary_sensor.front_door" },
+    },
+    states: {
+      "binary_sensor.living_presence": {
+        state: "off",
+        attributes: {
+          device_class: "occupancy",
+          entity_id: ["binary_sensor.presence_2_occupancy", "binary_sensor.presence_2_pir"],
+        },
+      },
+      "binary_sensor.living_dark": {
+        state: "on",
+        attributes: {
+          entity_id: ["sensor.living_lux"],
+        },
+      },
+      "binary_sensor.presence_2_occupancy": { state: "off", attributes: { device_class: "occupancy" } },
+      "binary_sensor.presence_2_pir": { state: "off", attributes: { device_class: "motion" } },
+      "binary_sensor.front_door": { state: "off", attributes: { device_class: "door" } },
+    },
+  };
+  const collapsedBinaries = collapseAggregateSensors(
+    binaryCollapseHass,
+    [
+      "binary_sensor.living_presence",
+      "binary_sensor.presence_2_occupancy",
+      "binary_sensor.presence_2_pir",
+      "binary_sensor.front_door",
+    ],
+    { collapsed: true }
+  );
+  assert.deepEqual(collapsedBinaries.visibleEntityIds, [
+    "binary_sensor.living_presence",
+    "binary_sensor.front_door",
+  ]);
+  assert.equal(
+    collapsedBinaries.aggregateInfoById.get("binary_sensor.living_presence")?.sourceEntityIds.length,
+    2
+  );
+  assert.equal(
+    collapsedBinaries.aggregateInfoById.has("binary_sensor.living_dark"),
+    false,
+    "Dark binary_sensor with sensor.* illuminance sources must not be treated as a binary aggregate"
+  );
 });

@@ -25,6 +25,7 @@ import {
   commitEditMode,
   getActiveEditScope,
   getBentoEditorCss,
+  getChipEditTriggerCss,
   getShowStandbyPreviews,
   mergeVisibleOrderPreservingUnlisted,
   renderChipEditControlsHtml,
@@ -1808,6 +1809,7 @@ class MjHomeBadgesCard extends HTMLElement {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
         }
+        ${getChipEditTriggerCss()}
       </style>
     `;
 

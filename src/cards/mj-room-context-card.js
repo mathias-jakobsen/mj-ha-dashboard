@@ -1417,14 +1417,25 @@ class MjRoomContextCard extends HTMLElement {
       });
     }
 
-    for (const binaryId of sensorCollection.binaries) {
+    const {
+      visibleEntityIds: visibleBinaryIds,
+      aggregateInfoById: binaryAggregateInfoById,
+    } = collapseAggregateSensors(hass, sensorCollection.binaries, { collapsed: true });
+
+    for (const binaryId of visibleBinaryIds) {
       const st = hass?.states?.[binaryId];
       if (!st) continue;
       const deviceClass = String(st.attributes?.device_class || "").toLowerCase();
-      const label = stripAreaPrefix(st.attributes?.friendly_name || binaryId, areaName);
+      const aggregateInfo = binaryAggregateInfoById.get(binaryId) || null;
+      const baseLabel = stripAreaPrefix(st.attributes?.friendly_name || binaryId, areaName);
+      const label =
+        aggregateInfo && aggregateInfo.sourceEntityIds.length > 1
+          ? `${baseLabel} · ${aggregateInfo.sourceEntityIds.length}`
+          : baseLabel;
       const isOn = st.state === "on";
       specs.push({
         category: "binary",
+        aggregateInfo,
         searchText: `${label} ${binaryId} ${deviceClass}`.toLowerCase(),
         tileConfig: { type: "tile", entity: binaryId, name: label },
         fallback: {
@@ -2019,9 +2030,19 @@ class MjRoomContextCard extends HTMLElement {
 
     const showSystemAdmin = canViewSystemAdmin(this._hass, this._config);
     const sensorCollection = this._collectAreaSensorEntities();
+    const visibleSensorsCount = collapseAggregateSensors(
+      this._hass,
+      sensorCollection.sensors,
+      { collapsed: true }
+    ).visibleEntityIds.length;
+    const visibleBinariesCount = collapseAggregateSensors(
+      this._hass,
+      sensorCollection.binaries,
+      { collapsed: true }
+    ).visibleEntityIds.length;
     const sensorCount =
-      sensorCollection.sensors.length +
-      sensorCollection.binaries.length +
+      visibleSensorsCount +
+      visibleBinariesCount +
       sensorCollection.cameraButtons.length;
     const deviceSummary = showSystemAdmin
       ? this._collectAreaDeviceSummary()

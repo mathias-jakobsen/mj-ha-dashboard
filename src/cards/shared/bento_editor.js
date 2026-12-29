@@ -1169,6 +1169,49 @@ export function shouldAllowGridSwap({
 // Shared Native Plus Edit Mode CSS (100% Light & Dark theme safe)
 // ---------------------------------------------------------------------------
 
+export function getChipEditTriggerCss() {
+  return `
+    .mj-chip-edit-trigger {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      box-sizing: border-box;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--secondary-text-color);
+      opacity: 0.62;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      --mdc-icon-size: 17px;
+      --ha-ripple-color: var(--primary-text-color);
+      transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    ${getNativeRippleSurfaceCss(".mj-chip-edit-trigger", { hoverOpacity: "0.07", pressedOpacity: "0.14", includePosition: false })}
+    .mj-chip-edit-trigger:hover,
+    .mj-chip-edit-trigger:focus-visible {
+      opacity: 1;
+      color: var(--primary-text-color);
+      border-color: var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
+      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
+    }
+    .mj-chip-edit-trigger.is-active {
+      opacity: 1;
+      color: var(--primary-color, #03a9f4);
+      border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      --ha-ripple-color: var(--primary-color, #03a9f4);
+    }
+  `;
+}
+
 export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelector = ".home-chip" } = {}) {
   return `
     /* Structured, balanced Edit Mode toolbar: 2 clean edge-to-edge rows on narrow sidebar/mobile,
@@ -1713,44 +1756,6 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       -webkit-tap-highlight-color: transparent;
     }
     ${getNativeRippleSurfaceCss(".mj-chip-add-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
-    .mj-chip-edit-trigger {
-      position: relative;
-      overflow: hidden;
-      appearance: none;
-      width: 34px;
-      height: 34px;
-      padding: 0;
-      box-sizing: border-box;
-      border-radius: 999px;
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--secondary-text-color);
-      opacity: 0.62;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      flex-shrink: 0;
-      --mdc-icon-size: 17px;
-      --ha-ripple-color: var(--primary-text-color);
-      transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease;
-      -webkit-tap-highlight-color: transparent;
-    }
-    ${getNativeRippleSurfaceCss(".mj-chip-edit-trigger", { hoverOpacity: "0.07", pressedOpacity: "0.14", includePosition: false })}
-    .mj-chip-edit-trigger:hover,
-    .mj-chip-edit-trigger:focus-visible {
-      opacity: 1;
-      color: var(--primary-text-color);
-      border-color: var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
-      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
-    }
-    .mj-chip-edit-trigger.is-active {
-      opacity: 1;
-      color: var(--primary-color, #03a9f4);
-      border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
-      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
-      --ha-ripple-color: var(--primary-color, #03a9f4);
-    }
     .mj-chip-edit-controls {
       position: relative;
       z-index: 0;

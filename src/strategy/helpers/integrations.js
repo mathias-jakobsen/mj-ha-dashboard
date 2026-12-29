@@ -193,9 +193,13 @@ export function resolveSensorEffectiveAreaId(hass, entityId) {
  * @returns {Object|null} Aggregate descriptor or null.
  */
 export function getAggregateSensorInfo(hass, entityId) {
-  if (!entityId || !String(entityId).startsWith("sensor.")) {
+  const idStr = String(entityId || "");
+  const isSensor = idStr.startsWith("sensor.");
+  const isBinarySensor = idStr.startsWith("binary_sensor.");
+  if (!isSensor && !isBinarySensor) {
     return null;
   }
+  const domainPrefix = isSensor ? "sensor." : "binary_sensor.";
   const stateObj = hass?.states?.[entityId];
   const attrs = stateObj?.attributes;
   if (!attrs) {
@@ -203,15 +207,20 @@ export function getAggregateSensorInfo(hass, entityId) {
   }
   const rawSources = attrs.entity_id;
   const sourceEntityIds = Array.isArray(rawSources)
-    ? rawSources.filter((id) => typeof id === "string" && id.includes(".") && id !== entityId)
+    ? rawSources.filter(
+        (id) =>
+          typeof id === "string" &&
+          id.startsWith(domainPrefix) &&
+          id !== entityId
+      )
     : [];
 
   const regEntry = hass?.entities?.[entityId];
   const isDynamicAreas =
     regEntry?.platform === "dynamic_areas" || Boolean(attrs.is_dynamic_areas_aggregate);
-  const isCoreMinMax = regEntry?.platform === "min_max";
+  const isCoreAggregate = regEntry?.platform === "min_max" || regEntry?.platform === "group";
 
-  if (!isDynamicAreas && !isCoreMinMax && sourceEntityIds.length === 0) {
+  if (!isDynamicAreas && !isCoreAggregate && sourceEntityIds.length === 0) {
     return null;
   }
   if (sourceEntityIds.length === 0) {
@@ -222,7 +231,7 @@ export function getAggregateSensorInfo(hass, entityId) {
     entityId,
     sourceEntityIds,
     isDynamicAreas,
-    method: attrs.aggregation_method || (isCoreMinMax ? "aggregate" : null),
+    method: attrs.aggregation_method || (isCoreAggregate ? "aggregate" : null),
     minValue: attrs.min_value ?? null,
     maxValue: attrs.max_value ?? null,
     sourceCount: Number.isFinite(Number(attrs.source_count))

@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.2.0-beta02] - 2026-12-29
+
+### Improved
+- **Music card 2-column layout on tablets and unfolded foldables:** Restored the 2-column desktop hero + library layout at `>= 640px` container width (with refined column proportions at `640px`, `860px`, and `960px`) so unfolded foldables and tablets enjoy the full side-by-side **Media** experience.
+- **Collapse room occupancy/motion sources behind Dynamic Areas Presence:** Extended aggregate sensor collapsing to `binary_sensor` aggregates (Dynamic Areas `Presence` and Home Assistant `group` binary sensors) in room **Sensors** popups and tabs, hiding redundant underlying occupancy/PIR sensors behind a clean `Presence · N` tile and keeping the room **Sensors** pill count aligned.
+
+### Fixed
+- **Home header chips edit pencil styling:** Always load `.mj-chip-edit-trigger` CSS outside Edit Mode so the header chips pencil button renders as a clean subtle icon button instead of an unstyled rectangular browser button.
+- **Instant Weather location tab switching:** Replaced a leftover removed `FORECAST_CACHE` reference inside the Weather location pill click handler with `getSharedWeatherForecastEntry`, restoring instant tab switching in both the **Weather** popup and full **Weather** view.
+
 ## [v2.2.0-beta01] - 2026-12-29
 
 ### Added

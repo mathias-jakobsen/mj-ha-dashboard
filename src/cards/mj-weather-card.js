@@ -3161,7 +3161,7 @@ class MjWeatherCard extends HTMLElement {
         this._expandedAlertIds.clear();
         const nextModel = this._resolveLocationsModel();
         const nextCacheKey = this._getForecastCacheKey(nextModel.activeLocation);
-        const warmCached = nextCacheKey ? FORECAST_CACHE.get(nextCacheKey) : null;
+        const warmCached = getSharedWeatherForecastEntry(nextEntityId, nextCacheKey);
         if (warmCached && (warmCached.hourly.length > 0 || warmCached.daily.length > 0)) {
           this._hourlyForecast = warmCached.hourly;
           this._dailyForecast = warmCached.daily;
@@ -3169,6 +3169,7 @@ class MjWeatherCard extends HTMLElement {
         } else {
           this._hourlyForecast = [];
           this._dailyForecast = [];
+          this._forecastLoading = true;
         }
         this._lastSignature = "";
         this._pendingLocationFade = true;
