@@ -15,6 +15,7 @@ import { pruneStaleAreaFilterKeys } from "../strategy/helpers/storage.js";
 import {
   createUnavailableFilterContext,
   evaluateUnavailableCooldown,
+  isHassAdminUser,
   resolveUnavailableMinMs,
   shouldIgnoreUnavailableEntity,
 } from "../strategy/helpers/system_health.js";
@@ -743,7 +744,8 @@ class MjDevicesCard extends HTMLElement {
         `<span class="pill pill-info"><ha-icon icon="mdi:layers-triple"></ha-icon>${escapeHtml(translate("status.overlay_active", language))}</span>`
       );
     }
-    if (matrixInfo?.syncLedsButton) {
+    const isAdminUser = isHassAdminUser(this._hass);
+    if (isAdminUser && matrixInfo?.syncLedsButton) {
       badgesHtml.push(
         `<span class="pill pill-neutral matrix-sync-pill" role="button" tabindex="0" data-matrix-sync="${escapeHtml(matrixInfo.syncLedsButton)}" title="${escapeHtml(translate("action.sync_leds", language))}"><ha-icon icon="mdi:led-on"></ha-icon>${escapeHtml(translate("action.sync_leds", language))}</span>`
       );
@@ -765,6 +767,7 @@ class MjDevicesCard extends HTMLElement {
         class="${rowClass}"
         data-device-id="${escapeHtml(record.id)}"
         aria-label="${escapeHtml(record.name)}"
+        ${isAdminUser ? "" : 'data-non-admin="true"'}
         ${rippleStyle}
       >
         <ha-ripple></ha-ripple>
@@ -777,7 +780,7 @@ class MjDevicesCard extends HTMLElement {
         </div>
         <div class="device-badges">
           ${badgesHtml.join("")}
-          <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
+          ${isAdminUser ? '<ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>' : ""}
         </div>
       </button>
     `;
@@ -846,6 +849,9 @@ class MjDevicesCard extends HTMLElement {
     });
     this.shadowRoot.querySelectorAll(".device-row").forEach((rowElement) => {
       rowElement.addEventListener("click", () => {
+        if (!isHassAdminUser(this._hass)) {
+          return;
+        }
         const deviceId = rowElement.getAttribute("data-device-id");
         if (deviceId) {
           navigateToPath(`/config/devices/device/${deviceId}`);

@@ -12,7 +12,6 @@ import {
   getStripOverflowFadeCss,
 } from "./card_styles.js";
 import { getBentoWidgetsCss } from "./bento_widgets.js";
-import { getBentoEditorCss } from "./bento_editor.js";
 
 export function getQuickLauncherCardStylesCss() {
   return `
@@ -164,7 +163,7 @@ export function getQuickLauncherCardStylesCss() {
           grid-auto-flow: dense;
           gap: var(--row-gap, 8px);
         }
-        @container (min-width: 520px) {
+        @container (min-width: 760px) {
           .launcher-grid:not(.sidebar-grid):not(.is-bento) {
             grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
           }
@@ -239,7 +238,6 @@ export function getQuickLauncherCardStylesCss() {
           desktopTallMinHeight: "calc(var(--row-height, 56px) * 2 + var(--row-gap, 8px))",
           mobileTallMinHeight: "104px",
         })}
-        ${getBentoEditorCss({ tileSelector: ".launcher-tile" })}
         .launcher-tile .chevron {
           color: var(--secondary-text-color);
           opacity: 0.55;

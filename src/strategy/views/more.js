@@ -37,7 +37,11 @@ import {
   canViewIntegrationSettings,
   discoverEcosystemIntegrations,
 } from "../helpers/integrations.js";
-import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
+import {
+  buildSystemHealthFilterConfig,
+  canViewSystemAdmin,
+  isHassAdminUser,
+} from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 
 function buildMoreTile(title, subtitle, icon, color, navigationPath, columns = 6, badgeOptions = {}) {
@@ -120,6 +124,8 @@ export function generateMoreView(options, hass) {
   const activeDevices = getAllActiveDevices(hass, options);
   const maintenance = getSystemMaintenanceCollections(hass, options, vehicleDiscovery);
   const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
+  const showSystemAdmin = canViewSystemAdmin(hass, options);
+  const isAdminUser = isHassAdminUser(hass);
 
   // 1. Left column (column_span: 1): Dynamic bento Explore grid that automatically hides whichever
   //    pages are currently pinned to the device's navbar and immediately surfaces unpinned ones.
@@ -219,17 +225,21 @@ export function generateMoreView(options, hass) {
       live_metric: "sensors",
       live_config: { entities: houseSensorEntities },
     },
-    {
-      id: "automations",
-      bento_size: "1x1",
-      title: t("views.automations", language),
-      subtitle: t("more.automations_summary", language, { count: automationsCount }),
-      icon: "mdi:robot-outline",
-      color: "primary",
-      navigation_path: "automations",
-      live_metric: "automations",
-      live_config: { entities: houseAutomationEntities },
-    },
+    ...(showSystemAdmin
+      ? [
+          {
+            id: "automations",
+            bento_size: "1x1",
+            title: t("views.automations", language),
+            subtitle: t("more.automations_summary", language, { count: automationsCount }),
+            icon: "mdi:robot-outline",
+            color: "primary",
+            navigation_path: "automations",
+            live_metric: "automations",
+            live_config: { entities: houseAutomationEntities },
+          },
+        ]
+      : []),
     {
       id: "media",
       bento_size: "1x1",
@@ -351,10 +361,13 @@ export function generateMoreView(options, hass) {
     },
   ];
 
-  // 2. Right column (column_span: 1): Conditional live Needs attention + quiet status pills +
-  //    focused Maintenance & tools tiles (Devices, Batteries, Customize navigation, HA settings).
-  const rightCards = [
-    {
+  // 2. Right column (column_span: 1):
+  //    - Admins (or when `options.system.admin_only: false`): Needs attention, quiet System status
+  //      pills, Devices, Batteries, Customize navigation, Integrations, and HA Settings.
+  //    - Non-admin household members: calm Batteries + Customize navigation with zero `/config/*` dead ends.
+  const rightCards = [];
+  if (showSystemAdmin) {
+    rightCards.push({
       type: "custom:mj-system-health-card",
       mode: "attention",
       hide_when_healthy: true,
@@ -363,26 +376,35 @@ export function generateMoreView(options, hass) {
       show_heading: true,
       ...liveHealthConfig,
       grid_options: { columns: "full" },
-    },
-    buildSectionHeading(t("system.quick_access", language), "mdi:wrench-outline"),
-    {
-      type: "custom:mj-nav-tile-card",
-      mode: "system_status_pills",
-      dedupe_with_attention: true,
-      show_updates: options?.system?.show_updates !== false,
-      show_unavailable: options?.system?.show_unavailable !== false,
-      show_repairs: options?.system?.show_repairs !== false,
-      ...liveHealthConfig,
-      grid_options: { columns: "full", rows: "auto" },
-    },
-    buildMoreTile(
-      t("views.devices", language),
-      t("system.devices_count", language, { count: activeDevices.length }),
-      "mdi:devices",
-      "primary",
-      "system_devices",
-      6
-    ),
+    });
+  }
+
+  rightCards.push(buildSectionHeading(t("system.quick_access", language), "mdi:wrench-outline"));
+
+  if (showSystemAdmin) {
+    rightCards.push(
+      {
+        type: "custom:mj-nav-tile-card",
+        mode: "system_status_pills",
+        dedupe_with_attention: true,
+        show_updates: options?.system?.show_updates !== false,
+        show_unavailable: options?.system?.show_unavailable !== false,
+        show_repairs: options?.system?.show_repairs !== false,
+        ...liveHealthConfig,
+        grid_options: { columns: "full", rows: "auto" },
+      },
+      buildMoreTile(
+        t("views.devices", language),
+        t("system.devices_count", language, { count: activeDevices.length }),
+        "mdi:devices",
+        "primary",
+        "system_devices",
+        6
+      )
+    );
+  }
+
+  rightCards.push(
     buildMoreTile(
       t("views.batteries", language),
       maintenance.lowBatteryEntities.length > 0
@@ -391,13 +413,13 @@ export function generateMoreView(options, hass) {
       maintenance.lowBatteryEntities.length > 0 ? "mdi:battery-alert" : "mdi:battery-check-outline",
       maintenance.lowBatteryEntities.length > 0 ? "orange" : "green",
       "system_batteries",
-      6,
+      showSystemAdmin ? 6 : 12,
       {
         liveMetric: "low_batteries",
         liveConfig: { ...liveHealthConfig, dedupe_with_attention: true },
       }
-    ),
-  ];
+    )
+  );
 
   if (options?.navigation?.use_navbar !== false) {
     rightCards.push(
@@ -428,16 +450,18 @@ export function generateMoreView(options, hass) {
     );
   }
 
-  rightCards.push(
-    buildMoreTile(
-      t("system.open_settings", language),
-      t("system.ha_admin", language),
-      "mdi:home-assistant",
-      "neutral",
-      "/config/dashboard",
-      12
-    )
-  );
+  if (isAdminUser && showSystemAdmin) {
+    rightCards.push(
+      buildMoreTile(
+        t("system.open_settings", language),
+        t("system.ha_admin", language),
+        "mdi:home-assistant",
+        "neutral",
+        "/config/dashboard",
+        12
+      )
+    );
+  }
 
   const sections = [
     { type: "grid", column_span: 1, cards: exploreCards },

@@ -203,12 +203,14 @@ function evaluateVisibilityCondition(hass, condition) {
     if (attrs.device_class === "tv") {
       return true;
     }
-    const tvPassthroughRe =
-      /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
-    const title = String(attrs.media_title || attrs.app_name || "").trim();
-    const src = String(attrs.source || "").trim();
-    const isPassthrough =
-      (title && tvPassthroughRe.test(title)) || (src && tvPassthroughRe.test(src));
+    const isPassthrough = isTvAudioPassthrough({
+      isTv: false,
+      source: attrs.source || "",
+      mediaTitle: attrs.media_title || "",
+      appName: attrs.app_name || "",
+      mediaArtist: attrs.media_artist || "",
+      mediaDuration: Number(attrs.media_duration || 0),
+    });
     if (!isPassthrough) {
       return true;
     }

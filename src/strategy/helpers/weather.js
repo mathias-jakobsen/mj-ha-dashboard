@@ -1515,6 +1515,51 @@ export function collectHomeRelevantWeatherAlerts(hass, config = {}) {
 const WEATHER_TILE_FORECAST_CACHE = new Map();
 const WEATHER_TILE_FORECAST_IN_FLIGHT = new Map();
 const WEATHER_TILE_FORECAST_TTL_MS = 10 * 60 * 1000;
+const WEATHER_FORECAST_CACHE_MAX_ENTRIES = 24;
+
+export function getSharedWeatherForecastEntry(entityId, cacheKey = null) {
+  if (cacheKey && WEATHER_TILE_FORECAST_CACHE.has(cacheKey)) {
+    return WEATHER_TILE_FORECAST_CACHE.get(cacheKey);
+  }
+  if (entityId && WEATHER_TILE_FORECAST_CACHE.has(entityId)) {
+    return WEATHER_TILE_FORECAST_CACHE.get(entityId);
+  }
+  return null;
+}
+
+export function setSharedWeatherForecastEntry(entityId, entry, cacheKey = null) {
+  if (!entry || typeof entry !== "object") {
+    return;
+  }
+  const normalized = {
+    hourly: Array.isArray(entry.hourly) ? entry.hourly : [],
+    daily: Array.isArray(entry.daily) ? entry.daily : [],
+    fetchedAtMs: Number(entry.fetchedAtMs ?? entry.fetchedAt ?? Date.now()),
+    entityLastUpdated: String(entry.entityLastUpdated || ""),
+  };
+  const keysToStore = Array.from(new Set([entityId, cacheKey].filter(Boolean)));
+  for (const key of keysToStore) {
+    if (
+      WEATHER_TILE_FORECAST_CACHE.size >= WEATHER_FORECAST_CACHE_MAX_ENTRIES &&
+      !WEATHER_TILE_FORECAST_CACHE.has(key)
+    ) {
+      const oldestKey = WEATHER_TILE_FORECAST_CACHE.keys().next().value;
+      if (oldestKey !== undefined) {
+        WEATHER_TILE_FORECAST_CACHE.delete(oldestKey);
+      }
+    }
+    WEATHER_TILE_FORECAST_CACHE.set(key, normalized);
+  }
+}
+
+export function deleteSharedWeatherForecastEntry(entityId, cacheKey = null) {
+  if (entityId) {
+    WEATHER_TILE_FORECAST_CACHE.delete(entityId);
+  }
+  if (cacheKey) {
+    WEATHER_TILE_FORECAST_CACHE.delete(cacheKey);
+  }
+}
 
 const WEATHER_CONDITION_ICONS = {
   "clear-night": "mdi:weather-night",

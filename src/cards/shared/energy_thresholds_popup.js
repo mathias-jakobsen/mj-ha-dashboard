@@ -20,8 +20,8 @@ import {
   renderNativeSliderHtml,
 } from "./card_styles.js";
 import {
-  THEME_CSS_VARS,
   bindAxisLockedSlider,
+  copyThemeVars as copySharedThemeVars,
   escapeHtml,
   triggerHaptic,
 } from "./ui_helpers.js";
@@ -108,33 +108,15 @@ function computeSliderBounds(entityMin, entityMax, currentValue, highestActiveVa
   };
 }
 
+const ENERGY_THEME_EXTRA_VARS = [
+  "--energy-tier-low",
+  "--energy-tier-medium",
+  "--energy-tier-high",
+  "--energy-tier-extreme",
+];
+
 function copyThemeVars(hostElement, targetElement) {
-  try {
-    const hostComputed = hostElement ? window.getComputedStyle(hostElement) : null;
-    const haRoot = document.querySelector("home-assistant");
-    const haComputed = haRoot ? window.getComputedStyle(haRoot) : null;
-    const rootComputed = document.documentElement
-      ? window.getComputedStyle(document.documentElement)
-      : null;
-    const extraVars = [
-      "--energy-tier-low",
-      "--energy-tier-medium",
-      "--energy-tier-high",
-      "--energy-tier-extreme",
-    ];
-    for (const cssVar of [...THEME_CSS_VARS, ...extraVars]) {
-      const value =
-        hostComputed?.getPropertyValue(cssVar)?.trim() ||
-        haComputed?.getPropertyValue(cssVar)?.trim() ||
-        rootComputed?.getPropertyValue(cssVar)?.trim() ||
-        "";
-      if (value) {
-        targetElement.style.setProperty(cssVar, value);
-      }
-    }
-  } catch {
-    // Ignore computed style errors in non-browser environments.
-  }
+  copySharedThemeVars(hostElement, targetElement, ENERGY_THEME_EXTRA_VARS);
 }
 
 /**

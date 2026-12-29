@@ -7,12 +7,14 @@
  */
 
 import {
+  supportsClimateTargetHumidity,
   supportsClimateTargetTemperature,
   supportsCoverOpenClose,
   supportsCoverPosition,
   supportsFanPresetModes,
   supportsFanSpeed,
   supportsLightBrightness,
+  supportsLightColorTemp,
   supportsMediaPlayback,
   supportsMediaVolume,
 } from "../helpers/capabilities.js";
@@ -130,6 +132,8 @@ export function buildEntityTileCard(hass, entityId, cardOptions = {}) {
   if (domain === "light") {
     if (supportsLightBrightness(hass, entityId)) {
       features.push({ type: "light-brightness" });
+    } else if (supportsLightColorTemp(hass, entityId)) {
+      features.push({ type: "light-color-temp" });
     }
     if (!compact) {
       resolvedFeaturesPosition = resolvedFeaturesPosition || "bottom";
@@ -150,6 +154,8 @@ export function buildEntityTileCard(hass, entityId, cardOptions = {}) {
   } else if (domain === "climate") {
     if (supportsClimateTargetTemperature(hass, entityId)) {
       features.push({ type: "target-temperature" });
+    } else if (supportsClimateTargetHumidity(hass, entityId)) {
+      features.push({ type: "target-humidity" });
     }
     if (!compact) {
       resolvedFeaturesPosition = resolvedFeaturesPosition || "bottom";
@@ -177,9 +183,15 @@ export function buildEntityTileCard(hass, entityId, cardOptions = {}) {
     if (supportsFanPresetModes(hass, entityId)) {
       features.push({ type: "fan-preset-modes" });
     } else if (supportsFanSpeed(hass, entityId)) {
-      features.push({ type: "fan-speed" });
+      features.push({ type: "fan-speed", style: "slider" });
     }
     if (!compact) {
+      resolvedFeaturesPosition = resolvedFeaturesPosition || "bottom";
+      resolvedGridOptions = resolvedGridOptions || { columns: 6 };
+    }
+  } else if (domain === "timer") {
+    if (!compact) {
+      features.push({ type: "timer-actions", actions: ["start", "pause", "cancel"] });
       resolvedFeaturesPosition = resolvedFeaturesPosition || "bottom";
       resolvedGridOptions = resolvedGridOptions || { columns: 6 };
     }

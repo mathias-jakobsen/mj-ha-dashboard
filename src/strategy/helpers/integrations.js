@@ -14,15 +14,6 @@ import { readEffectiveCardPref, writeEffectiveCardPref } from "../../cards/share
 
 export const INTEGRATIONS_PREF_KEY = "integrations_overrides";
 
-export const SUPPORTED_INTEGRATION_DOMAINS = [
-  "dynamic_areas",
-  "dynamic_lighting",
-  "danish_energy_prices",
-  "dynamic_weather",
-  "logic_group_matrix",
-  "tesla_public_key",
-];
-
 /**
  * Reads live UI integration enable/disable overrides from synced dashboard preferences.
  *
@@ -284,20 +275,55 @@ export function collapseAggregateSensors(hass, sensorEntityIds, { collapsed = tr
   return { visibleEntityIds, aggregateInfoById, collapsedSourceIds };
 }
 
-function getActiveRegistryEntriesForPlatform(hass, platformName) {
-  const results = [];
-  const entitiesMap = hass?.entities || {};
+const PLATFORM_REGISTRY_INDEX_CACHE = new WeakMap();
+const DYNAMIC_AREAS_BUNDLE_CACHE = new WeakMap();
+
+function getPlatformRegistryIndex(entitiesMap) {
+  if (!entitiesMap || typeof entitiesMap !== "object") {
+    return null;
+  }
+  const entityCount = Object.keys(entitiesMap).length;
+  const cached = PLATFORM_REGISTRY_INDEX_CACHE.get(entitiesMap);
+  if (cached && cached.entityCount === entityCount) {
+    return cached.indexByPlatform;
+  }
+  const indexByPlatform = new Map();
   for (const [entityId, regEntry] of Object.entries(entitiesMap)) {
-    if (!regEntry || regEntry.platform !== platformName) {
+    const platformName = regEntry?.platform;
+    if (!platformName) {
       continue;
     }
     if (regEntry.disabled_by != null || regEntry.hidden === true || regEntry.hidden_by != null) {
       continue;
     }
-    if (!hass?.states?.[entityId]) {
-      continue;
+    let bucket = indexByPlatform.get(platformName);
+    if (!bucket) {
+      bucket = [];
+      indexByPlatform.set(platformName, bucket);
     }
-    results.push({ entityId, regEntry, stateObj: hass.states[entityId] });
+    bucket.push({ entityId, regEntry });
+  }
+  PLATFORM_REGISTRY_INDEX_CACHE.set(entitiesMap, { entityCount, indexByPlatform });
+  return indexByPlatform;
+}
+
+function getActiveRegistryEntriesForPlatform(hass, platformName) {
+  const entitiesMap = hass?.entities;
+  const statesMap = hass?.states;
+  if (!entitiesMap || !statesMap) {
+    return [];
+  }
+  const indexByPlatform = getPlatformRegistryIndex(entitiesMap);
+  const candidates = indexByPlatform?.get(platformName);
+  if (!candidates || candidates.length === 0) {
+    return [];
+  }
+  const results = [];
+  for (const candidate of candidates) {
+    const stateObj = statesMap[candidate.entityId];
+    if (stateObj) {
+      results.push({ entityId: candidate.entityId, regEntry: candidate.regEntry, stateObj });
+    }
   }
   return results;
 }
@@ -315,6 +341,20 @@ export function discoverDynamicAreas(hass, options = {}) {
   const rawEntries = getActiveRegistryEntriesForPlatform(hass, "dynamic_areas");
   const detected = rawEntries.length > 0;
 
+  const entitiesMap = hass?.entities;
+  const cacheSubKey = `${enabled ? 1 : 0}:${rawEntries.length}`;
+  if (entitiesMap && typeof entitiesMap === "object") {
+    const entityCache = DYNAMIC_AREAS_BUNDLE_CACHE.get(entitiesMap);
+    const cached = entityCache?.get(cacheSubKey);
+    if (
+      cached &&
+      cached.devicesRef === hass?.devices &&
+      cached.areasRef === hass?.areas
+    ) {
+      return cached.bundle;
+    }
+  }
+
   const emptyResult = {
     detected,
     enabled: enabled && detected,
@@ -329,6 +369,18 @@ export function discoverDynamicAreas(hass, options = {}) {
   };
 
   if (!detected || !enabled) {
+    if (entitiesMap && typeof entitiesMap === "object") {
+      let entityCache = DYNAMIC_AREAS_BUNDLE_CACHE.get(entitiesMap);
+      if (!entityCache) {
+        entityCache = new Map();
+        DYNAMIC_AREAS_BUNDLE_CACHE.set(entitiesMap, entityCache);
+      }
+      entityCache.set(cacheSubKey, {
+        devicesRef: hass?.devices,
+        areasRef: hass?.areas,
+        bundle: emptyResult,
+      });
+    }
     return emptyResult;
   }
 
@@ -512,6 +564,19 @@ export function discoverDynamicAreas(hass, options = {}) {
     }
     return a.name.localeCompare(b.name);
   });
+
+  if (entitiesMap && typeof entitiesMap === "object") {
+    let entityCache = DYNAMIC_AREAS_BUNDLE_CACHE.get(entitiesMap);
+    if (!entityCache) {
+      entityCache = new Map();
+      DYNAMIC_AREAS_BUNDLE_CACHE.set(entitiesMap, entityCache);
+    }
+    entityCache.set(cacheSubKey, {
+      devicesRef: hass?.devices,
+      areasRef: hass?.areas,
+      bundle: emptyResult,
+    });
+  }
 
   return emptyResult;
 }

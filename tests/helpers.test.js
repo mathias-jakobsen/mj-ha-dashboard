@@ -3740,3 +3740,125 @@ test("v2.1.0: custom_entities search, multi-facet filters, active rules, and dom
     ["sensor.washer_state"]
   );
 });
+
+test("v2.2.0: WeakMap caching (discoverDynamicAreas, system_health), dialog_host, and admin boundary helpers", async () => {
+  const { discoverDynamicAreas } = await import("../src/strategy/helpers/integrations.js");
+  const {
+    canViewSystemAdmin,
+    isHassAdminUser,
+    evaluateSystemAttentionSnapshot,
+  } = await import("../src/strategy/helpers/system_health.js");
+  const {
+    createAdaptiveDialogSession,
+    observeHomeAssistantUpdates,
+  } = await import("../src/cards/shared/dialog_host.js");
+  const {
+    supportsLightColorTemp,
+    supportsClimateTargetHumidity,
+  } = await import("../src/strategy/helpers/capabilities.js");
+  const {
+    getSharedWeatherForecastEntry,
+    setSharedWeatherForecastEntry,
+    deleteSharedWeatherForecastEntry,
+  } = await import("../src/strategy/helpers/weather.js");
+
+  // 1. Admin boundary helpers: default-on admin_only, explicit non-admin restriction, and opt-out override.
+  assert.equal(isHassAdminUser({ user: { is_admin: true } }), true);
+  assert.equal(isHassAdminUser({ user: { is_admin: false } }), false);
+  assert.equal(isHassAdminUser({}), true, "Legacy mocks without hass.user default to admin");
+  assert.equal(canViewSystemAdmin({ user: { is_admin: false } }, { system: { admin_only: true } }), false);
+  assert.equal(canViewSystemAdmin({ user: { is_admin: false } }, { admin_only: true }), false);
+  assert.equal(canViewSystemAdmin({ user: { is_admin: false } }, { system: { admin_only: false } }), true);
+  assert.equal(canViewSystemAdmin({ user: { is_admin: true } }, { system: { admin_only: true } }), true);
+
+  // 2. WeakMap caching for discoverDynamicAreas returns cached bundle and invalidates on in-place entity mutation.
+  const entities = {
+    "binary_sensor.living_presence": {
+      entity_id: "binary_sensor.living_presence",
+      platform: "dynamic_areas",
+      area_id: "living",
+      device_id: "dev_da_living",
+    },
+  };
+  const states = {
+    "binary_sensor.living_presence": { state: "on", attributes: { friendly_name: "Living presence" } },
+  };
+  const cachedHass = {
+    areas: { living: { area_id: "living", name: "Living room" } },
+    devices: { dev_da_living: { id: "dev_da_living", name: "Living room" } },
+    entities,
+    states,
+  };
+  const firstDiscovery = discoverDynamicAreas(cachedHass);
+  const secondDiscovery = discoverDynamicAreas(cachedHass);
+  assert.strictEqual(firstDiscovery, secondDiscovery, "Repeated discoverDynamicAreas calls must hit WeakMap cache");
+  entities["light.living_group"] = {
+    entity_id: "light.living_group",
+    platform: "dynamic_areas",
+    area_id: "living",
+    device_id: "dev_da_living",
+  };
+  states["light.living_group"] = { state: "off", attributes: { friendly_name: "Living lights" } };
+  const afterMutation = discoverDynamicAreas(cachedHass);
+  assert.notStrictEqual(afterMutation, firstDiscovery, "In-place hass.entities mutation must invalidate WeakMap cache");
+
+  // 3. Shared weather forecast cache read/write/delete.
+  const cacheEntity = "weather.test_v220";
+  setSharedWeatherForecastEntry(cacheEntity, { hourly: [{ temperature: 18 }], fetchedAt: Date.now() });
+  assert.equal(getSharedWeatherForecastEntry(cacheEntity)?.hourly?.[0]?.temperature, 18);
+  deleteSharedWeatherForecastEntry(cacheEntity);
+  assert.equal(getSharedWeatherForecastEntry(cacheEntity), null);
+
+  // 4. HA 2026.12 capability helpers (CCT light & climate target humidity).
+  const capHass = {
+    states: {
+      "light.cct": { attributes: { supported_color_modes: ["color_temp"] } },
+      "light.dim": { attributes: { supported_color_modes: ["brightness"] } },
+      "climate.humid": { attributes: { supported_features: 4 } },
+      "climate.temp": { attributes: { supported_features: 1 } },
+    },
+  };
+  assert.equal(supportsLightColorTemp(capHass, "light.cct"), true);
+  assert.equal(supportsLightColorTemp(capHass, "light.dim"), false);
+  assert.equal(supportsClimateTargetHumidity(capHass, "climate.humid"), true);
+  assert.equal(supportsClimateTargetHumidity(capHass, "climate.temp"), false);
+
+  // 5. Shared dialog_host helpers: observeHomeAssistantUpdates and createAdaptiveDialogSession lifecycle.
+  let observedCount = 0;
+  const stopObs = observeHomeAssistantUpdates(() => {
+    observedCount += 1;
+  }, { intervalMs: 120 });
+  assert.equal(typeof stopObs, "function");
+  stopObs();
+  assert.equal(observedCount, 0);
+
+  let fallbackOpened = false;
+  let fallbackClosed = false;
+  let closedCount = 0;
+  const session = createAdaptiveDialogSession({
+    historyStateKey: "__testDialogSession",
+    onFallbackOpen: () => {
+      fallbackOpened = true;
+    },
+    onFallbackClose: () => {
+      fallbackClosed = true;
+    },
+    onClosed: () => {
+      closedCount += 1;
+    },
+  });
+  session.open({ hass: {} });
+  assert.equal(session.isOpen(), true);
+  assert.equal(fallbackOpened, true);
+  session.close({ animate: false, popHistory: false });
+  assert.equal(session.isOpen(), false);
+  assert.equal(fallbackClosed, true);
+  assert.equal(closedCount, 1);
+
+  // 6. System health snapshot stays resilient with empty hass.
+  const snap = evaluateSystemAttentionSnapshot({ states: {}, entities: {}, devices: {}, areas: {} }, {});
+  assert.equal(
+    snap.updateEntries.length + snap.lowBatteryEntries.length + snap.unavailableEntries.length,
+    0
+  );
+});

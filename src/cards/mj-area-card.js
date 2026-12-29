@@ -22,6 +22,7 @@ import {
 } from "./shared/card_styles.js";
 import {
   colorDistance,
+  dispatchNativeHassAction,
   escapeHtml,
   kelvinToRgb,
   navigateToDashboardPath,
@@ -31,6 +32,7 @@ import {
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 import { localizeAreaName } from "../strategy/helpers/localization.js";
+import { isTvAudioPassthrough } from "../strategy/helpers/media_activity.js";
 import {
   isDynamicAreasLightGroup,
   resolveAreaDynamicAreasBundle,
@@ -51,6 +53,9 @@ const TRANSLATIONS = {
     "status.fan": "Fan active",
     "status.keep_on": "Lights held on",
     "action.toggle_lights": "Toggle lights",
+    "confirm.turn_off_room": "Turn off lights and media in {name}?",
+    "confirm.turn_off_room_lights": "Turn off all lights in {name}?",
+    "confirm.pause_room_media": "Pause media in {name}?",
     "editor.area_id": "Area",
     "editor.navigation_path": "Navigation path",
     "editor.show_light_toggle": "Show light toggle button",
@@ -74,6 +79,9 @@ const TRANSLATIONS = {
     "status.fan": "Blæser aktiv",
     "status.keep_on": "Lys holdes tændt",
     "action.toggle_lights": "Skift lys",
+    "confirm.turn_off_room": "Sluk lys og medier i {name}?",
+    "confirm.turn_off_room_lights": "Sluk alt lys i {name}?",
+    "confirm.pause_room_media": "Sæt medier på pause i {name}?",
     "editor.area_id": "Område",
     "editor.navigation_path": "Navigationssti",
     "editor.show_light_toggle": "Vis lysknap",
@@ -562,8 +570,6 @@ class MjAreaCard extends HTMLElement {
       }
     }
 
-    const tvPassthroughRe =
-      /^(tv|tv\s*audio|tv\s*input|tv\s*sound|hdmi(\s*\d+)?|e?arc|optical|line[- ]?in|spdif|aux|external(\s*source)?)$/i;
     const awakeTvStates = new Set(["on", "playing", "paused", "buffering", "idle"]);
     const allAreaTvsOff =
       areaTvStates.length > 0 && !areaTvStates.some((tvState) => awakeTvStates.has(tvState));
@@ -571,8 +577,11 @@ class MjAreaCard extends HTMLElement {
       if (
         !candidate.isTv &&
         allAreaTvsOff &&
-        ((candidate.title && tvPassthroughRe.test(candidate.title)) ||
-          (candidate.source && tvPassthroughRe.test(candidate.source)))
+        isTvAudioPassthrough({
+          isTv: false,
+          source: candidate.source || "",
+          mediaTitle: candidate.title || "",
+        })
       ) {
         continue;
       }
@@ -779,17 +788,46 @@ class MjAreaCard extends HTMLElement {
     if (!this._hass) {
       return;
     }
+    const hasLights = Boolean(snapshot.isAnyLightOn && snapshot.lightEntityIds.length > 0);
+    const hasMedia = snapshot.activeMediaEntityIds.length > 0;
+    if (!hasLights && !hasMedia) {
+      return;
+    }
+    const areaLabel = snapshot.areaEntry?.name || "";
     triggerHaptic("medium");
-    if (snapshot.isAnyLightOn && snapshot.lightEntityIds.length > 0) {
-      this._hass.callService("light", "turn_off", {
-        entity_id: snapshot.smartLightEntity || snapshot.lightEntityIds,
+    if (hasLights && hasMedia) {
+      const lightTargets = snapshot.smartLightEntity
+        ? [snapshot.smartLightEntity]
+        : snapshot.lightEntityIds;
+      dispatchNativeHassAction(this, {
+        action: "perform-action",
+        perform_action: "homeassistant.turn_off",
+        target: { entity_id: [...lightTargets, ...snapshot.activeMediaEntityIds] },
+        confirmation: {
+          text: translate("confirm.turn_off_room", snapshot.language, { name: areaLabel }),
+        },
       });
+      return;
     }
-    if (snapshot.activeMediaEntityIds.length > 0) {
-      this._hass.callService("media_player", "media_pause", {
-        entity_id: snapshot.activeMediaEntityIds,
+    if (hasLights) {
+      dispatchNativeHassAction(this, {
+        action: "perform-action",
+        perform_action: "light.turn_off",
+        target: { entity_id: snapshot.smartLightEntity || snapshot.lightEntityIds },
+        confirmation: {
+          text: translate("confirm.turn_off_room_lights", snapshot.language, { name: areaLabel }),
+        },
       });
+      return;
     }
+    dispatchNativeHassAction(this, {
+      action: "perform-action",
+      perform_action: "media_player.media_pause",
+      target: { entity_id: snapshot.activeMediaEntityIds },
+      confirmation: {
+        text: translate("confirm.pause_room_media", snapshot.language, { name: areaLabel }),
+      },
+    });
   }
 
   _toggleAreaLights(event, snapshot) {
@@ -1280,7 +1318,7 @@ class MjAreaCard extends HTMLElement {
           border-radius: 0 2px 2px 0;
           transition: width 240ms ease, background 240ms ease;
         }
-        @container (max-width: 170px) {
+        @container (max-width: 185px) {
           ha-card {
             padding: 10px;
           }
@@ -1486,11 +1524,11 @@ class MjAreaCard extends HTMLElement {
         }
 
         if (dragMode === "pending") {
-          if (Math.abs(dy) >= 10 && Math.abs(dy) >= Math.abs(dx)) {
+          if (Math.abs(dy) >= 10 && Math.abs(dy) >= Math.abs(dx) * 0.7) {
             dragMode = "cancelled";
             return;
           }
-          if (Math.abs(dx) >= 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (Math.abs(dx) >= 18 && Math.abs(dx) > Math.abs(dy) * 2.2) {
             dragMode = "sliding";
             this._isDraggingBrightness = true;
             this._suppressNextClick = true;

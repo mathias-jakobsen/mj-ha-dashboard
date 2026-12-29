@@ -11,7 +11,7 @@
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
-import { buildHomeHeaderBadges } from "../builders/badges.js";
+import { buildHomeHeaderBadges, collectCameraDetectionEntities } from "../builders/badges.js";
 import { buildAreaCard, buildEmptyStateCard } from "../builders/cards.js";
 import { buildSectionHeading } from "../builders/headings.js";
 import { buildNavbarCard } from "../builders/navbar.js";
@@ -48,7 +48,7 @@ import {
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
 import { discoverDynamicAreas } from "../helpers/integrations.js";
 import { localizeFloorName } from "../helpers/localization.js";
-import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
+import { buildSystemHealthFilterConfig, canViewSystemAdmin } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { orCondition, screenCondition, stateCondition } from "../helpers/visibility.js";
 import {
@@ -58,43 +58,6 @@ import {
 } from "../helpers/weather.js";
 
 const ACCESS_COVER_DEVICE_CLASSES = new Set(["garage", "gate", "door"]);
-
-function collectCameraDetectionEntities(hass, options, cameraEntities, vehicleEntityIdSet) {
-  if (!cameraEntities.length) {
-    return [];
-  }
-  const cameraDeviceIds = new Set(
-    cameraEntities
-      .map((cameraId) => getEntityRegistryEntry(hass, cameraId)?.device_id)
-      .filter(Boolean)
-  );
-  if (cameraDeviceIds.size === 0) {
-    return [];
-  }
-
-  const allBinarySensors = getEntitiesByDomain(hass, "binary_sensor", options, {
-    excludedVehicleEntitySet: vehicleEntityIdSet,
-  });
-
-  return allBinarySensors.filter((sensorId) => {
-    const entry = getEntityRegistryEntry(hass, sensorId);
-    if (!entry?.device_id || !cameraDeviceIds.has(entry.device_id)) {
-      return false;
-    }
-    const lowerId = sensorId.toLowerCase();
-    const deviceClass = hass?.states?.[sensorId]?.attributes?.device_class || "";
-    if (lowerId.includes("sleep") || lowerId.includes("online") || lowerId.includes("connectivity")) {
-      return false;
-    }
-    return (
-      ["motion", "occupancy", "presence", "moving", "sound"].includes(deviceClass) ||
-      lowerId.endsWith("_person") ||
-      lowerId.endsWith("_vehicle") ||
-      lowerId.endsWith("_animal") ||
-      lowerId.endsWith("_motion")
-    );
-  });
-}
 
 function buildDynamicHomeLauncherItems(hass, options, context) {
   const {
@@ -160,12 +123,14 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
         hold_navigation_path: "weather",
       });
     }
-    items.push({
-      kind: "system_attention",
-      ...buildSystemHealthFilterConfig(options, vehicleDiscovery),
-      navigation_path: usePopups ? "#system-attention" : "system",
-      hold_navigation_path: "system",
-    });
+    if (canViewSystemAdmin(hass, options)) {
+      items.push({
+        kind: "system_attention",
+        ...buildSystemHealthFilterConfig(options, vehicleDiscovery),
+        navigation_path: usePopups ? "#system-attention" : "system",
+        hold_navigation_path: "system",
+      });
+    }
   }
 
   if (vehicles.length > 0) {
@@ -636,7 +601,7 @@ export function generateHomeView(options, hass) {
     ? {
         type: "grid",
         column_span: 3,
-        visibility: [screenCondition("(max-width: 1023px)")],
+        visibility: [screenCondition("(max-width: 1279px)")],
         cards: [
           buildSectionHeading(t("sections.right_now", language), "mdi:lightning-bolt-outline", {
             badges: rightNowHeadingBadges,
@@ -664,7 +629,7 @@ export function generateHomeView(options, hass) {
     ? {
         type: "grid",
         column_span: 1,
-        visibility: [screenCondition("(min-width: 1024px)")],
+        visibility: [screenCondition("(min-width: 1280px)")],
         cards: [
           buildSectionHeading(t("sections.right_now", language), "mdi:lightning-bolt-outline", {
             badges: rightNowHeadingBadges,
@@ -715,7 +680,18 @@ export function generateHomeView(options, hass) {
       badges_position: "bottom",
       badges_wrap: "scroll",
     },
-    badges: buildHomeHeaderBadges(hass, options, language),
+    badges: buildHomeHeaderBadges(hass, options, language, {
+      vehicleDiscovery,
+      houseLightEntities,
+      houseMediaEntities,
+      houseCoverEntities,
+      houseClimateEntities,
+      houseCameraEntities,
+      cameraDetectionEntities,
+      houseCalendarEntities,
+      houseTodoEntities,
+      securityCollections,
+    }),
     sections: [
       mobileLauncherSection,
       floorsAreasSection,

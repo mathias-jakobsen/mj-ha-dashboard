@@ -16,7 +16,7 @@ import { buildNavbarSection } from "../builders/navbar.js";
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
 import { getHouseEnergySensors, hasEnergyView } from "../helpers/registries.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
-import { availableEntityVisibility } from "../helpers/visibility.js";
+import { availableEntityVisibility, screenCondition } from "../helpers/visibility.js";
 
 const THRESHOLD_TIER_TRANSLATION_KEYS = {
   low: "energy.threshold_low",
@@ -243,11 +243,28 @@ export function generateEnergyView(options, hass) {
   }
 
   if (sidebarCards.length > 0) {
-    sections.push({
-      type: "grid",
-      column_span: chartCard ? 1 : 3,
-      cards: sidebarCards,
-    });
+    if (chartCard) {
+      // Wide desktop (>= 1280px): 1/3 sidebar beside chart.
+      sections.push({
+        type: "grid",
+        column_span: 1,
+        visibility: [screenCondition("(min-width: 1280px)")],
+        cards: sidebarCards,
+      });
+      // Mobile, Fold, tablet & narrow desktop (< 1280px): full-width stacked below chart (no 50% orphan).
+      sections.push({
+        type: "grid",
+        column_span: 3,
+        visibility: [screenCondition("(max-width: 1279px)")],
+        cards: sidebarCards,
+      });
+    } else {
+      sections.push({
+        type: "grid",
+        column_span: 3,
+        cards: sidebarCards,
+      });
+    }
   }
 
   const shownEnergyIds = new Set(
@@ -274,7 +291,7 @@ export function generateEnergyView(options, hass) {
       cards: [
         buildSectionHeading(t("energy.power_and_energy", language), "mdi:flash"),
         ...houseEnergySensors.map((entityId) =>
-          buildSensorTrendTileCard(hass, entityId, { gridOptions: { columns: 6 } })
+          buildSensorTrendTileCard(hass, entityId, { gridOptions: { columns: 12 } })
         ),
       ],
     });

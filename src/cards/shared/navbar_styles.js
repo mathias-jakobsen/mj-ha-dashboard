@@ -519,7 +519,7 @@ export function getNavbarPortalStylesCss() {
           box-sizing: border-box;
           border-radius: 999px;
           background: var(--success-color, var(--green-color, #4caf50));
-          color: #0b1f0d;
+          color: var(--text-primary-color, #ffffff);
           font-size: 10px;
           font-weight: 800;
           line-height: 1;
@@ -614,6 +614,36 @@ export function getNavbarPortalStylesCss() {
             --mdc-icon-size: 22px;
           }
         }
+        @media (max-width: 360px) {
+          .media-pill {
+            padding: 8px 10px;
+            gap: 6px;
+          }
+          .media-art,
+          .media-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            --mdc-icon-size: 20px;
+          }
+          .media-controls {
+            gap: 3px;
+          }
+          .media-btn {
+            width: 32px;
+            height: 32px;
+            --mdc-icon-size: 18px;
+          }
+          .media-btn-primary {
+            width: 36px;
+            height: 36px;
+            --mdc-icon-size: 20px;
+          }
+          .mobile-floating .nav-btn {
+            min-width: 48px;
+            padding: 4px 6px;
+          }
+        }
         .media-fab.media-mobile-docked {
           bottom: max(96px, calc(86px + env(safe-area-inset-bottom, 0px)));
         }
@@ -641,7 +671,7 @@ export function getNavbarPortalStylesCss() {
           box-sizing: border-box;
           border-radius: 999px;
           background: #4caf50;
-          color: #0b1f0d;
+          color: var(--text-primary-color, #ffffff);
           font-size: 10.5px;
           font-weight: 800;
           display: inline-flex;
@@ -769,7 +799,7 @@ export function getNavbarPortalStylesCss() {
         }
         .group-check.checked {
           background: #4caf50;
-          color: #0b1f0d;
+          color: var(--text-primary-color, #ffffff);
         }
         .group-peer-name {
           font-size: 12.5px;

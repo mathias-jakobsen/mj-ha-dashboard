@@ -135,7 +135,7 @@ const CATEGORY_META = {
   air_quality: {
     haColor: "teal",
     icon: "mdi:air-filter",
-    color: "#26a69a",
+    color: "var(--teal-color, #26a69a)",
     bg: "rgba(38, 166, 154, 0.16)",
   },
   power_energy: {
@@ -721,7 +721,7 @@ class MjSensorsCard extends HTMLElement {
         const isPurifier = lowerName.includes("purifier") || lowerName.includes("luftrenser") || lowerName.includes("air");
         return {
           icon: fanEntityIcon || (isPurifier ? "mdi:air-purifier" : "mdi:fan"),
-          color: "#26a69a",
+          color: "var(--teal-color, #26a69a)",
           bg: "rgba(38, 166, 154, 0.16)",
         };
       }
@@ -744,7 +744,7 @@ class MjSensorsCard extends HTMLElement {
         return { icon: "mdi:window-shutter", color: "#42a5f5", bg: "rgba(66, 165, 245, 0.16)" };
       }
       if (siblingDomains.has("vacuum")) {
-        return { icon: "mdi:robot-vacuum", color: "#26a69a", bg: "rgba(38, 166, 154, 0.16)" };
+        return { icon: "mdi:robot-vacuum", color: "var(--teal-color, #26a69a)", bg: "rgba(38, 166, 154, 0.16)" };
       }
       if (siblingDomains.has("lawn_mower")) {
         return { icon: "mdi:robot-mower", color: "#4caf50", bg: "rgba(76, 175, 80, 0.16)" };
@@ -785,7 +785,7 @@ class MjSensorsCard extends HTMLElement {
       return { icon: "mdi:motion-sensor", color: "#ffa726", bg: "rgba(255, 167, 38, 0.16)" };
     }
     if (lowerName.includes("purifier") || lowerName.includes("air quality")) {
-      return { icon: "mdi:air-purifier", color: "#26a69a", bg: "rgba(38, 166, 154, 0.16)" };
+      return { icon: "mdi:air-purifier", color: "var(--teal-color, #26a69a)", bg: "rgba(38, 166, 154, 0.16)" };
     }
     if (lowerName.includes("weather") || lowerName.includes("vejr")) {
       return { icon: "mdi:weather-partly-cloudy", color: "#42a5f5", bg: "rgba(66, 165, 245, 0.16)" };
@@ -1516,6 +1516,11 @@ class MjSensorsCard extends HTMLElement {
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
           align-items: start;
+        }
+        @container (max-width: 360px) {
+          .sensor-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
         }
         @container (min-width: 640px) {
           .sensor-grid {

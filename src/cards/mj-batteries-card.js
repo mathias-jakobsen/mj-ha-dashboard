@@ -654,6 +654,11 @@ class MjBatteriesCard extends HTMLElement {
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
         }
+        @container (max-width: 360px) {
+          .batt-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
         @container (min-width: 640px) {
           .batt-grid {
             grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -4,6 +4,30 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.2.0-beta01] - 2026-12-29
+
+### Added
+- **Everyday-user vs. admin boundaries:** Added `options.system.admin_only` (enabled by default) so non-admin household members get a calm, clutter-free experience while keeping personal layout customization (**Header chips**, **Right now**, **Explore**, and **Customize navigation**). For non-admin users, technical views and maintenance cues (**Automations**, **Needs attention**, **System status**, **Devices**, **Integrations**, **Settings**, the orange **More** dot, **Energy** threshold tuning, and `/config/*` links) are automatically hidden while everyday tools (**Batteries**, **Explore**, and navigation shortcuts) stay available.
+- **Home Assistant 2026.12 native tile features:** Added automatic `light-color-temp` sliders on color-temperature-only lights, slider-style `fan-speed` controls, `target-humidity` controls on humidity-only climate entities, and native `timer-actions` tiles with room discovery for `timer.*` entities.
+- **Shared adaptive dialog and popover host:** Introduced a unified `dialog_host.js` foundation for adaptive dialog history cleanup, anchored top-layer popovers, and throttled Home Assistant reactivity.
+
+### Improved
+- **Responsive form-factor overhaul across phones, foldables, tablets, and desktops:**
+  - Raised the desktop `2 + 1` split breakpoint from `1024px` to `1280px` across **Home**, **Room**, **Media**, **Energy**, **System**, **Vehicles**, **Security**, and **Calendar** so tablets and unfolded foldables never get squeezed 3-column layouts when the Home Assistant sidebar is open.
+  - Fixed compact room views leaving half the screen empty on foldables and tablets, gave single-TV **Media** views a clean desktop span, capped **Lights** at 2 balanced columns, and widened **Climate**, 4-button cover tiles, and **Energy** power trends to full section width.
+  - Added clean single-column fallbacks for `320–360px` foldable cover screens across **Sensors**, **Batteries**, **Activity**, **Weather** 7-day rows, **Room** context tiles, and the compact **Navbar** mini-player.
+  - Raised multi-column Bento thresholds (**Right now** 4-col at `760px`, **Weather** 2-col at `760px`, **Music** 2-col at `780px`), migrated remaining `@media` rules to `@container` queries, and refined **Navbar** layout to use actual panel width with a centered floating pill on tablets and automatic mini-player stacking above bottom-docked desktop bars.
+- **Runtime performance and targeted modularization:**
+  - Added WeakMap caching for `Dynamic Areas` and `System health` registry lookups, throttled integration settings card updates, unified weather forecast caches, disabled eager `prewarm` on heavy **Home** popups (**Weather**, **Energy**, **Calendar**), replaced global WebSocket `state_changed` listeners in media/TV popups with throttled DOM reactivity, stopped synchronous 300 ms panel layout reflows in the navbar, lazy-injected Edit Mode CSS only when editing, and extracted modular helpers for navbar media playback and Right now item resolution.
+- **Native controls, Light-mode contrast, and touch safety:**
+  - Replaced custom CSS toggle pills in **Automations** with native `<ha-switch>`, aligned the idle **Media player** row height (`56px`) and icon (`36px`) with native Home Assistant tiles, and replaced remaining hardcoded dark-theme hex colors with HA theme CSS variables for crisp Light-mode rendering.
+  - Added native Home Assistant confirmation prompts on destructive hold actions (toggling all lights in an area or opening/closing all blinds) and tightened horizontal brightness-drag gesture locking on room cards to prevent accidental changes while scrolling.
+
+### Fixed
+- **Non-admin scene card 403 errors:** Skipped admin-only scene configuration API calls for non-admin users so room scene cards render cleanly without authorization errors.
+- **Room popup Back-button history:** Migrated room context popups onto the shared adaptive dialog session helper, fixing double-back navigation glitches after closing a room sheet.
+- **Right now resize observer lifecycle:** Prevented `mj-quick-launcher-card` from disconnecting its own width `ResizeObserver` on re-render.
+
 ## [v2.1.1] - 2026-12-29
 
 ### Added

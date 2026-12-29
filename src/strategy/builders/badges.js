@@ -17,13 +17,13 @@ import {
   resolveEntityAreaId,
   resolveWeatherEntity,
 } from "../helpers/registries.js";
-import { buildSystemHealthFilterConfig } from "../helpers/system_health.js";
+import { buildSystemHealthFilterConfig, canViewSystemAdmin } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { discoverWeatherLocations, isWeatherRadarCameraEntity } from "../helpers/weather.js";
 
 const ACCESS_COVER_DEVICE_CLASSES = new Set(["garage", "gate", "door"]);
 
-function collectCameraDetectionEntities(hass, options, cameraEntities, vehicleEntityIdSet) {
+export function collectCameraDetectionEntities(hass, options, cameraEntities, vehicleEntityIdSet) {
   if (!cameraEntities.length) {
     return [];
   }
@@ -68,7 +68,7 @@ function collectCameraDetectionEntities(hass, options, cameraEntities, vehicleEn
  * @param {string} language - Resolved UI language code.
  * @returns {Array<Object>} Array containing the Home header badges card config (or empty array).
  */
-export function buildHomeHeaderBadges(hass, options, language) {
+export function buildHomeHeaderBadges(hass, options, language, sharedContext = null) {
   void language;
   const usePopups = options?.navigation?.use_popups !== false;
   const badgeOptions = options?.home?.badges || {};
@@ -78,9 +78,9 @@ export function buildHomeHeaderBadges(hass, options, language) {
 
   const badgeEntries = [];
 
-  const vehicleDiscovery = discoverVehicles(hass, options);
+  const vehicleDiscovery = sharedContext?.vehicleDiscovery || discoverVehicles(hass, options);
   const { vehicles, vehicleEntityIdSet } = vehicleDiscovery;
-  const weatherDiscovery = discoverWeatherLocations(hass, options);
+  const weatherDiscovery = sharedContext?.weatherDiscovery || discoverWeatherLocations(hass, options);
   const weatherDeviceIdSet = new Set(
     (weatherDiscovery?.locations || [])
       .map((loc) => getEntityRegistryEntry(hass, loc.entityId)?.device_id)
@@ -166,7 +166,8 @@ export function buildHomeHeaderBadges(hass, options, language) {
   }
 
   // 6. Opt-in Lights chip.
-  const houseLightEntities = getHouseLightEntities(hass, options, vehicleEntityIdSet);
+  const houseLightEntities =
+    sharedContext?.houseLightEntities || getHouseLightEntities(hass, options, vehicleEntityIdSet);
   if (houseLightEntities.length > 0 && (allowUiCustomize || badgeOptions.show_lights === true)) {
     badgeEntries.push({
       id: "lights",
@@ -182,7 +183,7 @@ export function buildHomeHeaderBadges(hass, options, language) {
   }
 
   // 7. Opt-in Electricity price chip.
-  const energySetup = discoverEnergyPriceSetup(hass, options);
+  const energySetup = sharedContext?.energySetup || discoverEnergyPriceSetup(hass, options);
   if (
     energySetup?.priceEntity &&
     hass?.states?.[energySetup.priceEntity] &&
@@ -222,9 +223,11 @@ export function buildHomeHeaderBadges(hass, options, language) {
   const indoorHumEntities = indoorSensors.filter(
     (id) => String(hass?.states?.[id]?.attributes?.device_class || "").toLowerCase() === "humidity"
   );
-  const houseClimateEntities = getEntitiesByDomain(hass, "climate", options, {
-    excludedVehicleEntitySet: vehicleEntityIdSet,
-  });
+  const houseClimateEntities =
+    sharedContext?.houseClimateEntities ||
+    getEntitiesByDomain(hass, "climate", options, {
+      excludedVehicleEntitySet: vehicleEntityIdSet,
+    });
   if (
     (indoorTempEntities.length > 0 || houseClimateEntities.length > 0) &&
     (allowUiCustomize || badgeOptions.show_indoor_climate === true)
@@ -240,14 +243,18 @@ export function buildHomeHeaderBadges(hass, options, language) {
   }
 
   // 9. Opt-in Security & access chip.
-  const securityCollections = getHouseSecurityCollections(hass, options, vehicleEntityIdSet);
+  const securityCollections =
+    sharedContext?.securityCollections ||
+    getHouseSecurityCollections(hass, options, vehicleEntityIdSet);
   const houseLockEntities = securityCollections.locks;
   const houseDoorWindowEntities = securityCollections.doorsWindows;
   const houseAlertEntities = securityCollections.alerts;
   const houseExtraSecurityEntities = securityCollections.extraEntities;
-  const houseCameraEntities = getEntitiesByDomain(hass, "camera", options, {
-    excludedVehicleEntitySet: vehicleEntityIdSet,
-  }).filter((cameraId) => !isWeatherRadarCameraEntity(hass, cameraId, weatherDeviceIdSet));
+  const houseCameraEntities =
+    sharedContext?.houseCameraEntities ||
+    getEntitiesByDomain(hass, "camera", options, {
+      excludedVehicleEntitySet: vehicleEntityIdSet,
+    }).filter((cameraId) => !isWeatherRadarCameraEntity(hass, cameraId, weatherDeviceIdSet));
 
   if (
     (houseLockEntities.length > 0 ||
@@ -274,9 +281,11 @@ export function buildHomeHeaderBadges(hass, options, language) {
   }
 
   // 10. Opt-in Calendar chip.
-  const houseCalendarEntities = getEntitiesByDomain(hass, "calendar", options, {
-    excludedVehicleEntitySet: vehicleEntityIdSet,
-  });
+  const houseCalendarEntities =
+    sharedContext?.houseCalendarEntities ||
+    getEntitiesByDomain(hass, "calendar", options, {
+      excludedVehicleEntitySet: vehicleEntityIdSet,
+    });
   if (houseCalendarEntities.length > 0 && (allowUiCustomize || badgeOptions.show_calendar === true)) {
     badgeEntries.push({
       id: "calendar",
@@ -291,9 +300,11 @@ export function buildHomeHeaderBadges(hass, options, language) {
   }
 
   // 11. Opt-in To-do list chip.
-  const houseTodoEntities = getEntitiesByDomain(hass, "todo", options, {
-    excludedVehicleEntitySet: vehicleEntityIdSet,
-  });
+  const houseTodoEntities =
+    sharedContext?.houseTodoEntities ||
+    getEntitiesByDomain(hass, "todo", options, {
+      excludedVehicleEntitySet: vehicleEntityIdSet,
+    });
   if (houseTodoEntities.length > 0 && (allowUiCustomize || badgeOptions.show_todo === true)) {
     badgeEntries.push({
       id: "todo",
@@ -318,7 +329,8 @@ export function buildHomeHeaderBadges(hass, options, language) {
   }
 
   // 13. Opt-in contextual Media chip (shown only when actively playing / within pause grace).
-  const houseMediaEntities = getHouseMediaEntities(hass, options, vehicleEntityIdSet);
+  const houseMediaEntities =
+    sharedContext?.houseMediaEntities || getHouseMediaEntities(hass, options, vehicleEntityIdSet);
   if (houseMediaEntities.length > 0 && (allowUiCustomize || badgeOptions.show_media === true)) {
     badgeEntries.push({
       id: "media",
@@ -343,12 +355,14 @@ export function buildHomeHeaderBadges(hass, options, language) {
   }
 
   // 15. Opt-in Blinds / Covers chip.
-  const houseCoverEntities = getEntitiesByDomain(hass, "cover", options, {
-    excludedVehicleEntitySet: vehicleEntityIdSet,
-  }).filter((coverId) => {
-    const dc = String(hass?.states?.[coverId]?.attributes?.device_class || "").toLowerCase();
-    return !ACCESS_COVER_DEVICE_CLASSES.has(dc);
-  });
+  const houseCoverEntities =
+    sharedContext?.houseCoverEntities ||
+    getEntitiesByDomain(hass, "cover", options, {
+      excludedVehicleEntitySet: vehicleEntityIdSet,
+    }).filter((coverId) => {
+      const dc = String(hass?.states?.[coverId]?.attributes?.device_class || "").toLowerCase();
+      return !ACCESS_COVER_DEVICE_CLASSES.has(dc);
+    });
   if (houseCoverEntities.length > 0 && (allowUiCustomize || badgeOptions.show_covers === true)) {
     badgeEntries.push({
       id: "covers",
@@ -368,12 +382,9 @@ export function buildHomeHeaderBadges(hass, options, language) {
       icon: "mdi:cctv",
       color: "indigo",
       entities: houseCameraEntities,
-      detection_entities: collectCameraDetectionEntities(
-        hass,
-        options,
-        houseCameraEntities,
-        vehicleEntityIdSet
-      ),
+      detection_entities:
+        sharedContext?.cameraDetectionEntities ||
+        collectCameraDetectionEntities(hass, options, houseCameraEntities, vehicleEntityIdSet),
       tap_action: usePopups
         ? { type: "navigate", navigationPath: "#cameras" }
         : { type: "navigate", navigationPath: "security" },
@@ -417,8 +428,8 @@ export function buildHomeHeaderBadges(hass, options, language) {
     });
   }
 
-  // 19. Opt-in contextual System health chip (shown only when issues exist).
-  if (allowUiCustomize || badgeOptions.show_system === true) {
+  // 19. Opt-in contextual System health chip (shown only when issues exist; admin-gated by default).
+  if (canViewSystemAdmin(hass, options) && (allowUiCustomize || badgeOptions.show_system === true)) {
     badgeEntries.push({
       id: "system",
       icon: "mdi:heart-pulse",

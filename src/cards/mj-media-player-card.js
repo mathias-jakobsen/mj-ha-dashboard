@@ -922,13 +922,19 @@ class MjMediaPlayerCard extends HTMLElement {
         ha-card {
           position: relative;
           overflow: hidden;
-          padding: 12px 14px;
+          padding: 10px 12px;
+          min-height: 56px;
           box-sizing: border-box;
           display: flex;
           flex-direction: column;
+          justify-content: center;
           gap: 12px;
           cursor: pointer;
           transition: border-color 180ms ease, background 180ms ease;
+        }
+        ha-card.is-active {
+          padding: 12px 14px;
+          justify-content: flex-start;
         }
         ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
         ha-card:has(button:hover, .mj-slider-track:hover, [role="slider"]:hover) > ha-ripple {
@@ -958,7 +964,18 @@ class MjMediaPlayerCard extends HTMLElement {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: 2px;
         }
-        .idle-icon,
+        .idle-icon {
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          --mdc-icon-size: 20px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+          color: var(--secondary-text-color);
+        }
         .active-icon {
           width: 42px;
           height: 42px;
@@ -968,10 +985,6 @@ class MjMediaPlayerCard extends HTMLElement {
           justify-content: center;
           flex-shrink: 0;
           --mdc-icon-size: 22px;
-        }
-        .idle-icon {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
-          color: var(--secondary-text-color);
         }
         .idle-icon.is-unavailable {
           opacity: 0.5;

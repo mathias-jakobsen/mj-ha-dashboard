@@ -231,6 +231,7 @@ strategy:
       terms: {}
 
     system:
+      admin_only: true # Hide technical maintenance, devices, automations, and /config/* links from non-admin users
       low_battery_threshold: 20
       show_repairs: true
       show_updates: true

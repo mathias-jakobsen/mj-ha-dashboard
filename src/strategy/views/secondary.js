@@ -220,7 +220,7 @@ export function generateLightsView(options, hass) {
     const activeLightConditions = houseLightEntities.map((lightId) => stateCondition(lightId, "on"));
     sections.push({
       type: "grid",
-      column_span: 3,
+      column_span: 2,
       visibility: [orCondition(activeLightConditions)],
       cards: [
         buildSectionHeading(t("sections.active_lights", language), "mdi:lightbulb-on-outline", {
@@ -267,7 +267,7 @@ export function generateLightsView(options, hass) {
     }
     sections.push({
       type: "grid",
-      column_span: 3,
+      column_span: 2,
       cards: [
         buildSectionHeading(t("lights.dynamic_lighting", language), "mdi:sun-clock-outline", {
           badges: dlHeadingBadges,
@@ -291,7 +291,7 @@ export function generateLightsView(options, hass) {
     }
     sections.push({
       type: "grid",
-      column_span: 3,
+      column_span: 2,
       cards: [
         buildSectionHeading(t("lights.zones", language), "mdi:floor-plan", {
           badges: zoneHeadingBadges,
@@ -310,7 +310,7 @@ export function generateLightsView(options, hass) {
   if (houseDefaultsBadge && !placedHouseDefaultsBadge) {
     sections.push({
       type: "grid",
-      column_span: 3,
+      column_span: 2,
       cards: [
         buildSectionHeading(t("integrations.dynamic_areas", language), "mdi:floor-plan", {
           badges: [houseDefaultsBadge],
@@ -337,7 +337,7 @@ export function generateLightsView(options, hass) {
 
     sections.push({
       type: "grid",
-      column_span: 3,
+      column_span: 2,
       cards: [
         buildSectionHeading(t("lights.scenes", language), "mdi:palette-outline"),
         ...sceneCards,
@@ -398,13 +398,13 @@ export function generateLightsView(options, hass) {
       ),
       ...floorSection.areaGroups.flatMap(buildAreaLightsCards),
     ];
-    sections.push({ type: "grid", column_span: 3, cards });
+    sections.push({ type: "grid", column_span: 2, cards });
   }
 
   if (unassignedAreaGroups.length > 0) {
     sections.push({
       type: "grid",
-      column_span: 3,
+      column_span: 2,
       cards: [
         buildSectionHeading(t("rooms.other_areas", language), "mdi:home-group"),
         ...unassignedAreaGroups.flatMap(buildAreaLightsCards),
@@ -415,7 +415,7 @@ export function generateLightsView(options, hass) {
   if (unassignedEntities.length > 0) {
     sections.push({
       type: "grid",
-      column_span: 3,
+      column_span: 2,
       cards: [
         buildSectionHeading(t("lights.unassigned", language), "mdi:lightbulb-group-outline"),
         ...unassignedEntities.map((lightId) =>
@@ -431,7 +431,7 @@ export function generateLightsView(options, hass) {
   if (sections.length === 0) {
     sections.push({
       type: "grid",
-      column_span: 3,
+      column_span: 2,
       cards: [buildEmptyStateCard(t("lights.no_lights", language), "mdi:lightbulb-off-outline")],
     });
   }
@@ -449,7 +449,7 @@ export function generateLightsView(options, hass) {
       activeLightsPopup,
       ...lightsSettingsPopups,
     ],
-    3
+    2
   );
   if (overlayFooterSection) {
     sections.push(overlayFooterSection);
@@ -463,7 +463,7 @@ export function generateLightsView(options, hass) {
     icon: "mdi:lightbulb-group-outline",
     ...(useNavbar ? { subview: true } : {}),
     type: "sections",
-    max_columns: 3,
+    max_columns: 2,
     dense_section_placement: true,
     sections,
   };
@@ -494,7 +494,7 @@ export function generateClimateView(options, hass) {
       if (entityId.startsWith("cover.")) {
         return buildCoverCard(hass, entityId, {
           useEntityNameOnly: isInsideArea,
-          gridOptions: { columns: 6 },
+          gridOptions: { columns: 12 },
           options,
           language,
         });
@@ -502,7 +502,7 @@ export function generateClimateView(options, hass) {
       return buildEntityTileCard(hass, entityId, {
         useEntityNameOnly: isInsideArea,
         featuresPosition: "bottom",
-        gridOptions: { columns: 6 },
+        gridOptions: { columns: 12 },
         options,
         language,
       });
@@ -604,11 +604,11 @@ export function generateMediaView(options, hass) {
     if (tvMediaEntities.length > 0 && otherMediaEntities.length > 0) {
       const otherHeading = t("media.other_non_tv_players", language);
       if (otherMediaEntities.length === 1) {
-        // Desktop (3-col = 36 sub-cols): pair TV + single other player evenly at 50/50 (18+18).
+        // Wide desktop (>= 1280px, 3-col = 36 sub-cols): pair TV + single other player evenly at 50/50 (18+18).
         sections.push({
           type: "grid",
           column_span: 3,
-          visibility: [screenCondition("(min-width: 1024px)")],
+          visibility: [screenCondition("(min-width: 1280px)")],
           cards: [
             buildSectionHeading(t("media.other_players", language), "mdi:television-speaker"),
             buildTvCard(hass, tvMediaEntities, {
@@ -624,11 +624,11 @@ export function generateMediaView(options, hass) {
           ],
         });
       } else {
-        // Desktop (3-col): TV takes 1/3 left column, Other players take 2/3 right column (each 1/3 wide).
+        // Wide desktop (>= 1280px, 3-col): TV takes 1/3 left column, Other players take 2/3 right column.
         sections.push({
           type: "grid",
           column_span: 1,
-          visibility: [screenCondition("(min-width: 1024px)")],
+          visibility: [screenCondition("(min-width: 1280px)")],
           cards: [
             buildSectionHeading(t("media.tv", language), "mdi:television"),
             buildTvCard(hass, tvMediaEntities, {
@@ -641,7 +641,7 @@ export function generateMediaView(options, hass) {
         sections.push({
           type: "grid",
           column_span: 2,
-          visibility: [screenCondition("(min-width: 1024px)")],
+          visibility: [screenCondition("(min-width: 1280px)")],
           cards: [
             buildSectionHeading(otherHeading, "mdi:cast-audio"),
             ...otherMediaEntities.map((entityId) =>
@@ -654,11 +654,11 @@ export function generateMediaView(options, hass) {
           ],
         });
       }
-      // Mobile & tablet/foldable: TV spans full width above, Other players balanced underneath.
+      // Mobile, Fold, tablet & narrow desktop (< 1280px): TV spans full width above, Other players balanced underneath.
       sections.push({
         type: "grid",
         column_span: 3,
-        visibility: [screenCondition("(max-width: 1023px)")],
+        visibility: [screenCondition("(max-width: 1279px)")],
         cards: [
           buildSectionHeading(t("media.tv", language), "mdi:television"),
           buildTvCard(hass, tvMediaEntities, {
@@ -671,7 +671,7 @@ export function generateMediaView(options, hass) {
       sections.push({
         type: "grid",
         column_span: 3,
-        visibility: [screenCondition("(max-width: 1023px)")],
+        visibility: [screenCondition("(max-width: 1279px)")],
         cards: [
           buildSectionHeading(otherHeading, "mdi:cast-audio"),
           ...otherMediaEntities.map((entityId, index) => {
@@ -686,10 +686,12 @@ export function generateMediaView(options, hass) {
         ],
       });
     } else if (tvMediaEntities.length > 0) {
+      // Single TV section without other non-MA players spans 2/3 cleanly on wide desktop (no cramped 1/3 orphan)
+      // and full width on mobile/Fold/tablet.
       sections.push({
         type: "grid",
-        column_span: 1,
-        visibility: [screenCondition("(min-width: 1024px)")],
+        column_span: 2,
+        visibility: [screenCondition("(min-width: 1280px)")],
         cards: [
           buildSectionHeading(t("media.tv", language), "mdi:television"),
           buildTvCard(hass, tvMediaEntities, {
@@ -702,7 +704,7 @@ export function generateMediaView(options, hass) {
       sections.push({
         type: "grid",
         column_span: 3,
-        visibility: [screenCondition("(max-width: 1023px)")],
+        visibility: [screenCondition("(max-width: 1279px)")],
         cards: [
           buildSectionHeading(t("media.tv", language), "mdi:television"),
           buildTvCard(hass, tvMediaEntities, {
@@ -715,11 +717,11 @@ export function generateMediaView(options, hass) {
     } else if (otherMediaEntities.length > 0) {
       const otherHeading = t("media.other_players", language);
       if (otherMediaEntities.length === 2) {
-        // Desktop (3-col = 36 sub-cols): 18+18 = 50/50 full width.
+        // Wide desktop (>= 1280px, 3-col = 36 sub-cols): 18+18 = 50/50 full width.
         sections.push({
           type: "grid",
           column_span: 3,
-          visibility: [screenCondition("(min-width: 1024px)")],
+          visibility: [screenCondition("(min-width: 1280px)")],
           cards: [
             buildSectionHeading(otherHeading, "mdi:cast-audio"),
             ...otherMediaEntities.map((entityId) =>
@@ -731,11 +733,11 @@ export function generateMediaView(options, hass) {
             ),
           ],
         });
-        // Tablet (2-col = 24 sub-cols) & mobile (1-col = 12 sub-cols): 12+12 = 50/50 full width on tablet, stacked on phone.
+        // Tablet/Fold (2-col = 24 sub-cols) & mobile (1-col = 12 sub-cols): 12+12 = 50/50 on 2-col, stacked on phone.
         sections.push({
           type: "grid",
           column_span: 3,
-          visibility: [screenCondition("(max-width: 1023px)")],
+          visibility: [screenCondition("(max-width: 1279px)")],
           cards: [
             buildSectionHeading(otherHeading, "mdi:cast-audio"),
             ...otherMediaEntities.map((entityId) =>
@@ -1067,12 +1069,12 @@ export function generateSecurityView(options, hass) {
     });
   }
 
-  // 1. Mobile & tablet (< 1024px): compact frameless status strip at top.
+  // 1. Mobile, Fold & tablet (< 1280px): compact frameless status strip at top.
   if (overviewItems.length > 0) {
     sections.push({
       type: "grid",
       column_span: 3,
-      visibility: [screenCondition("(max-width: 1023px)")],
+      visibility: [screenCondition("(max-width: 1279px)")],
       cards: [
         {
           type: "custom:mj-quick-launcher-card",
@@ -1122,7 +1124,7 @@ export function generateSecurityView(options, hass) {
     if (overviewItems.length > 0) {
       rightSidebarCards.push(
         buildSectionHeading(t("sections.home_overview", language), "mdi:shield-check-outline", {
-          ...(showInlinePerimeter ? { visibility: [screenCondition("(min-width: 1024px)")] } : {}),
+          ...(showInlinePerimeter ? { visibility: [screenCondition("(min-width: 1280px)")] } : {}),
         }),
         {
           type: "custom:mj-quick-launcher-card",
@@ -1130,7 +1132,7 @@ export function generateSecurityView(options, hass) {
           card_surface: false,
           excluded_entities: options?.exclusions?.entities || [],
           items: overviewItems,
-          ...(showInlinePerimeter ? { visibility: [screenCondition("(min-width: 1024px)")] } : {}),
+          ...(showInlinePerimeter ? { visibility: [screenCondition("(min-width: 1280px)")] } : {}),
           grid_options: { columns: "full" },
         }
       );
@@ -1154,7 +1156,7 @@ export function generateSecurityView(options, hass) {
     sections.push({
       type: "grid",
       column_span: primaryCards.length > 0 ? 1 : 3,
-      ...(!showInlinePerimeter ? { visibility: [screenCondition("(min-width: 1024px)")] } : {}),
+      ...(!showInlinePerimeter ? { visibility: [screenCondition("(min-width: 1280px)")] } : {}),
       cards: rightSidebarCards,
     });
   }
@@ -1237,18 +1239,18 @@ export function generateCalendarView(options, hass) {
     );
 
     if (calendarEntities.length > 0) {
-      // Desktop (>= 1024px): right 1/3 sidebar beside Calendar.
+      // Wide desktop (>= 1280px): right 1/3 sidebar beside Calendar.
       sections.push({
         type: "grid",
         column_span: 1,
-        visibility: [screenCondition("(min-width: 1024px)")],
+        visibility: [screenCondition("(min-width: 1280px)")],
         cards: [todoHeading, todoCardConfig],
       });
-      // Tablet & mobile (< 1024px): full-width section below Calendar (eliminates empty right half on tablets).
+      // Mobile, Fold, tablet & narrow desktop (< 1280px): full-width section below Calendar.
       sections.push({
         type: "grid",
         column_span: 2,
-        visibility: [screenCondition("(max-width: 1023px)")],
+        visibility: [screenCondition("(max-width: 1279px)")],
         cards: [todoHeading, todoCardConfig],
       });
     } else {

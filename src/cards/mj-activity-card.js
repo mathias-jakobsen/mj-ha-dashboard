@@ -606,6 +606,11 @@ class MjActivityCard extends HTMLElement {
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 8px;
         }
+        @container (max-width: 360px) {
+          .sensor-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
         @container (min-width: 560px) {
           .sensor-grid {
             grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -617,7 +622,7 @@ class MjActivityCard extends HTMLElement {
           align-items: center;
           gap: 10px;
           min-height: 56px;
-          padding: 8px 10px;
+          padding: 10px 12px;
           box-sizing: border-box;
           border-radius: var(--ha-card-border-radius, 12px);
           border: var(--ha-card-border-width, 1px) solid

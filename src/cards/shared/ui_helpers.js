@@ -32,6 +32,36 @@ export const THEME_CSS_VARS = [
   "--paper-font-body1_-_font-family",
 ];
 
+export function copyThemeVars(hostElement, targetElement, extraVars = []) {
+  if (!targetElement) {
+    return;
+  }
+  try {
+    const hostComputed = hostElement ? window.getComputedStyle(hostElement) : null;
+    const haRoot = document.querySelector("home-assistant");
+    const haComputed = haRoot ? window.getComputedStyle(haRoot) : null;
+    const rootComputed = document.documentElement
+      ? window.getComputedStyle(document.documentElement)
+      : null;
+    const varList =
+      Array.isArray(extraVars) && extraVars.length > 0
+        ? [...THEME_CSS_VARS, ...extraVars]
+        : THEME_CSS_VARS;
+    for (const cssVar of varList) {
+      const resolvedValue =
+        hostComputed?.getPropertyValue(cssVar)?.trim() ||
+        haComputed?.getPropertyValue(cssVar)?.trim() ||
+        rootComputed?.getPropertyValue(cssVar)?.trim() ||
+        "";
+      if (resolvedValue) {
+        targetElement.style.setProperty(cssVar, resolvedValue);
+      }
+    }
+  } catch {
+    // Ignore computed style errors in non-browser environments.
+  }
+}
+
 export function resolveCardLanguage(config, hass) {
   const documentLanguage =
     typeof document !== "undefined" ? document.documentElement?.lang : "";
@@ -577,26 +607,7 @@ export function openTopLayerDropdownMenu({
       "position:fixed;inset:0;z-index:10000;margin:0;padding:0;pointer-events:none;";
   }
 
-  try {
-    const hostComputed = hostElement ? window.getComputedStyle(hostElement) : null;
-    const haRoot = document.querySelector("home-assistant");
-    const haComputed = haRoot ? window.getComputedStyle(haRoot) : null;
-    const rootComputed = document.documentElement
-      ? window.getComputedStyle(document.documentElement)
-      : null;
-    for (const cssVar of THEME_CSS_VARS) {
-      const resolvedValue =
-        hostComputed?.getPropertyValue(cssVar)?.trim() ||
-        haComputed?.getPropertyValue(cssVar)?.trim() ||
-        rootComputed?.getPropertyValue(cssVar)?.trim() ||
-        "";
-      if (resolvedValue) {
-        portalElement.style.setProperty(cssVar, resolvedValue);
-      }
-    }
-  } catch {
-    // Ignore computed style errors.
-  }
+  copyThemeVars(hostElement, portalElement);
 
   const isNativeMenu = variant === "native-menu";
   const triggerRect = resolvedTrigger.getBoundingClientRect();

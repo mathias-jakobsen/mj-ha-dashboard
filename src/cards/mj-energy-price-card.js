@@ -15,6 +15,7 @@ import {
   discoverEnergyPriceSetup,
   discoverEnergyPriceSiblings,
 } from "../strategy/helpers/energy.js";
+import { canViewSystemAdmin } from "../strategy/helpers/system_health.js";
 import { getEnergyPriceCardStylesCss } from "./shared/energy_price_styles.js";
 import {
   getCardEnterCss,
@@ -2664,8 +2665,9 @@ class MjEnergyPriceCard extends HTMLElement {
       </div>
     `;
 
+    const canEditThresholds = canViewSystemAdmin(this._hass, this._config);
     const thresholdsBtnHtml =
-      controllableThresholds.length > 0
+      canEditThresholds && controllableThresholds.length > 0
         ? `
           <button
             type="button"

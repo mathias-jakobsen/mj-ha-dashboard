@@ -171,7 +171,7 @@ export function getMusicCardStylesCss() {
           height: 18px;
           border-radius: 50%;
           border: 2.2px solid rgba(11, 31, 13, 0.25);
-          border-top-color: #0b1f0d;
+          border-top-color: var(--text-primary-color, #ffffff);
           box-sizing: border-box;
           animation: mjSpin 720ms linear infinite;
         }
@@ -382,7 +382,7 @@ export function getMusicCardStylesCss() {
           width: 48px;
           height: 48px;
           background: #4caf50;
-          color: #0b1f0d;
+          color: var(--text-primary-color, #ffffff);
           --mdc-icon-size: 26px;
           --mj-ripple-color: #ffffff;
           box-shadow: 0 4px 14px rgba(76, 175, 80, 0.35);
@@ -408,7 +408,7 @@ export function getMusicCardStylesCss() {
           box-sizing: border-box;
           border-radius: 999px;
           background: #4caf50;
-          color: #0b1f0d;
+          color: var(--text-primary-color, #ffffff);
           font-size: 9.5px;
           font-weight: 800;
           display: inline-flex;
@@ -1075,7 +1075,7 @@ export function getMusicCardStylesCss() {
         }
         .check-box.checked {
           background: #4caf50;
-          color: #0b1f0d;
+          color: var(--text-primary-color, #ffffff);
         }
         .transfer-btn {
           appearance: none;
@@ -1189,7 +1189,7 @@ export function getMusicCardStylesCss() {
           gap: 10px;
           padding: 20px 12px;
         }
-        @container musiccard (min-width: 640px) {
+        @container musiccard (min-width: 780px) {
           ha-card.music-shell {
             padding: 16px;
             gap: 14px;

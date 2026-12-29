@@ -132,6 +132,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     this._config = { mode: "opt_out_grid", settings_visibility: "admin" };
     this._hass = null;
     this._lastSignature = "";
+    this._hassThrottleTimerId = null;
     this._onPrefsChanged = () => {
       this._lastSignature = "";
       this._render();
@@ -147,6 +148,10 @@ class MjIntegrationsSettingsCard extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener(CARD_PREFS_EVENT_NAME, this._onPrefsChanged);
+    if (this._hassThrottleTimerId !== null) {
+      window.clearTimeout(this._hassThrottleTimerId);
+      this._hassThrottleTimerId = null;
+    }
   }
 
   setConfig(config) {
@@ -156,15 +161,31 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       ...(config || {}),
     };
     this._lastSignature = "";
-    if (this._hass) {
+    if (this._hass && this.isConnected) {
       this._render();
     }
   }
 
   set hass(hass) {
+    const hadHass = Boolean(this._hass);
     this._hass = hass;
     void ensureDashboardPrefsSynced(hass);
-    this._render();
+    if (!this.isConnected) {
+      return;
+    }
+    if (!hadHass) {
+      this._render();
+      return;
+    }
+    if (this._hassThrottleTimerId !== null) {
+      return;
+    }
+    this._hassThrottleTimerId = window.setTimeout(() => {
+      this._hassThrottleTimerId = null;
+      if (this.isConnected && this._hass) {
+        this._render();
+      }
+    }, 250);
   }
 
   getCardSize() {

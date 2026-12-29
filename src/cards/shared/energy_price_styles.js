@@ -427,7 +427,7 @@ export function getEnergyPriceCardStylesCss() {
           opacity: 0;
         }
         .extreme-marker {
-          stroke: var(--card-background-color, #fff);
+          stroke: var(--ha-card-background, var(--card-background-color, #fff));
           stroke-width: 1.5;
           pointer-events: none;
         }
@@ -437,7 +437,7 @@ export function getEnergyPriceCardStylesCss() {
           font-variant-numeric: tabular-nums;
           pointer-events: none;
           paint-order: stroke;
-          stroke: var(--card-background-color, #fff);
+          stroke: var(--ha-card-background, var(--card-background-color, #fff));
           stroke-width: 3px;
           stroke-linejoin: round;
         }
@@ -472,7 +472,7 @@ export function getEnergyPriceCardStylesCss() {
           border-radius: 10px;
           overflow: hidden;
           gap: 1px;
-          background: var(--card-background-color, #fff);
+          background: var(--ha-card-background, var(--card-background-color, #fff));
           touch-action: pan-y;
           user-select: none;
           -webkit-user-select: none;
@@ -503,7 +503,7 @@ export function getEnergyPriceCardStylesCss() {
         }
         .timeline-segment.is-selected {
           opacity: 1;
-          box-shadow: inset 0 0 0 2px var(--card-background-color, #fff),
+          box-shadow: inset 0 0 0 2px var(--ha-card-background, var(--card-background-color, #fff)),
             inset 0 0 0 4px var(--primary-text-color);
         }
         .timeline-segment.is-period-active {
@@ -593,7 +593,7 @@ export function getEnergyPriceCardStylesCss() {
           grid-template-columns: repeat(3, minmax(0, 1fr));
           gap: 8px;
         }
-        @media (max-width: 480px) {
+        @container (max-width: 480px) {
           .kpi-grid {
             grid-template-columns: 1fr;
           }

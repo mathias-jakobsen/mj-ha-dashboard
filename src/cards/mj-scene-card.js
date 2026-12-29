@@ -540,6 +540,15 @@ class MjSceneCard extends HTMLElement {
       this._isLoadingPalette = false;
       return;
     }
+    // Home Assistant's scene config REST endpoint requires admin privileges; skip it for
+    // non-admin household members to prevent 401/403 console errors and render a clean neutral card.
+    if (hass.user && hass.user.is_admin === false) {
+      this._isLoadingPalette = false;
+      this._loadedSceneId = cacheKey;
+      this._palette = [];
+      this._onLightsCount = null;
+      return;
+    }
 
     let fetchPromise = PALETTE_IN_FLIGHT.get(cacheKey);
     if (!fetchPromise) {

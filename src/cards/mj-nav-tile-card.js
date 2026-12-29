@@ -68,7 +68,10 @@ import {
   extractUpcomingPriceSlots,
   summarizeSparklineSlots,
 } from "../strategy/helpers/energy.js";
-import { evaluateSystemAttentionSnapshot } from "../strategy/helpers/system_health.js";
+import {
+  evaluateSystemAttentionSnapshot,
+  isHassAdminUser,
+} from "../strategy/helpers/system_health.js";
 import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import {
   collectHomeRelevantWeatherAlerts,
@@ -871,7 +874,8 @@ class MjNavTileCard extends HTMLElement {
         tone: !dedupeAttention && hasUnavailable ? "orange" : "",
       });
     }
-    if (metrics.hasBackupSensor) {
+    const isAdminUser = isHassAdminUser(this._hass);
+    if (isAdminUser && metrics.hasBackupSensor) {
       const hasBackupError = Boolean(metrics.hasBackupError);
       pills.push({
         id: "backup",
@@ -881,7 +885,7 @@ class MjNavTileCard extends HTMLElement {
         tone: !dedupeAttention && hasBackupError ? "red" : "",
       });
     }
-    if (this._config.show_repairs !== false) {
+    if (isAdminUser && this._config.show_repairs !== false) {
       pills.push({
         id: "repairs",
         label: translate("pill.repairs", language),
@@ -1865,7 +1869,7 @@ class MjNavTileCard extends HTMLElement {
           white-space: nowrap;
           --mdc-icon-size: 13px;
         }
-        @media (max-width: 520px) {
+        @container (max-width: 420px) {
           ha-card.hidden-nav-tile {
             gap: 10px;
             padding: 10px;
@@ -1950,7 +1954,7 @@ class MjNavTileCard extends HTMLElement {
           flex-shrink: 0;
         }
         ${getReducedMotionCss()}
-        ${getBentoEditorCss({ tileSelector: "ha-card.hidden-nav-tile" })}
+        ${isEditMode ? getBentoEditorCss({ tileSelector: "ha-card.hidden-nav-tile" }) : ""}
       </style>
       ${editToolbarHtml}
       <div class="hidden-nav-grid ${isBentoMode && !isEditMode && explorePrefs.explorePacking === "off" ? "is-packing-off" : ""} ${isEditMode ? "is-editing-grid" : ""}">

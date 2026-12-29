@@ -15,6 +15,7 @@
  *     `media_player_popup.js`'s `Speakers | Queue` panel.
  */
 
+import { isHassAdminUser } from "../../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../../strategy/helpers/tv_apps.js";
 import {
   collectTvSourcesAndApps,
@@ -40,21 +41,24 @@ import {
   resolveTvVolumeTarget,
 } from "./music_playback.js";
 import {
-  THEME_CSS_VARS,
   bindAxisLockedSlider,
   bindFadeImages,
   bindNativeDialogClose,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
+  copyThemeVars,
   detectNativeDialogTag as detectSharedNativeDialogTag,
   escapeHtml,
   installBottomSheetHorizontalGuard,
+  isArtworkUrlFailed,
+  markArtworkUrlFailed,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
   resolveCardLanguage,
   syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./ui_helpers.js";
+import { observeHomeAssistantUpdates } from "./dialog_host.js";
 
 const FEATURE_PAUSE = 1;
 const FEATURE_SEEK = 2;
@@ -69,7 +73,6 @@ const FEATURE_PLAY = 16384;
 const TV_SEEK_STEP_SECONDS = 15;
 
 const ACTIVE_TV_STATES = new Set(["on", "idle", "playing", "paused", "buffering"]);
-const FAILED_TV_ARTWORK_URLS = new Set();
 
 export function isTvStateActive(rawState) {
   return ACTIVE_TV_STATES.has(String(rawState || "").toLowerCase());
@@ -207,7 +210,7 @@ function getLiveHomeAssistantObject(fallbackHass = null) {
 
 function resolveArtworkUrl(attrs) {
   const raw = String(attrs?.entity_picture_local || attrs?.entity_picture || "").trim();
-  if (!raw || FAILED_TV_ARTWORK_URLS.has(raw)) {
+  if (!raw || isArtworkUrlFailed(raw)) {
     return "";
   }
   return raw;
@@ -373,26 +376,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
   }
 
   _syncThemeVars(hostElement) {
-    try {
-      const hostComputed = hostElement ? window.getComputedStyle(hostElement) : null;
-      const haRoot = document.querySelector("home-assistant");
-      const haComputed = haRoot ? window.getComputedStyle(haRoot) : null;
-      const rootComputed = document.documentElement
-        ? window.getComputedStyle(document.documentElement)
-        : null;
-      for (const cssVar of THEME_CSS_VARS) {
-        const value =
-          hostComputed?.getPropertyValue(cssVar)?.trim() ||
-          haComputed?.getPropertyValue(cssVar)?.trim() ||
-          rootComputed?.getPropertyValue(cssVar)?.trim() ||
-          "";
-        if (value) {
-          this.style.setProperty(cssVar, value);
-        }
-      }
-    } catch {
-      // Ignore computed style errors.
-    }
+    copyThemeVars(hostElement, this);
   }
 
   open(hostElement, hass, entityId, options = {}) {
@@ -575,70 +559,23 @@ class MjTvRemoteDialogElement extends HTMLElement {
 
   _subscribeLiveState() {
     this._unsubscribeLiveState();
-    const hass = this._getLiveHass();
-    const startPoll = () => {
-      if (this._hassPollTimer !== null || !this._isOpen) {
-        return;
-      }
-      this._hassPollTimer = window.setInterval(() => {
-        if (
-          this._isOpen &&
-          !this._isDraggingVolume &&
-          !this._isDraggingSeek &&
-          !this._closeActiveDropdown
-        ) {
-          this._refreshIfChanged();
+    const subscribeToken = this._openToken;
+    this._unsubscribeEventsFn = observeHomeAssistantUpdates(
+      () => {
+        if (!this._isOpen || subscribeToken !== this._openToken) {
+          return;
         }
-      }, 900);
-    };
-
-    if (hass?.connection && typeof hass.connection.subscribeEvents === "function") {
-      const subscribeToken = this._openToken;
-      let pendingFrame = false;
-      hass.connection
-        .subscribeEvents((eventObj) => {
-          if (!this._isOpen || subscribeToken !== this._openToken) {
-            return;
-          }
-          const changedId = eventObj?.data?.entity_id || "";
-          if (
-            changedId &&
-            !changedId.startsWith("media_player.") &&
-            !changedId.startsWith("remote.")
-          ) {
-            return;
-          }
-          if (pendingFrame) {
-            return;
-          }
-          pendingFrame = true;
-          window.requestAnimationFrame(() => {
-            pendingFrame = false;
-            if (!this._isOpen || subscribeToken !== this._openToken) {
-              return;
-            }
-            if (this._isDraggingVolume || this._isDraggingSeek || this._closeActiveDropdown) {
-              this._hasPendingRender = true;
-              return;
-            }
-            this._refreshIfChanged();
-          });
-        }, "state_changed")
-        .then((unsub) => {
-          if (!this._isOpen || subscribeToken !== this._openToken) {
-            if (typeof unsub === "function") {
-              unsub();
-            }
-            return;
-          }
-          this._unsubscribeEventsFn = unsub;
-        })
-        .catch(() => {
-          startPoll();
-        });
-    } else {
-      startPoll();
-    }
+        if (this._isDraggingVolume || this._isDraggingSeek || this._closeActiveDropdown) {
+          this._hasPendingRender = true;
+          return;
+        }
+        this._refreshIfChanged();
+      },
+      {
+        getHass: () => this._getLiveHass(),
+        intervalMs: 250,
+      }
+    );
   }
 
   _unsubscribeLiveState() {
@@ -1225,7 +1162,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       return;
     }
     const items = [];
-    if (snap.deviceId) {
+    if (snap.deviceId && isHassAdminUser(this._getLiveHass())) {
       items.push({
         value: "device_info",
         label: translate("action.device_info", snap.language),
@@ -1800,7 +1737,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     const artImg = playerSlot.querySelector("#tvp-art-img");
     if (artImg && snap.artwork) {
       artImg.addEventListener("error", () => {
-        FAILED_TV_ARTWORK_URLS.add(snap.artwork);
+        markArtworkUrlFailed(snap.artwork);
         this._lastPlayerSig = "";
         this._refreshIfChanged();
       });

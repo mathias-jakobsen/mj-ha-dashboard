@@ -21,6 +21,7 @@ const MEDIA_FEATURE_VOLUME_SET = 4;
 const MEDIA_FEATURE_PLAY = 16384;
 
 const CLIMATE_FEATURE_TARGET_TEMPERATURE = 1;
+const CLIMATE_FEATURE_TARGET_HUMIDITY = 4;
 const FAN_FEATURE_SET_SPEED = 1;
 
 /**
@@ -32,6 +33,29 @@ const FAN_FEATURE_SET_SPEED = 1;
  */
 export function getEntityState(hass, entityId) {
   return hass?.states?.[entityId] || null;
+}
+
+export function supportsLightColorTemp(hass, entityId) {
+  const attributes = getEntityState(hass, entityId)?.attributes;
+  if (!attributes) {
+    return false;
+  }
+  if (Array.isArray(attributes.supported_color_modes)) {
+    return attributes.supported_color_modes.includes("color_temp");
+  }
+  return attributes.color_temp_kelvin !== undefined;
+}
+
+/**
+ * Checks whether a climate entity supports target humidity control (HA 2026.9+).
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Climate entity ID.
+ * @returns {boolean} True when TARGET_HUMIDITY is supported.
+ */
+export function supportsClimateTargetHumidity(hass, entityId) {
+  const supportedFeatures = Number(getEntityState(hass, entityId)?.attributes?.supported_features || 0);
+  return (supportedFeatures & CLIMATE_FEATURE_TARGET_HUMIDITY) !== 0;
 }
 
 /**

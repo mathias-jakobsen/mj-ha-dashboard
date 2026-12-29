@@ -13,8 +13,97 @@ import { discoverTeslaPublicKey } from "./integrations.js";
 export const DEFAULT_UNAVAILABLE_MIN_MINUTES = 15;
 export const DEFAULT_IGNORE_UNAVAILABLE_LABEL = "ignore_unavailable";
 
+/**
+ * Returns true when the current Home Assistant user is an administrator.
+ * In live Home Assistant `hass.user.is_admin` is always an explicit boolean.
+ *
+ * @param {Object|null} hass - Home Assistant object.
+ * @returns {boolean} True for admins (or partial test stubs omitting `hass.user`).
+ */
+export function isHassAdminUser(hass) {
+  if (!hass?.user || typeof hass.user.is_admin !== "boolean") {
+    return true;
+  }
+  return hass.user.is_admin;
+}
+
+/**
+ * Returns true when system/admin maintenance surfaces (Automations, Devices, System status,
+ * Needs attention, Energy thresholds, More warning dot) should be visible to the current user.
+ * Controlled by `options.system.admin_only` (default `true`; set to `false` to show for all users).
+ *
+ * @param {Object|null} hass - Home Assistant object.
+ * @param {Object} [configOrOptions={}] - Strategy options or card config.
+ * @returns {boolean} True when admin/system surfaces are enabled for this user.
+ */
+export function canViewSystemAdmin(hass, configOrOptions = {}) {
+  const adminOnly =
+    configOrOptions?.system?.admin_only !== undefined
+      ? configOrOptions.system.admin_only
+      : configOrOptions?.admin_only;
+  if (adminOnly === false) {
+    return true;
+  }
+  return isHassAdminUser(hass);
+}
+
 const TOMORROW_PRICE_TOKEN_RE =
   /(?:^|[\s_.-])(tomorrow|next[\s_-]?day|i[\s_-]?morgen|imorgen|morgendag\w*|morgenens)(?:$|[\s_.-])/i;
+
+const ENERGY_PRICE_ROOT_DEVICES_CACHE = new WeakMap();
+
+function getEnergyPriceRootDeviceIds(hass) {
+  const entities = hass?.entities;
+  const devices = hass?.devices;
+  const states = hass?.states;
+  if (!states) {
+    return new Set();
+  }
+  if (entities && typeof entities === "object") {
+    const entityCount = Object.keys(entities).length;
+    const cached = ENERGY_PRICE_ROOT_DEVICES_CACHE.get(entities);
+    if (
+      cached &&
+      cached.entityCount === entityCount &&
+      cached.devicesRef === devices &&
+      cached.hasStates === (Object.keys(states).length > 0)
+    ) {
+      return cached.deviceIds;
+    }
+  }
+  const energyPriceRootDeviceIds = new Set();
+  const safeEntities = entities || {};
+  const safeDevices = devices || {};
+  for (const [candidateId, candidateState] of Object.entries(states)) {
+    if (!candidateId.startsWith("sensor.")) {
+      continue;
+    }
+    const candidateEntry = safeEntities[candidateId];
+    const deviceId = candidateEntry?.device_id;
+    if (!deviceId) {
+      continue;
+    }
+    const platformLower = String(candidateEntry?.platform || "").toLowerCase();
+    if (
+      KNOWN_ENERGY_PRICE_PLATFORMS.has(platformLower) ||
+      hasPriceSeriesAttributes(candidateState)
+    ) {
+      const rootDeviceId = resolveRootDeviceIdFromMap(safeDevices, deviceId);
+      if (rootDeviceId) {
+        energyPriceRootDeviceIds.add(rootDeviceId);
+      }
+    }
+  }
+  if (entities && typeof entities === "object") {
+    ENERGY_PRICE_ROOT_DEVICES_CACHE.set(entities, {
+      entityCount: Object.keys(entities).length,
+      devicesRef: devices,
+      hasStates: Object.keys(states).length > 0,
+      deviceIds: energyPriceRootDeviceIds,
+    });
+  }
+  return energyPriceRootDeviceIds;
+}
 
 function resolveRootDeviceIdFromMap(devices, startDeviceId) {
   if (!startDeviceId || !devices) {
@@ -142,6 +231,7 @@ export function buildSystemHealthFilterConfig(options, vehicleDiscovery = null) 
       : Math.max(0, Number(rawUnavailableMinutes) || 0);
 
   return {
+    admin_only: options?.system?.admin_only !== false,
     low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
     show_updates: options?.system?.show_updates !== false,
     show_unavailable: options?.system?.show_unavailable !== false,
@@ -339,33 +429,11 @@ export function createUnavailableFilterContext(hass, config = {}) {
     unavailableExcludedLabels.add(normalizedIgnoreLabel);
   }
 
-  // Discover electricity price root device IDs dynamically so tomorrow-price sensors
-  // from any spot-price integration are recognized generically.
-  const energyPriceRootDeviceIds = new Set();
-  if (shouldIgnoreExpectedUnavailable && hass?.states) {
-    const entities = hass.entities || {};
-    const devices = hass.devices || {};
-    for (const [candidateId, candidateState] of Object.entries(hass.states)) {
-      if (!candidateId.startsWith("sensor.")) {
-        continue;
-      }
-      const candidateEntry = entities[candidateId];
-      const deviceId = candidateEntry?.device_id;
-      if (!deviceId) {
-        continue;
-      }
-      const platformLower = String(candidateEntry?.platform || "").toLowerCase();
-      if (
-        KNOWN_ENERGY_PRICE_PLATFORMS.has(platformLower) ||
-        hasPriceSeriesAttributes(candidateState)
-      ) {
-        const rootDeviceId = resolveRootDeviceIdFromMap(devices, deviceId);
-        if (rootDeviceId) {
-          energyPriceRootDeviceIds.add(rootDeviceId);
-        }
-      }
-    }
-  }
+  // Discover electricity price root device IDs dynamically (WeakMap-cached per hass.entities)
+  // so tomorrow-price sensors from any spot-price integration are recognized generically.
+  const energyPriceRootDeviceIds = shouldIgnoreExpectedUnavailable
+    ? getEnergyPriceRootDeviceIds(hass)
+    : new Set();
 
   return {
     vehicleMatcher,

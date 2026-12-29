@@ -21,12 +21,15 @@ import {
   buildWindyRadarEmbedUrl,
   collectHomeRelevantWeatherAlerts,
   consumeWeatherLocationHandoff,
+  deleteSharedWeatherForecastEntry,
   discoverWeatherLocations,
   expireWeatherLocationHandoffSoon,
   getAlertIcon,
   getAlertLevelStyle,
+  getSharedWeatherForecastEntry,
   getWeatherDeviceChain,
   resolveLocationContextLabel,
+  setSharedWeatherForecastEntry,
   setWeatherLocationHandoff,
 } from "../strategy/helpers/weather.js";
 import {
@@ -331,11 +334,11 @@ const WEATHER_ONLY_DEVICE_CLASSES = new Set([
   "irradiance",
 ]);
 
-const FORECAST_CACHE = new Map();
 const FORECAST_PREFETCH_IN_FLIGHT = new Set();
 const FORECAST_TTL_MS = 10 * 60 * 1000;
 const FORECAST_EMPTY_RETRY_TTL_MS = 10 * 1000;
-const FORECAST_CACHE_MAX_ENTRIES = 20;
+const MOON_ENTITY_CACHE = new WeakMap();
+const OUTDOOR_SENSOR_CANDIDATES_CACHE = new WeakMap();
 
 function translate(translationKey, language = "en", replacements = {}) {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
@@ -801,25 +804,58 @@ function isOutdoorAreaOrFloor(hass, areaId, explicitOutdoorFloorIds = null) {
 }
 
 function discoverMoonEntity(hass) {
-  for (const [entityId, entityEntry] of Object.entries(hass?.entities || {})) {
+  const entities = hass?.entities;
+  if (entities && typeof entities === "object" && MOON_ENTITY_CACHE.has(entities)) {
+    const cachedId = MOON_ENTITY_CACHE.get(entities);
+    if (!cachedId || hass?.states?.[cachedId]) {
+      return cachedId;
+    }
+  }
+  let resolvedId = null;
+  for (const [entityId, entityEntry] of Object.entries(entities || {})) {
     if (
       entityEntry?.platform === "moon" &&
       !entityEntry.disabled_by &&
       !entityEntry.hidden_by &&
       hass?.states?.[entityId]
     ) {
-      return entityId;
+      resolvedId = entityId;
+      break;
     }
   }
-  for (const entityId of Object.keys(hass?.states || {})) {
-    if (entityId.startsWith("sensor.") && entityId.includes("moon_phase")) {
-      return entityId;
+  if (!resolvedId) {
+    for (const entityId of Object.keys(hass?.states || {})) {
+      if (entityId.startsWith("sensor.") && entityId.includes("moon_phase")) {
+        resolvedId = entityId;
+        break;
+      }
     }
   }
-  return null;
+  if (entities && typeof entities === "object") {
+    MOON_ENTITY_CACHE.set(entities, resolvedId);
+  }
+  return resolvedId;
 }
 
-function discoverOutdoorSensors(hass, config) {
+function resolveOutdoorSensorCandidates(hass, config) {
+  const entities = hass?.entities;
+  const configKey = [
+    (config?.excluded_entities || []).join(","),
+    (config?.excluded_labels || []).join(","),
+    (config?.outdoor_entities || []).join(","),
+    (config?.outdoor_area_ids || []).join(","),
+    (config?.outdoor_floor_ids || []).join(","),
+    String(config?.vehicle_label || "vehicle").toLowerCase(),
+  ].join("|");
+
+  if (entities && typeof entities === "object") {
+    const entityCache = OUTDOOR_SENSOR_CANDIDATES_CACHE.get(entities);
+    const cached = entityCache?.get(configKey);
+    if (cached && cached.devicesRef === hass?.devices && cached.areasRef === hass?.areas) {
+      return cached.candidates;
+    }
+  }
+
   const excludedEntities = new Set(config?.excluded_entities || []);
   const excludedLabels = new Set(config?.excluded_labels || []);
   const explicitOutdoorEntities = new Set(config?.outdoor_entities || []);
@@ -827,17 +863,12 @@ function discoverOutdoorSensors(hass, config) {
   const explicitOutdoorFloors = new Set(config?.outdoor_floor_ids || []);
   const vehicleLabel = String(config?.vehicle_label || "vehicle").toLowerCase();
 
-  const outdoorSensors = [];
-
+  const candidates = [];
   for (const [entityId, stateObject] of Object.entries(hass?.states || {})) {
     if (!entityId.startsWith("sensor.") || excludedEntities.has(entityId)) {
       continue;
     }
-    const currentState = stateObject?.state;
-    if (!currentState || currentState === "unavailable" || currentState === "unknown") {
-      continue;
-    }
-    const entityEntry = hass.entities?.[entityId];
+    const entityEntry = entities?.[entityId];
     if (
       entityEntry &&
       (entityEntry.hidden === true ||
@@ -861,7 +892,6 @@ function discoverOutdoorSensors(hass, config) {
     ) {
       continue;
     }
-    // Exclude vehicle/car outside temperature sensors generically using token boundaries.
     const platformLower = String(entityEntry?.platform || "").toLowerCase();
     const idLower = entityId.toLowerCase();
     const idSlugTokens = new Set((idLower.split(".")[1] || "").split(/[^a-z0-9]+/).filter(Boolean));
@@ -872,7 +902,6 @@ function discoverOutdoorSensors(hass, config) {
     ) {
       continue;
     }
-    // Skip built-in sun/moon/weather-alert sensors.
     if (platformLower === "sun" || platformLower === "moon" || platformLower === "dynamic_weather") {
       continue;
     }
@@ -891,21 +920,58 @@ function discoverOutdoorSensors(hass, config) {
         idLower.includes("outside"));
 
     if (isExplicit || isWeatherOnlyClass || isOutdoorTempOrHum) {
-      const unit = stateObject?.attributes?.unit_of_measurement || "";
-      const areaName = areaId && hass?.areas?.[areaId]?.name ? hass.areas[areaId].name : "";
-      const friendlyName = stateObject?.attributes?.friendly_name || entityId;
-      outdoorSensors.push({
-        entityId,
-        name: areaName && !friendlyName.toLowerCase().includes(areaName.toLowerCase())
-          ? `${areaName} · ${friendlyName}`
-          : friendlyName,
-        value: unit ? `${currentState} ${unit}` : currentState,
-        deviceClass,
-      });
+      candidates.push({ entityId, areaId, deviceClass });
     }
   }
 
-  return outdoorSensors.slice(0, 6);
+  if (entities && typeof entities === "object" && Object.keys(hass?.states || {}).length > 0) {
+    let entityCache = OUTDOOR_SENSOR_CANDIDATES_CACHE.get(entities);
+    if (!entityCache) {
+      entityCache = new Map();
+      OUTDOOR_SENSOR_CANDIDATES_CACHE.set(entities, entityCache);
+    }
+    if (entityCache.size >= 8) {
+      entityCache.clear();
+    }
+    entityCache.set(configKey, {
+      devicesRef: hass?.devices,
+      areasRef: hass?.areas,
+      candidates,
+    });
+  }
+
+  return candidates;
+}
+
+function discoverOutdoorSensors(hass, config) {
+  const candidates = resolveOutdoorSensorCandidates(hass, config);
+  const outdoorSensors = [];
+  for (const candidate of candidates) {
+    const stateObject = hass?.states?.[candidate.entityId];
+    const currentState = stateObject?.state;
+    if (!currentState || currentState === "unavailable" || currentState === "unknown") {
+      continue;
+    }
+    const unit = stateObject?.attributes?.unit_of_measurement || "";
+    const areaName =
+      candidate.areaId && hass?.areas?.[candidate.areaId]?.name
+        ? hass.areas[candidate.areaId].name
+        : "";
+    const friendlyName = stateObject?.attributes?.friendly_name || candidate.entityId;
+    outdoorSensors.push({
+      entityId: candidate.entityId,
+      name:
+        areaName && !friendlyName.toLowerCase().includes(areaName.toLowerCase())
+          ? `${areaName} · ${friendlyName}`
+          : friendlyName,
+      value: unit ? `${currentState} ${unit}` : currentState,
+      deviceClass: stateObject?.attributes?.device_class || candidate.deviceClass,
+    });
+    if (outdoorSensors.length >= 6) {
+      break;
+    }
+  }
+  return outdoorSensors;
 }
 
 class MjWeatherCard extends HTMLElement {
@@ -1229,17 +1295,11 @@ class MjWeatherCard extends HTMLElement {
     const entry = {
       hourly: hourly.length > 0 ? hourly : [],
       daily: daily.length > 0 ? daily : legacyForecast,
-      fetchedAt: Date.now(),
+      fetchedAtMs: Date.now(),
       entityLastUpdated,
     };
 
-    if (FORECAST_CACHE.size >= FORECAST_CACHE_MAX_ENTRIES && !FORECAST_CACHE.has(cacheKey)) {
-      const oldestKey = FORECAST_CACHE.keys().next().value;
-      if (oldestKey !== undefined) {
-        FORECAST_CACHE.delete(oldestKey);
-      }
-    }
-    FORECAST_CACHE.set(cacheKey, entry);
+    setSharedWeatherForecastEntry(entityId, entry, cacheKey);
     return entry;
   }
 
@@ -1256,11 +1316,11 @@ class MjWeatherCard extends HTMLElement {
       if (!cacheKey || FORECAST_PREFETCH_IN_FLIGHT.has(cacheKey)) {
         continue;
       }
-      const existing = FORECAST_CACHE.get(cacheKey);
+      const existing = getSharedWeatherForecastEntry(loc.entityId, cacheKey);
       if (
         existing &&
         (existing.hourly.length > 0 || existing.daily.length > 0) &&
-        nowMs - existing.fetchedAt < FORECAST_TTL_MS
+        nowMs - existing.fetchedAtMs < FORECAST_TTL_MS
       ) {
         continue;
       }
@@ -1301,11 +1361,11 @@ class MjWeatherCard extends HTMLElement {
     }
 
     if (force) {
-      FORECAST_CACHE.delete(cacheKey);
+      deleteSharedWeatherForecastEntry(entityId, cacheKey);
     }
 
     const nowMs = Date.now();
-    const cached = FORECAST_CACHE.get(cacheKey);
+    const cached = getSharedWeatherForecastEntry(entityId, cacheKey);
     const hasCachedForecast = Boolean(
       cached && (cached.hourly.length > 0 || cached.daily.length > 0)
     );
@@ -1316,14 +1376,14 @@ class MjWeatherCard extends HTMLElement {
         cached.entityLastUpdated !== entityLastUpdated
     );
     if (didEntityRecoverSinceEmptyCache) {
-      FORECAST_CACHE.delete(cacheKey);
+      deleteSharedWeatherForecastEntry(entityId, cacheKey);
     }
 
     const activeCached = didEntityRecoverSinceEmptyCache ? null : cached;
     const cacheTtlMs = hasCachedForecast
       ? FORECAST_TTL_MS
       : FORECAST_EMPTY_RETRY_TTL_MS;
-    if (!force && activeCached && nowMs - activeCached.fetchedAt < cacheTtlMs) {
+    if (!force && activeCached && nowMs - activeCached.fetchedAtMs < cacheTtlMs) {
       if (
         activeCached.hourly !== this._hourlyForecast ||
         activeCached.daily !== this._dailyForecast ||
@@ -1402,8 +1462,8 @@ class MjWeatherCard extends HTMLElement {
     }
     triggerHaptic("light");
     const cacheKey = this._getForecastCacheKey(activeLocation);
-    if (cacheKey) {
-      FORECAST_CACHE.delete(cacheKey);
+    if (cacheKey || activeLocation?.entityId) {
+      deleteSharedWeatherForecastEntry(activeLocation?.entityId, cacheKey);
     }
     this._isRefreshing = true;
     this._refreshBaselineUpdated = String(stateObj?.last_updated || "");

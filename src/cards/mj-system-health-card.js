@@ -15,7 +15,10 @@ import {
   getReducedMotionCss,
   getSharedKeyframesCss,
 } from "./shared/card_styles.js";
-import { evaluateSystemAttentionSnapshot } from "../strategy/helpers/system_health.js";
+import {
+  evaluateSystemAttentionSnapshot,
+  isHassAdminUser,
+} from "../strategy/helpers/system_health.js";
 import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import {
   escapeHtml,
@@ -275,6 +278,7 @@ export function groupUnavailableItemsByDevice(unavailableItems) {
       deviceId,
       navPath: `/config/devices/device/${deviceId}`,
       entityId: "",
+      leadEntityId: lead.entityId || "",
       displayName: lead.deviceName || lead.displayName,
       entityCount: items.length,
       areaId: lead.areaId || null,
@@ -601,6 +605,7 @@ class MjSystemHealthCard extends HTMLElement {
     }
 
     const language = resolveLanguage(this._config, this._hass);
+    const isAdmin = isHassAdminUser(this._hass);
     const mode = this._config.mode || "attention";
     const maxPerGroup = Math.max(2, Number(this._config.max_items_per_group ?? 6));
     const showHeading = this._config.show_heading !== false;
@@ -615,6 +620,7 @@ class MjSystemHealthCard extends HTMLElement {
 
     const signature = [
       language,
+      isAdmin ? 1 : 0,
       mode,
       maxPerGroup,
       showHeading ? 1 : 0,
@@ -741,8 +747,8 @@ class MjSystemHealthCard extends HTMLElement {
         );
         const renderUnavailableTile = (item) =>
           renderTileHtml({
-            entityId: item.isDeviceGroup ? "" : item.entityId,
-            navPath: item.isDeviceGroup ? item.navPath : "",
+            entityId: item.isDeviceGroup ? (isAdmin ? "" : item.leadEntityId || "") : item.entityId,
+            navPath: item.isDeviceGroup && isAdmin ? item.navPath : "",
             title: item.displayName,
             subtitle: item.isDeviceGroup
               ? translate("status.device_entities_unavailable", language, { count: item.entityCount })
@@ -816,7 +822,8 @@ class MjSystemHealthCard extends HTMLElement {
         if (backupErrorEntity) {
           tilesHtml.push(
             renderTileHtml({
-              navPath: "/config/backup",
+              entityId: isAdmin ? "" : backupErrorEntity.entityId,
+              navPath: isAdmin ? "/config/backup" : "",
               title: translate("status.backup_error", language),
               subtitle: translate("status.backup_attention", language),
               icon: "mdi:cloud-alert-outline",
@@ -896,8 +903,8 @@ class MjSystemHealthCard extends HTMLElement {
           const subtitle = item.areaName ? `${baseStatus} · ${item.areaName}` : baseStatus;
           tilesHtml.push(
             renderTileHtml({
-              entityId: item.isDeviceGroup ? "" : item.entityId,
-              navPath: item.isDeviceGroup ? item.navPath : "",
+              entityId: item.isDeviceGroup ? (isAdmin ? "" : item.leadEntityId || "") : item.entityId,
+              navPath: item.isDeviceGroup && isAdmin ? item.navPath : "",
               title: item.displayName,
               subtitle,
               icon: item.icon,
@@ -1130,6 +1137,12 @@ class MjSystemHealthCard extends HTMLElement {
       const navPath = tileEl.getAttribute("data-nav-path");
       const activate = () => {
         if (navPath) {
+          if (navPath.startsWith("/config/") && !isHassAdminUser(this._hass)) {
+            if (entityId) {
+              this._openMoreInfo(entityId);
+            }
+            return;
+          }
           if (navPath === "system_batteries") {
             setBatteriesFilterHandoff("low", { ttlMs: 5000 });
           }

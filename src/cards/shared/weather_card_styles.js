@@ -238,7 +238,7 @@ export function getWeatherCardStylesCss() {
           gap: 10px;
           align-items: start;
         }
-        @container weather-root (min-width: 660px) {
+        @container weather-root (min-width: 760px) {
           .weather-full-root {
             gap: 12px;
           }
@@ -734,6 +734,19 @@ export function getWeatherCardStylesCss() {
           padding: 9px 2px;
           -webkit-tap-highlight-color: transparent;
         }
+        @container weather-col (max-width: 340px) {
+          .daily-row {
+            grid-template-columns: 40px 54px 28px minmax(36px, 1fr) 28px 14px;
+            gap: 4px;
+          }
+          .daily-day {
+            font-size: 12.5px;
+          }
+          .daily-low,
+          .daily-high {
+            font-size: 12px;
+          }
+        }
         .daily-day {
           font-size: 13.5px;
           font-weight: 500;
@@ -829,9 +842,9 @@ export function getWeatherCardStylesCss() {
           height: 8px;
           border-radius: 50%;
           transform: translate(-50%, -50%);
-          background: #ffffff;
+          background: var(--primary-text-color);
           border: 2px solid var(--ha-card-background, var(--card-background-color));
-          box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+          box-shadow: 0 0 0 1px rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.3);
         }
         .astro-pair {
           display: grid;

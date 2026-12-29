@@ -471,45 +471,45 @@ export function generateVehiclesView(options, hass) {
       grid_options: { columns: isSingleVehicle ? 12 : "full", rows: 5 },
     };
 
-    // Mobile (12 sub-cols -> 1 car/row) & tablet (24 sub-cols -> 2 cars/row):
-    // Vehicle cards first, Fleet map directly underneath (or 50/50 beside a single vehicle on tablet).
+    // Mobile (12 sub-cols -> 1 car/row) & Fold/tablet/narrow desktop (< 1280px, 24 sub-cols -> 2 cars/row):
+    // Vehicle cards first, Fleet map directly underneath (or 50/50 beside a single vehicle on 2-col).
     sections.push({
       type: "grid",
       column_span: 3,
-      visibility: [screenCondition("(max-width: 1023px)")],
+      visibility: [screenCondition("(max-width: 1279px)")],
       cards: [...mobileTabletVehicleCards, mobileMapCard],
     });
 
-    // Desktop (>= 1024px): 2/3 Fleet map on the left + 1/3 stacked rich vehicle cards on the right.
+    // Wide desktop (>= 1280px): 2/3 Fleet map on the left + 1/3 stacked rich vehicle cards on the right.
     sections.push({
       type: "grid",
       column_span: 2,
-      visibility: [screenCondition("(min-width: 1024px)")],
+      visibility: [screenCondition("(min-width: 1280px)")],
       cards: [desktopMapCard],
     });
     sections.push({
       type: "grid",
       column_span: 1,
-      visibility: [screenCondition("(min-width: 1024px)")],
+      visibility: [screenCondition("(min-width: 1280px)")],
       cards: vehicleCards,
     });
   } else {
-    // Mobile (12 sub-cols -> 1 car/row) & tablet (24 sub-cols -> 2 cars/row).
+    // Mobile (12 sub-cols -> 1 car/row) & Fold/tablet/narrow desktop (< 1280px, 24 sub-cols -> 2 cars/row).
     sections.push({
       type: "grid",
       column_span: 3,
-      visibility: [screenCondition("(max-width: 1023px)")],
+      visibility: [screenCondition("(max-width: 1279px)")],
       cards: vehicleCards.map((card) => ({
         ...card,
         grid_options: { columns: vehicleCards.length === 1 ? "full" : 12 },
       })),
     });
 
-    // Desktop (36 sub-cols): 18+18 (50/50) for 2 cars, 12+12+12 (3/row) for 3+ cars.
+    // Wide desktop (>= 1280px, 36 sub-cols): 18+18 (50/50) for 2 cars, 12+12+12 (3/row) for 3+ cars.
     sections.push({
       type: "grid",
       column_span: 3,
-      visibility: [screenCondition("(min-width: 1024px)")],
+      visibility: [screenCondition("(min-width: 1280px)")],
       cards: vehicleCards.map((card) => ({
         ...card,
         grid_options: {

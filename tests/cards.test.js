@@ -1769,10 +1769,12 @@ test("Native Plus motion system, play/pause shadow, desktop Room filter dropdown
   const vehicleSource = fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8");
   const launcherSource =
     fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "quick_launcher_resolvers.js"), "utf8") +
     fs.readFileSync(path.join(CARDS_DIR, "shared", "quick_launcher_styles.js"), "utf8");
   const thresholdsSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "energy_thresholds_popup.js"), "utf8");
   const navbarSource =
     fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_media_player.js"), "utf8") +
     fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_styles.js"), "utf8");
 
   // 1. Play/pause shadow must never be clipped by overflow: hidden on media dialog stage.
@@ -4719,4 +4721,205 @@ test("v2.1.1-beta03: Sensors and Batteries render clear 2-option segmented pills
   const bHtml = battCard.shadowRoot.innerHTML;
   assert.equal(bHtml.includes('data-sort-mode="lowest"'), true);
   assert.equal(bHtml.includes('data-sort-mode="area"'), true);
+});
+
+test("v2.2.0: native <ha-switch>, non-admin scene/devices/health/energy guards, observer survival, and dialog_host adoption", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const cardsDir = path.resolve(process.cwd(), "src/cards");
+
+  // 1. mj-automations-card uses native <ha-switch> and disables toggles for non-admins.
+  const AutoCtor = customElements.get("mj-automations-card");
+  const nonAdminHass = {
+    user: { is_admin: false },
+    language: "en",
+    locale: { language: "en" },
+    areas: { living: { area_id: "living", name: "Living room" } },
+    devices: { dev_1: { id: "dev_1", name: "Wall switch", area_id: "living" } },
+    entities: {
+      "automation.morning": { entity_id: "automation.morning", area_id: "living" },
+      "sensor.wall_switch_batt": { entity_id: "sensor.wall_switch_batt", device_id: "dev_1", area_id: "living" },
+      "sensor.spot_price": { entity_id: "sensor.spot_price", platform: "nordpool" },
+      "scene.evening": { entity_id: "scene.evening", area_id: "living" },
+    },
+    states: {
+      "automation.morning": {
+        entity_id: "automation.morning",
+        state: "on",
+        attributes: { friendly_name: "Morning lights", last_triggered: "2026-12-29T07:00:00Z" },
+      },
+      "sensor.wall_switch_batt": {
+        entity_id: "sensor.wall_switch_batt",
+        state: "unavailable",
+        attributes: { friendly_name: "Battery" },
+      },
+      "sensor.spot_price": {
+        entity_id: "sensor.spot_price",
+        state: "1.2",
+        attributes: {
+          friendly_name: "Spot",
+          raw_today: [{ start: "2026-12-29T00:00:00+01:00", value: 1.2 }],
+        },
+      },
+      "scene.evening": {
+        entity_id: "scene.evening",
+        state: "2026-12-29T18:00:00Z",
+        attributes: { friendly_name: "Evening", id: "evening_123" },
+      },
+    },
+    callApi: async () => {
+      throw new Error("Admin-only REST API must never be called for non-admin users");
+    },
+    callService: async () => {},
+  };
+
+  const autoCard = new AutoCtor();
+  autoCard.setConfig({ area_id: "living" });
+  autoCard.isConnected = true;
+  autoCard.hass = nonAdminHass;
+  const autoHtml = autoCard.shadowRoot.innerHTML;
+  assert.equal(autoHtml.includes("<ha-switch"), true, "mj-automations-card must use native <ha-switch>");
+  assert.equal(autoHtml.includes("disabled"), true, "Non-admin automations switch must be disabled");
+
+  // 2. mj-scene-card skips admin-only GET config/scene/config/<id> for non-admins.
+  const SceneCtor = customElements.get("mj-scene-card");
+  const sceneCard = new SceneCtor();
+  sceneCard.setConfig({ entity: "scene.evening" });
+  sceneCard.isConnected = true;
+  sceneCard.hass = nonAdminHass;
+  assert.equal(sceneCard.shadowRoot.innerHTML.includes("Evening"), true);
+
+  // 3. mj-energy-price-card hides threshold tune button for non-admins and shows it for admins.
+  const EnergyCtor = customElements.get("mj-energy-price-card");
+  const todayIsoDate = new Date().toISOString().slice(0, 10);
+  const energyStates = {
+    ...nonAdminHass.states,
+    "sensor.spot_price": {
+      entity_id: "sensor.spot_price",
+      state: "1.2",
+      attributes: {
+        friendly_name: "Spot",
+        raw_today: [
+          { start: `${todayIsoDate}T00:00:00+00:00`, value: 1.2 },
+          { start: `${todayIsoDate}T01:00:00+00:00`, value: 1.4 },
+        ],
+      },
+    },
+    "number.low_threshold": {
+      entity_id: "number.low_threshold",
+      state: "1.5",
+      attributes: { friendly_name: "Low threshold", min: 0, max: 5, step: 0.1 },
+    },
+  };
+  const attachEnergySlots = (card) => {
+    const slotMap = new Map([
+      ["energy-thresholds-slot", new HTMLElement()],
+      ["energy-header-left", new HTMLElement()],
+      ["energy-dynamic-body", new HTMLElement()],
+    ]);
+    card.shadowRoot.getElementById = (id) => slotMap.get(id) || null;
+    return slotMap.get("energy-thresholds-slot");
+  };
+  const energyNonAdmin = new EnergyCtor();
+  const nonAdminThreshSlot = attachEnergySlots(energyNonAdmin);
+  energyNonAdmin.setConfig({ entity: "sensor.spot_price", absolute_low_entity: "number.low_threshold" });
+  energyNonAdmin.isConnected = true;
+  energyNonAdmin.hass = { ...nonAdminHass, states: energyStates };
+  assert.equal(
+    nonAdminThreshSlot.innerHTML.includes('data-open-thresholds="true"'),
+    false,
+    "Non-admin energy card must hide threshold tune button"
+  );
+  const energyAdmin = new EnergyCtor();
+  const adminThreshSlot = attachEnergySlots(energyAdmin);
+  energyAdmin.setConfig({ entity: "sensor.spot_price", absolute_low_entity: "number.low_threshold" });
+  energyAdmin.isConnected = true;
+  energyAdmin.hass = { ...nonAdminHass, states: energyStates, user: { is_admin: true } };
+  assert.equal(
+    adminThreshSlot.innerHTML.includes('data-open-thresholds="true"'),
+    true,
+    "Admin energy card must show threshold tune button"
+  );
+
+  // 4. mj-devices-card hides /config/devices navigation affordance for non-admins.
+  const DevicesCtor = customElements.get("mj-devices-card");
+  const devicesCard = new DevicesCtor();
+  devicesCard.setConfig({});
+  devicesCard.isConnected = true;
+  devicesCard.hass = nonAdminHass;
+  assert.equal(
+    devicesCard.shadowRoot.innerHTML.includes("mdi:chevron-right"),
+    false,
+    "Non-admin devices card must hide admin device-detail chevron"
+  );
+
+  // 5. mj-system-health-card suppresses /config/backup nav path for non-admins.
+  const HealthCtor = customElements.get("mj-system-health-card");
+  const healthCard = new HealthCtor();
+  healthCard.setConfig({ mode: "attention", unavailable_min_minutes: 0 });
+  healthCard.isConnected = true;
+  healthCard.hass = {
+    ...nonAdminHass,
+    states: {
+      ...nonAdminHass.states,
+      "event.backup_automatic_backup": {
+        entity_id: "event.backup_automatic_backup",
+        state: "2026-12-29T03:00:00Z",
+        attributes: { event_type: "failed", friendly_name: "Automatic backup" },
+      },
+    },
+  };
+  assert.equal(
+    healthCard.shadowRoot.innerHTML.includes('data-nav-path="/config/'),
+    false,
+    "Non-admin system health card must not emit /config/* navigation paths"
+  );
+
+  // 6. Architectural source contracts for v2.2.0 fixes.
+  const roomContextSrc = fs.readFileSync(path.join(cardsDir, "mj-room-context-card.js"), "utf8");
+  assert.equal(
+    roomContextSrc.includes("window.history.back()"),
+    false,
+    "mj-room-context-card must use createAdaptiveDialogSession instead of raw window.history.back()"
+  );
+  assert.equal(roomContextSrc.includes("createAdaptiveDialogSession"), true);
+
+  const quickLauncherSrc = fs.readFileSync(path.join(cardsDir, "mj-quick-launcher-card.js"), "utf8");
+  assert.equal(
+    (quickLauncherSrc.match(/_containerResizeObserver\.disconnect\(/g) || []).length,
+    1,
+    "mj-quick-launcher-card must only disconnect _containerResizeObserver in disconnectedCallback, never in _render()"
+  );
+
+  const areaCardSrc = fs.readFileSync(path.join(cardsDir, "mj-area-card.js"), "utf8");
+  assert.equal(
+    areaCardSrc.includes("Math.abs(dx) >= 18 && Math.abs(dx) > Math.abs(dy) * 2.2"),
+    true,
+    "mj-area-card must use stricter horizontal drag axis lock"
+  );
+  assert.equal(
+    areaCardSrc.includes("confirm.turn_off_room") && areaCardSrc.includes("confirm.turn_off_room_lights"),
+    true,
+    "mj-area-card hold action must include native HA confirmation"
+  );
+
+  const mediaCardSrc = fs.readFileSync(path.join(cardsDir, "mj-media-player-card.js"), "utf8");
+  assert.equal(
+    mediaCardSrc.includes("min-height: 56px") && mediaCardSrc.includes("width: 36px;\n          height: 36px;"),
+    true,
+    "mj-media-player-card idle row must match native 56px / 36px tile dimensions"
+  );
+
+  const tvPopupSrc = fs.readFileSync(path.join(cardsDir, "shared/tv_remote_popup.js"), "utf8");
+  const mediaPopupSrc = fs.readFileSync(path.join(cardsDir, "shared/media_player_popup.js"), "utf8");
+  assert.equal(
+    tvPopupSrc.includes(".subscribeEvents(") || mediaPopupSrc.includes(".subscribeEvents("),
+    false,
+    "TV and media popups must use observeHomeAssistantUpdates instead of global state_changed WS subscriptions"
+  );
+  assert.equal(
+    tvPopupSrc.includes("observeHomeAssistantUpdates(") && mediaPopupSrc.includes("observeHomeAssistantUpdates("),
+    true,
+    "TV and media popups must wire observeHomeAssistantUpdates"
+  );
 });

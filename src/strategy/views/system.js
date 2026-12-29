@@ -25,6 +25,7 @@ import {
   buildSystemHealthFilterConfig,
 } from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
+import { screenCondition } from "../helpers/visibility.js";
 
 function getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet = null) {
   return {
@@ -65,6 +66,52 @@ export function generateSystemView(options, hass) {
   const liveHealthConfig = buildSystemHealthFilterConfig(options, vehicleDiscovery);
   const navbarFlags = getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet);
 
+  const quickAccessCards = [
+    buildSectionHeading(t("system.quick_access", language), "mdi:wrench-outline"),
+    {
+      type: "custom:mj-nav-tile-card",
+      mode: "system_status_pills",
+      show_updates: options?.system?.show_updates !== false,
+      show_unavailable: options?.system?.show_unavailable !== false,
+      show_repairs: options?.system?.show_repairs !== false,
+      ...liveHealthConfig,
+      grid_options: { columns: "full", rows: "auto" },
+    },
+    buildNavTile(
+      t("views.devices", language),
+      t("system.devices_count", language, { count: activeDevices.length }),
+      "mdi:devices",
+      "primary",
+      "system_devices",
+      6
+    ),
+    buildNavTile(
+      t("views.batteries", language),
+      maintenance.lowBatteryEntities.length > 0
+        ? t("system.low_batteries_count", language, { count: maintenance.lowBatteryEntities.length })
+        : t("system.all_good", language),
+      maintenance.lowBatteryEntities.length > 0 ? "mdi:battery-alert" : "mdi:battery-check-outline",
+      maintenance.lowBatteryEntities.length > 0 ? "red" : "green",
+      "system_batteries",
+      6,
+      {
+        ...(maintenance.lowBatteryEntities.length > 0
+          ? { badgeColor: "red", badgeCount: maintenance.lowBatteryEntities.length }
+          : {}),
+        liveMetric: "low_batteries",
+        liveConfig: liveHealthConfig,
+      }
+    ),
+    buildNavTile(
+      t("system.open_settings", language),
+      t("system.ha_admin", language),
+      "mdi:home-assistant",
+      "neutral",
+      "/config/dashboard",
+      12
+    ),
+  ];
+
   const sections = [
     {
       type: "grid",
@@ -83,51 +130,14 @@ export function generateSystemView(options, hass) {
     {
       type: "grid",
       column_span: 1,
-      cards: [
-        buildSectionHeading(t("system.quick_access", language), "mdi:wrench-outline"),
-        {
-          type: "custom:mj-nav-tile-card",
-          mode: "system_status_pills",
-          show_updates: options?.system?.show_updates !== false,
-          show_unavailable: options?.system?.show_unavailable !== false,
-          show_repairs: options?.system?.show_repairs !== false,
-          ...liveHealthConfig,
-          grid_options: { columns: "full", rows: "auto" },
-        },
-        buildNavTile(
-          t("views.devices", language),
-          t("system.devices_count", language, { count: activeDevices.length }),
-          "mdi:devices",
-          "primary",
-          "system_devices",
-          6
-        ),
-        buildNavTile(
-          t("views.batteries", language),
-          maintenance.lowBatteryEntities.length > 0
-            ? t("system.low_batteries_count", language, { count: maintenance.lowBatteryEntities.length })
-            : t("system.all_good", language),
-          maintenance.lowBatteryEntities.length > 0 ? "mdi:battery-alert" : "mdi:battery-check-outline",
-          maintenance.lowBatteryEntities.length > 0 ? "red" : "green",
-          "system_batteries",
-          6,
-          {
-            ...(maintenance.lowBatteryEntities.length > 0
-              ? { badgeColor: "red", badgeCount: maintenance.lowBatteryEntities.length }
-              : {}),
-            liveMetric: "low_batteries",
-            liveConfig: liveHealthConfig,
-          }
-        ),
-        buildNavTile(
-          t("system.open_settings", language),
-          t("system.ha_admin", language),
-          "mdi:home-assistant",
-          "neutral",
-          "/config/dashboard",
-          12
-        ),
-      ],
+      visibility: [screenCondition("(min-width: 1280px)")],
+      cards: quickAccessCards,
+    },
+    {
+      type: "grid",
+      column_span: 3,
+      visibility: [screenCondition("(max-width: 1279px)")],
+      cards: quickAccessCards,
     },
   ];
 

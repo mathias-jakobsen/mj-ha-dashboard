@@ -8,6 +8,7 @@
  */
 
 import { readValidatedStorageString, writeStorageString } from "../strategy/helpers/storage.js";
+import { canViewSystemAdmin } from "../strategy/helpers/system_health.js";
 import {
   getCardEnterCss,
   getDropdownTriggerCss,
@@ -367,6 +368,7 @@ class MjAutomationsCard extends HTMLElement {
       : allRecords;
     const runningAutomations = matchingRecords.filter((record) => record.runningCount > 0);
 
+    const canToggleAutomations = canViewSystemAdmin(this._hass, this._config);
     const renderRow = (record, isAreaGrouped) => {
       const displayName = isAreaGrouped ? record.shortName : record.name;
       const timeText = formatLastTriggered(record.lastTriggeredRaw, language);
@@ -403,15 +405,13 @@ class MjAutomationsCard extends HTMLElement {
             </div>
             <span class="auto-meta">${escapeHtml(metaParts.join(" · "))}</span>
           </div>
-          <button
-            type="button"
-            class="toggle-pill ${record.isOn ? "on" : "off"}"
+          <ha-switch
+            class="auto-switch"
             data-toggle-id="${escapeHtml(record.entityId)}"
-            aria-pressed="${record.isOn ? "true" : "false"}"
+            ${record.isOn ? "checked" : ""}
+            ${canToggleAutomations ? "" : "disabled"}
             aria-label="${escapeHtml(record.name)}"
-          >
-            <span class="toggle-knob"></span>
-          </button>
+          ></ha-switch>
         </div>
       `;
     };
@@ -525,18 +525,22 @@ class MjAutomationsCard extends HTMLElement {
     if (!this.shadowRoot) {
       return;
     }
-    this.shadowRoot.querySelectorAll(".toggle-pill").forEach((toggleEl) => {
-      toggleEl.addEventListener("click", (clickEvent) => {
+    this.shadowRoot.querySelectorAll("ha-switch[data-toggle-id]").forEach((switchEl) => {
+      switchEl.addEventListener("click", (clickEvent) => {
         clickEvent.stopPropagation();
-        if (!this._hass) {
+      });
+      switchEl.addEventListener("change", (changeEvent) => {
+        changeEvent.stopPropagation();
+        if (!this._hass || !canViewSystemAdmin(this._hass, this._config)) {
           return;
         }
-        const entityId = toggleEl.getAttribute("data-toggle-id");
+        const entityId = switchEl.getAttribute("data-toggle-id");
         const stateObj = this._hass.states?.[entityId];
         if (!entityId || !stateObj) {
           return;
         }
-        const turningOff = stateObj.state === "on";
+        const shouldTurnOn = Boolean(switchEl.checked);
+        const turningOff = !shouldTurnOn;
         const displayName = stateObj.attributes?.friendly_name || entityId;
         triggerHaptic("light");
         this._hass.callService("automation", turningOff ? "turn_off" : "turn_on", {
@@ -558,7 +562,10 @@ class MjAutomationsCard extends HTMLElement {
     });
 
     this.shadowRoot.querySelectorAll(".auto-row").forEach((rowEl) => {
-      rowEl.addEventListener("click", () => {
+      rowEl.addEventListener("click", (clickEvent) => {
+        if (clickEvent.target?.closest?.("ha-switch")) {
+          return;
+        }
         const entityId = rowEl.getAttribute("data-entity-id");
         if (entityId) {
           this.dispatchEvent(
@@ -884,34 +891,8 @@ class MjAutomationsCard extends HTMLElement {
           overflow: hidden;
           text-overflow: ellipsis;
         }
-        .toggle-pill {
-          appearance: none;
-          border: none;
-          width: 40px;
-          height: 24px;
-          border-radius: 999px;
-          padding: 3px;
-          box-sizing: border-box;
-          display: inline-flex;
-          align-items: center;
-          cursor: pointer;
+        .auto-switch {
           flex-shrink: 0;
-          transition: background-color 160ms ease;
-        }
-        .toggle-pill.on {
-          background: var(--primary-color, #03a9f4);
-          justify-content: flex-end;
-        }
-        .toggle-pill.off {
-          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.28);
-          justify-content: flex-start;
-        }
-        .toggle-knob {
-          width: 18px;
-          height: 18px;
-          border-radius: 50%;
-          background: #ffffff;
-          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
         }
         .empty-state {
           font-size: 14px;

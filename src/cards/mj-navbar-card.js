@@ -19,24 +19,21 @@
 import {
   clearPlayerActivityHistory,
   deletePausedMediaRecord,
-  deletePlayingSnapshot,
-  evaluatePausedOrIdlePlayer,
-  getPlayingSnapshot,
-  isTvAudioPassthrough,
-  markTvPassthroughSeen,
-  recordActiveMediaPlayer,
   resolveSoonestPausedExpiry,
   setPausedMediaRecord,
-  suppressTransferredIdlePlayers,
 } from "../strategy/helpers/media_activity.js";
-import { evaluateSystemAttentionSnapshot } from "../strategy/helpers/system_health.js";
-import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
-import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
-  discoverGroupablePeers as discoverSharedGroupablePeers,
-  resolveTvVolumeTarget,
-  smartPlayOrPauseSpeaker,
-} from "./shared/music_playback.js";
+  canViewSystemAdmin,
+  evaluateSystemAttentionSnapshot,
+} from "../strategy/helpers/system_health.js";
+import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
+import { smartPlayOrPauseSpeaker } from "./shared/music_playback.js";
+import {
+  computeMediaProgressPercent,
+  discoverPlayingMedia,
+  isNavbarArtworkLoaded,
+  markNavbarArtworkLoaded,
+} from "./shared/navbar_media_player.js";
 import {
   computeNavbarSpacerHeight,
   getNavbarPortalStylesCss,
@@ -54,13 +51,14 @@ import {
   renderSoundIndicatorHtml,
 } from "./shared/card_styles.js";
 import {
-  THEME_CSS_VARS,
   bindAxisLockedSlider,
   bindFadeImages,
   bindNativeDialogClose,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
+  copyThemeVars,
   escapeHtml,
+  markArtworkUrlFailed,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
@@ -340,24 +338,18 @@ function getDeviceChainFromMap(devices, startDeviceId) {
 }
 
 function evaluateSystemAttentionBadge(hass, routeConfig) {
+  if (!canViewSystemAdmin(hass, routeConfig)) {
+    return {
+      hasAttention: false,
+      soonestUnavailableExpiryMs: 0,
+    };
+  }
   const snapshot = evaluateSystemAttentionSnapshot(hass, routeConfig);
   return {
     hasAttention: snapshot.hasAttention,
     soonestUnavailableExpiryMs: snapshot.soonestUnavailableExpiryMs,
   };
 }
-
-const MEDIA_FEATURE_PAUSE = 1;
-const MEDIA_FEATURE_VOLUME_SET = 4;
-const MEDIA_FEATURE_VOLUME_MUTE = 8;
-const MEDIA_FEATURE_NEXT_TRACK = 32;
-const MEDIA_FEATURE_TURN_OFF = 256;
-const MEDIA_FEATURE_STOP = 4096;
-const MEDIA_FEATURE_PLAY = 16384;
-const MEDIA_FEATURE_GROUPING = 524288;
-
-const FAILED_ARTWORK_URLS = new Set();
-const LOADED_ARTWORK_URLS = new Set();
 
 function showHostNotification(host, message) {
   if (!message) {
@@ -375,544 +367,6 @@ function showHostNotification(host, message) {
   } catch {
     // Ignore notification errors.
   }
-}
-
-function buildMediaExclusionContext(hass, config) {
-  const entities = hass?.entities || {};
-  const devices = hass?.devices || {};
-  const states = hass?.states || {};
-  const excludedEntities = new Set(config?.excluded_entities || []);
-  const excludedDevices = new Set(config?.excluded_devices || []);
-  const excludedAreas = new Set(config?.excluded_areas || []);
-  const excludedLabels = new Set(config?.excluded_labels || []);
-  const vehicleLabel = String(config?.vehicle_label || "vehicle").trim().toLowerCase();
-  const vehicleDeviceIds = new Set(config?.vehicle_device_ids || []);
-  const vehicleDeviceNames = new Set(
-    (config?.vehicle_device_names || []).map((name) => String(name).trim().toLowerCase()).filter(Boolean)
-  );
-  const requireArea = config?.media_require_area === true;
-
-  // Generic detection of mobile/vehicle devices: devices that own a GPS device_tracker.
-  const gpsDeviceIds = new Set();
-  for (const [trackerEntityId, stateObj] of Object.entries(states)) {
-    if (!trackerEntityId.startsWith("device_tracker.")) {
-      continue;
-    }
-    const attrs = stateObj?.attributes || {};
-    const isGpsTracker =
-      attrs.source_type === "gps" ||
-      (typeof attrs.latitude === "number" && typeof attrs.longitude === "number");
-    if (!isGpsTracker) {
-      continue;
-    }
-    const deviceId = entities[trackerEntityId]?.device_id;
-    if (deviceId) {
-      gpsDeviceIds.add(deviceId);
-    }
-  }
-
-  return {
-    entities,
-    devices,
-    excludedEntities,
-    excludedDevices,
-    excludedAreas,
-    excludedLabels,
-    vehicleLabel,
-    vehicleDeviceIds,
-    vehicleDeviceNames,
-    gpsDeviceIds,
-    requireArea,
-  };
-}
-
-function isMediaEntityExcluded(entityId, exclusionContext) {
-  const {
-    entities,
-    devices,
-    excludedEntities,
-    excludedDevices,
-    excludedAreas,
-    excludedLabels,
-    vehicleLabel,
-    vehicleDeviceIds,
-    vehicleDeviceNames,
-    gpsDeviceIds,
-    requireArea,
-  } = exclusionContext;
-
-  if (excludedEntities.has(entityId)) {
-    return true;
-  }
-  const entityEntry = entities[entityId];
-  if (
-    entityEntry &&
-    (entityEntry.hidden === true ||
-      entityEntry.hidden_by != null ||
-      entityEntry.disabled_by != null)
-  ) {
-    return true;
-  }
-
-  const deviceId = entityEntry?.device_id || "";
-  const deviceChain = getDeviceChainFromMap(devices, deviceId);
-  if (deviceChain.some((dev) => dev.disabled_by != null)) {
-    return true;
-  }
-  if (
-    deviceId &&
-    (excludedDevices.has(deviceId) ||
-      vehicleDeviceIds.has(deviceId) ||
-      deviceChain.some((dev) => excludedDevices.has(dev.id) || vehicleDeviceIds.has(dev.id)))
-  ) {
-    return true;
-  }
-  if (deviceChain.length > 0 && vehicleDeviceNames.size > 0) {
-    const matchesVehicleName = deviceChain.some((dev) => {
-      const rawName = String(dev.name || "").trim().toLowerCase();
-      const userName = String(dev.name_by_user || "").trim().toLowerCase();
-      return (
-        (rawName && vehicleDeviceNames.has(rawName)) ||
-        (userName && vehicleDeviceNames.has(userName))
-      );
-    });
-    if (matchesVehicleName) {
-      return true;
-    }
-  }
-
-  const inheritedArea = deviceChain.find((dev) => dev.area_id)?.area_id || "";
-  const areaId = entityEntry?.area_id || inheritedArea;
-  if (areaId && excludedAreas.has(areaId)) {
-    return true;
-  }
-  if (requireArea && !areaId) {
-    return true;
-  }
-
-  // Exclude vehicles / mobile devices carrying GPS trackers unless explicitly assigned to a home area.
-  if (
-    deviceId &&
-    (gpsDeviceIds.has(deviceId) || deviceChain.some((dev) => gpsDeviceIds.has(dev.id))) &&
-    !areaId
-  ) {
-    return true;
-  }
-
-  const labels = [
-    ...(Array.isArray(entityEntry?.labels) ? entityEntry.labels : []),
-    ...deviceChain.flatMap((dev) => (Array.isArray(dev.labels) ? dev.labels : [])),
-  ];
-  for (const labelId of labels) {
-    if (excludedLabels.has(labelId)) {
-      return true;
-    }
-    const normalizedLabel = String(labelId || "").trim().toLowerCase();
-    if (vehicleLabel && (normalizedLabel === vehicleLabel || normalizedLabel.includes("vehicle"))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function discoverGroupablePeers(hass, config, targetPlatform) {
-  const exclusionContext = buildMediaExclusionContext(hass, config);
-  return discoverSharedGroupablePeers(hass, targetPlatform, {
-    isExcluded: (entityId) => isMediaEntityExcluded(entityId, exclusionContext),
-    stripMaSuffix: false,
-  });
-}
-
-function computeMediaProgressPercent(mediaPlayer) {
-  if (!mediaPlayer || !(mediaPlayer.mediaDuration > 0)) {
-    return null;
-  }
-  const elapsedSeconds =
-    mediaPlayer.isPlaying !== false && mediaPlayer.mediaPositionUpdatedAt
-      ? Math.max(0, (Date.now() - mediaPlayer.mediaPositionUpdatedAt) / 1000)
-      : 0;
-  const currentPosition = Math.min(
-    mediaPlayer.mediaDuration,
-    Math.max(0, mediaPlayer.mediaPosition + elapsedSeconds)
-  );
-  return Math.max(0, Math.min(100, (currentPosition / mediaPlayer.mediaDuration) * 100));
-}
-
-function discoverPlayingMedia(hass, config) {
-  if (!hass?.states || config.show_media_player === false) {
-    return [];
-  }
-  const exclusionContext = buildMediaExclusionContext(hass, config);
-  const entities = exclusionContext.entities;
-  const devices = exclusionContext.devices;
-  const rawPlaying = [];
-  const tvStatesByArea = new Map();
-  const nowMs = Date.now();
-
-  for (const [entityId, stateObject] of Object.entries(hass.states)) {
-    if (!entityId.startsWith("media_player.")) {
-      continue;
-    }
-    if (isMediaEntityExcluded(entityId, exclusionContext)) {
-      continue;
-    }
-    const attributes = stateObject?.attributes || {};
-    const entityEntry = entities[entityId];
-    const deviceChain = getDeviceChainFromMap(devices, entityEntry?.device_id);
-    const areaId = entityEntry?.area_id || deviceChain.find((dev) => dev.area_id)?.area_id || "";
-    const rawState = stateObject?.state;
-    if (attributes.device_class === "tv" && areaId) {
-      if (!tvStatesByArea.has(areaId)) {
-        tvStatesByArea.set(areaId, []);
-      }
-      tvStatesByArea.get(areaId).push(String(rawState || ""));
-    }
-    const isTv = attributes.device_class === "tv";
-    const isPlaying = rawState === "playing";
-    const isBuffering = rawState === "buffering";
-    const isPausedState = rawState === "paused";
-    const isIdleState = rawState === "idle";
-    const isTvOn = isTv && rawState === "on";
-    if (!isPlaying && !isBuffering && !isPausedState && !isIdleState && !isTvOn) {
-      deletePlayingSnapshot(entityId);
-      continue;
-    }
-
-    const cachedSnapshot = getPlayingSnapshot(entityId);
-    const liveMediaTitle =
-      attributes.media_title ||
-      attributes.app_name ||
-      (isTv ? attributes.source || "" : "");
-    const hasOwnMediaTitle = Boolean(String(liveMediaTitle || "").trim());
-    const rawMediaTitle =
-      liveMediaTitle ||
-      ((isPausedState || isIdleState) && cachedSnapshot ? cachedSnapshot.mediaTitle : "");
-    const tvPresentation = isTv
-      ? resolveTvAppPresentation(hass, entityId, rawMediaTitle)
-      : null;
-    const mediaTitle = tvPresentation?.name || rawMediaTitle;
-    const appName = attributes.app_name || "";
-    const rawMediaArtist = attributes.media_artist || attributes.media_series_title || "";
-    const mediaDuration = Number(attributes.media_duration || 0);
-    const isTvPassthrough =
-      !isTv &&
-      isTvAudioPassthrough({
-        isTv,
-        source: attributes.source || "",
-        mediaTitle,
-        appName,
-        mediaArtist: rawMediaArtist,
-        mediaDuration,
-      });
-
-    // Never keep playing snapshots for TV-audio passthrough soundbars, and remember that they were on TV audio
-    // so when Sonos/soundbar later leaves TV audio into idle/paused it does not ghost-appear in the mini player.
-    if (isTvPassthrough) {
-      deletePlayingSnapshot(entityId);
-      markTvPassthroughSeen(entityId, nowMs);
-    }
-
-    let isPaused = isPausedState;
-    let pausedExpiresAt = 0;
-    if (isPausedState || isIdleState) {
-      const pauseEvaluation = evaluatePausedOrIdlePlayer({
-        entityId,
-        stateObject,
-        isTv,
-        isIdleState,
-        isTvPassthrough,
-        mediaTitle,
-        mediaArtist: rawMediaArtist,
-        mediaDuration,
-        nowMs,
-      });
-      if (!pauseEvaluation.isActive) {
-        continue;
-      }
-      isPaused = true;
-      pausedExpiresAt = pauseEvaluation.pausedExpiresAt;
-    }
-
-    const platform = entityEntry?.platform || "";
-    const friendlyName = attributes.friendly_name || entityId;
-    const mediaArtist =
-      rawMediaArtist || (isPaused && cachedSnapshot ? cachedSnapshot.mediaArtist : "");
-    const rawPictureUrl =
-      attributes.entity_picture_local ||
-      attributes.entity_picture ||
-      (isTv ? tvPresentation?.pictureUrl || "" : "") ||
-      (isPaused && cachedSnapshot ? cachedSnapshot.pictureUrl : "");
-    const cleanPictureUrl = String(rawPictureUrl || "").trim();
-    const pictureUrl =
-      cleanPictureUrl &&
-      cleanPictureUrl.toLowerCase() !== "none" &&
-      !FAILED_ARTWORK_URLS.has(cleanPictureUrl)
-        ? cleanPictureUrl
-        : "";
-    const isHdmiInput =
-      isTv &&
-      (/\bhdmi\b/i.test(String(mediaTitle)) || /\bhdmi\b/i.test(String(attributes.source || "")));
-    const supportedFeatures = Number(attributes.supported_features || 0);
-    const mediaPosition = Number(attributes.media_position || 0);
-    const mediaPositionUpdatedAt = attributes.media_position_updated_at
-      ? Date.parse(attributes.media_position_updated_at)
-      : 0;
-    const rawVolumeLevel =
-      typeof attributes.volume_level === "number" ? attributes.volume_level : null;
-    const volumePercent =
-      rawVolumeLevel !== null ? Math.round(Math.max(0, Math.min(1, rawVolumeLevel)) * 100) : 50;
-    const isMuted = attributes.is_volume_muted === true;
-    const supportsPause = (supportedFeatures & MEDIA_FEATURE_PAUSE) !== 0;
-    const supportsPlay = (supportedFeatures & MEDIA_FEATURE_PLAY) !== 0;
-    const supportsStop = (supportedFeatures & MEDIA_FEATURE_STOP) !== 0;
-    const supportsTurnOff = (supportedFeatures & MEDIA_FEATURE_TURN_OFF) !== 0;
-    const supportsGrouping = (supportedFeatures & MEDIA_FEATURE_GROUPING) !== 0;
-    const groupMembers = Array.isArray(attributes.group_members)
-      ? attributes.group_members.filter((memberId) => typeof memberId === "string")
-      : [];
-    const usePowerPrimary = isTvOn && supportsTurnOff;
-    const pauseService = usePowerPrimary
-      ? "turn_off"
-      : supportsPause
-        ? "media_pause"
-        : supportsStop
-          ? "media_stop"
-          : "media_play_pause";
-    const playService = supportsPlay ? "media_play" : "media_play_pause";
-    const pauseIcon = usePowerPrimary
-      ? "mdi:power"
-      : !supportsPause && supportsStop
-        ? "mdi:stop"
-        : "mdi:pause";
-
-    const priorityScore =
-      (isPlaying ? 6 : isBuffering ? 5 : isTvOn ? 2 : 0) +
-      (isTv ? 0 : 4) +
-      (mediaArtist ? 3 : 0) +
-      (mediaDuration > 0 ? 2 : 0) +
-      (pictureUrl ? 2 : 0) +
-      (mediaTitle && !isHdmiInput ? 2 : 0) -
-      (isHdmiInput ? 3 : 0);
-
-    rawPlaying.push({
-      entityId,
-      areaId,
-      platform,
-      isTv,
-      isTvOn,
-      isTvPassthrough,
-      usePowerPrimary,
-      appName,
-      playerState: rawState,
-      isPlaying,
-      isPaused,
-      isIdleState,
-      hasOwnMediaTitle,
-      pausedExpiresAt,
-      isBuffering,
-      friendlyName,
-      mediaTitle,
-      mediaArtist,
-      source: attributes.source || "",
-      pictureUrl,
-      icon:
-        attributes.icon ||
-        tvPresentation?.icon ||
-        (isTv ? "mdi:television-play" : "mdi:music-note"),
-      supportsNext: !isTvOn && !isHdmiInput && (supportedFeatures & MEDIA_FEATURE_NEXT_TRACK) !== 0,
-      supportsVolume: (supportedFeatures & MEDIA_FEATURE_VOLUME_SET) !== 0,
-      supportsMute: (supportedFeatures & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
-      supportsGrouping,
-      groupMembers,
-      volumePercent,
-      isMuted,
-      pauseService,
-      playService,
-      pauseIcon,
-      mediaDuration: Number.isFinite(mediaDuration) && mediaDuration > 0 ? mediaDuration : 0,
-      mediaPosition: Number.isFinite(mediaPosition) && mediaPosition >= 0 ? mediaPosition : 0,
-      mediaPositionUpdatedAt: Number.isFinite(mediaPositionUpdatedAt) ? mediaPositionUpdatedAt : 0,
-      score: priorityScore,
-    });
-  }
-
-  // Collapse secondary members of active speaker groups under their group leader so grouped music appears once.
-  const playingById = new Map(rawPlaying.map((player) => [player.entityId, player]));
-  const hiddenFollowers = new Set();
-  for (const player of rawPlaying) {
-    if (player.groupMembers.length > 1) {
-      const leaderId = player.groupMembers[0];
-      if (leaderId && playingById.has(leaderId)) {
-        for (const memberId of player.groupMembers) {
-          if (memberId !== leaderId) {
-            hiddenFollowers.add(memberId);
-          }
-        }
-      }
-    }
-  }
-
-  // Generic same-area TV + soundbar deduplication:
-  // 1. Collapse a soundbar playing TV audio into the active TV (inheriting volume & speaker grouping).
-  // 2. Suppress phantom TV-audio passthrough on a soundbar whenever every TV in that area is off, standby, idle, or paused past grace.
-  const activeTvByArea = new Map();
-  for (const player of rawPlaying) {
-    if (player.isTv && player.areaId && !hiddenFollowers.has(player.entityId)) {
-      if (!activeTvByArea.has(player.areaId)) {
-        activeTvByArea.set(player.areaId, player);
-      }
-    }
-  }
-  const pairedSoundbarByTvId = new Map();
-  for (const player of rawPlaying) {
-    if (hiddenFollowers.has(player.entityId) || player.isTv || !player.areaId) {
-      continue;
-    }
-    if (!player.isTvPassthrough) {
-      continue;
-    }
-    const matchingTv = activeTvByArea.get(player.areaId);
-    if (matchingTv) {
-      hiddenFollowers.add(player.entityId);
-      if (!pairedSoundbarByTvId.has(matchingTv.entityId)) {
-        pairedSoundbarByTvId.set(matchingTv.entityId, player);
-      }
-      continue;
-    }
-    const areaTvStates = tvStatesByArea.get(player.areaId);
-    if (Array.isArray(areaTvStates) && areaTvStates.length > 0) {
-      hiddenFollowers.add(player.entityId);
-    }
-  }
-
-  // Suppress idle/paused players whose title was only resurrected from a cached snapshot
-  // while another active player is playing the exact same track (e.g. after queue transfer).
-  suppressTransferredIdlePlayers(rawPlaying, hiddenFollowers);
-
-  // Only record playing snapshots and clear pause/TV-passthrough history for genuinely active non-hidden players.
-  for (const player of rawPlaying) {
-    if (!hiddenFollowers.has(player.entityId)) {
-      recordActiveMediaPlayer(player, nowMs);
-    }
-  }
-
-  const peerCacheByPlatform = new Map();
-  const playing = [];
-  for (const player of rawPlaying) {
-    if (hiddenFollowers.has(player.entityId)) {
-      continue;
-    }
-    const pairedSoundbar = pairedSoundbarByTvId.get(player.entityId) || null;
-    const effectiveGroupingSource =
-      !player.supportsGrouping && pairedSoundbar?.supportsGrouping ? pairedSoundbar : player;
-    let effectiveVolumeSource = player;
-    if (pairedSoundbar?.supportsVolume) {
-      const resolvedTvVol = resolveTvVolumeTarget(hass, player.entityId, { isActive: true });
-      if (resolvedTvVol.volumeEntityId === player.entityId && player.supportsVolume) {
-        effectiveVolumeSource = player;
-      } else if (resolvedTvVol.volumeEntityId && resolvedTvVol.volumeEntityId !== pairedSoundbar.entityId) {
-        const nativeAttrs = resolvedTvVol.volumeAttrs || {};
-        const nativeRawVol = typeof nativeAttrs.volume_level === "number" ? nativeAttrs.volume_level : null;
-        effectiveVolumeSource = {
-          entityId: resolvedTvVol.volumeEntityId,
-          supportsVolume: (resolvedTvVol.volumeFeatures & MEDIA_FEATURE_VOLUME_SET) !== 0,
-          supportsMute: (resolvedTvVol.volumeFeatures & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
-          volumePercent:
-            nativeRawVol !== null
-              ? Math.round(Math.max(0, Math.min(1, nativeRawVol)) * 100)
-              : pairedSoundbar.volumePercent,
-          isMuted: nativeAttrs.is_volume_muted === true,
-        };
-      } else {
-        effectiveVolumeSource = pairedSoundbar;
-      }
-    }
-    const effectiveGroupMembers = effectiveGroupingSource.groupMembers || [];
-    const groupedMembersCount = Math.max(1, effectiveGroupMembers.length);
-    const displayDeviceName =
-      groupedMembersCount > 1
-        ? `${player.friendlyName} +${groupedMembersCount - 1}`
-        : player.friendlyName;
-    const groupVolumeTargets = [];
-    if (effectiveGroupMembers.length > 1) {
-      for (const memberId of effectiveGroupMembers) {
-        const memberState = hass.states?.[memberId];
-        if (!memberState) {
-          continue;
-        }
-        const memberAttributes = memberState.attributes || {};
-        const memberFeatures = Number(memberAttributes.supported_features || 0);
-        if ((memberFeatures & MEDIA_FEATURE_VOLUME_SET) === 0) {
-          continue;
-        }
-        const memberRawVolume =
-          typeof memberAttributes.volume_level === "number"
-            ? memberAttributes.volume_level
-            : null;
-        if (memberRawVolume === null) {
-          continue;
-        }
-        groupVolumeTargets.push({
-          entityId: memberId,
-          volumePercent: Math.round(Math.max(0, Math.min(1, memberRawVolume)) * 100),
-          isMuted: memberAttributes.is_volume_muted === true,
-          supportsMute: (memberFeatures & MEDIA_FEATURE_VOLUME_MUTE) !== 0,
-        });
-      }
-    }
-    const hasGroupedVolume = groupVolumeTargets.length > 1;
-    const effectiveVolumePercent = hasGroupedVolume
-      ? Math.round(
-          groupVolumeTargets.reduce((sum, member) => sum + member.volumePercent, 0) /
-            groupVolumeTargets.length
-        )
-      : effectiveVolumeSource.volumePercent;
-    const effectiveIsMuted = hasGroupedVolume
-      ? groupVolumeTargets.every((member) => member.isMuted)
-      : effectiveVolumeSource.isMuted;
-    const effectiveSupportsVolume = hasGroupedVolume || effectiveVolumeSource.supportsVolume;
-    const effectiveSupportsMute = hasGroupedVolume
-      ? groupVolumeTargets.some((member) => member.supportsMute)
-      : effectiveVolumeSource.supportsMute;
-    let groupPeers = [];
-    if (effectiveGroupingSource.supportsGrouping && effectiveGroupingSource.platform) {
-      if (!peerCacheByPlatform.has(effectiveGroupingSource.platform)) {
-        peerCacheByPlatform.set(
-          effectiveGroupingSource.platform,
-          discoverGroupablePeers(hass, config, effectiveGroupingSource.platform)
-        );
-      }
-      groupPeers = peerCacheByPlatform.get(effectiveGroupingSource.platform) || [];
-    }
-    playing.push({
-      ...player,
-      volumeEntityId: effectiveVolumeSource.entityId,
-      volumeDisplayName: displayDeviceName,
-      groupVolumeTargets,
-      supportsVolume: effectiveSupportsVolume,
-      supportsMute: effectiveSupportsMute,
-      volumePercent: effectiveVolumePercent,
-      isMuted: effectiveIsMuted,
-      supportsGrouping: effectiveGroupingSource.supportsGrouping,
-      groupMembers: effectiveGroupMembers,
-      title: player.mediaTitle || displayDeviceName,
-      subtitle: player.mediaTitle
-        ? [player.mediaArtist, displayDeviceName].filter(Boolean).join(" · ")
-        : player.source || (groupedMembersCount > 1 ? displayDeviceName : ""),
-      groupedMembersCount,
-      groupLeaderId:
-        effectiveGroupMembers.length > 0
-          ? effectiveGroupMembers[0]
-          : effectiveGroupingSource.entityId,
-      groupPeers,
-      canGroup: effectiveGroupingSource.supportsGrouping && groupPeers.length > 1,
-    });
-  }
-
-  return playing.sort(
-    (playerA, playerB) =>
-      playerB.score - playerA.score || playerA.friendlyName.localeCompare(playerB.friendlyName)
-  );
 }
 
 function isRouteSelected(route, pathname, basePath) {
@@ -949,7 +403,7 @@ const ROUTE_ACCENT_COLORS = {
   security: { fg: "var(--blue-color, #2196f3)", bg: "rgba(var(--rgb-blue-color, 33, 150, 243), 0.15)" },
   weather: { fg: "var(--info-color, #03a9f4)", bg: "rgba(var(--rgb-info-color, 3, 169, 244), 0.15)" },
   calendar: { fg: "var(--purple-color, #9c27b0)", bg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.15)" },
-  sensors: { fg: "#26a69a", bg: "rgba(38, 166, 154, 0.16)" },
+  sensors: { fg: "var(--teal-color, #26a69a)", bg: "rgba(var(--rgb-teal-color, 38, 166, 154), 0.16)" },
   automations: { fg: "var(--primary-color, #03a9f4)", bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.15)" },
   system: { fg: "var(--green-color, var(--success-color, #4caf50))", bg: "rgba(var(--rgb-green-color, 76, 175, 80), 0.16)" },
   more: { fg: "var(--secondary-text-color)", bg: "rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1)" },
@@ -969,14 +423,22 @@ function writeStoredCustomRouteIds(routeIds) {
   writeEffectiveNavbarRoutes(capped, { hass: NavbarPortalManager?.lastHass || null });
 }
 
-function resolveEffectiveRoutes(config) {
-  const defaultRoutes = Array.isArray(config?.routes) ? config.routes : [];
-  const availableRoutes = Array.isArray(config?.available_routes) ? config.available_routes : [];
+function resolveEffectiveRoutes(config, hass = null) {
+  const allowAdminRoutes = canViewSystemAdmin(hass, config);
+  const rawDefaultRoutes = Array.isArray(config?.routes) ? config.routes : [];
+  const rawAvailableRoutes = Array.isArray(config?.available_routes) ? config.available_routes : [];
+  const defaultRoutes = allowAdminRoutes
+    ? rawDefaultRoutes
+    : rawDefaultRoutes.filter((r) => r?.id !== "automations");
+  const availableRoutes = allowAdminRoutes
+    ? rawAvailableRoutes
+    : rawAvailableRoutes.filter((r) => r?.id !== "automations");
   if (defaultRoutes.length === 0 || availableRoutes.length === 0) {
     return {
       routes: defaultRoutes,
       middleIds: [],
       availableById: new Map(),
+      availableCatalog: availableRoutes,
       canCustomize: false,
     };
   }
@@ -1030,6 +492,7 @@ function resolveEffectiveRoutes(config) {
     routes: [homeRoute, ...chosenMiddleRoutes, adjustedMoreRoute],
     middleIds: chosenMiddleRoutes.map((r) => r.id).filter(Boolean),
     availableById,
+    availableCatalog: availableRoutes,
     canCustomize: availableRoutes.length > 0,
   };
 }
@@ -2618,7 +2081,11 @@ const NavbarPortalManager = {
     }
 
     const activeMiddleSet = new Set(effective.middleIds);
-    const availableCatalog = Array.isArray(config.available_routes) ? config.available_routes : [];
+    const availableCatalog = Array.isArray(effective.availableCatalog)
+      ? effective.availableCatalog
+      : Array.isArray(config.available_routes)
+        ? config.available_routes
+        : [];
     const unselectedRoutes = availableCatalog.filter((route) => !activeMiddleSet.has(route.id));
     const homeEntry = routes[0];
     const moreEntry = routes[routes.length - 1];
@@ -3194,27 +2661,7 @@ const NavbarPortalManager = {
     if (!this.portalEl) {
       return;
     }
-    try {
-      const hostComputed = hostElement ? window.getComputedStyle(hostElement) : null;
-      const haRootElement = document.querySelector("home-assistant");
-      const haComputed = haRootElement ? window.getComputedStyle(haRootElement) : null;
-      const rootComputed = document.documentElement ? window.getComputedStyle(document.documentElement) : null;
-
-      for (const cssVar of THEME_CSS_VARS) {
-        const value =
-          hostComputed?.getPropertyValue(cssVar)?.trim() ||
-          haComputed?.getPropertyValue(cssVar)?.trim() ||
-          rootComputed?.getPropertyValue(cssVar)?.trim() ||
-          "";
-        if (value) {
-          this.portalEl.style.setProperty(cssVar, value);
-        } else {
-          this.portalEl.style.removeProperty(cssVar);
-        }
-      }
-    } catch {
-      // Ignore computed style failures.
-    }
+    copyThemeVars(hostElement, this.portalEl);
   },
 
   render(force = false) {
@@ -3253,7 +2700,7 @@ const NavbarPortalManager = {
     if (hass) {
       this.lastHass = hass;
     }
-    const effective = resolveEffectiveRoutes(config);
+    const effective = resolveEffectiveRoutes(config, hass);
     const routes = effective.routes;
     const basePath = String(config.base_path || "").replace(/\/+$/, "");
     if (basePath) {
@@ -3307,17 +2754,33 @@ const NavbarPortalManager = {
     this.portalEl.style.display = "block";
     this.syncDynamicSubviewBackPath(pathname, basePath, effective, hass);
 
-    this.observePanel(false);
-    this.measurePanelBounds();
+    // Avoid forcing synchronous layout reflow on every 300ms hass tick:
+    // ResizeObserver, MutationObserver, resize, and navigation already trigger measurePanelBounds().
+    const needsPanelMeasurement =
+      force ||
+      !this.observedPanel ||
+      !this.panelRect?.width ||
+      pathname !== this.lastMeasuredPathname;
+    if (needsPanelMeasurement) {
+      this.observePanel(false);
+      this.measurePanelBounds();
+      this.lastMeasuredPathname = pathname;
+    }
     const desktopMinWidth = Number(config.desktop_min_width ?? 1024);
-    const isDesktop = window.innerWidth >= desktopMinWidth;
+    const panelWidth =
+      this.panelRect?.width > 0 ? this.panelRect.width : Number(window.innerWidth) || 0;
+    const isDesktop = panelWidth >= desktopMinWidth;
     const configuredDesktopPosition = config.desktop_position || "top";
     const isLovelaceEditMode = /(?:^|[?&])edit=1(?:&|$)/.test(window.location.search || "");
     const desktopPosition =
       configuredDesktopPosition === "top" && isLovelaceEditMode
         ? "bottom"
         : configuredDesktopPosition;
-    const mobileMode = config.mobile_mode || "docked";
+    const configuredMobileMode = config.mobile_mode || "docked";
+    // On Fold inner & tablet (~640px to <desktopMinWidth), present a sleek centered floating pill
+    // instead of stretching 5 phone icons edge-to-edge across an 800-1000px bar.
+    const mobileMode =
+      !isDesktop && panelWidth >= 640 ? "floating" : configuredMobileMode;
     const showLabels = isDesktop
       ? config.desktop_show_labels !== false
       : config.mobile_show_labels !== false;
@@ -3472,7 +2935,11 @@ const NavbarPortalManager = {
     } else if (!isDesktop && mobileMode === "docked") {
       positionInlineStyle = `left: ${this.panelRect.left}px; width: ${this.panelRect.width}px;`;
     } else if (!isDesktop && mobileMode === "floating") {
-      positionInlineStyle = `left: ${this.panelRect.left + Math.round(this.panelRect.width / 2)}px; transform: translateX(-50%); max-width: ${Math.max(260, this.panelRect.width - 24)}px;`;
+      const floatingMaxWidth =
+        panelWidth >= 640
+          ? Math.min(500, Math.max(320, panelWidth - 32))
+          : Math.max(260, panelWidth - 24);
+      positionInlineStyle = `left: ${this.panelRect.left + Math.round(this.panelRect.width / 2)}px; transform: translateX(-50%); max-width: ${floatingMaxWidth}px;`;
     }
 
     let mediaBarStyle = "";
@@ -3483,14 +2950,21 @@ const NavbarPortalManager = {
       if (isDesktop) {
         const desktopWidth =
           desktopPosition === "bottom" || desktopPosition === "top"
-            ? Math.min(520, Math.max(420, Math.round(this.panelRect.width * 0.42)))
+            ? Math.min(520, Math.max(380, Math.round(this.panelRect.width * 0.42)))
             : Math.min(
                 520,
                 Math.max(
-                  420,
+                  380,
                   Math.min(Math.round(this.panelRect.width * 0.44), this.panelRect.width - 124)
                 )
               );
+        // Prevent horizontal overlap between centered desktop-bottom navbar (~420px) and bottom-right mini-player.
+        const estimatedBottomNavWidth = Math.max(340, routes.length * 76 + 32);
+        const bottomSideClearance = Math.round((this.panelRect.width - estimatedBottomNavWidth) / 2);
+        const stackAboveDesktopBottom =
+          desktopPosition === "bottom" && bottomSideClearance < desktopWidth + 32;
+        const desktopBottomPx = stackAboveDesktopBottom ? "102px" : "20px";
+        const desktopDrawerBottomPx = stackAboveDesktopBottom ? "188px" : "106px";
         if (desktopPosition === "right") {
           const leftPx = `${this.panelRect.left + 20}px`;
           const widthPx = `${desktopWidth}px`;
@@ -3500,13 +2974,19 @@ const NavbarPortalManager = {
           mediaPositionProps = { left: leftPx, right: "", bottom: "20px", drawerBottom: "106px", width: widthPx };
         } else {
           const widthPx = `${desktopWidth}px`;
-          mediaBarStyle = `right: 20px; bottom: 20px; width: ${widthPx};`;
-          groupDrawerStyle = `right: 20px; bottom: 106px; width: ${widthPx};`;
-          mediaFabStyle = `right: 20px; bottom: 20px;`;
-          mediaPositionProps = { left: "", right: "20px", bottom: "20px", drawerBottom: "106px", width: widthPx };
+          mediaBarStyle = `right: 20px; bottom: ${desktopBottomPx}; width: ${widthPx};`;
+          groupDrawerStyle = `right: 20px; bottom: ${desktopDrawerBottomPx}; width: ${widthPx};`;
+          mediaFabStyle = `right: 20px; bottom: ${desktopBottomPx};`;
+          mediaPositionProps = {
+            left: "",
+            right: "20px",
+            bottom: desktopBottomPx,
+            drawerBottom: desktopDrawerBottomPx,
+            width: widthPx,
+          };
         }
       } else if (this.panelRect.width >= 600) {
-        const compactWidth = Math.min(480, Math.max(360, this.panelRect.width - 32));
+        const compactWidth = Math.min(480, Math.max(340, this.panelRect.width - 32));
         const widthPx = `${compactWidth}px`;
         mediaBarStyle = `right: 16px; width: ${widthPx};`;
         groupDrawerStyle = `right: 16px; width: ${widthPx};`;
@@ -3909,7 +3389,7 @@ const NavbarPortalManager = {
               <span class="media-art-slot" id="media-art-slot">
                 ${
                   primaryPlayer.pictureUrl
-                    ? `<img class="media-art mj-fade-img ${LOADED_ARTWORK_URLS.has(primaryPlayer.pictureUrl) ? "is-loaded" : ""}" id="media-art-img" src="${escapeHtml(primaryPlayer.pictureUrl)}" alt="" />`
+                    ? `<img class="media-art mj-fade-img ${isNavbarArtworkLoaded(primaryPlayer.pictureUrl) ? "is-loaded" : ""}" id="media-art-img" src="${escapeHtml(primaryPlayer.pictureUrl)}" alt="" />`
                     : `<span class="media-icon"><ha-icon icon="${escapeHtml(primaryPlayer.icon)}"></ha-icon></span>`
                 }
               </span>
@@ -4505,10 +3985,7 @@ const NavbarPortalManager = {
           const artImgEl = this.shadowRoot.getElementById("media-art-img");
           if (artImgEl && primaryPlayer.pictureUrl) {
             const recordLoadedArtwork = () => {
-              if (LOADED_ARTWORK_URLS.size > 100) {
-                LOADED_ARTWORK_URLS.clear();
-              }
-              LOADED_ARTWORK_URLS.add(primaryPlayer.pictureUrl);
+              markNavbarArtworkLoaded(primaryPlayer.pictureUrl);
             };
             if (artImgEl.complete && artImgEl.naturalWidth > 0) {
               recordLoadedArtwork();
@@ -4516,11 +3993,7 @@ const NavbarPortalManager = {
               artImgEl.addEventListener("load", recordLoadedArtwork, { once: true });
             }
             artImgEl.addEventListener("error", () => {
-              if (FAILED_ARTWORK_URLS.size > 100) {
-                FAILED_ARTWORK_URLS.clear();
-              }
-              FAILED_ARTWORK_URLS.add(primaryPlayer.pictureUrl);
-              LOADED_ARTWORK_URLS.delete(primaryPlayer.pictureUrl);
+              markArtworkUrlFailed(primaryPlayer.pictureUrl);
               const artSlot = this.shadowRoot?.getElementById("media-art-slot");
               if (artSlot) {
                 artSlot.innerHTML = `<span class="media-icon"><ha-icon icon="${escapeHtml(primaryPlayer.icon)}"></ha-icon></span>`;

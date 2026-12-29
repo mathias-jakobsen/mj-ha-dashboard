@@ -46,7 +46,10 @@ import {
   isDynamicAreasLightGroup,
   resolveAreaDynamicAreasBundle,
 } from "../helpers/integrations.js";
-import { buildDeviceCardUnavailableConfig } from "../helpers/system_health.js";
+import {
+  buildDeviceCardUnavailableConfig,
+  canViewSystemAdmin,
+} from "../helpers/system_health.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { orCondition, screenCondition, stateCondition } from "../helpers/visibility.js";
 
@@ -146,7 +149,8 @@ export function generateRoomView(options, hass, areaId) {
       domain === "vacuum" ||
       domain === "lawn_mower" ||
       domain === "select" ||
-      domain === "number"
+      domain === "number" ||
+      domain === "timer"
     ) {
       controlEntities.push(entityId);
     }
@@ -421,7 +425,7 @@ export function generateRoomView(options, hass, areaId) {
       ...coverEntities.map((entityId) =>
         buildCoverCard(hass, entityId, {
           useEntityNameOnly: true,
-          gridOptions: { columns: 6 },
+          gridOptions: { columns: 12 },
           options,
           language,
         })
@@ -517,20 +521,25 @@ export function generateRoomView(options, hass, areaId) {
     })
   );
 
+  const showSystemAdmin = canViewSystemAdmin(hass, options);
   const displayAreaName = localizeAreaName(areaEntry, options, language);
   const areaDevices =
-    options?.rooms?.show_device_shortcut !== false ? getDevicesByArea(hass, areaId, options) : [];
+    showSystemAdmin && options?.rooms?.show_device_shortcut !== false
+      ? getDevicesByArea(hass, areaId, options)
+      : [];
   const excludedEntitySet = new Set(options?.exclusions?.entities || []);
-  const hasAreaAutomations = Object.keys(hass?.states || {}).some((entityId) => {
-    if (!entityId.startsWith("automation.") || excludedEntitySet.has(entityId)) {
-      return false;
-    }
-    const entry = hass?.entities?.[entityId];
-    if (entry && (entry.hidden === true || entry.hidden_by != null || entry.disabled_by != null)) {
-      return false;
-    }
-    return entry?.area_id === areaId;
-  });
+  const hasAreaAutomations =
+    showSystemAdmin &&
+    Object.keys(hass?.states || {}).some((entityId) => {
+      if (!entityId.startsWith("automation.") || excludedEntitySet.has(entityId)) {
+        return false;
+      }
+      const entry = hass?.entities?.[entityId];
+      if (entry && (entry.hidden === true || entry.hidden_by != null || entry.disabled_by != null)) {
+        return false;
+      }
+      return entry?.area_id === areaId;
+    });
 
   const hasContextSensors =
     cameraButtons.length > 0 ||
@@ -544,6 +553,7 @@ export function generateRoomView(options, hass, areaId) {
         type: "custom:mj-room-context-card",
         area_id: areaEntry.area_id,
         area_name: displayAreaName,
+        admin_only: options?.system?.admin_only !== false,
         default_tab: "sensors",
         sensor_entities: graphSensorEntities,
         binary_sensor_entities: visibleStatusBinaryEntities,
@@ -586,12 +596,12 @@ export function generateRoomView(options, hass, areaId) {
   const isCompactTwoColumnRoom = hasLeftColumn && hasRightColumn && !hasWideLeftGroup;
   const viewMaxColumns = isCompactTwoColumnRoom ? 2 : 3;
 
-  // Mobile & tablet (< 1024px): compact top pills opening native popups (zero Overview section at bottom).
+  // Mobile, Fold & tablet (< 1280px): compact top pills opening native popups (zero Overview section at bottom).
   if (sharedRoomContextConfig) {
     sections.push({
       type: "grid",
       column_span: viewMaxColumns,
-      visibility: [screenCondition("(max-width: 1023px)")],
+      visibility: [screenCondition("(max-width: 1279px)")],
       cards: [
         {
           ...sharedRoomContextConfig,
@@ -603,17 +613,34 @@ export function generateRoomView(options, hass, areaId) {
   }
 
   if (hasLeftColumn) {
-    sections.push({
-      type: "grid",
-      column_span: hasRightColumn ? (isCompactTwoColumnRoom ? 1 : 2) : viewMaxColumns,
-      cards: leftControlCards,
-    });
+    if (isCompactTwoColumnRoom) {
+      // Compact rooms span full width below 1280px (preventing a 50% empty right half on Fold inner / tablet)
+      // and sit cleanly in a balanced 1 + 1 split alongside Overview on desktop (>= 1280px).
+      sections.push({
+        type: "grid",
+        column_span: viewMaxColumns,
+        visibility: [screenCondition("(max-width: 1279px)")],
+        cards: leftControlCards,
+      });
+      sections.push({
+        type: "grid",
+        column_span: 1,
+        visibility: [screenCondition("(min-width: 1280px)")],
+        cards: leftControlCards,
+      });
+    } else {
+      sections.push({
+        type: "grid",
+        column_span: hasRightColumn ? 2 : viewMaxColumns,
+        cards: leftControlCards,
+      });
+    }
   }
   if (hasRightColumn) {
     sections.push({
       type: "grid",
       column_span: hasLeftColumn ? 1 : viewMaxColumns,
-      visibility: [screenCondition("(min-width: 1024px)")],
+      visibility: [screenCondition("(min-width: 1280px)")],
       cards: rightContextCards,
     });
   }

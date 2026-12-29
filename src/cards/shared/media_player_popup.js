@@ -29,6 +29,7 @@ import {
   clearPlayerActivityHistory,
   getPlayingSnapshot,
 } from "../../strategy/helpers/media_activity.js";
+import { isHassAdminUser } from "../../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../../strategy/helpers/tv_apps.js";
 import {
   buildTrackFavoriteKey,
@@ -49,16 +50,18 @@ import {
   smartPlayOrPauseSpeaker,
 } from "./music_playback.js";
 import {
-  THEME_CSS_VARS,
   bindAxisLockedSlider,
   bindFadeImages,
   bindNativeDialogClose,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
+  copyThemeVars,
   detectNativeDialogTag,
   escapeHtml,
   formatMediaDuration as formatDuration,
   installBottomSheetHorizontalGuard,
+  isArtworkUrlFailed,
+  markArtworkUrlFailed,
   navigateToDashboardPath,
   normalizeComparableText,
   openTopLayerDropdownMenu,
@@ -66,6 +69,7 @@ import {
   syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./ui_helpers.js";
+import { observeHomeAssistantUpdates } from "./dialog_host.js";
 import { openTvRemotePopup } from "./tv_remote_popup.js";
 
 const FEATURE_PAUSE = 1;
@@ -86,7 +90,6 @@ const FEATURE_REPEAT_SET = 262144;
 const FEATURE_GROUPING = 524288;
 
 const SELECTED_MUSIC_PLAYER_STORAGE_KEY = "mj_music_card_selected_player";
-const FAILED_ARTWORK_URLS = new Set();
 
 const TRANSLATIONS = {
   en: {
@@ -247,7 +250,7 @@ function extractQueueItemImage(item) {
     item.metadata?.images?.[0]?.url,
   ];
   for (const url of candidates) {
-    if (typeof url === "string" && url.trim() && !FAILED_ARTWORK_URLS.has(url.trim())) {
+    if (typeof url === "string" && url.trim() && !isArtworkUrlFailed(url.trim())) {
       return url.trim();
     }
   }
@@ -1091,28 +1094,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
   }
 
   _syncThemeVars(referenceHost) {
-    try {
-      const hostComputed = referenceHost ? window.getComputedStyle(referenceHost) : null;
-      const haRoot = document.querySelector("home-assistant");
-      const haComputed = haRoot ? window.getComputedStyle(haRoot) : null;
-      const rootComputed = document.documentElement
-        ? window.getComputedStyle(document.documentElement)
-        : null;
-      for (const cssVar of THEME_CSS_VARS) {
-        const value =
-          hostComputed?.getPropertyValue(cssVar)?.trim() ||
-          haComputed?.getPropertyValue(cssVar)?.trim() ||
-          rootComputed?.getPropertyValue(cssVar)?.trim() ||
-          "";
-        if (value) {
-          this.style.setProperty(cssVar, value);
-        } else {
-          this.style.removeProperty(cssVar);
-        }
-      }
-    } catch {
-      // Ignore computed style errors.
-    }
+    copyThemeVars(referenceHost, this);
   }
 
   _getLiveHass() {
@@ -1366,58 +1348,18 @@ class MjMediaPlayerDialogElement extends HTMLElement {
 
   _subscribeLiveState() {
     this._unsubscribeLiveState();
-    const hass = this._getLiveHass();
-    const startFallbackPoll = () => {
-      if (this._hassPollTimer !== null || !this._isOpen) {
-        return;
-      }
-      this._hassPollTimer = window.setInterval(() => {
-        if (this._isOpen) {
+    const subscribeToken = this._openToken;
+    this._stateUnsubscribe = observeHomeAssistantUpdates(
+      () => {
+        if (this._isOpen && subscribeToken === this._openToken) {
           this._refreshIfChanged();
         }
-      }, 1000);
-    };
-
-    if (hass?.connection && typeof hass.connection.subscribeEvents === "function") {
-      const subscribeToken = this._openToken;
-      let pendingFrame = false;
-      hass.connection
-        .subscribeEvents((eventObj) => {
-          if (!this._isOpen || subscribeToken !== this._openToken) {
-            return;
-          }
-          const changedEntityId = eventObj?.data?.entity_id || "";
-          if (!changedEntityId || !changedEntityId.startsWith("media_player.")) {
-            return;
-          }
-          if (pendingFrame) {
-            return;
-          }
-          pendingFrame = true;
-          window.requestAnimationFrame(() => {
-            pendingFrame = false;
-            if (this._isOpen && subscribeToken === this._openToken) {
-              this._refreshIfChanged();
-            }
-          });
-        }, "state_changed")
-        .then((unsubFn) => {
-          if (subscribeToken !== this._openToken || !this._isOpen) {
-            try {
-              unsubFn();
-            } catch {
-              // Ignore unsubscribe errors.
-            }
-            return;
-          }
-          this._stateUnsubscribe = unsubFn;
-        })
-        .catch(() => {
-          startFallbackPoll();
-        });
-    } else {
-      startFallbackPoll();
-    }
+      },
+      {
+        getHass: () => this._getLiveHass(),
+        intervalMs: 250,
+      }
+    );
   }
 
   _unsubscribeLiveState() {
@@ -1823,7 +1765,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       return;
     }
     const items = [];
-    if (snap.deviceId) {
+    if (snap.deviceId && isHassAdminUser(this._getLiveHass())) {
       items.push({
         value: "device_info",
         label: translate("action.device_info", snap.language),
@@ -2175,7 +2117,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const pictureUrl =
       cleanPicture &&
       cleanPicture.toLowerCase() !== "none" &&
-      !FAILED_ARTWORK_URLS.has(cleanPicture)
+      !isArtworkUrlFailed(cleanPicture)
         ? cleanPicture
         : "";
 
@@ -3257,7 +3199,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const artImg = root.querySelector("#mp-art-img");
     if (artImg && snap.pictureUrl) {
       artImg.addEventListener("error", () => {
-        FAILED_ARTWORK_URLS.add(snap.pictureUrl);
+        markArtworkUrlFailed(snap.pictureUrl);
         const slot = root.querySelector("#mp-art-slot");
         if (slot) {
           slot.innerHTML = `<span class="mp-art-fallback"><ha-icon icon="${escapeHtml(snap.icon)}"></ha-icon></span>`;
@@ -3600,7 +3542,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       imgEl.addEventListener("error", () => {
         const src = imgEl.getAttribute("src");
         if (src) {
-          FAILED_ARTWORK_URLS.add(src);
+          markArtworkUrlFailed(src);
         }
         const span = document.createElement("span");
         span.className = "mp-queue-thumb-icon";

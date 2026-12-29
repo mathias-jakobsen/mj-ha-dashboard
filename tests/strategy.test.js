@@ -168,11 +168,11 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(homeView.max_columns, 3);
   assert.ok(Array.isArray(homeView.sections) && homeView.sections.length >= 3);
 
-  // Verify responsive Home view layout: mobile & tablet full-width top bar (<1024px) above 4-col Floors,
-  // and balanced 2+1 desktop layout (>=1024px) with Floors left and Right now sidebar right.
+  // Verify responsive Home view layout: mobile, Fold & tablet full-width top bar (<1280px) above 4-col Floors,
+  // and balanced 2+1 wide desktop layout (>=1280px) with Floors left and Right now sidebar right.
   const homeMobileLauncher = homeView.sections[0];
   assert.equal(homeMobileLauncher.column_span, 3);
-  assert.equal(homeMobileLauncher.visibility?.[0]?.media_query, "(max-width: 1023px)");
+  assert.equal(homeMobileLauncher.visibility?.[0]?.media_query, "(max-width: 1279px)");
   assert.equal(homeMobileLauncher.cards?.[0]?.type, "heading");
   assert.equal(homeMobileLauncher.cards?.[1]?.type, "custom:mj-quick-launcher-card");
   assert.equal(homeMobileLauncher.cards?.[1]?.layout, "grid");
@@ -184,7 +184,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
 
   const homeDesktopSidebar = homeView.sections[2];
   assert.equal(homeDesktopSidebar.column_span, 1);
-  assert.equal(homeDesktopSidebar.visibility?.[0]?.media_query, "(min-width: 1024px)");
+  assert.equal(homeDesktopSidebar.visibility?.[0]?.media_query, "(min-width: 1280px)");
   assert.equal(homeDesktopSidebar.cards?.[0]?.type, "heading");
   assert.equal(homeDesktopSidebar.cards?.[1]?.type, "custom:mj-quick-launcher-card");
   assert.equal(homeDesktopSidebar.cards?.[1]?.layout, "sidebar");
@@ -199,12 +199,12 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   );
   assert.ok(mediaTvSections.length >= 2, "Media view must emit responsive desktop + mobile/tablet TV sections");
   const desktopTvSection = mediaTvSections.find(
-    (section) => section.visibility?.[0]?.media_query === "(min-width: 1024px)"
+    (section) => section.visibility?.[0]?.media_query === "(min-width: 1280px)"
   );
   const mobileTvSection = mediaTvSections.find(
-    (section) => section.visibility?.[0]?.media_query === "(max-width: 1023px)"
+    (section) => section.visibility?.[0]?.media_query === "(max-width: 1279px)"
   );
-  assert.equal(desktopTvSection?.column_span, 1);
+  assert.equal(desktopTvSection?.column_span, 2);
   assert.equal(mobileTvSection?.column_span, 3);
   assert.equal(
     desktopTvSection?.cards?.find((card) => card.type === "custom:mj-tv-card")?.grid_options?.columns,
@@ -303,7 +303,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(roomClimateCard.features_position, "bottom");
   assert.deepEqual(roomClimateCard.grid_options, { columns: 6 });
   assert.equal(climateViewCard.features_position, roomClimateCard.features_position);
-  assert.deepEqual(climateViewCard.grid_options, roomClimateCard.grid_options);
+  assert.deepEqual(climateViewCard.grid_options, { columns: 12 });
 
   // Verify full weather view enables show_radar while compact #weather popup disables heavy radar iframe for jank-free opens.
   const weatherView = generateWeatherView(options, hass);
@@ -313,20 +313,35 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const weatherPopup = buildWeatherPopup(hass, options, "en");
   assert.equal(weatherPopup?.cards?.[0]?.show_radar, false);
 
-  // Verify room view emits mobile top pills (<1024px) + balanced 1 + 1 desktop layout for compact rooms
-  // (<= 2 tiles per control group) and automatically expands to 2 + 1 (max_columns: 3) for wider rooms.
+  // Verify room view emits mobile top pills (<1280px), full-width controls on <1280px (no 50% empty right half),
+  // and balanced 1 + 1 wide desktop layout (>=1280px) for compact rooms.
   assert.equal(livingRoomView.max_columns, 2);
   const mobilePillsSection = livingRoomView.sections.find(
-    (section) => section.visibility?.[0]?.media_query === "(max-width: 1023px)"
+    (section) =>
+      section.visibility?.[0]?.media_query === "(max-width: 1279px)" &&
+      section.cards?.[0]?.type === "custom:mj-room-context-card"
+  );
+  const mobileControlsSection = livingRoomView.sections.find(
+    (section) =>
+      section.column_span === 2 &&
+      section.visibility?.[0]?.media_query === "(max-width: 1279px)" &&
+      section.cards?.[0]?.type !== "custom:mj-room-context-card"
   );
   const desktopControlsSection = livingRoomView.sections.find(
-    (section) => section.column_span === 1 && !section.visibility
+    (section) =>
+      section.column_span === 1 &&
+      section.visibility?.[0]?.media_query === "(min-width: 1280px)" &&
+      !section.cards?.some((c) => c.type === "custom:mj-room-context-card")
   );
   const desktopSidebarSection = livingRoomView.sections.find(
-    (section) => section.column_span === 1 && section.visibility?.[0]?.media_query === "(min-width: 1024px)"
+    (section) =>
+      section.column_span === 1 &&
+      section.visibility?.[0]?.media_query === "(min-width: 1280px)" &&
+      section.cards?.some((c) => c.type === "custom:mj-room-context-card")
   );
   assert.equal(mobilePillsSection?.cards?.[0]?.type, "custom:mj-room-context-card");
   assert.equal(mobilePillsSection?.cards?.[0]?.layout, "pills");
+  assert.ok(mobileControlsSection);
   assert.ok(desktopControlsSection);
   assert.ok(desktopSidebarSection);
   const kitchenCards = kitchenView.sections.flatMap((section) => section.cards || []);
@@ -367,8 +382,8 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     (section.cards || []).some((card) => card.type === "custom:mj-todo-card")
   );
   assert.equal(todoSections.length, 2);
-  assert.ok(todoSections.some((s) => s.column_span === 1 && s.visibility?.[0]?.media_query === "(min-width: 1024px)"));
-  assert.ok(todoSections.some((s) => s.column_span === 2 && s.visibility?.[0]?.media_query === "(max-width: 1023px)"));
+  assert.ok(todoSections.some((s) => s.column_span === 1 && s.visibility?.[0]?.media_query === "(min-width: 1280px)"));
+  assert.ok(todoSections.some((s) => s.column_span === 2 && s.visibility?.[0]?.media_query === "(max-width: 1279px)"));
 
   // Verify More view exposes #customize-navbar shortcut and Navbar card passes available_routes catalog.
   const moreCards = moreView.sections.flatMap((section) => section.cards || []);
@@ -561,7 +576,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const singleMobileSection = vehiclesView.sections.find(
     (s) =>
       s.column_span === 3 &&
-      s.visibility?.some((v) => v.media_query === "(max-width: 1023px)")
+      s.visibility?.some((v) => v.media_query === "(max-width: 1279px)")
   );
   assert.ok(singleMobileSection, "Vehicles view must include mobile/tablet section");
   assert.equal(
@@ -591,7 +606,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const multiMobileSection = multiVehiclesView.sections.find(
     (s) =>
       s.column_span === 3 &&
-      s.visibility?.some((v) => v.media_query === "(max-width: 1023px)")
+      s.visibility?.some((v) => v.media_query === "(max-width: 1279px)")
   );
   const multiMobileVehicleCards = (multiMobileSection?.cards || []).filter(
     (c) => c.type === "custom:mj-vehicle-card"
@@ -922,4 +937,212 @@ test("v2.0.0: Energy view surfaces house power/energy sensors alongside price ch
       pathsWithoutPopups.includes("system_unavailable"),
     "Legacy system_updates and system_unavailable subviews must remain registered when use_popups is false"
   );
+});
+
+test("v2.2.0: 1280px form-factor splits, HA 2026.12 tile features, and admin vs. everyday boundaries", async () => {
+  const { generateHomeView } = await import("../src/strategy/views/home.js");
+  const { generateMoreView } = await import("../src/strategy/views/more.js");
+  const { generateRoomView } = await import("../src/strategy/views/room.js");
+  const { generateLightsView } = await import("../src/strategy/views/secondary.js");
+  const { generateEnergyView } = await import("../src/strategy/views/energy.js");
+  const { buildEntityTileCard } = await import("../src/strategy/builders/cards.js");
+  const {
+    buildEnergyPopup,
+    buildWeatherPopup,
+    buildCalendarPopup,
+    buildCoversPopup,
+  } = await import("../src/strategy/builders/popups.js");
+  const { buildNavbarCard } = await import("../src/strategy/builders/navbar.js");
+  const { resolveStrategyOptions } = await import("../src/strategy/config/defaults.js");
+
+  // 1. HA 2026.12 tile features preserving 1-row rhythm.
+  const tileOptions = resolveStrategyOptions({});
+  const cctOnlyTile = buildEntityTileCard(
+    {
+      states: {
+        "light.hall_cct": {
+          state: "on",
+          attributes: { friendly_name: "Hall CCT", color_temp_kelvin: 3200 },
+        },
+      },
+    },
+    "light.hall_cct",
+    { options: tileOptions }
+  );
+  assert.deepEqual(cctOnlyTile.features, [{ type: "light-color-temp" }]);
+
+  const fanTile = buildEntityTileCard(
+    {
+      states: {
+        "fan.bathroom": {
+          state: "on",
+          attributes: { friendly_name: "Bathroom fan", supported_features: 1 },
+        },
+      },
+    },
+    "fan.bathroom",
+    { options: tileOptions }
+  );
+  assert.deepEqual(fanTile.features, [{ type: "fan-speed", style: "slider" }]);
+
+  const humidClimateTile = buildEntityTileCard(
+    {
+      states: {
+        "climate.dehumidifier": {
+          state: "dry",
+          attributes: { friendly_name: "Dehumidifier", supported_features: 4 },
+        },
+      },
+    },
+    "climate.dehumidifier",
+    { options: tileOptions }
+  );
+  assert.deepEqual(humidClimateTile.features, [{ type: "target-humidity" }]);
+
+  const timerTile = buildEntityTileCard(
+    {
+      states: {
+        "timer.pasta": {
+          state: "active",
+          attributes: { friendly_name: "Pasta timer" },
+        },
+      },
+    },
+    "timer.pasta",
+    { options: tileOptions }
+  );
+  assert.deepEqual(timerTile.features, [
+    { type: "timer-actions", actions: ["start", "pause", "cancel"] },
+  ]);
+
+  // 2. Heavy Home popups (#weather, #energy, #calendar) disable prewarm while light popups keep it.
+  const options = resolveStrategyOptions({});
+  const popupHass = {
+    language: "en",
+    locale: { language: "en" },
+    floors: {},
+    areas: { living: { area_id: "living", name: "Living room" } },
+    devices: {},
+    entities: {
+      "weather.home": { entity_id: "weather.home" },
+      "sensor.spot_price": { entity_id: "sensor.spot_price", platform: "nordpool" },
+      "calendar.family": { entity_id: "calendar.family" },
+      "cover.blind": { entity_id: "cover.blind", area_id: "living" },
+    },
+    states: {
+      "weather.home": { state: "sunny", attributes: { friendly_name: "Home" } },
+      "sensor.spot_price": {
+        state: "1.2",
+        attributes: { friendly_name: "Spot", raw_today: [{ start: "2026-12-29T00:00:00+01:00", value: 1.2 }] },
+      },
+      "calendar.family": { state: "off", attributes: { friendly_name: "Family" } },
+      "cover.blind": { state: "open", attributes: { friendly_name: "Blind", supported_features: 3 } },
+    },
+  };
+  const energyPopup = buildEnergyPopup(popupHass, options, "en");
+  const weatherPopup = buildWeatherPopup(popupHass, options, "en");
+  const calendarPopup = buildCalendarPopup(popupHass, options, "en", ["calendar.family"]);
+  const coversPopup = buildCoversPopup(popupHass, options, "en", ["cover.blind"]);
+  assert.equal(Boolean(weatherPopup?.prewarm), false);
+  assert.equal(Boolean(energyPopup?.prewarm), false);
+  assert.equal(Boolean(calendarPopup?.prewarm), false);
+  assert.equal(coversPopup?.prewarm, true);
+
+  // 3. Lights uses max_columns: 2 and Energy power trend tiles span 12 columns.
+  const lightsHass = {
+    ...popupHass,
+    user: { is_admin: false },
+    entities: {
+      ...popupHass.entities,
+      "light.living_main": { entity_id: "light.living_main", area_id: "living" },
+      "sensor.house_power": { entity_id: "sensor.house_power", area_id: "living" },
+      "automation.night_lights": { entity_id: "automation.night_lights", area_id: "living" },
+      "timer.kitchen": { entity_id: "timer.kitchen", area_id: "living" },
+      "sensor.motion_battery": { entity_id: "sensor.motion_battery", area_id: "living" },
+    },
+    states: {
+      ...popupHass.states,
+      "light.living_main": { state: "on", attributes: { friendly_name: "Main light", supported_color_modes: ["brightness"] } },
+      "sensor.house_power": { state: "450", attributes: { friendly_name: "House power", device_class: "power", unit_of_measurement: "W" } },
+      "automation.night_lights": { state: "on", attributes: { friendly_name: "Night lights" } },
+      "timer.kitchen": { state: "idle", attributes: { friendly_name: "Kitchen timer" } },
+      "sensor.motion_battery": { state: "82", attributes: { friendly_name: "Motion battery", device_class: "battery", unit_of_measurement: "%" } },
+    },
+  };
+  const lightsView = generateLightsView(options, lightsHass);
+  assert.equal(lightsView.max_columns, 2, "Lights view must cap at 2 columns");
+
+  const energyView = generateEnergyView(options, lightsHass);
+  const powerCard = energyView.sections
+    .flatMap((s) => s.cards || [])
+    .find((c) => c.entity === "sensor.house_power");
+  assert.equal(powerCard?.grid_options?.columns, 12, "Energy power trend tile must span 12 columns");
+
+  // 4. Non-admin vs. admin boundaries on More, Home, Room, and Navbar.
+  const nonAdminMore = generateMoreView(options, lightsHass);
+  const nonAdminMoreCards = nonAdminMore.sections.flatMap((s) => s.cards || []);
+  const exploreCard = nonAdminMoreCards.find((c) => c.mode === "explore_bento");
+  assert.equal(
+    (exploreCard?.items || []).some((i) => i.key === "automations"),
+    false,
+    "Non-admin More view must hide Automations from Explore"
+  );
+  assert.equal(
+    nonAdminMoreCards.some((c) => c.mode === "system_status_pills"),
+    false,
+    "Non-admin More view must hide System status pills"
+  );
+  assert.equal(
+    nonAdminMoreCards.some((c) => c.type === "custom:mj-system-health-card"),
+    false,
+    "Non-admin More view must hide Needs attention"
+  );
+  const navTilePaths = nonAdminMoreCards
+    .filter((c) => c.type === "custom:mj-nav-tile-card" && c.navigation_path)
+    .map((c) => c.navigation_path);
+  assert.equal(
+    navTilePaths.includes("system_devices") || navTilePaths.includes("/config/dashboard"),
+    false,
+    "Non-admin More view must hide Devices and Settings tiles"
+  );
+  assert.equal(
+    navTilePaths.includes("system_batteries") && navTilePaths.includes("#customize-navbar"),
+    true,
+    "Non-admin More view must keep everyday Batteries and Customize navigation tiles"
+  );
+
+  // Explicit admin_only: false restores full system tools for non-admin users.
+  const openOptions = resolveStrategyOptions({ system: { admin_only: false } });
+  const openMore = generateMoreView(openOptions, lightsHass);
+  assert.equal(
+    openMore.sections.flatMap((s) => s.cards || []).some((c) => c.type === "custom:mj-system-health-card"),
+    true,
+    "system.admin_only: false must restore Needs attention for non-admins"
+  );
+
+  // Non-admin Home hides system_attention launcher tile & system header badge; admin sees them.
+  const nonAdminHome = generateHomeView(options, lightsHass);
+  const nonAdminLaunchers = nonAdminHome.sections
+    .flatMap((s) => s.cards || [])
+    .filter((c) => c.type === "custom:mj-quick-launcher-card");
+  assert.equal(
+    nonAdminLaunchers.every((l) => !(l.items || []).some((i) => i.kind === "system_attention")),
+    true,
+    "Non-admin Home must omit system_attention launcher item"
+  );
+
+  // Non-admin Room forwards admin_only on mj-room-context-card and renders timer.* tiles.
+  const nonAdminRoom = generateRoomView(options, lightsHass, "living");
+  const roomCards = nonAdminRoom.sections.flatMap((s) => s.cards || []);
+  const roomContext = roomCards.find((c) => c.type === "custom:mj-room-context-card");
+  assert.equal(roomContext?.admin_only, true, "Room context card must forward admin_only: true");
+  assert.equal(
+    roomCards.some((c) => c.entity === "timer.kitchen"),
+    true,
+    "Room view must surface timer.* entities"
+  );
+
+  // Navbar builder forwards admin_only flag.
+  const navbarCfg = buildNavbarCard(options, "en", {});
+  assert.equal(navbarCfg.admin_only, true);
 });

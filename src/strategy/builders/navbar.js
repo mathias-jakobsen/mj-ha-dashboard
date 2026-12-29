@@ -191,6 +191,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
     vehicle_label: vehicleOptions.label || "vehicle",
     vehicle_device_ids: vehicleDeviceIds,
     vehicle_device_names: vehicleDeviceNames,
+    admin_only: systemHealthConfig.admin_only !== false,
     routes,
     available_routes: availableRoutes,
   };

@@ -15,6 +15,7 @@
  */
 
 import {
+  canViewSystemAdmin,
   createUnavailableFilterContext,
   evaluateUnavailableCooldown,
   resolveUnavailableMinMs,
@@ -37,8 +38,6 @@ import {
 } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
-  bindNativeDialogClose,
-  configureAdaptiveDialog,
   escapeHtml,
   getDeviceHierarchy,
   loadSharedCardHelpers,
@@ -50,6 +49,7 @@ import {
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
+import { createAdaptiveDialogSession } from "./shared/dialog_host.js";
 import {
   collapseAggregateSensors,
   resolveSensorEffectiveAreaId,
@@ -537,8 +537,8 @@ class MjRoomContextCard extends HTMLElement {
     for (const popupChild of this._popupLiveChildren) {
       popupChild.hass = hass;
     }
-    if (this._popupDialogEl) {
-      this._popupDialogEl.hass = hass;
+    if (this._popupSession) {
+      this._popupSession.syncHass(hass);
     }
     if (!this._lastTabSignature) {
       this._update(true);
@@ -1025,7 +1025,7 @@ class MjRoomContextCard extends HTMLElement {
           gap: 8px;
           align-items: start;
         }
-        @container roomcontext (max-width: 260px) {
+        @container roomcontext (max-width: 340px) {
           .tile-grid {
             grid-template-columns: minmax(0, 1fr);
           }
@@ -1175,6 +1175,7 @@ class MjRoomContextCard extends HTMLElement {
           --dialog-content-padding: 8px 16px max(24px, calc(16px + env(safe-area-inset-bottom, 0px)));
         }
         .popup-content {
+          container-type: inline-size;
           display: flex;
           flex-direction: column;
           gap: 8px;
@@ -1186,7 +1187,7 @@ class MjRoomContextCard extends HTMLElement {
           gap: 8px;
           align-items: start;
         }
-        @media (max-width: 340px) {
+        @container (max-width: 340px) {
           .popup-tile-grid {
             grid-template-columns: minmax(0, 1fr);
           }
@@ -1876,34 +1877,9 @@ class MjRoomContextCard extends HTMLElement {
       return;
     }
 
-    const dialogTag = customElements.get("ha-adaptive-dialog")
-      ? "ha-adaptive-dialog"
-      : customElements.get("ha-dialog")
-        ? "ha-dialog"
-        : null;
-    if (!dialogTag) {
-      return;
-    }
-
     const areaName =
       this._config.area_name ||
       (this._config.area_id ? this._hass.areas?.[this._config.area_id]?.name || "" : "");
-
-    const dialogEl = document.createElement(dialogTag);
-    configureAdaptiveDialog(dialogEl, { tagName: dialogTag });
-    dialogEl.setAttribute("width", "medium");
-    dialogEl.setAttribute("flexcontent", "");
-    dialogEl.setAttribute("header-title", tabLabel);
-    dialogEl.headerTitle = tabLabel;
-    dialogEl.setAttribute("header-subtitle-position", "above");
-    dialogEl.headerSubtitlePosition = "above";
-    if (areaName) {
-      dialogEl.setAttribute("header-subtitle", areaName);
-      dialogEl.headerSubtitle = areaName;
-    }
-    dialogEl.width = "medium";
-    dialogEl.flexcontent = true;
-    dialogEl.hass = this._hass;
 
     const bodyEl = document.createElement("div");
     bodyEl.className = "popup-content";
@@ -1945,98 +1921,54 @@ class MjRoomContextCard extends HTMLElement {
       bodyEl.appendChild(stackEl);
     }
 
-    dialogEl.appendChild(bodyEl);
-
-    const handleNativeClosed = () => {
-      if (this._popupDialogEl !== dialogEl) {
-        return;
-      }
-      this._finishPopupCleanup(dialogEl);
-    };
-    bindNativeDialogClose(dialogEl, handleNativeClosed, { tagName: dialogTag });
-
-    popupHost.innerHTML = "";
-    popupHost.appendChild(dialogEl);
+    popupHost.setAttribute("data-mj-dialog-host", "");
+    if (!this._popupSession) {
+      this._popupSession = createAdaptiveDialogSession({
+        mountTarget: () => this.shadowRoot?.getElementById("popup-host"),
+        historyStateKey: "__mjRoomContextPopupToken",
+        width: "medium",
+        flexcontent: true,
+        headerSubtitlePosition: "above",
+        onClosed: () => {
+          this._popupLiveChildren = [];
+          this._popupOpenTab = null;
+          this._popupDialogEl = null;
+        },
+      });
+    }
 
     this._popupOpenTab = tabId;
-    this._popupDialogEl = dialogEl;
     this._popupLiveChildren = liveChildren;
-
-    try {
-      this._historyToken = `mj_room_ctx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      window.history.pushState(
-        { ...(window.history.state || {}), __mjRoomContextPopupToken: this._historyToken },
-        "",
-        window.location.href
-      );
-      this._hasHistoryEntry = true;
-    } catch {
-      this._hasHistoryEntry = false;
-      this._historyToken = "";
-    }
-    window.addEventListener("popstate", this._boundPopState, true);
-    window.addEventListener("location-changed", this._boundLocationClose);
-
-    window.requestAnimationFrame(() => {
-      if (this._popupDialogEl === dialogEl) {
-        dialogEl.open = true;
-      }
+    const opened = this._popupSession.open({
+      hass: this._hass,
+      title: tabLabel,
+      subtitle: areaName,
+      subtitlePosition: "above",
+      contentNode: bodyEl,
+      pushHistory: true,
     });
-  }
-
-  _finishPopupCleanup(dialogEl) {
-    if (this._popupCloseTimer !== null) {
-      window.clearTimeout(this._popupCloseTimer);
-      this._popupCloseTimer = null;
-    }
-    window.removeEventListener("popstate", this._boundPopState, true);
-    window.removeEventListener("location-changed", this._boundLocationClose);
-
-    if (this._hasHistoryEntry) {
-      this._hasHistoryEntry = false;
-      this._historyToken = "";
-      try {
-        window.history.back();
-      } catch {
-        // Ignore history errors.
-      }
-    }
-
-    // Clear live children immediately so any mounted camera streams stop cleanly.
-    this._popupLiveChildren = [];
-    this._popupOpenTab = null;
-    if (this._popupDialogEl === dialogEl) {
+    if (!opened) {
+      this._popupLiveChildren = [];
+      this._popupOpenTab = null;
       this._popupDialogEl = null;
+      return;
     }
-    dialogEl?.remove?.();
+    this._popupDialogEl = this._popupSession.getDialogElement();
   }
 
   _closePopup({ popHistory = true, animate = true } = {}) {
-    if (this._popupCloseTimer !== null) {
-      window.clearTimeout(this._popupCloseTimer);
-      this._popupCloseTimer = null;
-    }
-    const dialogEl = this._popupDialogEl;
-    if (!dialogEl) {
-      this._popupOpenTab = null;
-      this._popupLiveChildren = [];
+    if (this._popupSession) {
+      this._popupSession.close({ popHistory, animate });
+      if (!animate) {
+        this._popupLiveChildren = [];
+        this._popupOpenTab = null;
+        this._popupDialogEl = null;
+      }
       return;
     }
-    if (!popHistory) {
-      this._hasHistoryEntry = false;
-      this._historyToken = "";
-    }
-    if (animate && dialogEl.open) {
-      dialogEl.open = false;
-      this._popupCloseTimer = window.setTimeout(() => {
-        this._popupCloseTimer = null;
-        if (this._popupDialogEl === dialogEl) {
-          this._finishPopupCleanup(dialogEl);
-        }
-      }, 380);
-    } else {
-      this._finishPopupCleanup(dialogEl);
-    }
+    this._popupOpenTab = null;
+    this._popupLiveChildren = [];
+    this._popupDialogEl = null;
   }
 
   _syncVisiblePane(activeTab, deviceCount, language, isSingleCameraOnly, animate = false) {
@@ -2085,13 +2017,18 @@ class MjRoomContextCard extends HTMLElement {
     const language = resolveLanguage(this._config, this._hass);
     const isPillsMode = this._config.layout === "pills";
 
+    const showSystemAdmin = canViewSystemAdmin(this._hass, this._config);
     const sensorCollection = this._collectAreaSensorEntities();
     const sensorCount =
       sensorCollection.sensors.length +
       sensorCollection.binaries.length +
       sensorCollection.cameraButtons.length;
-    const deviceSummary = this._collectAreaDeviceSummary();
-    const automationSummary = this._collectAreaAutomationSummary();
+    const deviceSummary = showSystemAdmin
+      ? this._collectAreaDeviceSummary()
+      : { count: 0, hasAttention: false };
+    const automationSummary = showSystemAdmin
+      ? this._collectAreaAutomationSummary()
+      : { count: 0, runningCount: 0 };
     const cameraCount = Array.isArray(this._config.camera_cards)
       ? this._config.camera_cards.length
       : 0;

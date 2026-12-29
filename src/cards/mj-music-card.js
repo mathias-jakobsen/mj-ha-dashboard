@@ -48,6 +48,8 @@ import {
   bindFadeImages,
   escapeHtml,
   formatMediaDuration as formatDuration,
+  isArtworkUrlFailed,
+  markArtworkUrlFailed,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
@@ -87,7 +89,6 @@ const SELECTED_PLAYER_STORAGE_KEY = "mj_music_card_selected_player";
 const SPEAKER_ORDER_STORAGE_KEY = "mj_music_card_speaker_order";
 const RECENT_SEARCHES_STORAGE_KEY = "mj_music_card_recent_searches";
 const LIBRARY_VIEW_STORAGE_KEY = "mj_music_card_library_view";
-const FAILED_ARTWORK_URLS = new Set();
 
 const TRANSLATIONS = {
   en: {
@@ -394,7 +395,7 @@ function extractItemImage(item) {
     item.metadata?.images?.[0]?.url,
   ];
   for (const url of candidates) {
-    if (typeof url === "string" && url.trim() && !FAILED_ARTWORK_URLS.has(url.trim())) {
+    if (typeof url === "string" && url.trim() && !isArtworkUrlFailed(url.trim())) {
       return url.trim();
     }
   }
@@ -1026,7 +1027,7 @@ class MjMusicCard extends HTMLElement {
       const supportedFeatures = Number(attributes.supported_features || 0);
       const rawPictureUrl = attributes.entity_picture_local || attributes.entity_picture || "";
       const pictureUrl =
-        rawPictureUrl && !FAILED_ARTWORK_URLS.has(rawPictureUrl) ? rawPictureUrl : "";
+        rawPictureUrl && !isArtworkUrlFailed(rawPictureUrl) ? rawPictureUrl : "";
       const rawVolume =
         typeof attributes.volume_level === "number" ? attributes.volume_level : null;
       const currentSource = String(attributes.source || "").trim();
@@ -2056,10 +2057,7 @@ class MjMusicCard extends HTMLElement {
         () => {
           const src = imgEl.getAttribute("src");
           if (src) {
-            if (FAILED_ARTWORK_URLS.size > 150) {
-              FAILED_ARTWORK_URLS.clear();
-            }
-            FAILED_ARTWORK_URLS.add(src);
+            markArtworkUrlFailed(src);
           }
           const iconName = imgEl.getAttribute("data-fallback-icon") || "mdi:music-note";
           const fallbackClass = imgEl.getAttribute("data-fallback-class") || "item-thumb-icon";

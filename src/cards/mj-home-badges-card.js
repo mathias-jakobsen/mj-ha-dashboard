@@ -282,7 +282,7 @@ const TONE_COLORS = {
   amber: "var(--state-light-active-color, #ffc107)",
   orange: "var(--warning-color, #ff9800)",
   red: "var(--error-color, #f44336)",
-  teal: "#26a69a",
+  teal: "var(--teal-color, #26a69a)",
   indigo: "var(--indigo-color, #5c6bc0)",
 };
 
@@ -1758,7 +1758,6 @@ class MjHomeBadgesCard extends HTMLElement {
           }
         }
         ${getReducedMotionCss()}
-        ${getBentoEditorCss({ chipSelector: ".home-chip" })}
         .home-badges-strip.is-editing-strip {
           width: 100%;
           max-width: 100%;
@@ -1813,6 +1812,7 @@ class MjHomeBadgesCard extends HTMLElement {
     `;
 
     const bodyMarkup = `
+      ${isEditMode ? `<style data-mj-edit-style>${getBentoEditorCss({ chipSelector: ".home-chip" })}</style>` : ""}
       ${
         isEditMode
           ? renderChipEditControlsHtml({
