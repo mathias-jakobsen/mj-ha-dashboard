@@ -1207,7 +1207,7 @@ export function buildSettingsEntityTile(
   hass,
   entityId,
   scopePrefix = "",
-  { customName = "", columns = undefined, visibility = undefined } = {}
+  { customName = "", columns = undefined, visibility = undefined, featuresPosition = undefined } = {}
 ) {
   if (!entityId || !hass?.states?.[entityId]) {
     return null;
@@ -1232,12 +1232,14 @@ export function buildSettingsEntityTile(
     const useSlider =
       (unit === "%" && max - min > 0 && max - min <= 100) ||
       (unit === "K" && max - min > 0 && max - min <= 6000);
-    card.grid_options = { columns: columns ?? 12 };
-    card.features_position = useSlider ? "bottom" : "inline";
+    const resolvedColumns = columns ?? 12;
+    card.grid_options = { columns: resolvedColumns };
+    card.features_position =
+      featuresPosition || (useSlider || resolvedColumns <= 6 ? "bottom" : "inline");
     card.features = [{ type: "numeric-input", style: useSlider ? "slider" : "buttons" }];
   } else if (domain === "select") {
     card.grid_options = { columns: columns ?? 12 };
-    card.features_position = "bottom";
+    card.features_position = featuresPosition || "bottom";
     card.features = [{ type: "select-options" }];
   } else {
     card.grid_options = { columns: columns ?? 12 };
@@ -1250,11 +1252,26 @@ export function buildSettingsEntityTile(
   return card;
 }
 
-function buildDynamicLightingProfileCards(hass, profile, language, { includeHeading = false } = {}) {
+function buildDynamicLightingProfileCards(
+  hass,
+  profile,
+  language,
+  { compactShortcut = false, profilePopupHash = "" } = {}
+) {
   const cards = [];
   const prefix = profile?.name || "";
-  if (includeHeading) {
+  if (compactShortcut) {
     const dlBadges = [];
+    if (profilePopupHash) {
+      dlBadges.push({
+        type: "button",
+        icon: "mdi:tune-variant",
+        tap_action: {
+          action: "navigate",
+          navigation_path: profilePopupHash,
+        },
+      });
+    }
     if (profile.resetOverridesButton && hass?.states?.[profile.resetOverridesButton]) {
       dlBadges.push({
         type: "button",
@@ -1280,10 +1297,14 @@ function buildDynamicLightingProfileCards(hass, profile, language, { includeHead
       });
     }
     cards.push(
-      buildSectionHeading(profile.name || t("integrations.dynamic_lighting", language), "mdi:sun-clock-outline", {
-        headingStyle: "subtitle",
-        badges: dlBadges.length > 0 ? dlBadges : undefined,
-      })
+      buildSectionHeading(
+        profile.name || t("integrations.dynamic_lighting", language),
+        "mdi:sun-clock-outline",
+        {
+          headingStyle: "title",
+          badges: dlBadges.length > 0 ? dlBadges : undefined,
+        }
+      )
     );
   }
 
@@ -1303,9 +1324,17 @@ function buildDynamicLightingProfileCards(hass, profile, language, { includeHead
   ].filter(Boolean);
   cards.push(...switchTiles);
 
+  if (compactShortcut) {
+    return cards;
+  }
+
   for (const item of profile.configEntities || []) {
     const entityId = typeof item === "string" ? item : item?.entityId;
-    const tile = buildSettingsEntityTile(hass, entityId, prefix);
+    const domain = String(entityId || "").split(".")[0];
+    // Pack Dynamic Lighting numeric and time pairs into clean 2-column (columns: 6) tiles
+    const tile = buildSettingsEntityTile(hass, entityId, prefix, {
+      columns: domain === "number" || domain === "time" || domain === "switch" ? 6 : 12,
+    });
     if (tile) {
       cards.push(tile);
     }
@@ -1323,7 +1352,7 @@ export function buildScopeSettingsPopup(
   options,
   language,
   scope,
-  { hash = "#room-settings", dynamicLightingProfiles = [] } = {}
+  { hash = "#room-settings", dynamicLightingProfiles = [], dlProfileHashPrefix = "#dl-profile" } = {}
 ) {
   if (!scope) {
     return null;
@@ -1367,7 +1396,7 @@ export function buildScopeSettingsPopup(
     statusBadges.push({
       type: "entity",
       entity: scope.darkSensor,
-      show_state: true,
+      show_state: false,
       tap_action: { action: "more-info" },
     });
   }
@@ -1389,7 +1418,7 @@ export function buildScopeSettingsPopup(
   if (controlTiles.length > 0) {
     cards.push(
       buildSectionHeading(t("integrations.section_controls", language), "mdi:tune-variant", {
-        headingStyle: "subtitle",
+        headingStyle: "title",
         badges: statusBadges.length > 0 ? statusBadges : undefined,
       }),
       ...controlTiles
@@ -1405,7 +1434,7 @@ export function buildScopeSettingsPopup(
   if (presenceTiles.length > 0) {
     cards.push(
       buildSectionHeading(t("integrations.section_presence", language), "mdi:motion-sensor", {
-        headingStyle: "subtitle",
+        headingStyle: "title",
         badges: controlTiles.length === 0 && statusBadges.length > 0 ? statusBadges : undefined,
       }),
       ...presenceTiles
@@ -1433,7 +1462,7 @@ export function buildScopeSettingsPopup(
   if (darknessTiles.length > 0) {
     cards.push(
       buildSectionHeading(t("integrations.section_darkness", language), "mdi:brightness-6", {
-        headingStyle: "subtitle",
+        headingStyle: "title",
       }),
       ...darknessTiles
     );
@@ -1460,18 +1489,23 @@ export function buildScopeSettingsPopup(
   if (scheduleTiles.length > 0) {
     cards.push(
       buildSectionHeading(t("integrations.section_schedule", language), "mdi:calendar-clock-outline", {
-        headingStyle: "subtitle",
+        headingStyle: "title",
       }),
       ...scheduleTiles
     );
   }
 
-  // 5. Optional matching Dynamic Lighting profiles in the same native tile language
-  for (const profile of dynamicLightingProfiles || []) {
+  // 5. Compact Dynamic Lighting shortcut (Enabled + Sleep + 1-tap jump to full 2-col profile popup)
+  (dynamicLightingProfiles || []).forEach((profile, idx) => {
     if (profile && (profile.configEntities?.length > 0 || profile.enabledSwitch)) {
-      cards.push(...buildDynamicLightingProfileCards(hass, profile, language, { includeHeading: true }));
+      cards.push(
+        ...buildDynamicLightingProfileCards(hass, profile, language, {
+          compactShortcut: true,
+          profilePopupHash: dlProfileHashPrefix ? `${dlProfileHashPrefix}-${idx}` : "",
+        })
+      );
     }
-  }
+  });
 
   if (cards.length === 0) {
     return null;

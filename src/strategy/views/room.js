@@ -24,7 +24,11 @@ import {
 } from "../builders/cards.js";
 import { buildSectionHeading } from "../builders/headings.js";
 import { buildNavbarCard } from "../builders/navbar.js";
-import { buildOverlayFooterSection, buildScopeSettingsPopup } from "../builders/popups.js";
+import {
+  buildDynamicLightingProfilePopup,
+  buildOverlayFooterSection,
+  buildScopeSettingsPopup,
+} from "../builders/popups.js";
 import {
   getAreaEntities,
   getDevicesByArea,
@@ -269,6 +273,7 @@ export function generateRoomView(options, hass, areaId) {
   const rightContextCards = [];
 
   let roomSettingsPopupCard = null;
+  const roomDlProfilePopups = [];
 
   if (orderedLightEntities.length > 0) {
     const turnOffAreaTarget =
@@ -351,6 +356,16 @@ export function generateRoomView(options, hass, areaId) {
       roomSettingsPopupCard = buildScopeSettingsPopup(hass, options, language, ctrl, {
         hash: "#room-settings",
         dynamicLightingProfiles: matchingDlProfiles,
+        dlProfileHashPrefix: "#room-dl-profile",
+      });
+      matchingDlProfiles.forEach((profile, idx) => {
+        if (profile.configEntities?.length > 0 || profile.enabledSwitch) {
+          roomDlProfilePopups.push(
+            buildDynamicLightingProfilePopup(hass, options, language, profile, {
+              hash: `#room-dl-profile-${idx}`,
+            })
+          );
+        }
       });
     }
 
@@ -600,7 +615,7 @@ export function generateRoomView(options, hass, areaId) {
   }
 
   const overlayFooterSection = buildOverlayFooterSection(
-    [roomSettingsPopupCard, buildNavbarCard(options, language, { hasEnergy, hasVehicles })],
+    [roomSettingsPopupCard, ...roomDlProfilePopups, buildNavbarCard(options, language, { hasEnergy, hasVehicles })],
     3
   );
   if (overlayFooterSection) {

@@ -429,16 +429,30 @@ test("integrations v2.1.1-beta03: native tile/heading mj-popup-card settings, co
     popup.sub_buttons.some((b) => b.icon === "mdi:restore" && Boolean(b.tap_action?.confirmation)),
     true
   );
-  assert.equal(popup.cards.some((c) => c.type === "heading" && c.heading_style === "subtitle"), true);
+  assert.equal(popup.cards.some((c) => c.type === "heading" && c.heading_style === "title"), true);
+  // Dynamic Lighting shortcut in room popup stays compact (switches + jump button, not all 15 global controls)
+  assert.equal(popup.cards.some((c) => c.entity === "number.house_circadian_min_kelvin"), false);
+  assert.equal(
+    popup.cards.some(
+      (c) =>
+        c.type === "heading" &&
+        Array.isArray(c.badges) &&
+        c.badges.some((b) => b.tap_action?.navigation_path === "#dl-profile-0")
+    ),
+    true
+  );
   const lowLuxCard = popup.cards.find((c) => c.entity === "number.living_dark_threshold_low");
   assert.equal(lowLuxCard.visibility.some((v) => v.state_not === "always_dark"), true);
   const activeAfterCard = popup.cards.find((c) => c.entity === "time.living_active_after");
   assert.equal(activeAfterCard.visibility.some((v) => v.state === "time_window"), true);
 
-  // Dynamic Lighting profile popup & Dashboard integrations popup build cleanly
+  // Dynamic Lighting profile popup packs numeric/time controls into 2-column (columns: 6) tiles
   const dlPopup = buildDynamicLightingProfilePopup(hass, opts, "da", dl.profiles[0], { hash: "#dl-profile-0" });
   assert.equal(dlPopup.type, "custom:mj-popup-card");
   assert.equal(dlPopup.sub_buttons.some((b) => b.tap_action?.navigation_path === "/config/devices/device/dl_house"), true);
+  const dlMinKelvin = dlPopup.cards.find((c) => c.entity === "number.house_circadian_min_kelvin");
+  assert.equal(dlMinKelvin.grid_options.columns, 6);
+  assert.equal(dlMinKelvin.features_position, "bottom");
 
   const intPopup = buildDashboardIntegrationsPopup(opts, "da");
   assert.equal(intPopup.hash, "#dashboard-integrations");

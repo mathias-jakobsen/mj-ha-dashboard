@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.1.1-beta04] - 2026-12-29
+
+### Improved
+- **Settings popup heading parity & dark status badge (`popups.js`):** Upgraded section headings inside `#room-settings`, `#house-settings`, and `#zone-settings-*` from `subtitle` to `title` so their color and weight match the rest of the dashboard, and set `show_state: false` on the `dark` sensor badge so it renders as a clean glowing icon without raw `On`/`Off` text.
+- **Compact Dynamic Lighting shortcut in room popups & 2-column profile popup (`popups.js`, `room.js`):** Reduced the Dynamic Lighting section inside room/zone popups to a compact 2-column shortcut (**Dynamic lighting** + **Sleep mode** with a 1-tap `mdi:tune-variant` button opening `#room-dl-profile-*`), and packed numeric and time pairs inside the full Dynamic Lighting profile popup into clean 2-column tiles.
+
 ## [v2.1.1-beta03] - 2026-12-29
 
 ### Improved
