@@ -35,6 +35,7 @@ import {
   anyEntityActiveVisibility,
   orCondition,
   stateCondition,
+  stateNotCondition,
 } from "../helpers/visibility.js";
 
 export function isPopupsEnabled(options) {
@@ -50,6 +51,10 @@ function buildNativeStylePopup(hash, title, icon, contentCards, popupOptions = {
     width_desktop: popupOptions.widthDesktop || "580px",
     cards: contentCards,
   };
+
+  if (popupOptions.subtitle) {
+    popupConfig.subtitle = popupOptions.subtitle;
+  }
 
   if (popupOptions.prewarm === true) {
     popupConfig.prewarm = true;
@@ -1169,6 +1174,430 @@ export function buildTodoPopup(hass, options, language, todoEntities = []) {
           },
         },
       ],
+    }
+  );
+}
+
+function stripSettingsPrefix(rawName, scopePrefix) {
+  const cleanName = String(rawName || "").trim();
+  const cleanPrefix = String(scopePrefix || "").trim();
+  if (!cleanName || !cleanPrefix) {
+    return cleanName;
+  }
+  const lowerName = cleanName.toLowerCase();
+  const lowerPrefix = cleanPrefix.toLowerCase();
+  if (!lowerName.startsWith(lowerPrefix)) {
+    return cleanName;
+  }
+  const rest = cleanName.slice(cleanPrefix.length).replace(/^[\s\-–—·:]+/, "").trim();
+  return rest || cleanName;
+}
+
+/**
+ * Builds a genuine native Home Assistant `type: "tile"` card for a configuration entity
+ * (`switch`, `number`, `select`, `time`) with clean prefix-stripped label and native features.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Target entity ID.
+ * @param {string} [scopePrefix=""] - Scope or profile name prefix to strip from the title.
+ * @param {Object} [tileOptions={}] - Optional customName, columns, visibility.
+ * @returns {Object|null} Native tile card config or null when missing.
+ */
+export function buildSettingsEntityTile(
+  hass,
+  entityId,
+  scopePrefix = "",
+  { customName = "", columns = undefined, visibility = undefined } = {}
+) {
+  if (!entityId || !hass?.states?.[entityId]) {
+    return null;
+  }
+  const st = hass.states[entityId];
+  const domain = entityId.split(".")[0];
+  const rawName = st.attributes?.friendly_name || entityId;
+  const name = customName || stripSettingsPrefix(rawName, scopePrefix);
+
+  const card = {
+    type: "tile",
+    entity: entityId,
+    name,
+  };
+
+  if (domain === "switch" || domain === "time") {
+    card.grid_options = { columns: columns ?? 6 };
+  } else if (domain === "number") {
+    const unit = String(st.attributes?.unit_of_measurement || "").trim();
+    const min = Number(st.attributes?.min ?? 0);
+    const max = Number(st.attributes?.max ?? 100);
+    const useSlider =
+      (unit === "%" && max - min > 0 && max - min <= 100) ||
+      (unit === "K" && max - min > 0 && max - min <= 6000);
+    card.grid_options = { columns: columns ?? 12 };
+    card.features_position = useSlider ? "bottom" : "inline";
+    card.features = [{ type: "numeric-input", style: useSlider ? "slider" : "buttons" }];
+  } else if (domain === "select") {
+    card.grid_options = { columns: columns ?? 12 };
+    card.features_position = "bottom";
+    card.features = [{ type: "select-options" }];
+  } else {
+    card.grid_options = { columns: columns ?? 12 };
+  }
+
+  if (Array.isArray(visibility) && visibility.length > 0) {
+    card.visibility = visibility;
+  }
+
+  return card;
+}
+
+function buildDynamicLightingProfileCards(hass, profile, language, { includeHeading = false } = {}) {
+  const cards = [];
+  const prefix = profile?.name || "";
+  if (includeHeading) {
+    const dlBadges = [];
+    if (profile.resetOverridesButton && hass?.states?.[profile.resetOverridesButton]) {
+      dlBadges.push({
+        type: "button",
+        icon: "mdi:restore",
+        tap_action: {
+          action: "perform-action",
+          perform_action: "button.press",
+          target: { entity_id: profile.resetOverridesButton },
+          confirmation: {
+            text: t("confirm.reset_overrides", language, { name: profile.name }),
+          },
+        },
+      });
+    }
+    if (profile.deviceId) {
+      dlBadges.push({
+        type: "button",
+        icon: "mdi:devices",
+        tap_action: {
+          action: "navigate",
+          navigation_path: `/config/devices/device/${profile.deviceId}`,
+        },
+      });
+    }
+    cards.push(
+      buildSectionHeading(profile.name || t("integrations.dynamic_lighting", language), "mdi:sun-clock-outline", {
+        headingStyle: "subtitle",
+        badges: dlBadges.length > 0 ? dlBadges : undefined,
+      })
+    );
+  }
+
+  const switchTiles = [
+    profile.enabledSwitch
+      ? buildSettingsEntityTile(hass, profile.enabledSwitch, prefix, {
+          customName: t("integrations.dl_enabled", language),
+          columns: 6,
+        })
+      : null,
+    profile.sleepModeSwitch
+      ? buildSettingsEntityTile(hass, profile.sleepModeSwitch, prefix, {
+          customName: t("integrations.dl_sleep", language),
+          columns: 6,
+        })
+      : null,
+  ].filter(Boolean);
+  cards.push(...switchTiles);
+
+  for (const item of profile.configEntities || []) {
+    const entityId = typeof item === "string" ? item : item?.entityId;
+    const tile = buildSettingsEntityTile(hass, entityId, prefix);
+    if (tile) {
+      cards.push(tile);
+    }
+  }
+  return cards;
+}
+
+/**
+ * Builds a native `mj-popup-card` settings dialog for a Dynamic Areas scope (Room, Zone, or House)
+ * using 100 % native HA `type: "heading"` (`subtitle` with icons & live status badges) and
+ * native HA `type: "tile"` cards with HA's built-in `visibility` conditions.
+ */
+export function buildScopeSettingsPopup(
+  hass,
+  options,
+  language,
+  scope,
+  { hash = "#room-settings", dynamicLightingProfiles = [] } = {}
+) {
+  if (!scope) {
+    return null;
+  }
+
+  const isHouse = scope.scopeType === "house";
+  const isZone = scope.scopeType === "zone";
+  const scopePrefix = scope.name || "";
+  const memberAreasList =
+    Array.isArray(scope.memberAreaNames) && scope.memberAreaNames.length > 0
+      ? scope.memberAreaNames.join(", ")
+      : "";
+
+  const title = scope.name || t("integrations.dynamic_areas", language);
+  const subtitle = isHouse
+    ? t("integrations.house_defaults", language)
+    : isZone
+      ? `${t("integrations.zone", language)}${memberAreasList ? ` · ${memberAreasList}` : ""}`
+      : t("integrations.area", language);
+
+  const byKey = new Map();
+  for (const item of scope.configEntities || []) {
+    if (item?.translationKey) {
+      byKey.set(item.translationKey, item.entityId);
+    }
+  }
+
+  const cards = [];
+
+  // Live status badges placed cleanly on the first section heading
+  const statusBadges = [];
+  if (scope.occupiedSensor && hass?.states?.[scope.occupiedSensor]) {
+    statusBadges.push({
+      type: "entity",
+      entity: scope.occupiedSensor,
+      show_state: true,
+      tap_action: { action: "more-info" },
+    });
+  }
+  if (scope.darkSensor && hass?.states?.[scope.darkSensor]) {
+    statusBadges.push({
+      type: "entity",
+      entity: scope.darkSensor,
+      show_state: true,
+      tap_action: { action: "more-info" },
+    });
+  }
+  if (scope.illuminanceSensor && hass?.states?.[scope.illuminanceSensor]) {
+    statusBadges.push({
+      type: "entity",
+      entity: scope.illuminanceSensor,
+      show_state: true,
+      color: "purple",
+      tap_action: { action: "more-info" },
+    });
+  }
+
+  // 1. Controls (Automatic lighting + Keep lights on side by side)
+  const controlTiles = [
+    buildSettingsEntityTile(hass, scope.autoLightingSwitch, scopePrefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, scope.presenceHoldSwitch, scopePrefix, { columns: 6 }),
+  ].filter(Boolean);
+  if (controlTiles.length > 0) {
+    cards.push(
+      buildSectionHeading(t("integrations.section_controls", language), "mdi:tune-variant", {
+        headingStyle: "subtitle",
+        badges: statusBadges.length > 0 ? statusBadges : undefined,
+      }),
+      ...controlTiles
+    );
+  }
+
+  // 2. Presence & turn-off
+  const presenceTiles = [
+    buildSettingsEntityTile(hass, byKey.get("clear_delay"), scopePrefix),
+    buildSettingsEntityTile(hass, byKey.get("turn_off_scope"), scopePrefix),
+    buildSettingsEntityTile(hass, byKey.get("block_if_any_light_on"), scopePrefix, { columns: 12 }),
+  ].filter(Boolean);
+  if (presenceTiles.length > 0) {
+    cards.push(
+      buildSectionHeading(t("integrations.section_presence", language), "mdi:motion-sensor", {
+        headingStyle: "subtitle",
+        badges: controlTiles.length === 0 && statusBadges.length > 0 ? statusBadges : undefined,
+      }),
+      ...presenceTiles
+    );
+  }
+
+  // 3. Darkness & illuminance (lux thresholds hidden natively under always_dark / follow_sun)
+  const darknessId = byKey.get("darkness_mode") || byKey.get("no_lux_behavior");
+  const luxVisibility =
+    darknessId && hass?.states?.[darknessId]
+      ? [stateNotCondition(darknessId, "always_dark"), stateNotCondition(darknessId, "follow_sun")]
+      : undefined;
+  const darknessTiles = [
+    buildSettingsEntityTile(hass, darknessId, scopePrefix),
+    buildSettingsEntityTile(hass, byKey.get("dark_threshold_low"), scopePrefix, {
+      visibility: luxVisibility,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("dark_threshold_high"), scopePrefix, {
+      visibility: luxVisibility,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("bright_delay"), scopePrefix, {
+      visibility: luxVisibility,
+    }),
+  ].filter(Boolean);
+  if (darknessTiles.length > 0) {
+    cards.push(
+      buildSectionHeading(t("integrations.section_darkness", language), "mdi:brightness-6", {
+        headingStyle: "subtitle",
+      }),
+      ...darknessTiles
+    );
+  }
+
+  // 4. Sleep & schedule (time window pickers shown natively only when schedule_mode == time_window)
+  const scheduleId = byKey.get("schedule_mode");
+  const timeWindowVisibility =
+    scheduleId && hass?.states?.[scheduleId]
+      ? [stateCondition(scheduleId, "time_window")]
+      : undefined;
+  const scheduleTiles = [
+    buildSettingsEntityTile(hass, byKey.get("sleep_behavior"), scopePrefix),
+    buildSettingsEntityTile(hass, scheduleId, scopePrefix),
+    buildSettingsEntityTile(hass, byKey.get("active_after"), scopePrefix, {
+      columns: 6,
+      visibility: timeWindowVisibility,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("active_before"), scopePrefix, {
+      columns: 6,
+      visibility: timeWindowVisibility,
+    }),
+  ].filter(Boolean);
+  if (scheduleTiles.length > 0) {
+    cards.push(
+      buildSectionHeading(t("integrations.section_schedule", language), "mdi:calendar-clock-outline", {
+        headingStyle: "subtitle",
+      }),
+      ...scheduleTiles
+    );
+  }
+
+  // 5. Optional matching Dynamic Lighting profiles in the same native tile language
+  for (const profile of dynamicLightingProfiles || []) {
+    if (profile && (profile.configEntities?.length > 0 || profile.enabledSwitch)) {
+      cards.push(...buildDynamicLightingProfileCards(hass, profile, language, { includeHeading: true }));
+    }
+  }
+
+  if (cards.length === 0) {
+    return null;
+  }
+
+  const subButtons = [];
+  if (!isHouse && scope.resetButton && hass?.states?.[scope.resetButton]) {
+    subButtons.push({
+      name: t("integrations.reset_inherited", language),
+      icon: "mdi:restore",
+      show_name: false,
+      show_icon: true,
+      tap_action: {
+        action: "perform-action",
+        perform_action: "button.press",
+        target: { entity_id: scope.resetButton },
+        confirmation: {
+          text: t("confirm.reset_inherited", language, { name: title }),
+        },
+      },
+    });
+  }
+  subButtons.push({
+    name: t("integrations.open_device", language),
+    icon: "mdi:devices",
+    show_name: false,
+    show_icon: true,
+    tap_action: {
+      action: "navigate",
+      navigation_path: scope.deviceId
+        ? `/config/devices/device/${scope.deviceId}`
+        : "/config/integrations/integration/dynamic_areas",
+    },
+  });
+
+  return buildNativeStylePopup(hash, title, isHouse ? "mdi:home" : "mdi:floor-plan", cards, {
+    widthDesktop: "580px",
+    prewarm: true,
+    subtitle,
+    subButtons,
+  });
+}
+
+/**
+ * Builds a native `mj-popup-card` settings dialog for a Dynamic Lighting profile.
+ */
+export function buildDynamicLightingProfilePopup(
+  hass,
+  options,
+  language,
+  profile,
+  { hash = "#dl-profile" } = {}
+) {
+  if (!profile) {
+    return null;
+  }
+  const cards = buildDynamicLightingProfileCards(hass, profile, language, { includeHeading: false });
+  if (cards.length === 0) {
+    return null;
+  }
+
+  const subButtons = [];
+  if (profile.resetOverridesButton && hass?.states?.[profile.resetOverridesButton]) {
+    subButtons.push({
+      name: t("integrations.reset_overrides", language),
+      icon: "mdi:restore",
+      show_name: false,
+      show_icon: true,
+      tap_action: {
+        action: "perform-action",
+        perform_action: "button.press",
+        target: { entity_id: profile.resetOverridesButton },
+        confirmation: {
+          text: t("confirm.reset_overrides", language, { name: profile.name }),
+        },
+      },
+    });
+  }
+  subButtons.push({
+    name: t("integrations.open_device", language),
+    icon: "mdi:devices",
+    show_name: false,
+    show_icon: true,
+    tap_action: {
+      action: "navigate",
+      navigation_path: profile.deviceId
+        ? `/config/devices/device/${profile.deviceId}`
+        : "/config/integrations/integration/dynamic_lighting",
+    },
+  });
+
+  return buildNativeStylePopup(
+    hash,
+    profile.name || t("integrations.dynamic_lighting", language),
+    "mdi:sun-clock-outline",
+    cards,
+    {
+      widthDesktop: "580px",
+      prewarm: true,
+      subtitle: t("integrations.dynamic_lighting", language),
+      subButtons,
+    }
+  );
+}
+
+/**
+ * Builds the compact admin-only #dashboard-integrations popup reachable from More
+ * for toggling dashboard opt-out and jumping directly to each integration in Home Assistant.
+ */
+export function buildDashboardIntegrationsPopup(options, language) {
+  return buildNativeStylePopup(
+    "#dashboard-integrations",
+    t("more.integrations_settings", language),
+    "mdi:puzzle-outline",
+    [
+      {
+        type: "custom:mj-integrations-settings-card",
+        mode: "opt_out_grid",
+        settings_visibility: options?.integrations?.settings_visibility || "admin",
+        integrations: options?.integrations || {},
+        grid_options: { columns: "full" },
+      },
+    ],
+    {
+      widthDesktop: "580px",
+      prewarm: true,
     }
   );
 }

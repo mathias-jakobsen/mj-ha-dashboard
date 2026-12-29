@@ -18,7 +18,9 @@ import { buildAreaNavigationHeading, buildSectionHeading } from "../builders/hea
 import { buildNavbarCard, buildNavbarSection } from "../builders/navbar.js";
 import {
   buildActiveLightsPopup,
+  buildDynamicLightingProfilePopup,
   buildOverlayFooterSection,
+  buildScopeSettingsPopup,
   buildSecurityActivityPopup,
   buildSecurityOutdoorPopup,
   buildSecurityPerimeterPopup,
@@ -38,7 +40,12 @@ import {
   resolveMasterLightEntity,
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
-import { discoverDynamicAreas, discoverDynamicLighting } from "../helpers/integrations.js";
+import {
+  canViewIntegrationSettings,
+  discoverDynamicAreas,
+  discoverDynamicLighting,
+  findDynamicLightingProfilesForLights,
+} from "../helpers/integrations.js";
 import { groupLightsByBrightnessSupport } from "../helpers/capabilities.js";
 import { localizeAreaName, localizeFloorName, localizeTerm } from "../helpers/localization.js";
 import { isTvMediaPlayer } from "../helpers/tv_remote.js";
@@ -150,9 +157,57 @@ export function generateLightsView(options, hass) {
   const masterLightEntity = resolveMasterLightEntity(hass, options);
   const dynamicAreasBundle = discoverDynamicAreas(hass, options);
   const dynamicLightingBundle = discoverDynamicLighting(hass, options);
+  const canConfigSettings = canViewIntegrationSettings(hass, options);
+  const houseScope = dynamicAreasBundle.enabled
+    ? dynamicAreasBundle.scopesByKey.get("house") || null
+    : null;
+  const hasHouseDefaults =
+    canConfigSettings && Boolean(houseScope && houseScope.configEntities.length > 0);
   const customZoneScopes = dynamicAreasBundle.enabled
     ? dynamicAreasBundle.allScopes.filter((scope) => scope.scopeType === "zone" && scope.lights?.all)
     : [];
+  const lightsSettingsPopups = [];
+  if (hasHouseDefaults) {
+    lightsSettingsPopups.push(
+      buildScopeSettingsPopup(hass, options, language, houseScope, { hash: "#house-settings" })
+    );
+  }
+  if (canConfigSettings && dynamicLightingBundle.enabled) {
+    dynamicLightingBundle.profiles.forEach((profile, idx) => {
+      if (profile.configEntities.length > 0 || profile.enabledSwitch) {
+        lightsSettingsPopups.push(
+          buildDynamicLightingProfilePopup(hass, options, language, profile, {
+            hash: `#dl-profile-${idx}`,
+          })
+        );
+      }
+    });
+  }
+  if (canConfigSettings && customZoneScopes.length > 0) {
+    customZoneScopes.forEach((zone, idx) => {
+      if (zone.configEntities.length > 0 || zone.autoLightingSwitch) {
+        const zoneLights = hass?.states?.[zone.lights.all]?.attributes?.entity_id || [];
+        const dlProfiles = findDynamicLightingProfilesForLights(hass, options, zoneLights);
+        lightsSettingsPopups.push(
+          buildScopeSettingsPopup(hass, options, language, zone, {
+            hash: `#zone-settings-${idx}`,
+            dynamicLightingProfiles: dlProfiles,
+          })
+        );
+      }
+    });
+  }
+  const houseDefaultsBadge = hasHouseDefaults
+    ? {
+        type: "button",
+        text: t("integrations.house_defaults", language),
+        icon: "mdi:cog-outline",
+        tap_action: {
+          action: "navigate",
+          navigation_path: "#house-settings",
+        },
+      }
+    : null;
   const turnOffAllTarget =
     masterLightEntity && hass?.states?.[masterLightEntity]
       ? masterLightEntity
@@ -201,13 +256,22 @@ export function generateLightsView(options, hass) {
     });
   }
 
+  let placedHouseDefaultsBadge = false;
+
   // 1b. Optional Dynamic Lighting live circadian profiles strip (auto-discovered, opt-outable).
   if (dynamicLightingBundle.enabled && dynamicLightingBundle.profiles.length > 0) {
+    const dlHeadingBadges =
+      houseDefaultsBadge && customZoneScopes.length === 0 ? [houseDefaultsBadge] : undefined;
+    if (dlHeadingBadges) {
+      placedHouseDefaultsBadge = true;
+    }
     sections.push({
       type: "grid",
       column_span: 3,
       cards: [
-        buildSectionHeading(t("lights.dynamic_lighting", language), "mdi:sun-clock-outline"),
+        buildSectionHeading(t("lights.dynamic_lighting", language), "mdi:sun-clock-outline", {
+          badges: dlHeadingBadges,
+        }),
         {
           type: "custom:mj-integrations-settings-card",
           mode: "dynamic_lighting_bar",
@@ -221,11 +285,17 @@ export function generateLightsView(options, hass) {
 
   // 1c. Optional Dynamic Areas custom Zones strip (shared open-plan room controllers).
   if (customZoneScopes.length > 0) {
+    const zoneHeadingBadges = houseDefaultsBadge ? [houseDefaultsBadge] : undefined;
+    if (zoneHeadingBadges) {
+      placedHouseDefaultsBadge = true;
+    }
     sections.push({
       type: "grid",
       column_span: 3,
       cards: [
-        buildSectionHeading(t("lights.zones", language), "mdi:floor-plan"),
+        buildSectionHeading(t("lights.zones", language), "mdi:floor-plan", {
+          badges: zoneHeadingBadges,
+        }),
         {
           type: "custom:mj-integrations-settings-card",
           mode: "zones_bar",
@@ -233,6 +303,18 @@ export function generateLightsView(options, hass) {
           integrations: options?.integrations || {},
           grid_options: { columns: "full", rows: "auto" },
         },
+      ],
+    });
+  }
+
+  if (houseDefaultsBadge && !placedHouseDefaultsBadge) {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        buildSectionHeading(t("integrations.dynamic_areas", language), "mdi:floor-plan", {
+          badges: [houseDefaultsBadge],
+        }),
       ],
     });
   }
@@ -365,6 +447,7 @@ export function generateLightsView(options, hass) {
     [
       buildNavbarCard(options, language, getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet)),
       activeLightsPopup,
+      ...lightsSettingsPopups,
     ],
     3
   );

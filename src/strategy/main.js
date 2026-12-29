@@ -36,7 +36,7 @@ import { generateHomeView } from "./views/home.js";
 import { generateMoreView } from "./views/more.js";
 import { generateRoomView } from "./views/room.js";
 import * as secondaryViews from "./views/secondary.js";
-import { generateIntegrationsSettingsView, generateSystemDetailView, generateSystemView } from "./views/system.js";
+import { generateSystemDetailView, generateSystemView } from "./views/system.js";
 import { generateVehicleDetailView, generateVehiclesView } from "./views/vehicles.js";
 
 function defineStrategyElement(tagName, generateCallback) {
@@ -69,7 +69,6 @@ const STRATEGY_REGISTRATIONS = [
   ["ll-strategy-view-mj-home-weather", (config, hass) => secondaryViews.generateWeatherView(resolveStrategyOptions(config), hass)],
   ["ll-strategy-view-mj-home-system", (config, hass) => generateSystemView(resolveStrategyOptions(config), hass)],
   ["ll-strategy-view-mj-home-system-detail", (config, hass) => generateSystemDetailView(resolveStrategyOptions(config), hass, config.detail_mode)],
-  ["ll-strategy-view-mj-home-integrations-settings", (config, hass) => generateIntegrationsSettingsView(resolveStrategyOptions(config), hass)],
 ];
 
 for (const [tagName, generateCallback] of STRATEGY_REGISTRATIONS) {

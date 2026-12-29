@@ -16,6 +16,7 @@ import { resolveLanguage, t } from "../config/translations.js";
 import { buildSectionHeading } from "../builders/headings.js";
 import { buildNavbarCard } from "../builders/navbar.js";
 import {
+  buildDashboardIntegrationsPopup,
   buildOverlayFooterSection,
   buildSystemUnavailablePopup,
   buildSystemUpdatesPopup,
@@ -412,14 +413,16 @@ export function generateMoreView(options, hass) {
   }
 
   const ecosystemSummary = discoverEcosystemIntegrations(hass, options);
-  if (canViewIntegrationSettings(hass, options) && ecosystemSummary.detectedCount > 0) {
+  const showIntegrationsPopup =
+    canViewIntegrationSettings(hass, options) && ecosystemSummary.detectedCount > 0;
+  if (showIntegrationsPopup) {
     rightCards.push(
       buildMoreTile(
         t("more.integrations_settings", language),
         t("more.integrations_settings_subtitle", language),
-        "mdi:tune-variant",
+        "mdi:puzzle-outline",
         "primary",
-        "integrations_settings",
+        "#dashboard-integrations",
         12
       )
     );
@@ -446,6 +449,7 @@ export function generateMoreView(options, hass) {
       buildNavbarCard(options, language, { hasEnergy, hasVehicles }),
       buildSystemUpdatesPopup(options, language, liveHealthConfig),
       buildSystemUnavailablePopup(options, language, liveHealthConfig),
+      showIntegrationsPopup ? buildDashboardIntegrationsPopup(options, language) : null,
     ],
     2
   );

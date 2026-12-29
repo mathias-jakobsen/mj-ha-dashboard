@@ -4675,3 +4675,48 @@ test("GitHub Issue #2: mj-system-health-card resolves real device names and area
   assert.equal(html.includes("Wall controller"), true);
   assert.equal(html.includes("Kitchen · 1.0 → 1.1"), true);
 });
+
+test("v2.1.1-beta03: Sensors and Batteries render clear 2-option segmented pills with explicit active state", async () => {
+  const SensorsCtor = customElements.get("mj-sensors-card");
+  const BatteriesCtor = customElements.get("mj-batteries-card");
+  const hass = {
+    language: "da",
+    locale: { language: "da" },
+    areas: { living: { area_id: "living", name: "Stue" } },
+    devices: {},
+    entities: {
+      "sensor.living_temp": { entity_id: "sensor.living_temp", area_id: "living" },
+      "sensor.living_batt": { entity_id: "sensor.living_batt", area_id: "living" },
+    },
+    states: {
+      "sensor.living_temp": {
+        entity_id: "sensor.living_temp",
+        state: "21.5",
+        attributes: { friendly_name: "Temperatur", device_class: "temperature", unit_of_measurement: "°C" },
+      },
+      "sensor.living_batt": {
+        entity_id: "sensor.living_batt",
+        state: "45",
+        attributes: { friendly_name: "Sensor batteri", device_class: "battery", unit_of_measurement: "%" },
+      },
+    },
+  };
+
+  const sensorsCard = new SensorsCtor();
+  sensorsCard.setConfig({});
+  sensorsCard.isConnected = true;
+  sensorsCard.hass = hass;
+  const sHtml = sensorsCard.shadowRoot.innerHTML;
+  assert.equal(sHtml.includes('data-group-mode="grouped"'), true);
+  assert.equal(sHtml.includes('data-group-mode="all"'), true);
+  assert.equal(sHtml.includes('data-sort-mode="area"'), true);
+  assert.equal(sHtml.includes('data-sort-mode="value"'), true);
+
+  const battCard = new BatteriesCtor();
+  battCard.setConfig({});
+  battCard.isConnected = true;
+  battCard.hass = hass;
+  const bHtml = battCard.shadowRoot.innerHTML;
+  assert.equal(bHtml.includes('data-sort-mode="lowest"'), true);
+  assert.equal(bHtml.includes('data-sort-mode="area"'), true);
+});

@@ -24,7 +24,7 @@ import {
 } from "../builders/cards.js";
 import { buildSectionHeading } from "../builders/headings.js";
 import { buildNavbarCard } from "../builders/navbar.js";
-import { buildOverlayFooterSection } from "../builders/popups.js";
+import { buildOverlayFooterSection, buildScopeSettingsPopup } from "../builders/popups.js";
 import {
   getAreaEntities,
   getDevicesByArea,
@@ -348,16 +348,10 @@ export function generateRoomView(options, hass, areaId) {
           navigation_path: "#room-settings",
         },
       });
-      roomSettingsPopupCard = {
-        type: "custom:mj-integrations-settings-card",
-        mode: "room_settings_popup",
+      roomSettingsPopupCard = buildScopeSettingsPopup(hass, options, language, ctrl, {
         hash: "#room-settings",
-        area_id: areaId,
-        area_name: localizeAreaName(areaEntry, options, language),
-        area_light_entities: orderedLightEntities,
-        settings_visibility: options?.integrations?.settings_visibility || "admin",
-        integrations: options?.integrations || {},
-      };
+        dynamicLightingProfiles: matchingDlProfiles,
+      });
     }
 
     leftControlCards.push(

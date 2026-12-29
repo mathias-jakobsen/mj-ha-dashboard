@@ -20,12 +20,11 @@ import {
   setIntegrationUiOverride,
 } from "../src/strategy/helpers/integrations.js";
 import {
-  buildEntitiesCardConfig,
-  buildScopeDynamicAreasSections,
-  countCustomConfigEntities,
-  isDarknessModeUsingLuxSensor,
-} from "../src/cards/shared/integration_settings_popup.js";
-import { renderFilterChipHtml } from "../src/cards/shared/card_styles.js";
+  buildDashboardIntegrationsPopup,
+  buildDynamicLightingProfilePopup,
+  buildScopeSettingsPopup,
+  buildSettingsEntityTile,
+} from "../src/strategy/builders/popups.js";
 import { computeNavbarSpacerHeight } from "../src/cards/shared/navbar_styles.js";
 import { groupLightsByBrightnessSupport } from "../src/strategy/helpers/capabilities.js";
 import {
@@ -37,7 +36,7 @@ import { generateLightsView } from "../src/strategy/views/secondary.js";
 import { generateHomeView } from "../src/strategy/views/home.js";
 import { generateMoreView } from "../src/strategy/views/more.js";
 import { generateRoomView } from "../src/strategy/views/room.js";
-import { generateIntegrationsSettingsView } from "../src/strategy/views/system.js";
+import { generateDashboardConfig } from "../src/strategy/views/dashboard.js";
 import { resetDashboardPrefsSyncStateForTests } from "../src/cards/shared/dashboard_prefs_sync.js";
 
 function installMockStorage() {
@@ -264,31 +263,27 @@ test("integrations: gates settings UI to admins by default and surfaces views/he
     true
   );
 
-  // More view includes Integrations & settings tile for admin, hides it for non-admin parents
+  // More view includes #dashboard-integrations popup & tile for admin, hides it for non-admin parents
   const adminMore = generateMoreView(options, adminHass);
   const parentMore = generateMoreView(options, parentHass);
-  const adminHasSettingsTile = JSON.stringify(adminMore).includes("integrations_settings");
-  const parentHasSettingsTile = JSON.stringify(parentMore).includes("integrations_settings");
-  assert.equal(adminHasSettingsTile, true);
-  assert.equal(parentHasSettingsTile, false);
+  assert.equal(JSON.stringify(adminMore).includes("#dashboard-integrations"), true);
+  assert.equal(JSON.stringify(parentMore).includes("#dashboard-integrations"), false);
 
-  // Lights view embeds dynamic_lighting_bar; Room view embeds integrated room_lights_header without duplicate smart lights
+  // Separate integrations_settings view is retired from dashboard config
+  const dashboardCfg = generateDashboardConfig(options, adminHass);
+  assert.equal(dashboardCfg.views.some((v) => v.path === "integrations_settings"), false);
+
+  // Lights view embeds dynamic_lighting_bar & #dl-profile-0 popup; Room view embeds native #room-settings mj-popup-card
   const lightsView = generateLightsView(options, adminHass);
-  assert.equal(JSON.stringify(lightsView).includes("dynamic_lighting_bar"), true);
+  const lightsJson = JSON.stringify(lightsView);
+  assert.equal(lightsJson.includes("dynamic_lighting_bar"), true);
+  assert.equal(lightsJson.includes("#dl-profile-0"), true);
 
   const roomView = generateRoomView(options, adminHass, "living");
   const roomJson = JSON.stringify(roomView);
   assert.equal(roomJson.includes("#room-settings"), true);
-  assert.equal(roomJson.includes("room_settings_popup"), true);
+  assert.equal(roomJson.includes("mj-popup-card"), true);
   assert.equal(roomJson.includes("light.living_lamp"), true);
-
-  // Integrations settings view renders native HA Sections with headings, scope lists, and opt_out_grid
-  const settingsView = generateIntegrationsSettingsView(options, adminHass);
-  assert.equal(settingsView.path, "integrations_settings");
-  const settingsJson = JSON.stringify(settingsView);
-  assert.equal(settingsJson.includes("da_scope_list"), true);
-  assert.equal(settingsJson.includes("dl_profile_list"), true);
-  assert.equal(settingsJson.includes("opt_out_grid"), true);
 
   // Tesla Public Key Server offline surfaces in Needs attention
   const health = evaluateSystemAttentionSnapshot(adminHass, options);
@@ -299,7 +294,7 @@ test("integrations: gates settings UI to admins by default and surfaces views/he
   );
 });
 
-test("integrations v2.1.0-beta05: native entities popup config, conditional sections, filter chips, light grouping, and desktop clearance", () => {
+test("integrations v2.1.1-beta03: native tile/heading mj-popup-card settings, conditional visibility, House defaults, light grouping, and desktop clearance", () => {
   installMockStorage();
   const hass = buildEcosystemHass({ isAdmin: true });
   // Simulate Dynamic Areas v1.0.0-beta04+ where service devices have NO area_id
@@ -324,6 +319,18 @@ test("integrations v2.1.0-beta05: native entities popup config, conditional sect
       scope_id: "house",
     },
   };
+  hass.entities["number.house_clear_delay"] = {
+    entity_id: "number.house_clear_delay",
+    device_id: "da_house",
+    platform: "dynamic_areas",
+    entity_category: "config",
+    translation_key: "clear_delay",
+  };
+  hass.states["number.house_clear_delay"] = {
+    entity_id: "number.house_clear_delay",
+    state: "180",
+    attributes: { friendly_name: "House Clear delay", min: 0, max: 3600, step: 10, unit_of_measurement: "s" },
+  };
   hass.entities["select.living_darkness_mode"] = {
     entity_id: "select.living_darkness_mode",
     device_id: "da_living",
@@ -344,6 +351,13 @@ test("integrations v2.1.0-beta05: native entities popup config, conditional sect
     platform: "dynamic_areas",
     entity_category: "config",
     translation_key: "active_after",
+  };
+  hass.entities["button.living_reset"] = {
+    entity_id: "button.living_reset",
+    device_id: "da_living",
+    platform: "dynamic_areas",
+    entity_category: "config",
+    translation_key: "reset_to_inherited",
   };
   hass.states["select.living_darkness_mode"] = {
     entity_id: "select.living_darkness_mode",
@@ -366,10 +380,12 @@ test("integrations v2.1.0-beta05: native entities popup config, conditional sect
   hass.states["time.living_active_after"] = {
     entity_id: "time.living_active_after",
     state: "07:00:00",
-    attributes: {
-      friendly_name: "Living room Active after",
-      is_inherited: true,
-    },
+    attributes: { friendly_name: "Living room Active after", is_inherited: true },
+  };
+  hass.states["button.living_reset"] = {
+    entity_id: "button.living_reset",
+    state: "unknown",
+    attributes: { friendly_name: "Living room Reset to inherited defaults" },
   };
 
   // Area aggregate without device area_id still resolves to 'living'; house roll-up is flagged
@@ -377,52 +393,59 @@ test("integrations v2.1.0-beta05: native entities popup config, conditional sect
   assert.equal(isRollupDynamicAreasAggregate(hass, "sensor.living_temperature"), false);
   assert.equal(isRollupDynamicAreasAggregate(hass, "sensor.house_temperature"), true);
 
-  // Filter chip attrs render data-tab cleanly for Integrations & settings tab switching
-  const chipHtml = renderFilterChipHtml({
-    label: "Dynamic Lighting",
-    icon: "mdi:sun-clock-outline",
-    isActive: false,
-    attrs: 'data-tab="dynamic_lighting" role="tab"',
-  });
-  assert.equal(chipHtml.includes('data-tab="dynamic_lighting"'), true);
+  // Native tile builder uses 2-col for switches/times, inline buttons for wide numbers, slider for Kelvin, select-options for selects
+  const switchTile = buildSettingsEntityTile(hass, "switch.living_automatic_lighting", "Living room");
+  assert.equal(switchTile.type, "tile");
+  assert.equal(switchTile.grid_options.columns, 6);
 
-  // Native entities card builder strips redundant scope prefix and filters missing entities
-  const entitiesCard = buildEntitiesCardConfig(
-    hass,
-    ["select.living_darkness_mode", "number.living_dark_threshold_low", "sensor.does_not_exist"],
-    { scopePrefix: "Living room" }
-  );
-  assert.equal(entitiesCard.type, "entities");
-  assert.equal(entitiesCard.show_header_toggle, false);
-  assert.equal(entitiesCard.state_color, true);
-  assert.equal(entitiesCard.entities.length, 2);
-  assert.equal(entitiesCard.entities[0].name, "Darkness mode");
+  const luxTile = buildSettingsEntityTile(hass, "number.living_dark_threshold_low", "Living room");
+  assert.equal(luxTile.features[0].style, "buttons");
+  assert.equal(luxTile.features_position, "inline");
 
-  // Conditional scope sections hide lux thresholds under always_dark and hide time window unless selected
-  const da = discoverDynamicAreas(hass, resolveStrategyOptions({}));
+  const kelvinTile = buildSettingsEntityTile(hass, "number.house_circadian_min_kelvin", "House circadian");
+  assert.equal(kelvinTile.features[0].style, "slider");
+  assert.equal(kelvinTile.features_position, "bottom");
+
+  const selectTile = buildSettingsEntityTile(hass, "select.living_darkness_mode", "Living room");
+  assert.equal(selectTile.name, "Darkness mode");
+  assert.equal(selectTile.features[0].type, "select-options");
+
+  // Native mj-popup-card scope popup uses native heading + tile cards, HA visibility, prewarm, confirmed reset, and device nav
+  const opts = resolveStrategyOptions({});
+  const da = discoverDynamicAreas(hass, opts);
   const livingScope = da.scopesByKey.get("area:living");
-  assert.ok(livingScope);
-  const planSensor = buildScopeDynamicAreasSections(hass, livingScope, "da");
-  assert.equal(planSensor.showLuxRows, true);
-  assert.equal(planSensor.showTimeRows, false);
-  assert.equal(planSensor.customCount, 1);
-  assert.equal(countCustomConfigEntities(hass, livingScope).customCount, 1);
-  const darknessSec = planSensor.sections.find((s) => s.key === "darkness");
-  assert.equal(darknessSec.entities.some((e) => e.translationKey === "dark_threshold_low"), true);
-  const scheduleSec = planSensor.sections.find((s) => s.key === "schedule");
-  assert.equal(scheduleSec.entities.some((e) => e.translationKey === "active_after"), false);
+  const dl = discoverDynamicLighting(hass, opts);
+  const popup = buildScopeSettingsPopup(hass, opts, "da", livingScope, {
+    hash: "#room-settings",
+    dynamicLightingProfiles: dl.profiles,
+  });
+  assert.equal(popup.type, "custom:mj-popup-card");
+  assert.equal(popup.prewarm, true);
+  assert.equal(
+    popup.sub_buttons.some((b) => b.icon === "mdi:devices" && b.tap_action?.navigation_path === "/config/devices/device/da_living"),
+    true
+  );
+  assert.equal(
+    popup.sub_buttons.some((b) => b.icon === "mdi:restore" && Boolean(b.tap_action?.confirmation)),
+    true
+  );
+  assert.equal(popup.cards.some((c) => c.type === "heading" && c.heading_style === "subtitle"), true);
+  const lowLuxCard = popup.cards.find((c) => c.entity === "number.living_dark_threshold_low");
+  assert.equal(lowLuxCard.visibility.some((v) => v.state_not === "always_dark"), true);
+  const activeAfterCard = popup.cards.find((c) => c.entity === "time.living_active_after");
+  assert.equal(activeAfterCard.visibility.some((v) => v.state === "time_window"), true);
 
-  // Switch to always_dark + time_window -> lux hides, time window appears
-  assert.equal(isDarknessModeUsingLuxSensor("always_dark"), false);
-  hass.states["select.living_darkness_mode"].state = "always_dark";
-  hass.states["select.living_schedule_mode"].state = "time_window";
-  const planAlwaysDark = buildScopeDynamicAreasSections(hass, livingScope, "da");
-  assert.equal(planAlwaysDark.showLuxRows, false);
-  assert.equal(planAlwaysDark.showTimeRows, true);
-  const darknessSec2 = planAlwaysDark.sections.find((s) => s.key === "darkness");
-  assert.equal(darknessSec2.entities.some((e) => e.translationKey === "dark_threshold_low"), false);
-  const scheduleSec2 = planAlwaysDark.sections.find((s) => s.key === "schedule");
-  assert.equal(scheduleSec2.entities.some((e) => e.translationKey === "active_after"), true);
+  // Dynamic Lighting profile popup & Dashboard integrations popup build cleanly
+  const dlPopup = buildDynamicLightingProfilePopup(hass, opts, "da", dl.profiles[0], { hash: "#dl-profile-0" });
+  assert.equal(dlPopup.type, "custom:mj-popup-card");
+  assert.equal(dlPopup.sub_buttons.some((b) => b.tap_action?.navigation_path === "/config/devices/device/dl_house"), true);
+
+  const intPopup = buildDashboardIntegrationsPopup(opts, "da");
+  assert.equal(intPopup.hash, "#dashboard-integrations");
+
+  // Lights view surfaces #house-settings button & popup for admins
+  const lightsView = generateLightsView(opts, hass);
+  assert.equal(JSON.stringify(lightsView).includes("#house-settings"), true);
 
   // Light brightness grouping puts dimmable (2-row) lights before on/off-only (1-row) lights
   hass.entities["light.living_candles"] = { entity_id: "light.living_candles", area_id: "living", platform: "zha" };

@@ -614,6 +614,12 @@ class MjPopupCard extends HTMLElement {
     dialogEl.setAttribute("width", widthPreset);
     dialogEl.setAttribute("header-title", this._config.name || "");
     dialogEl.headerTitle = this._config.name || "";
+    if (this._config.subtitle) {
+      dialogEl.setAttribute("header-subtitle", this._config.subtitle);
+      dialogEl.headerSubtitle = this._config.subtitle;
+      dialogEl.setAttribute("header-subtitle-position", "above");
+      dialogEl.headerSubtitlePosition = "above";
+    }
     dialogEl.width = widthPreset;
     if (this._hass) {
       dialogEl.hass = this._hass;

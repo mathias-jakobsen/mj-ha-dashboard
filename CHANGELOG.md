@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.1.1-beta03] - 2026-12-29
+
+### Improved
+- **Unified `mj-popup-card` settings popups with native HA `heading` and `tile` cards (`popups.js`, `room.js`, `secondary.js`, `mj-popup-card.js`):** Deleted the separate custom `integration_settings_popup.js` engine and rebuilt `#room-settings`, `#house-settings`, `#zone-settings-*`, and `#dl-profile-*` directly on `mj-popup-card` using genuine native HA `type: "heading"` (`subtitle` with icons and live status badges) and native `type: "tile"` cards (2-column switches and time pickers, full-width `numeric-input` buttons/sliders and `select-options`, plus HA native `visibility` conditions). Enables instant prewarmed open speed, clean Back-button history pop, native confirmation on **Reset**, and `header-subtitle` support in `mj-popup-card`.
+- **Streamlined contextual settings without a separate Integrations & settings view (`more.js`, `secondary.js`, `dashboard.js`, `system.js`, `mj-integrations-settings-card.js`):** Retired the separate `integrations_settings` view; **House defaults** is now accessible directly on the **Lights** view (`#house-settings`), and dashboard integration opt-out controls live inside a compact admin-only **Integrations** popup (`#dashboard-integrations`) under **More**, shrinking the bundle by ~25 KB.
+- **Faster Sensors trend graphs and explicit 2-option segmented pills (`mj-sensors-card.js`, `mj-batteries-card.js`):** Eagerly hydrates the first 12 visible graph tiles immediately on render (widening below-the-fold lazy-load margin to `600px`) and replaces ambiguous single-label toggle buttons with explicit 2-option segmented pills (**Grouped | All**, **By area | Highest**, and **Lowest | By area**).
+
+### Fixed
+- **Open device in Home Assistant navigation (`popups.js`, `mj-integrations-settings-card.js`):** Fixed `navigateToDashboardPath` argument order so **Open device in Home Assistant** (`mdi:devices`) and integration opt-out cards navigate directly to `/config/devices/device/<id>` and `/config/integrations/integration/<domain>` instead of falling back to Home.
+- **Room Back arrow after closing settings popup (`room.js`, `mj-popup-card.js`):** Switching `#room-settings` to `mj-popup-card` restores `consumeHistoryEntryWithBack` cleanup so pressing Back after closing room settings leaves the room on the first tap.
+
 ## [v2.1.1-beta02] - 2026-12-29
 
 ### Added

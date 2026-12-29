@@ -52,7 +52,7 @@ const TRANSLATIONS = {
     "filter.low": "Low",
     "filter.medium": "Medium",
     "filter.healthy": "Healthy",
-    "sort.lowest": "Lowest first",
+    "sort.lowest": "Lowest",
     "sort.area": "By area",
     "search.toggle": "Search batteries",
     "search.placeholder": "Filter by device or area...",
@@ -71,7 +71,7 @@ const TRANSLATIONS = {
     "filter.low": "Lavt",
     "filter.medium": "Mellem",
     "filter.healthy": "OK",
-    "sort.lowest": "Laveste først",
+    "sort.lowest": "Laveste",
     "sort.area": "Efter rum",
     "search.toggle": "Søg i batterier",
     "search.placeholder": "Filtrer efter enhed eller rum...",
@@ -525,26 +525,46 @@ class MjBatteriesCard extends HTMLElement {
           gap: 8px;
           flex-shrink: 0;
         }
-        .sort-btn {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--primary-text-color);
+        .seg-pill {
           display: inline-flex;
           align-items: center;
-          gap: 6px;
+          gap: 2px;
           height: 34px;
-          padding: 0 12px;
+          padding: 2px;
+          box-sizing: border-box;
           border-radius: 999px;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          flex-shrink: 0;
+        }
+        .seg-opt {
+          position: relative;
+          overflow: hidden;
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          border-radius: 999px;
+          height: 28px;
+          padding: 0 10px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
           font-family: inherit;
-          font-size: 13px;
+          font-size: 12px;
           font-weight: 500;
           line-height: 1;
-          cursor: pointer;
-          --mdc-icon-size: 16px;
+          white-space: nowrap;
           -webkit-tap-highlight-color: transparent;
+          transition: background-color 140ms ease, color 140ms ease;
         }
-        ${getNativeRippleSurfaceCss(".sort-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
+        .seg-opt.active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          color: var(--primary-color, #03a9f4);
+          font-weight: 600;
+        }
+        ${getNativeRippleSurfaceCss(".seg-opt", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
         ${getSearchToggleCss(".search-toggle")}
         .search-bar {
           display: flex;
@@ -784,11 +804,16 @@ class MjBatteriesCard extends HTMLElement {
               .join("")}
           </div>
           <div class="toolbar-actions">
-            <button type="button" class="sort-btn" id="batt-sort-btn">
-              <ha-ripple></ha-ripple>
-              <ha-icon id="batt-sort-icon" icon="mdi:sort-ascending"></ha-icon>
-              <span class="filter-chip-label" id="batt-sort-label"></span>
-            </button>
+            <div class="seg-pill" role="group" id="batt-sort-group">
+              <button type="button" class="seg-opt" data-sort-mode="lowest">
+                <ha-ripple></ha-ripple>
+                <span class="seg-label"></span>
+              </button>
+              <button type="button" class="seg-opt" data-sort-mode="area">
+                <ha-ripple></ha-ripple>
+                <span class="seg-label"></span>
+              </button>
+            </div>
             <button type="button" class="search-toggle" id="batt-search-toggle">
               <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:magnify"></ha-icon>
@@ -831,12 +856,18 @@ class MjBatteriesCard extends HTMLElement {
       });
     });
 
-    this.shadowRoot.getElementById("batt-sort-btn")?.addEventListener("click", () => {
-      this._sortMode = this._sortMode === "area" ? "lowest" : "area";
-      this._writeStorage(SORT_STORAGE_KEY, this._sortMode);
-      this._animateNextResults = true;
-      this._lastSignature = "";
-      this._render();
+    this.shadowRoot.querySelectorAll("#batt-sort-group [data-sort-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextSort = btn.getAttribute("data-sort-mode") === "area" ? "area" : "lowest";
+        if (nextSort === this._sortMode) {
+          return;
+        }
+        this._sortMode = nextSort;
+        this._writeStorage(SORT_STORAGE_KEY, this._sortMode);
+        this._animateNextResults = true;
+        this._lastSignature = "";
+        this._render();
+      });
     });
 
     this.shadowRoot.getElementById("batt-search-toggle")?.addEventListener("click", () => {
@@ -954,17 +985,16 @@ class MjBatteriesCard extends HTMLElement {
         }
       });
 
-      const sortIcon = this.shadowRoot.getElementById("batt-sort-icon");
-      const sortLabel = this.shadowRoot.getElementById("batt-sort-label");
-      if (sortIcon) {
-        sortIcon.setAttribute("icon", this._sortMode === "area" ? "mdi:floor-plan" : "mdi:sort-ascending");
-      }
-      if (sortLabel) {
-        sortLabel.textContent = translate(
-          this._sortMode === "area" ? "sort.area" : "sort.lowest",
-          language
-        );
-      }
+      this.shadowRoot.querySelectorAll("#batt-sort-group [data-sort-mode]").forEach((btn) => {
+        const mode = btn.getAttribute("data-sort-mode") || "lowest";
+        const isActive = this._sortMode === mode;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+        const labelEl = btn.querySelector(".seg-label");
+        if (labelEl) {
+          labelEl.textContent = translate(mode === "area" ? "sort.area" : "sort.lowest", language);
+        }
+      });
 
       const searchToggle = this.shadowRoot.getElementById("batt-search-toggle");
       if (searchToggle) {

@@ -25,7 +25,6 @@ import {
   getStripOverflowFadeCss,
   renderFilterChipHtml,
 } from "./shared/card_styles.js";
-import { syncOpenIntegrationPopups } from "./shared/integration_settings_popup.js";
 import {
   collapseAggregateSensors,
   isRollupDynamicAreasAggregate,
@@ -45,9 +44,9 @@ const TRANSLATIONS = {
     "filter.battery": "Battery",
     "filter.other": "Other",
     "sort.by_area": "By area",
-    "sort.by_value": "Highest first",
+    "sort.by_value": "Highest",
     "group.grouped": "Grouped",
-    "group.all": "All sensors",
+    "group.all": "All",
     "group.other_areas": "Other sensors",
     "empty.no_sensors": "No sensors match this filter",
     "search.placeholder": "Search sensors...",
@@ -68,9 +67,9 @@ const TRANSLATIONS = {
     "filter.battery": "Batteri",
     "filter.other": "Øvrige",
     "sort.by_area": "Efter rum",
-    "sort.by_value": "Højest først",
+    "sort.by_value": "Højest",
     "group.grouped": "Grupperet",
-    "group.all": "Alle sensorer",
+    "group.all": "Alle",
     "group.other_areas": "Øvrige sensorer",
     "empty.no_sensors": "Ingen sensorer matcher dette filter",
     "search.placeholder": "Søg i sensorer...",
@@ -392,7 +391,6 @@ class MjSensorsCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    syncOpenIntegrationPopups(hass);
     if (!this._config) {
       return;
     }
@@ -1002,7 +1000,7 @@ class MjSensorsCard extends HTMLElement {
           }
         }
       },
-      { rootMargin: "320px 0px" }
+      { rootMargin: "600px 0px" }
     );
     return this._tileObserver;
   }
@@ -1020,8 +1018,15 @@ class MjSensorsCard extends HTMLElement {
       return slotEl;
     }
 
-    // Defer uncached graph tiles until near viewport so visible tiles get full WS/recorder priority.
-    if (record.hasGraph && this._cardHelpers && this._tileObserver) {
+    // Eagerly hydrate the first 12 visible graph tiles immediately so above-the-fold trend
+    // graphs start loading on the very first frame without waiting for IntersectionObserver.
+    const shouldHydrateEagerly = record.hasGraph && (this._eagerGraphRemaining ?? 0) > 0;
+    if (shouldHydrateEagerly) {
+      this._eagerGraphRemaining -= 1;
+    }
+
+    // Defer remaining below-the-fold graph tiles until near viewport (600px ahead).
+    if (record.hasGraph && !shouldHydrateEagerly && this._cardHelpers && this._tileObserver) {
       const fallbackTile = this._createFallbackTile(record, showArea);
       slotEl.appendChild(fallbackTile);
       this._pendingSlotHydrators.set(slotEl, () => {
@@ -1044,6 +1049,7 @@ class MjSensorsCard extends HTMLElement {
 
   _renderResultsInto(container, allRecords, language) {
     this._ensureTileObserver();
+    this._eagerGraphRemaining = 12;
     container.innerHTML = "";
     const normalizedQuery = this._searchQuery.trim().toLowerCase();
     const filtered = allRecords.filter((record) => {
@@ -1266,16 +1272,26 @@ class MjSensorsCard extends HTMLElement {
                 .join("")}
             </div>
             <div class="toolbar-actions">
-              <button type="button" class="sort-btn" id="toggle-grouped">
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="${this._showAllIndividual ? "mdi:format-list-bulleted" : "mdi:layers-outline"}"></ha-icon>
-                <span class="filter-chip-label">${escapeHtml(translate(this._showAllIndividual ? "group.all" : "group.grouped", language))}</span>
-              </button>
-              <button type="button" class="sort-btn" id="toggle-sort">
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="${this._sortMode === "value" ? "mdi:sort-numeric-descending" : "mdi:floor-plan"}"></ha-icon>
-                <span class="filter-chip-label">${escapeHtml(translate(this._sortMode === "value" ? "sort.by_value" : "sort.by_area", language))}</span>
-              </button>
+              <div class="seg-pill" role="group" aria-label="${escapeHtml(translate("group.grouped", language))}">
+                <button type="button" class="seg-opt ${!this._showAllIndividual ? "active" : ""}" data-group-mode="grouped" aria-pressed="${!this._showAllIndividual ? "true" : "false"}">
+                  <ha-ripple></ha-ripple>
+                  <span>${escapeHtml(translate("group.grouped", language))}</span>
+                </button>
+                <button type="button" class="seg-opt ${this._showAllIndividual ? "active" : ""}" data-group-mode="all" aria-pressed="${this._showAllIndividual ? "true" : "false"}">
+                  <ha-ripple></ha-ripple>
+                  <span>${escapeHtml(translate("group.all", language))}</span>
+                </button>
+              </div>
+              <div class="seg-pill" role="group" aria-label="${escapeHtml(translate("sort.by_area", language))}">
+                <button type="button" class="seg-opt ${this._sortMode === "area" ? "active" : ""}" data-sort-mode="area" aria-pressed="${this._sortMode === "area" ? "true" : "false"}">
+                  <ha-ripple></ha-ripple>
+                  <span>${escapeHtml(translate("sort.by_area", language))}</span>
+                </button>
+                <button type="button" class="seg-opt ${this._sortMode === "value" ? "active" : ""}" data-sort-mode="value" aria-pressed="${this._sortMode === "value" ? "true" : "false"}">
+                  <ha-ripple></ha-ripple>
+                  <span>${escapeHtml(translate("sort.by_value", language))}</span>
+                </button>
+              </div>
               <button
                 type="button"
                 class="search-toggle ${this._searchOpen || this._searchQuery ? "active" : ""}"
@@ -1405,29 +1421,46 @@ class MjSensorsCard extends HTMLElement {
           justify-content: center;
         }
         ${getFilterChipCss()}
-        .sort-btn {
-          appearance: none;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--primary-text-color);
-          border-radius: 999px;
-          height: 34px;
-          padding: 0 12px;
+        .seg-pill {
           display: inline-flex;
           align-items: center;
-          gap: 6px;
+          gap: 2px;
+          height: 34px;
+          padding: 2px;
+          box-sizing: border-box;
+          border-radius: 999px;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--ha-card-background, var(--card-background-color));
+          flex-shrink: 0;
+        }
+        .seg-opt {
+          position: relative;
+          overflow: hidden;
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          border-radius: 999px;
+          height: 28px;
+          padding: 0 10px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           cursor: pointer;
           font-family: inherit;
-          font-size: 13px;
+          font-size: 12px;
           font-weight: 500;
           line-height: 1;
-          flex-shrink: 0;
+          white-space: nowrap;
           -webkit-tap-highlight-color: transparent;
+          transition: background-color 140ms ease, color 140ms ease;
         }
-        ${getNativeRippleSurfaceCss(".sort-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
-        .sort-btn ha-icon {
-          --mdc-icon-size: 16px;
+        .seg-opt.active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          color: var(--primary-color, #03a9f4);
+          font-weight: 600;
         }
+        ${getNativeRippleSurfaceCss(".seg-opt", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
         .results-container {
           display: flex;
           flex-direction: column;
@@ -1703,26 +1736,32 @@ class MjSensorsCard extends HTMLElement {
       });
     });
 
-    const groupedBtn = this.shadowRoot.getElementById("toggle-grouped");
-    if (groupedBtn) {
-      groupedBtn.addEventListener("click", () => {
+    this.shadowRoot.querySelectorAll("[data-group-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextAll = btn.getAttribute("data-group-mode") === "all";
+        if (nextAll === Boolean(this._showAllIndividual)) {
+          return;
+        }
         this._animateNextResults = true;
-        this._showAllIndividual = !this._showAllIndividual;
+        this._showAllIndividual = nextAll;
         this._lastLayoutSignature = "";
         this._render();
       });
-    }
+    });
 
-    const sortBtn = this.shadowRoot.getElementById("toggle-sort");
-    if (sortBtn) {
-      sortBtn.addEventListener("click", () => {
+    this.shadowRoot.querySelectorAll("[data-sort-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextSort = btn.getAttribute("data-sort-mode") === "value" ? "value" : "area";
+        if (nextSort === this._sortMode) {
+          return;
+        }
         this._animateNextResults = true;
-        this._sortMode = this._sortMode === "area" ? "value" : "area";
+        this._sortMode = nextSort;
         this._writeStorage(SORT_STORAGE_KEY, this._sortMode);
         this._lastLayoutSignature = "";
         this._render();
       });
-    }
+    });
 
     const syncSearchOpenState = (shouldFocus = false) => {
       const expandableEl = this.shadowRoot?.getElementById("search-expandable");
