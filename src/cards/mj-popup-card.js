@@ -17,6 +17,7 @@ import {
   getDialogHeaderActionCss,
   getMotionTokensCss,
   getReducedMotionCss,
+  getSegmentedTabsCss,
 } from "./shared/card_styles.js";
 import { markAttentionSeenForDestination } from "../strategy/helpers/attention_seen.js";
 import {
@@ -469,6 +470,14 @@ class MjPopupCard extends HTMLElement {
           margin-right: -6px;
         }
         ${getDialogHeaderActionCss()}
+        ${getSegmentedTabsCss(".popup-tabs-track", ".popup-tab-btn")}
+        .popup-tabs-track {
+          grid-template-columns: repeat(var(--popup-tab-count, 2), minmax(0, 1fr));
+          margin-bottom: 2px;
+        }
+        .popup-tab-panel[hidden] {
+          display: none !important;
+        }
         .popup-content-root {
           container-type: inline-size;
           width: 100%;
@@ -537,6 +546,19 @@ class MjPopupCard extends HTMLElement {
       this._contentWrapper.className = "popup-content-root";
       installBottomSheetHorizontalGuard(this._contentWrapper);
 
+      this._headerGridEl = document.createElement("div");
+      this._headerGridEl.className = "cards-grid";
+      this._headerGridEl.hidden = true;
+
+      this._tabsTrackEl = document.createElement("div");
+      this._tabsTrackEl.className = "popup-tabs-track";
+      this._tabsTrackEl.setAttribute("role", "tablist");
+      this._tabsTrackEl.hidden = true;
+
+      this._tabPanelsContainerEl = document.createElement("div");
+      this._tabPanelsContainerEl.className = "popup-tab-panels";
+      this._tabPanelsContainerEl.hidden = true;
+
       this._cardsGridEl = document.createElement("div");
       this._cardsGridEl.className = "cards-grid";
 
@@ -544,6 +566,9 @@ class MjPopupCard extends HTMLElement {
       this._emptyStateEl.className = "empty-state";
       this._emptyStateEl.hidden = true;
 
+      this._contentWrapper.appendChild(this._headerGridEl);
+      this._contentWrapper.appendChild(this._tabsTrackEl);
+      this._contentWrapper.appendChild(this._tabPanelsContainerEl);
       this._contentWrapper.appendChild(this._cardsGridEl);
       this._contentWrapper.appendChild(this._emptyStateEl);
     }
@@ -719,6 +744,9 @@ class MjPopupCard extends HTMLElement {
         .close-btn, .header-icon-btn { width: 36px; padding: 0; }
         .body { overflow-y: auto; padding: 12px 16px; }
         .popup-content-root { display: block; width: 100%; box-sizing: border-box; }
+        ${getSegmentedTabsCss(".popup-tabs-track", ".popup-tab-btn")}
+        .popup-tabs-track { grid-template-columns: repeat(var(--popup-tab-count, 2), minmax(0, 1fr)); margin-bottom: 10px; }
+        .popup-tab-panel[hidden] { display: none !important; }
         .cards-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; align-items: start; }
         .card-slot, .nested-slot { min-width: 0; }
         .card-slot[hidden], .nested-slot[hidden] { display: none !important; }
@@ -1046,6 +1074,19 @@ class MjPopupCard extends HTMLElement {
     }
   }
 
+  _selectPopupTab(tabId) {
+    if (!Array.isArray(this._tabRecords) || this._tabRecords.length === 0) {
+      return;
+    }
+    this._activeTabId = tabId;
+    for (const record of this._tabRecords) {
+      const isSelected = record.id === tabId;
+      record.button.classList.toggle("active", isSelected);
+      record.button.setAttribute("aria-selected", isSelected ? "true" : "false");
+      record.panel.hidden = !isSelected;
+    }
+  }
+
   async _buildChildCards() {
     if (!this._cardsGridEl) {
       return;
@@ -1058,14 +1099,85 @@ class MjPopupCard extends HTMLElement {
     }
 
     this._cardsGridEl.innerHTML = "";
+    if (this._headerGridEl) this._headerGridEl.innerHTML = "";
+    if (this._tabsTrackEl) this._tabsTrackEl.innerHTML = "";
+    if (this._tabPanelsContainerEl) this._tabPanelsContainerEl.innerHTML = "";
     this._builtEntries = [];
-    const cardConfigs = Array.isArray(this._config.cards) ? this._config.cards : [];
+    this._tabRecords = [];
 
-    for (const cardConfig of cardConfigs) {
-      const entry = this._createCardEntry(cardConfig, false);
-      if (entry) {
-        this._cardsGridEl.appendChild(entry.slot);
-        this._builtEntries.push(entry);
+    const headerConfigs = Array.isArray(this._config.header_cards) ? this._config.header_cards : [];
+    if (this._headerGridEl) {
+      for (const cardConfig of headerConfigs) {
+        const entry = this._createCardEntry(cardConfig, false);
+        if (entry) {
+          this._headerGridEl.appendChild(entry.slot);
+          this._builtEntries.push(entry);
+        }
+      }
+      this._headerGridEl.hidden = headerConfigs.length === 0;
+    }
+
+    const tabConfigs = Array.isArray(this._config.tabs)
+      ? this._config.tabs.filter((tab) => tab && Array.isArray(tab.cards) && tab.cards.length > 0)
+      : [];
+
+    if (tabConfigs.length > 1 && this._tabsTrackEl && this._tabPanelsContainerEl) {
+      this._cardsGridEl.hidden = true;
+      this._tabsTrackEl.hidden = false;
+      this._tabPanelsContainerEl.hidden = false;
+      this._tabsTrackEl.style.setProperty("--popup-tab-count", String(tabConfigs.length));
+
+      const defaultTabId = tabConfigs.some((tab) => tab.id === this._activeTabId)
+        ? this._activeTabId
+        : tabConfigs[0].id;
+      this._activeTabId = defaultTabId;
+
+      for (const tab of tabConfigs) {
+        const tabBtn = document.createElement("button");
+        tabBtn.type = "button";
+        tabBtn.className = "popup-tab-btn";
+        tabBtn.setAttribute("role", "tab");
+        tabBtn.setAttribute("data-tab-id", String(tab.id));
+        tabBtn.innerHTML = `<ha-ripple></ha-ripple>${tab.icon ? `<ha-icon icon="${escapeHtml(tab.icon)}"></ha-icon>` : ""}<span>${escapeHtml(tab.label || tab.id)}</span>`;
+        tabBtn.addEventListener("click", () => {
+          if (this._activeTabId === tab.id) return;
+          triggerHaptic("selection");
+          this._selectPopupTab(tab.id);
+        });
+        this._tabsTrackEl.appendChild(tabBtn);
+
+        const panelEl = document.createElement("div");
+        panelEl.className = "popup-tab-panel cards-grid";
+        panelEl.setAttribute("role", "tabpanel");
+        panelEl.setAttribute("data-tab-panel", String(tab.id));
+        for (const cardConfig of tab.cards) {
+          const entry = this._createCardEntry(cardConfig, false);
+          if (entry) {
+            panelEl.appendChild(entry.slot);
+            this._builtEntries.push(entry);
+          }
+        }
+        this._tabPanelsContainerEl.appendChild(panelEl);
+        this._tabRecords.push({ id: tab.id, button: tabBtn, panel: panelEl });
+      }
+      this._selectPopupTab(defaultTabId);
+    } else {
+      if (this._tabsTrackEl) this._tabsTrackEl.hidden = true;
+      if (this._tabPanelsContainerEl) this._tabPanelsContainerEl.hidden = true;
+      this._cardsGridEl.hidden = false;
+
+      const cardConfigs =
+        tabConfigs.length === 1
+          ? tabConfigs[0].cards
+          : Array.isArray(this._config.cards)
+            ? this._config.cards
+            : [];
+      for (const cardConfig of cardConfigs) {
+        const entry = this._createCardEntry(cardConfig, false);
+        if (entry) {
+          this._cardsGridEl.appendChild(entry.slot);
+          this._builtEntries.push(entry);
+        }
       }
     }
 

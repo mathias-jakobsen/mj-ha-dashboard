@@ -12,8 +12,11 @@ import {
   getFilterChipCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
+  getNativeSliderCss,
   getReducedMotionCss,
+  getSeekSliderCss,
   renderFilterChipHtml,
+  renderNativeSliderHtml,
 } from "./shared/card_styles.js";
 import {
   CURVE_SHAPES,
@@ -26,7 +29,9 @@ import {
   sampleCircadianDay,
 } from "./shared/dynamic_lighting_math.js";
 import {
+  bindAxisLockedSlider,
   escapeHtml,
+  installBottomSheetHorizontalGuard,
   kelvinToRgb,
   resolveCardLanguage,
   triggerHaptic,
@@ -42,6 +47,7 @@ const TRANSLATIONS = {
     "badge.sleep": "Sleep mode",
     "badge.paused": "Paused",
     "badge.reset": "Live",
+    "badge.active": "Active",
     "mode.time": "Time schedule",
     "mode.hybrid_winter": "Hybrid winter",
     "mode.sun": "Solar elevation",
@@ -57,9 +63,10 @@ const TRANSLATIONS = {
     "legend.kelvin": "Color temperature",
     "legend.brightness": "Brightness",
     "legend.sleep": "Sleep",
-    "legend.winter_hold": "Winter hold",
-    "hint.scrub": "Drag or tap curve to preview any hour",
+    "label.compare": "Compare curves",
+    "label.time_preview": "Time preview",
     "aria.chart": "Interactive 24-hour Dynamic Lighting curve chart",
+    "aria.slider": "Preview time of day",
   },
   da: {
     "card.title": "Døgnrytmekurve",
@@ -69,6 +76,7 @@ const TRANSLATIONS = {
     "badge.sleep": "Søvntilstand",
     "badge.paused": "Pauset",
     "badge.reset": "Live",
+    "badge.active": "Aktiv",
     "mode.time": "Tidsplan",
     "mode.hybrid_winter": "Hybrid vinter",
     "mode.sun": "Solhøjde",
@@ -84,9 +92,10 @@ const TRANSLATIONS = {
     "legend.kelvin": "Farvetemperatur",
     "legend.brightness": "Lysstyrke",
     "legend.sleep": "Søvn",
-    "legend.winter_hold": "Vinterhold",
-    "hint.scrub": "Træk eller tryk på kurven for at se ethvert tidspunkt",
+    "label.compare": "Sammenlign kurver",
+    "label.time_preview": "Forhåndsvisning",
     "aria.chart": "Interaktiv 24-timers Dynamic Lighting-kurve",
+    "aria.slider": "Forhåndsvis tidspunkt på døgnet",
   },
 };
 
@@ -99,11 +108,11 @@ const COMPARE_COLORS = {
 };
 
 const SVG_WIDTH = 600;
-const SVG_HEIGHT = 212;
+const SVG_HEIGHT = 204;
 const PLOT_LEFT = 48;
 const PLOT_RIGHT = 562;
-const PLOT_TOP = 16;
-const PLOT_BOTTOM = 178;
+const PLOT_TOP = 14;
+const PLOT_BOTTOM = 172;
 const PLOT_WIDTH = PLOT_RIGHT - PLOT_LEFT;
 const PLOT_HEIGHT = PLOT_BOTTOM - PLOT_TOP;
 
@@ -202,11 +211,9 @@ class MjDynamicLightingCard extends HTMLElement {
     this._compareCurves = new Set();
     this._seasonPreset = "today";
     this._scrubMinute = null;
-    this._isPointerScrubbing = false;
     this._lastSignature = "";
     this._minuteTimer = null;
-    this._boundPointerMove = (evt) => this._handlePointerMove(evt);
-    this._boundPointerUp = () => this._handlePointerUp();
+    this._cleanupGuard = null;
   }
 
   setConfig(config) {
@@ -241,9 +248,10 @@ class MjDynamicLightingCard extends HTMLElement {
       window.clearInterval(this._minuteTimer);
       this._minuteTimer = null;
     }
-    window.removeEventListener("pointermove", this._boundPointerMove);
-    window.removeEventListener("pointerup", this._boundPointerUp);
-    window.removeEventListener("pointercancel", this._boundPointerUp);
+    if (this._cleanupGuard) {
+      this._cleanupGuard();
+      this._cleanupGuard = null;
+    }
   }
 
   getCardSize() {
@@ -339,30 +347,12 @@ class MjDynamicLightingCard extends HTMLElement {
     return xToMinute(ratio);
   }
 
-  _handlePointerMove(evt) {
-    if (!this._isPointerScrubbing) {
-      return;
-    }
-    const minute = this._computeScrubFromClientX(evt.clientX);
-    if (minute !== null && minute !== this._scrubMinute) {
-      this._scrubMinute = minute;
-      this._updateScrubVisualsOnly();
-    }
-  }
-
-  _handlePointerUp() {
-    this._isPointerScrubbing = false;
-    window.removeEventListener("pointermove", this._boundPointerMove);
-    window.removeEventListener("pointerup", this._boundPointerUp);
-    window.removeEventListener("pointercancel", this._boundPointerUp);
-  }
-
   _updateScrubVisualsOnly() {
     const profile = this._resolveProfile();
     if (!profile) {
       return;
     }
-    const language = resolveCardLanguage(this._hass, this._config);
+    const language = resolveCardLanguage(this._config, this._hass);
     const params = extractProfileParamsFromHass(this._hass, profile);
     const seasonCtx = this._resolveSeasonContext(params);
     const activeMinute = this._scrubMinute !== null ? this._scrubMinute : seasonCtx.nowMinute;
@@ -393,6 +383,8 @@ class MjDynamicLightingCard extends HTMLElement {
     const resetBtn = this.shadowRoot?.getElementById("dl-reset-scrub");
     const markerLine = this.shadowRoot?.getElementById("dl-marker-line");
     const markerDot = this.shadowRoot?.getElementById("dl-marker-dot");
+    const sliderTrack = this.shadowRoot?.getElementById("dl-time-slider");
+    const sliderTimeLabel = this.shadowRoot?.getElementById("dl-slider-time");
 
     const yMinK = Math.min(params.minKelvin, params.sleepKelvin) - 150;
     const yMaxK = params.maxKelvin + 150;
@@ -423,23 +415,59 @@ class MjDynamicLightingCard extends HTMLElement {
       markerDot.setAttribute("cy", yPos);
       markerDot.setAttribute("fill", `rgb(${swatchRgb[0]}, ${swatchRgb[1]}, ${swatchRgb[2]})`);
     }
+    if (sliderTrack) {
+      const ratio = Math.max(0, Math.min(1, activeMinute / 1440));
+      sliderTrack.style.setProperty("--slider-pct", `${(ratio * 100).toFixed(1)}%`);
+      sliderTrack.style.setProperty("--slider-ratio", ratio.toFixed(4));
+      sliderTrack.setAttribute("aria-valuenow", String(activeMinute));
+      sliderTrack.setAttribute("data-value", String(activeMinute));
+    }
+    if (sliderTimeLabel) {
+      sliderTimeLabel.textContent = formatMinuteOfDay(activeMinute);
+    }
   }
 
   _bindInteractions() {
+    if (this._cleanupGuard) {
+      this._cleanupGuard();
+      this._cleanupGuard = null;
+    }
+
+    const sliderWrap = this.shadowRoot?.querySelector(".dl-slider-row");
+    if (sliderWrap) {
+      this._cleanupGuard = installBottomSheetHorizontalGuard(sliderWrap);
+    }
+
+    const sliderTrack = this.shadowRoot?.getElementById("dl-time-slider");
+    if (sliderTrack) {
+      bindAxisLockedSlider(sliderTrack, {
+        min: 0,
+        max: 1440,
+        step: 5,
+        isSeekSlider: true,
+        onInput: (minuteValue) => {
+          this._scrubMinute = Math.max(0, Math.min(1440, Math.round(Number(minuteValue) / 5) * 5));
+          this._updateScrubVisualsOnly();
+        },
+        onCommit: (minuteValue) => {
+          this._scrubMinute = Math.max(0, Math.min(1440, Math.round(Number(minuteValue) / 5) * 5));
+          triggerHaptic("selection");
+          this._updateScrubVisualsOnly();
+        },
+      });
+    }
+
+    // Simple tap-to-jump directly on the SVG chart without hijacking vertical scroll or bottom-sheet swipe
     const svg = this.shadowRoot?.querySelector(".dl-svg");
     if (svg) {
-      svg.addEventListener("pointerdown", (evt) => {
+      svg.addEventListener("click", (evt) => {
         const minute = this._computeScrubFromClientX(evt.clientX);
         if (minute === null) {
           return;
         }
-        this._isPointerScrubbing = true;
         this._scrubMinute = minute;
-        triggerHaptic(this, "selection");
+        triggerHaptic("selection");
         this._updateScrubVisualsOnly();
-        window.addEventListener("pointermove", this._boundPointerMove);
-        window.addEventListener("pointerup", this._boundPointerUp);
-        window.addEventListener("pointercancel", this._boundPointerUp);
       });
     }
 
@@ -447,7 +475,7 @@ class MjDynamicLightingCard extends HTMLElement {
     if (resetBtn) {
       resetBtn.addEventListener("click", () => {
         this._scrubMinute = null;
-        triggerHaptic(this, "light");
+        triggerHaptic("light");
         this._lastSignature = "";
         this._render();
       });
@@ -462,7 +490,7 @@ class MjDynamicLightingCard extends HTMLElement {
         } else {
           this._compareCurves.add(curve);
         }
-        triggerHaptic(this, "selection");
+        triggerHaptic("selection");
         this._lastSignature = "";
         this._render();
       });
@@ -473,7 +501,7 @@ class MjDynamicLightingCard extends HTMLElement {
         const season = btn.getAttribute("data-season-preset");
         if (!season || season === this._seasonPreset) return;
         this._seasonPreset = season;
-        triggerHaptic(this, "selection");
+        triggerHaptic("selection");
         this._lastSignature = "";
         this._render();
       });
@@ -484,10 +512,12 @@ class MjDynamicLightingCard extends HTMLElement {
     if (!this.shadowRoot) {
       return;
     }
-    const language = resolveCardLanguage(this._hass, this._config);
+    const language = resolveCardLanguage(this._config, this._hass);
     const profile = this._resolveProfile();
     const params = profile ? extractProfileParamsFromHass(this._hass, profile) : null;
-    const seasonCtx = params ? this._resolveSeasonContext(params) : { nowMinute: 720, dayOfYear: 80, winterHoldActive: false };
+    const seasonCtx = params
+      ? this._resolveSeasonContext(params)
+      : { nowMinute: 720, dayOfYear: 80, winterHoldActive: false };
 
     const sig = this._buildSignature(params, language, seasonCtx);
     if (sig === this._lastSignature) {
@@ -526,7 +556,6 @@ class MjDynamicLightingCard extends HTMLElement {
     const kelvinAreaPath = buildAreaPath(primaryPoints, mapKelvinY);
     const briLinePath = showBrightness ? buildPolylinePath(primaryPoints, mapBriY) : "";
 
-    // Build optional comparison ghost curves
     const comparePathsHtml = Array.from(this._compareCurves)
       .filter((curve) => curve !== params.curve && CURVE_SHAPES.includes(curve))
       .map((curve) => {
@@ -538,11 +567,10 @@ class MjDynamicLightingCard extends HTMLElement {
           winterHoldActive: seasonCtx.winterHoldActive,
         });
         const color = COMPARE_COLORS[curve] || "var(--primary-color)";
-        return `<path d="${buildPolylinePath(pts, mapKelvinY)}" fill="none" stroke="${color}" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.72" />`;
+        return `<path d="${buildPolylinePath(pts, mapKelvinY)}" fill="none" stroke="${color}" stroke-width="1.8" stroke-dasharray="5 3" opacity="0.82" />`;
       })
       .join("");
 
-    // Winter hold shaded band in hybrid_winter / winter sun preview
     let winterHoldBandHtml = "";
     if (seasonCtx.winterHoldActive) {
       const holdUntil = parseTimeToMinutes(params.winterHoldUntil, 17 * 60 + 30);
@@ -625,21 +653,22 @@ class MjDynamicLightingCard extends HTMLElement {
     }
 
     const compareChipsHtml = showCompare
-      ? `<div class="dl-chip-row">
-          ${CURVE_SHAPES.map((curve) => {
-            const isPrimary = curve === params.curve;
-            const isCompared = this._compareCurves.has(curve);
-            const dotColor = COMPARE_COLORS[curve] || "var(--primary-color)";
-            if (isPrimary) {
-              return `<span class="dl-primary-curve-pill"><span class="dl-dot" style="background:${dotColor}"></span>${escapeHtml(translate(`curve.${curve}`, language))}</span>`;
-            }
-            return renderFilterChipHtml({
-              label: translate(`curve.${curve}`, language),
-              active: isCompared,
-              dataAttrs: `data-compare-curve="${curve}"`,
-              leadingHtml: `<span class="dl-dot" style="background:${dotColor}"></span>`,
-            });
-          }).join("")}
+      ? `<div class="dl-chip-section">
+          <div class="dl-chip-row">
+            ${CURVE_SHAPES.map((curve) => {
+              const isPrimary = curve === params.curve;
+              const isCompared = this._compareCurves.has(curve);
+              const dotColor = COMPARE_COLORS[curve] || "var(--primary-color)";
+              return renderFilterChipHtml({
+                label: translate(`curve.${curve}`, language),
+                isActive: isPrimary || isCompared,
+                extraClass: isPrimary ? "dl-curve-chip dl-curve-current" : "dl-curve-chip",
+                attrs: isPrimary
+                  ? `aria-current="true" disabled style="--dl-dot-color:${dotColor}"`
+                  : `data-compare-curve="${curve}" aria-pressed="${isCompared ? "true" : "false"}" style="--dl-dot-color:${dotColor}"`,
+              });
+            }).join("")}
+          </div>
         </div>`
       : "";
 
@@ -649,8 +678,8 @@ class MjDynamicLightingCard extends HTMLElement {
             .map((season) =>
               renderFilterChipHtml({
                 label: translate(`season.${season}`, language),
-                active: this._seasonPreset === season,
-                dataAttrs: `data-season-preset="${season}"`,
+                isActive: this._seasonPreset === season,
+                attrs: `data-season-preset="${season}" aria-pressed="${this._seasonPreset === season ? "true" : "false"}"`,
               })
             )
             .join("")}
@@ -667,10 +696,17 @@ class MjDynamicLightingCard extends HTMLElement {
         }
         ${getNativeRippleSurfaceCss()}
         ${getFilterChipCss()}
+        ${getNativeSliderCss({
+          accentVar: "var(--primary-color, #03a9f4)",
+          accentRgbVar: "var(--rgb-primary-color, 3, 169, 244)",
+        })}
+        ${getSeekSliderCss({
+          accentVar: "var(--primary-color, #03a9f4)",
+        })}
         ${getReducedMotionCss()}
 
         ha-card {
-          padding: 14px 16px 14px;
+          padding: 14px 16px;
           border-radius: var(--ha-card-border-radius, 12px);
           background: var(--ha-card-background, var(--card-background-color));
           border: 1px solid var(--ha-card-border-color, var(--divider-color));
@@ -798,7 +834,6 @@ class MjDynamicLightingCard extends HTMLElement {
 
         .dl-chart-wrap {
           width: 100%;
-          touch-action: pan-y;
           user-select: none;
           -webkit-user-select: none;
         }
@@ -807,7 +842,7 @@ class MjDynamicLightingCard extends HTMLElement {
           width: 100%;
           height: auto;
           display: block;
-          cursor: crosshair;
+          cursor: pointer;
           overflow: visible;
         }
 
@@ -819,6 +854,26 @@ class MjDynamicLightingCard extends HTMLElement {
 
         .dl-axis-bri {
           opacity: 0.78;
+        }
+
+        .dl-slider-row {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          margin-top: 6px;
+          padding: 2px 0;
+        }
+
+        .dl-slider-bound {
+          font-size: 11px;
+          color: var(--secondary-text-color);
+          font-variant-numeric: tabular-nums;
+          flex-shrink: 0;
+          min-width: 34px;
+        }
+
+        .dl-slider-bound.is-end {
+          text-align: right;
         }
 
         .dl-legend-row {
@@ -876,26 +931,19 @@ class MjDynamicLightingCard extends HTMLElement {
           margin-top: 10px;
         }
 
-        .dl-primary-curve-pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          padding: 6px 11px;
-          border-radius: 999px;
-          font-size: 12px;
-          font-weight: 500;
-          line-height: 1;
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
-          color: var(--primary-text-color);
-          border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.4);
+        .filter-chip.dl-curve-chip::before {
+          content: "";
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: var(--dl-dot-color, var(--primary-color));
+          flex-shrink: 0;
         }
 
-        .dl-dot {
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          flex-shrink: 0;
-          display: inline-block;
+        .filter-chip.dl-curve-current {
+          cursor: default;
+          opacity: 1;
+          border-color: var(--dl-dot-color, var(--primary-color));
         }
       </style>
 
@@ -954,6 +1002,19 @@ class MjDynamicLightingCard extends HTMLElement {
           </svg>
         </div>
 
+        <div class="dl-slider-row">
+          <span class="dl-slider-bound">00:00</span>
+          ${renderNativeSliderHtml({
+            id: "dl-time-slider",
+            value: activeMinute,
+            min: 0,
+            max: 1440,
+            ariaLabel: translate("aria.slider", language),
+            extraClass: "mj-seek-slider",
+          })}
+          <span id="dl-slider-time" class="dl-slider-bound is-end">${formatMinuteOfDay(activeMinute)}</span>
+        </div>
+
         <div class="dl-legend-row">
           <div class="dl-legend-items">
             <span class="dl-legend-item">
@@ -970,7 +1031,6 @@ class MjDynamicLightingCard extends HTMLElement {
               ${escapeHtml(translate("legend.sleep", language))} (${params.sleepKelvin} K)
             </span>
           </div>
-          <span>${escapeHtml(translate("hint.scrub", language))}</span>
         </div>
 
         ${seasonBarHtml}

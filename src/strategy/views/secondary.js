@@ -186,12 +186,9 @@ export function generateLightsView(options, hass) {
   if (canConfigSettings && customZoneScopes.length > 0) {
     customZoneScopes.forEach((zone, idx) => {
       if (zone.configEntities.length > 0 || zone.autoLightingSwitch) {
-        const zoneLights = hass?.states?.[zone.lights.all]?.attributes?.entity_id || [];
-        const dlProfiles = findDynamicLightingProfilesForLights(hass, options, zoneLights);
         lightsSettingsPopups.push(
           buildScopeSettingsPopup(hass, options, language, zone, {
             hash: `#zone-settings-${idx}`,
-            dynamicLightingProfiles: dlProfiles,
           })
         );
       }

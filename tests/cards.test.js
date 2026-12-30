@@ -5116,4 +5116,10 @@ test("v2.2.0: native <ha-switch>, non-admin scene/devices/health/energy guards, 
   assert.ok(dlCard.shadowRoot.innerHTML.includes("3400 K"));
   assert.ok(dlCard.shadowRoot.innerHTML.includes("85%"));
   assert.ok(dlCard.shadowRoot.innerHTML.includes("Døgnrytmekurve"));
+  // Verify equal-size .filter-chip curve buttons emit data-compare-curve and native 24h scrub slider renders
+  assert.ok(dlCard.shadowRoot.innerHTML.includes('class="filter-chip active dl-curve-chip dl-curve-current"'));
+  assert.ok(dlCard.shadowRoot.innerHTML.includes('data-compare-curve="sigmoid"'));
+  assert.ok(dlCard.shadowRoot.innerHTML.includes('data-compare-curve="quintic"'));
+  assert.ok(dlCard.shadowRoot.innerHTML.includes('id="dl-time-slider"'));
+  assert.ok(dlCard.shadowRoot.innerHTML.includes("mj-seek-slider"));
 });

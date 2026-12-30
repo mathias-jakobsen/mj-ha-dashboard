@@ -429,18 +429,11 @@ test("integrations v2.1.1-beta03: native tile/heading mj-popup-card settings, co
     popup.sub_buttons.some((b) => b.icon === "mdi:restore" && Boolean(b.tap_action?.confirmation)),
     true
   );
-  assert.equal(popup.cards.some((c) => c.type === "heading" && c.heading_style === "title"), true);
-  // Dynamic Lighting shortcut in room popup stays compact (switches + jump button, not all 15 global controls)
+  assert.equal(popup.cards.some((c) => c.type === "heading" && c.heading_style === "subtitle"), true);
+  assert.equal(Array.isArray(popup.tabs) && popup.tabs.length === 2, true);
+  // Dynamic Lighting is decoupled from room settings (opens via dedicated Lights heading button)
   assert.equal(popup.cards.some((c) => c.entity === "number.house_circadian_min_kelvin"), false);
-  assert.equal(
-    popup.cards.some(
-      (c) =>
-        c.type === "heading" &&
-        Array.isArray(c.badges) &&
-        c.badges.some((b) => b.tap_action?.navigation_path === "#dl-profile-0")
-    ),
-    true
-  );
+  assert.equal(popup.cards.some((c) => c.entity === "switch.house_circadian"), false);
   const lowLuxCard = popup.cards.find((c) => c.entity === "number.living_dark_threshold_low");
   assert.equal(lowLuxCard.visibility.some((v) => v.state_not === "always_dark"), true);
   const activeAfterCard = popup.cards.find((c) => c.entity === "time.living_active_after");
@@ -692,4 +685,84 @@ test("discoverDynamicLighting separates Dynamic Scene subentries from circadian 
   assert.equal(bundle.dynamicScenes.length, 1);
   assert.equal(bundle.dynamicScenes[0].deviceId, "dl_scene_1");
   assert.equal(bundle.profiles[0].dynamicScenes.length, 1);
+});
+
+test("tabbed Dynamic Lighting & Room settings popups decouple Dynamic Lighting and include Dynamic Scenes tab", async () => {
+  const { buildDynamicLightingProfilePopup, buildScopeSettingsPopup } = await import(
+    "../src/strategy/builders/popups.js"
+  );
+
+  const hass = {
+    states: {
+      "switch.living_auto": { state: "on", attributes: { friendly_name: "Living automatic lighting" } },
+      "switch.living_hold": { state: "off", attributes: { friendly_name: "Living keep lights on" } },
+      "number.living_clear": { state: "60", attributes: { friendly_name: "Living clear delay", min: 0, max: 600, unit_of_measurement: "s" } },
+      "select.living_dark": { state: "sensor_fallback_sun", attributes: { friendly_name: "Living darkness mode" } },
+      "binary_sensor.living_occ": { state: "on", attributes: { friendly_name: "Living occupied" } },
+      "switch.dl_main": { state: "on", attributes: { friendly_name: "Dynamic lighting" } },
+      "switch.dl_sleep": { state: "off", attributes: { friendly_name: "Dynamic lighting sleep mode" } },
+      "number.dl_sleep_k": { state: "1800", attributes: { friendly_name: "Dynamic lighting sleep kelvin", min: 1500, max: 2700, unit_of_measurement: "K" } },
+      "switch.scene_gaming": { state: "on", attributes: { friendly_name: "Living room gaming" } },
+      "binary_sensor.scene_gaming_active": { state: "on", attributes: { friendly_name: "Living room gaming active" } },
+      "button.scene_gaming_stop": { state: "unknown", attributes: { friendly_name: "Living room gaming stop" } },
+      "select.scene_gaming_mode": { state: "organic_drift", attributes: { friendly_name: "Living room gaming animation mode" } },
+    },
+  };
+
+  const scopePopup = buildScopeSettingsPopup(
+    hass,
+    {},
+    "da",
+    {
+      scopeType: "area",
+      name: "Living",
+      deviceId: "da_living",
+      autoLightingSwitch: "switch.living_auto",
+      presenceHoldSwitch: "switch.living_hold",
+      occupiedSensor: "binary_sensor.living_occ",
+      configEntities: [
+        { entityId: "number.living_clear", translationKey: "clear_delay" },
+        { entityId: "select.living_dark", translationKey: "darkness_mode" },
+      ],
+    },
+    { hash: "#room-settings" }
+  );
+  assert.equal(scopePopup.tabs.length, 2);
+  assert.equal(scopePopup.tabs[0].id, "controls");
+  assert.equal(scopePopup.tabs[1].id, "darkness_schedule");
+  assert.equal(scopePopup.header_cards.length, 1);
+
+  const dlPopup = buildDynamicLightingProfilePopup(
+    hass,
+    {},
+    "da",
+    {
+      deviceId: "dl_main",
+      name: "Dynamic lighting",
+      enabledSwitch: "switch.dl_main",
+      sleepModeSwitch: "switch.dl_sleep",
+      configEntities: [
+        { entityId: "number.dl_sleep_k", translationKey: "sleep_kelvin" },
+      ],
+      dynamicScenes: [
+        {
+          deviceId: "dl_scene_1",
+          name: "Living room gaming",
+          enabledSwitch: "switch.scene_gaming",
+          activeBinarySensor: "binary_sensor.scene_gaming_active",
+          stopSceneButton: "button.scene_gaming_stop",
+          configEntities: [
+            { entityId: "select.scene_gaming_mode", translationKey: "animation_mode" },
+          ],
+        },
+      ],
+    },
+    { hash: "#dl-profile-0" }
+  );
+  assert.equal(dlPopup.tabs.length, 3);
+  assert.deepEqual(
+    dlPopup.tabs.map((tab) => tab.id),
+    ["circadian", "sleep_transitions", "dynamic_scenes"]
+  );
+  assert.equal(dlPopup.tabs[0].cards[0].type, "custom:mj-dynamic-lighting-card");
 });

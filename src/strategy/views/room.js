@@ -302,14 +302,10 @@ export function generateRoomView(options, hass, areaId) {
       options,
       orderedLightEntities
     );
+    const canConfigSettings = canViewIntegrationSettings(hass, options);
     const hasAreaSettings =
-      canViewIntegrationSettings(hass, options) &&
-      Boolean(
-        ctrl &&
-          (ctrl.configEntities.length > 0 ||
-            ctrl.autoLightingSwitch ||
-            matchingDlProfiles.some((p) => p.configEntities.length > 0))
-      );
+      canConfigSettings &&
+      Boolean(ctrl && (ctrl.configEntities.length > 0 || ctrl.autoLightingSwitch));
 
     const lightHeadingBadges = [];
 
@@ -370,18 +366,30 @@ export function generateRoomView(options, hass, areaId) {
       });
       roomSettingsPopupCard = buildScopeSettingsPopup(hass, options, language, ctrl, {
         hash: "#room-settings",
-        dynamicLightingProfiles: matchingDlProfiles,
-        dlProfileHashPrefix: "#room-dl-profile",
       });
-      matchingDlProfiles.forEach((profile, idx) => {
-        if (profile.configEntities?.length > 0 || profile.enabledSwitch) {
+    }
+
+    if (canConfigSettings && matchingDlProfiles.length > 0) {
+      const activeDlProfiles = matchingDlProfiles.filter(
+        (profile) => profile.configEntities?.length > 0 || profile.enabledSwitch
+      );
+      if (activeDlProfiles.length > 0) {
+        lightHeadingBadges.push({
+          type: "button",
+          icon: "mdi:sun-clock-outline",
+          tap_action: {
+            action: "navigate",
+            navigation_path: "#room-dl-profile-0",
+          },
+        });
+        activeDlProfiles.forEach((profile, idx) => {
           roomDlProfilePopups.push(
             buildDynamicLightingProfilePopup(hass, options, language, profile, {
               hash: `#room-dl-profile-${idx}`,
             })
           );
-        }
-      });
+        });
+      }
     }
 
     leftControlCards.push(

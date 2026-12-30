@@ -578,6 +578,9 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         const overridesCount = profile.manualOverridesSensor
           ? Number(hass.states?.[profile.manualOverridesSensor]?.state || 0)
           : 0;
+        const activeScenes = (profile.dynamicScenes || []).filter(
+          (scene) => scene.activeBinarySensor && hass.states?.[scene.activeBinarySensor]?.state === "on"
+        );
         const rgb = Number.isFinite(kelvinRaw) ? kelvinToRgb(kelvinRaw) : [255, 200, 130];
         const dotColor = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
         const metaParts = [
@@ -598,6 +601,12 @@ class MjIntegrationsSettingsCard extends HTMLElement {
                   ${metaParts.length > 0 ? `<span>${escapeHtml(metaParts.join(" · "))}</span>` : ""}
                   ${isPaused ? `<span class="chip warn">${escapeHtml(translate("dl.paused", lang))}</span>` : ""}
                   ${overridesCount > 0 ? `<span class="chip info">${escapeHtml(translate("dl.overrides", lang, { count: overridesCount }))}</span>` : ""}
+                  ${activeScenes
+                    .map(
+                      (scene) =>
+                        `<button type="button" class="chip scene-chip" data-open-hash="#dl-profile-${idx}"><ha-ripple></ha-ripple><ha-icon icon="mdi:auto-fix"></ha-icon><span>${escapeHtml(scene.name)}</span></button>`
+                    )
+                    .join("")}
                 </div>
               </div>
             </div>
@@ -661,6 +670,14 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         .chip { padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
         .chip.warn { background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.16); color: var(--orange-color, #e65100); }
         .chip.info { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15); color: var(--primary-color); }
+        .chip.scene-chip {
+          position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 4px;
+          border: none; cursor: pointer; font: inherit; font-size: 11px; font-weight: 600;
+          padding: 2px 8px; border-radius: 999px;
+          background: rgba(var(--rgb-purple-color, 156, 39, 176), 0.16);
+          color: var(--purple-color, var(--primary-color));
+          --mdc-icon-size: 13px;
+        }
         .tile-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
         .pill-btn {
           position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 5px;

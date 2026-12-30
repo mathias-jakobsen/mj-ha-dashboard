@@ -64,6 +64,14 @@ function buildNativeStylePopup(hash, title, icon, contentCards, popupOptions = {
     popupConfig.sub_buttons = popupOptions.subButtons;
   }
 
+  if (Array.isArray(popupOptions.headerCards) && popupOptions.headerCards.length > 0) {
+    popupConfig.header_cards = popupOptions.headerCards;
+  }
+
+  if (Array.isArray(popupOptions.tabs) && popupOptions.tabs.length > 0) {
+    popupConfig.tabs = popupOptions.tabs;
+  }
+
   return popupConfig;
 }
 
@@ -1252,106 +1260,79 @@ export function buildSettingsEntityTile(
   return card;
 }
 
-function buildDynamicLightingProfileCards(
-  hass,
-  profile,
-  language,
-  { compactShortcut = false, profilePopupHash = "" } = {}
-) {
+function buildDynamicSceneTabCards(hass, dynamicScenes, language) {
   const cards = [];
-  const prefix = profile?.name || "";
-  if (compactShortcut) {
-    const dlBadges = [];
-    if (profilePopupHash) {
-      dlBadges.push({
-        type: "button",
-        text: t("system.open_settings", language),
-        icon: "mdi:tune-variant",
-        tap_action: {
-          action: "navigate",
-          navigation_path: profilePopupHash,
-        },
+  for (const scene of dynamicScenes || []) {
+    if (!scene) continue;
+    const prefix = scene.name || "";
+    const byKey = new Map();
+    for (const item of scene.configEntities || []) {
+      if (item?.translationKey) {
+        byKey.set(item.translationKey, item.entityId);
+      }
+    }
+
+    const headingBadges = [];
+    if (scene.activeBinarySensor && hass?.states?.[scene.activeBinarySensor]) {
+      headingBadges.push({
+        type: "entity",
+        entity: scene.activeBinarySensor,
+        show_state: true,
+        tap_action: { action: "more-info" },
       });
-    } else if (profile.deviceId) {
-      dlBadges.push({
+    }
+    if (scene.stopSceneButton && hass?.states?.[scene.stopSceneButton]) {
+      headingBadges.push({
         type: "button",
-        text: t("integrations.open_in_ha", language),
-        icon: "mdi:devices",
+        text: t("integrations.scene_stop", language),
+        icon: "mdi:stop-circle-outline",
         tap_action: {
-          action: "navigate",
-          navigation_path: `/config/devices/device/${profile.deviceId}`,
+          action: "perform-action",
+          perform_action: "button.press",
+          target: { entity_id: scene.stopSceneButton },
         },
       });
     }
+
     cards.push(
-      buildSectionHeading(
-        profile.name || t("integrations.dynamic_lighting", language),
-        "mdi:sun-clock-outline",
-        {
-          headingStyle: "title",
-          tapAction: profilePopupHash
-            ? { action: "navigate", navigation_path: profilePopupHash }
-            : undefined,
-          badges: dlBadges.length > 0 ? dlBadges : undefined,
-        }
-      )
+      buildSectionHeading(scene.name || t("integrations.tab_dynamic_scenes", language), "mdi:auto-fix", {
+        headingStyle: "title",
+        badges: headingBadges.length > 0 ? headingBadges : undefined,
+      })
     );
-  }
 
-  if (!compactShortcut) {
-    cards.push({
-      type: "custom:mj-dynamic-lighting-card",
-      device_id: profile.deviceId || "",
-      language,
-      grid_options: { columns: 12 },
-    });
-  }
+    const sceneTiles = [
+      scene.enabledSwitch
+        ? buildSettingsEntityTile(hass, scene.enabledSwitch, prefix, {
+            customName: t("integrations.scene_enabled", language),
+            columns: 12,
+          })
+        : null,
+      buildSettingsEntityTile(hass, byKey.get("animation_mode"), prefix, { columns: 6 }),
+      buildSettingsEntityTile(hass, byKey.get("direction"), prefix, { columns: 6 }),
+      buildSettingsEntityTile(hass, byKey.get("step_interval_seconds"), prefix, { columns: 6 }),
+      buildSettingsEntityTile(hass, byKey.get("transition_seconds"), prefix, { columns: 6 }),
+      buildSettingsEntityTile(hass, byKey.get("brightness_variation"), prefix, { columns: 6 }),
+      buildSettingsEntityTile(hass, byKey.get("hue_variation"), prefix, { columns: 6 }),
+      buildSettingsEntityTile(hass, byKey.get("saturation_variation"), prefix, { columns: 6 }),
+      buildSettingsEntityTile(hass, byKey.get("kelvin_variation"), prefix, { columns: 6 }),
+    ].filter(Boolean);
 
-  const switchTiles = [
-    profile.enabledSwitch
-      ? buildSettingsEntityTile(hass, profile.enabledSwitch, prefix, {
-          customName: t("integrations.dl_enabled", language),
-          columns: 6,
-        })
-      : null,
-    profile.sleepModeSwitch
-      ? buildSettingsEntityTile(hass, profile.sleepModeSwitch, prefix, {
-          customName: t("integrations.dl_sleep", language),
-          columns: 6,
-        })
-      : null,
-  ].filter(Boolean);
-  cards.push(...switchTiles);
-
-  if (compactShortcut) {
-    return cards;
-  }
-
-  for (const item of profile.configEntities || []) {
-    const entityId = typeof item === "string" ? item : item?.entityId;
-    const domain = String(entityId || "").split(".")[0];
-    // Pack Dynamic Lighting numeric and time pairs into clean 2-column (columns: 6) tiles
-    const tile = buildSettingsEntityTile(hass, entityId, prefix, {
-      columns: domain === "number" || domain === "time" || domain === "switch" ? 6 : 12,
-    });
-    if (tile) {
-      cards.push(tile);
-    }
+    cards.push(...sceneTiles);
   }
   return cards;
 }
 
 /**
- * Builds a native `mj-popup-card` settings dialog for a Dynamic Areas scope (Room, Zone, or House)
- * using 100 % native HA `type: "heading"` (`subtitle` with icons & live status badges) and
- * native HA `type: "tile"` cards with HA's built-in `visibility` conditions.
+ * Builds a clean tabbed `mj-popup-card` settings dialog for a Dynamic Areas scope (Room, Zone, or House)
+ * using native HA `type: "heading"` and `type: "tile"` cards with uniform 2-column grouping.
  */
 export function buildScopeSettingsPopup(
   hass,
   options,
   language,
   scope,
-  { hash = "#room-settings", dynamicLightingProfiles = [], dlProfileHashPrefix = "#dl-profile" } = {}
+  { hash = "#room-settings" } = {}
 ) {
   if (!scope) {
     return null;
@@ -1379,9 +1360,7 @@ export function buildScopeSettingsPopup(
     }
   }
 
-  const cards = [];
-
-  // Live status badges placed cleanly on the first section heading
+  // Live status badges pinned cleanly above the tabs
   const statusBadges = [];
   if (scope.occupiedSensor && hass?.states?.[scope.occupiedSensor]) {
     statusBadges.push({
@@ -1409,73 +1388,79 @@ export function buildScopeSettingsPopup(
     });
   }
 
-  // 1. Controls (Automatic lighting + Keep lights on side by side)
-  const controlTiles = [
+  const headerCards =
+    statusBadges.length > 0
+      ? [
+          buildSectionHeading(subtitle, isHouse ? "mdi:home" : "mdi:floor-plan", {
+            headingStyle: "subtitle",
+            badges: statusBadges,
+          }),
+        ]
+      : [];
+
+  // Tab 1: Controls & presence
+  const controlsTabCards = [];
+  const mainSwitches = [
     buildSettingsEntityTile(hass, scope.autoLightingSwitch, scopePrefix, { columns: 6 }),
     buildSettingsEntityTile(hass, scope.presenceHoldSwitch, scopePrefix, { columns: 6 }),
   ].filter(Boolean);
-  if (controlTiles.length > 0) {
-    cards.push(
-      buildSectionHeading(t("integrations.section_controls", language), "mdi:tune-variant", {
-        headingStyle: "title",
-        badges: statusBadges.length > 0 ? statusBadges : undefined,
-      }),
-      ...controlTiles
-    );
+  if (mainSwitches.length > 0) {
+    controlsTabCards.push(...mainSwitches);
   }
 
-  // 2. Presence & turn-off
   const presenceTiles = [
-    buildSettingsEntityTile(hass, byKey.get("clear_delay"), scopePrefix),
-    buildSettingsEntityTile(hass, byKey.get("turn_off_scope"), scopePrefix),
+    buildSettingsEntityTile(hass, byKey.get("clear_delay"), scopePrefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("turn_off_scope"), scopePrefix, { columns: 6 }),
     buildSettingsEntityTile(hass, byKey.get("block_if_any_light_on"), scopePrefix, { columns: 12 }),
   ].filter(Boolean);
   if (presenceTiles.length > 0) {
-    cards.push(
+    controlsTabCards.push(
       buildSectionHeading(t("integrations.section_presence", language), "mdi:motion-sensor", {
-        headingStyle: "title",
-        badges: controlTiles.length === 0 && statusBadges.length > 0 ? statusBadges : undefined,
+        headingStyle: "subtitle",
       }),
       ...presenceTiles
     );
   }
 
-  // 3. Darkness & illuminance (lux thresholds hidden natively under always_dark / follow_sun)
+  // Tab 2: Darkness & schedule
+  const darknessScheduleTabCards = [];
   const darknessId = byKey.get("darkness_mode") || byKey.get("no_lux_behavior");
   const luxVisibility =
     darknessId && hass?.states?.[darknessId]
       ? [stateNotCondition(darknessId, "always_dark"), stateNotCondition(darknessId, "follow_sun")]
       : undefined;
   const darknessTiles = [
-    buildSettingsEntityTile(hass, darknessId, scopePrefix),
+    buildSettingsEntityTile(hass, darknessId, scopePrefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("bright_delay"), scopePrefix, {
+      columns: 6,
+      visibility: luxVisibility,
+    }),
     buildSettingsEntityTile(hass, byKey.get("dark_threshold_low"), scopePrefix, {
+      columns: 6,
       visibility: luxVisibility,
     }),
     buildSettingsEntityTile(hass, byKey.get("dark_threshold_high"), scopePrefix, {
-      visibility: luxVisibility,
-    }),
-    buildSettingsEntityTile(hass, byKey.get("bright_delay"), scopePrefix, {
+      columns: 6,
       visibility: luxVisibility,
     }),
   ].filter(Boolean);
   if (darknessTiles.length > 0) {
-    cards.push(
+    darknessScheduleTabCards.push(
       buildSectionHeading(t("integrations.section_darkness", language), "mdi:brightness-6", {
-        headingStyle: "title",
+        headingStyle: "subtitle",
       }),
       ...darknessTiles
     );
   }
 
-  // 4. Sleep & schedule (time window pickers shown natively only when schedule_mode == time_window)
   const scheduleId = byKey.get("schedule_mode");
   const timeWindowVisibility =
     scheduleId && hass?.states?.[scheduleId]
       ? [stateCondition(scheduleId, "time_window")]
       : undefined;
   const scheduleTiles = [
-    buildSettingsEntityTile(hass, byKey.get("sleep_behavior"), scopePrefix),
-    buildSettingsEntityTile(hass, scheduleId, scopePrefix),
+    buildSettingsEntityTile(hass, byKey.get("sleep_behavior"), scopePrefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, scheduleId, scopePrefix, { columns: 6 }),
     buildSettingsEntityTile(hass, byKey.get("active_after"), scopePrefix, {
       columns: 6,
       visibility: timeWindowVisibility,
@@ -1486,29 +1471,38 @@ export function buildScopeSettingsPopup(
     }),
   ].filter(Boolean);
   if (scheduleTiles.length > 0) {
-    cards.push(
+    darknessScheduleTabCards.push(
       buildSectionHeading(t("integrations.section_schedule", language), "mdi:calendar-clock-outline", {
-        headingStyle: "title",
+        headingStyle: "subtitle",
       }),
       ...scheduleTiles
     );
   }
 
-  // 5. Compact Dynamic Lighting shortcut (Enabled + Sleep + 1-tap jump to full 2-col profile popup)
-  (dynamicLightingProfiles || []).forEach((profile, idx) => {
-    if (profile && (profile.configEntities?.length > 0 || profile.enabledSwitch)) {
-      cards.push(
-        ...buildDynamicLightingProfileCards(hass, profile, language, {
-          compactShortcut: true,
-          profilePopupHash: dlProfileHashPrefix ? `${dlProfileHashPrefix}-${idx}` : "",
-        })
-      );
-    }
-  });
+  const tabs = [
+    controlsTabCards.length > 0
+      ? {
+          id: "controls",
+          label: t("integrations.tab_controls", language),
+          icon: "mdi:tune-variant",
+          cards: controlsTabCards,
+        }
+      : null,
+    darknessScheduleTabCards.length > 0
+      ? {
+          id: "darkness_schedule",
+          label: t("integrations.tab_darkness_schedule", language),
+          icon: "mdi:brightness-6",
+          cards: darknessScheduleTabCards,
+        }
+      : null,
+  ].filter(Boolean);
 
-  if (cards.length === 0) {
+  if (tabs.length === 0) {
     return null;
   }
+
+  const flatFallbackCards = tabs.flatMap((tab) => tab.cards);
 
   const subButtons = [];
   if (!isHouse && scope.resetButton && hass?.states?.[scope.resetButton]) {
@@ -1540,16 +1534,21 @@ export function buildScopeSettingsPopup(
     },
   });
 
-  return buildNativeStylePopup(hash, title, isHouse ? "mdi:home" : "mdi:floor-plan", cards, {
+  return buildNativeStylePopup(hash, title, isHouse ? "mdi:home" : "mdi:floor-plan", flatFallbackCards, {
     widthDesktop: "580px",
     prewarm: true,
     subtitle,
     subButtons,
+    headerCards,
+    tabs: tabs.length > 1 ? tabs : undefined,
   });
 }
 
 /**
- * Builds a native `mj-popup-card` settings dialog for a Dynamic Lighting profile.
+ * Builds a clean 3-tab `mj-popup-card` settings dialog for a Dynamic Lighting profile:
+ * - Tab 1 ("Circadian"): live Visualizer + switches + Curve/limits + Schedule times (2-col)
+ * - Tab 2 ("Sleep & transitions"): sleep Kelvin/brightness + transition durations (2-col)
+ * - Tab 3 ("Dynamic scenes"): per-subentry controls when Dynamic Scenes exist
  */
 export function buildDynamicLightingProfilePopup(
   hass,
@@ -1561,10 +1560,143 @@ export function buildDynamicLightingProfilePopup(
   if (!profile) {
     return null;
   }
-  const cards = buildDynamicLightingProfileCards(hass, profile, language, { includeHeading: false });
-  if (cards.length === 0) {
-    return null;
+
+  const prefix = profile.name || "";
+  const byKey = new Map();
+  for (const item of profile.configEntities || []) {
+    if (item?.translationKey) {
+      byKey.set(item.translationKey, item.entityId);
+    }
   }
+
+  // Tab 1: Circadian (Visualizer + switches + curve/bounds + schedule times)
+  const circadianCards = [
+    {
+      type: "custom:mj-dynamic-lighting-card",
+      device_id: profile.deviceId || "",
+      language,
+      grid_options: { columns: 12 },
+    },
+  ];
+
+  const switchTiles = [
+    profile.enabledSwitch
+      ? buildSettingsEntityTile(hass, profile.enabledSwitch, prefix, {
+          customName: t("integrations.dl_enabled", language),
+          columns: 6,
+        })
+      : null,
+    profile.sleepModeSwitch
+      ? buildSettingsEntityTile(hass, profile.sleepModeSwitch, prefix, {
+          customName: t("integrations.dl_sleep", language),
+          columns: 6,
+        })
+      : null,
+    profile.adaptBrightnessSwitch
+      ? buildSettingsEntityTile(hass, profile.adaptBrightnessSwitch, prefix, {
+          customName: t("integrations.dl_adapt_brightness", language),
+          columns: 6,
+        })
+      : null,
+    profile.adaptColorSwitch
+      ? buildSettingsEntityTile(hass, profile.adaptColorSwitch, prefix, {
+          customName: t("integrations.dl_adapt_color", language),
+          columns: 6,
+        })
+      : null,
+  ].filter(Boolean);
+  circadianCards.push(...switchTiles);
+
+  const curveBoundsTiles = [
+    buildSettingsEntityTile(hass, byKey.get("calculation_mode"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("curve_shape"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("min_kelvin"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("max_kelvin"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("min_brightness_pct"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("max_brightness_pct"), prefix, { columns: 6 }),
+  ].filter(Boolean);
+  if (curveBoundsTiles.length > 0) {
+    circadianCards.push(
+      buildSectionHeading(t("integrations.section_curve_bounds", language), "mdi:chart-bell-curve-cumulative", {
+        headingStyle: "subtitle",
+      }),
+      ...curveBoundsTiles
+    );
+  }
+
+  const timeTiles = [
+    buildSettingsEntityTile(hass, byKey.get("time_morning_start"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("time_peak_start"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("time_peak_end"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("time_evening_end"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("winter_hold_until"), prefix, { columns: 12 }),
+  ].filter(Boolean);
+  if (timeTiles.length > 0) {
+    circadianCards.push(
+      buildSectionHeading(t("integrations.section_times", language), "mdi:clock-outline", {
+        headingStyle: "subtitle",
+      }),
+      ...timeTiles
+    );
+  }
+
+  // Tab 2: Sleep & transitions
+  const sleepTransitionCards = [];
+  const sleepTiles = [
+    buildSettingsEntityTile(hass, byKey.get("sleep_kelvin"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("sleep_brightness_pct"), prefix, { columns: 6 }),
+  ].filter(Boolean);
+  if (sleepTiles.length > 0) {
+    sleepTransitionCards.push(
+      buildSectionHeading(t("integrations.section_sleep", language), "mdi:weather-night", {
+        headingStyle: "subtitle",
+      }),
+      ...sleepTiles
+    );
+  }
+
+  const transitionTiles = [
+    buildSettingsEntityTile(hass, byKey.get("turn_on_transition_seconds"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("adaptation_transition_seconds"), prefix, { columns: 6 }),
+  ].filter(Boolean);
+  if (transitionTiles.length > 0) {
+    sleepTransitionCards.push(
+      buildSectionHeading(t("integrations.section_transitions", language), "mdi:timer-outline", {
+        headingStyle: "subtitle",
+      }),
+      ...transitionTiles
+    );
+  }
+
+  // Tab 3: Dynamic scenes (when subentries exist)
+  const dynamicScenesCards = buildDynamicSceneTabCards(hass, profile.dynamicScenes, language);
+
+  const tabs = [
+    {
+      id: "circadian",
+      label: t("integrations.tab_circadian", language),
+      icon: "mdi:sun-clock-outline",
+      cards: circadianCards,
+    },
+    sleepTransitionCards.length > 0
+      ? {
+          id: "sleep_transitions",
+          label: t("integrations.tab_sleep_transitions", language),
+          icon: "mdi:weather-night",
+          cards: sleepTransitionCards,
+        }
+      : null,
+    dynamicScenesCards.length > 0
+      ? {
+          id: "dynamic_scenes",
+          label: t("integrations.tab_dynamic_scenes", language),
+          icon: "mdi:auto-fix",
+          cards: dynamicScenesCards,
+        }
+      : null,
+  ].filter(Boolean);
+
+  const flatFallbackCards = tabs.flatMap((tab) => tab.cards);
 
   const subButtons = [];
   if (profile.resetOverridesButton && hass?.states?.[profile.resetOverridesButton]) {
@@ -1600,12 +1732,13 @@ export function buildDynamicLightingProfilePopup(
     hash,
     profile.name || t("integrations.dynamic_lighting", language),
     "mdi:sun-clock-outline",
-    cards,
+    flatFallbackCards,
     {
       widthDesktop: "580px",
       prewarm: true,
       subtitle: t("integrations.dynamic_lighting", language),
       subButtons,
+      tabs: tabs.length > 1 ? tabs : undefined,
     }
   );
 }

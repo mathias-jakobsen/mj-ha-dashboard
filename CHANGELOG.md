@@ -4,6 +4,20 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.4.0-beta02] - 2026-12-30
+
+### Added
+- **Native segmented tabs in popups (`mj-popup-card`):** Added `tabs` and pinned `header_cards` support to `mj-popup-card` using Home Assistant's native segmented tab bar with in-place panel switching and zero scroll jumps.
+- **Dedicated Dynamic Lighting button in room Lights header:** Separated Dynamic Lighting from room settings by adding a dedicated `mdi:sun-clock-outline` button directly in each room's **Lights** heading (opening `#room-dl-profile-0`), keeping `#room-settings` focused strictly on room/zone automation.
+- **Dynamic Scenes controls and active indicator:** Added a dedicated **Dynamic scenes** tab inside `#dl-profile-*` popups (visible whenever Dynamic Scene subentries exist) with auto-animate toggle, live active badge, stop button, animation mode, direction, timing, and variation controls, plus a subtle active scene pill on the **Lights** view's Dynamic Lighting strip while a scene is animating.
+- **Touch-safe 24-hour preview slider in Dynamic Lighting Visualizer:** Added a dedicated axis-locked 24-hour seek slider beneath the circadian SVG chart (with mobile bottom-sheet horizontal drag protection) plus tap-to-jump on the chart itself.
+
+### Improved
+- **Cleaner, uniform 2-column settings popups:** Reorganized `#room-settings` and `#zone-settings` into two balanced tabs (**Controls** and **Darkness & schedule**) with live status badges pinned above the tabs, and reorganized `#dl-profile-*` into three clean tabs (**Circadian**, **Sleep & transitions**, and **Dynamic scenes**) so live curve edits remain directly visible alongside the visualizer.
+
+### Fixed
+- **Dynamic Lighting Visualizer curve and season chips:** Fixed `renderFilterChipHtml` argument names (`isActive` and `attrs`) so curve comparison chips and season preset chips respond properly on tap, and unified all five curve chips to identical sizing and alignment.
+
 ## [v2.4.0-beta01] - 2026-12-30
 
 ### Added
