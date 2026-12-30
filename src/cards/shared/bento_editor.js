@@ -1931,6 +1931,9 @@ let editDockShellEl = null;
 let editDockContentEl = null;
 let editDockHideTimerId = null;
 let editDockOpenRafId = null;
+let editDockPrewarmTimerId = null;
+let editDockPrewarmIdleId = null;
+let editDockLastThemeKey = "";
 let editDockActiveScope = null;
 
 function getFloatingEditDockCss() {
@@ -2082,6 +2085,67 @@ function ensureFloatingEditDockPortal() {
   };
 }
 
+function syncDockThemeVars(hostElement, portalEl) {
+  if (!portalEl) {
+    return;
+  }
+  const docEl = typeof document !== "undefined" ? document.documentElement : null;
+  const prefersDark = Boolean(
+    typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-color-scheme: dark)")?.matches
+  );
+  const themeKey = `${docEl?.className || ""}|${docEl?.getAttribute?.("style") || ""}|${prefersDark ? 1 : 0}|${lastEditHass?.themes?.theme || ""}|${lastEditHass?.themes?.darkMode ? 1 : 0}`;
+  if (themeKey === editDockLastThemeKey && editDockLastThemeKey !== "") {
+    return;
+  }
+  editDockLastThemeKey = themeKey;
+  copyThemeVars(hostElement, portalEl);
+}
+
+/**
+ * Lazily pre-warms the empty floating Edit Mode dock portal during browser idle time
+ * after initial card mount so the first Edit Mode tap on cold mobile WebViews never
+ * stalls on Shadow DOM creation, stylesheet parsing, or initial theme computation.
+ */
+export function scheduleFloatingEditDockPrewarm(hostElement = null) {
+  if (
+    typeof window === "undefined" ||
+    typeof document === "undefined" ||
+    !document.body ||
+    editDockPortalEl ||
+    editDockPrewarmTimerId !== null ||
+    editDockPrewarmIdleId !== null
+  ) {
+    return;
+  }
+  const runPrewarm = () => {
+    editDockPrewarmTimerId = null;
+    editDockPrewarmIdleId = null;
+    if (editDockPortalEl) {
+      return;
+    }
+    const dock = ensureFloatingEditDockPortal();
+    if (dock?.portalEl) {
+      syncDockThemeVars(hostElement, dock.portalEl);
+    }
+  };
+  const timerId = window.setTimeout(() => {
+    editDockPrewarmTimerId = null;
+    if (editDockPortalEl) {
+      return;
+    }
+    if (typeof window.requestIdleCallback === "function") {
+      editDockPrewarmIdleId = window.requestIdleCallback(runPrewarm, { timeout: 2000 });
+    } else {
+      runPrewarm();
+    }
+  }, 1500);
+  if (timerId && typeof timerId === "object" && typeof timerId.unref === "function") {
+    timerId.unref();
+  }
+  editDockPrewarmTimerId = timerId;
+}
+
 /**
  * Mounts or updates the shared GPU-animated floating Edit Mode bottom dock.
  * Replaces inline per-card toolbars so entering/exiting Edit Mode causes zero toolbar layout shift.
@@ -2105,7 +2169,7 @@ export function syncFloatingEditDock({ scope, hostElement = null, toolbarHtml = 
     editDockOpenRafId = null;
   }
   editDockActiveScope = normalizedScope;
-  copyThemeVars(hostElement, dock.portalEl);
+  syncDockThemeVars(hostElement, dock.portalEl);
   dock.shellEl.setAttribute("data-edit-dock-scope", normalizedScope);
   dock.shellEl.setAttribute("aria-hidden", "false");
   dock.contentEl.innerHTML = toolbarHtml;
@@ -2118,11 +2182,19 @@ export function syncFloatingEditDock({ scope, hostElement = null, toolbarHtml = 
     if (prefersReducedMotion() || typeof window.requestAnimationFrame !== "function") {
       dock.shellEl.classList?.add?.("is-open");
     } else {
+      // Double-rAF guarantees cold mobile WebViews commit the initial offscreen/opacity:0
+      // layer before toggling `.is-open`, so the first slide-up plays smoothly from frame 0.
       editDockOpenRafId = window.requestAnimationFrame(() => {
-        editDockOpenRafId = null;
-        if (editDockActiveScope === normalizedScope && dock.shellEl) {
-          dock.shellEl.classList?.add?.("is-open");
+        if (editDockActiveScope !== normalizedScope || !dock.shellEl) {
+          editDockOpenRafId = null;
+          return;
         }
+        editDockOpenRafId = window.requestAnimationFrame(() => {
+          editDockOpenRafId = null;
+          if (editDockActiveScope === normalizedScope && dock.shellEl) {
+            dock.shellEl.classList?.add?.("is-open");
+          }
+        });
       });
     }
   }
@@ -2186,6 +2258,18 @@ export function getFloatingEditDockHtml() {
  * Removes the floating Edit Mode dock portal cleanly (useful for tests/cleanup).
  */
 export function teardownFloatingEditDock() {
+  if (editDockPrewarmTimerId !== null && typeof window !== "undefined") {
+    window.clearTimeout(editDockPrewarmTimerId);
+    editDockPrewarmTimerId = null;
+  }
+  if (
+    editDockPrewarmIdleId !== null &&
+    typeof window !== "undefined" &&
+    typeof window.cancelIdleCallback === "function"
+  ) {
+    window.cancelIdleCallback(editDockPrewarmIdleId);
+    editDockPrewarmIdleId = null;
+  }
   hideFloatingEditDock();
   if (editDockPortalEl?.parentNode) {
     editDockPortalEl.parentNode.removeChild(editDockPortalEl);
@@ -2194,6 +2278,7 @@ export function teardownFloatingEditDock() {
   editDockShadow = null;
   editDockShellEl = null;
   editDockContentEl = null;
+  editDockLastThemeKey = "";
 }
 
 // ---------------------------------------------------------------------------

@@ -32,6 +32,7 @@ import {
   hideFloatingEditDock,
   renderEditToolbarHtml,
   renderTileEditOverlaysHtml,
+  scheduleFloatingEditDockPrewarm,
   syncFloatingEditDock,
   translateEditor,
   undoLastEditStep,
@@ -505,6 +506,9 @@ class MjNavTileCard extends HTMLElement {
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
+    if (this._config?.mode === "hidden_nav_grid" && this._config?.use_device_prefs === true) {
+      scheduleFloatingEditDockPrewarm(this);
+    }
     if (
       this._config?.mode === "hidden_nav_grid" ||
       this._config?.mode === "system_status_pills"

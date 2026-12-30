@@ -5275,6 +5275,8 @@ test("v2.5.0: Smooth Edit Mode floating dock, navbar suppression, persistent edi
   assert.ok(editorSource.includes("mj-edit-exit-ghost"));
   assert.ok(editorSource.includes("itemElement.animate("));
   assert.ok(editorSource.includes("durationMs = 320"));
+  assert.ok(editorSource.includes("scheduleFloatingEditDockPrewarm"));
+  assert.ok(editorSource.includes("syncDockThemeVars"));
   assert.ok(badgesSource.includes('entry.id === "persons"'));
 
   // Verify _wasEditMode is only reset inside disconnectedCallback (not before captureEditElementsRects in _render)

@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.5.1] - 2026-12-30
+
+### Improved
+- **Smooth first Edit Mode opening on cold mobile launches (`bento_editor`, `Top chips`, `Right now`, `Explore`):** Pre-warms the empty floating bottom dock portal and theme variables during browser idle time after initial load, caches theme variable syncing across opens, and uses a double-`requestAnimationFrame` commit before sliding the dock up so the very first Edit Mode open after a cold Companion App start glides as smoothly as subsequent opens.
+
 ## [v2.5.0] - 2026-12-30
 
 ### Improved

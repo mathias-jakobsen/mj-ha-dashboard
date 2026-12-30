@@ -63,6 +63,7 @@ import {
   mergeVisibleOrderPreservingUnlisted,
   renderEditToolbarHtml,
   renderTileEditOverlaysHtml,
+  scheduleFloatingEditDockPrewarm,
   syncFloatingEditDock,
   toggleShowStandbyPreviews,
   translateEditor,
@@ -641,6 +642,9 @@ class MjQuickLauncherCard extends HTMLElement {
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
+    if (this._config?.use_device_prefs === true) {
+      scheduleFloatingEditDockPrewarm(this);
+    }
     this._syncContainerColumnCount();
     if (typeof ResizeObserver !== "undefined" && !this._containerResizeObserver) {
       this._containerResizeObserver = new ResizeObserver(() => {
