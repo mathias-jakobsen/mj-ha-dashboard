@@ -1322,7 +1322,7 @@ test("v2.2.0: 1280px form-factor splits, HA 2026.12 tile features, and admin vs.
   );
   assert.equal(
     (livingHeading?.badges || []).some((b) => b.tap_action?.target?.entity_id === "switch.living_zone_hold"),
-    false,
-    "Zoned rooms on Lights view must not duplicate the Zone Keep lights on button"
+    true,
+    "Zoned rooms on Lights view must expose the shared Zone Keep lights on button right beside the room's lights"
   );
 });

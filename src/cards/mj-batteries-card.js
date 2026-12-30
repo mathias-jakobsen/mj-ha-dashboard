@@ -34,9 +34,11 @@ import {
 import {
   attachStripOverflowFade,
   escapeHtml,
+  openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
   triggerCardMountFade,
+  triggerHaptic,
 } from "./shared/ui_helpers.js";
 
 const VALID_BATTERY_FILTERS = new Set(["all", "low", "medium", "healthy"]);
@@ -53,7 +55,9 @@ const TRANSLATIONS = {
     "filter.medium": "Medium",
     "filter.healthy": "Healthy",
     "sort.lowest": "Lowest",
-    "sort.area": "By area",
+    "sort.lowest_first": "Sort by lowest first",
+    "sort.area": "Sort by area",
+    "sort.toggle": "Sort order",
     "search.toggle": "Search batteries",
     "search.placeholder": "Filter by device or area...",
     "search.clear": "Clear search",
@@ -72,7 +76,9 @@ const TRANSLATIONS = {
     "filter.medium": "Mellem",
     "filter.healthy": "OK",
     "sort.lowest": "Laveste",
-    "sort.area": "Efter rum",
+    "sort.lowest_first": "Sortér efter laveste først",
+    "sort.area": "Sortér efter rum",
+    "sort.toggle": "Sortering",
     "search.toggle": "Søg i batterier",
     "search.placeholder": "Filtrer efter enhed eller rum...",
     "search.clear": "Ryd søgning",
@@ -173,6 +179,10 @@ class MjBatteriesCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._closeSortMenu) {
+      this._closeSortMenu();
+      this._closeSortMenu = null;
+    }
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
@@ -471,7 +481,7 @@ class MjBatteriesCard extends HTMLElement {
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-          flex-wrap: wrap;
+          flex-wrap: nowrap;
         }
         ${getExpandablePanelCss(".search-expandable", ".search-expandable-inner", { openMarginTop: "10px" })}
         .results-container.filter-fade {
@@ -522,49 +532,9 @@ class MjBatteriesCard extends HTMLElement {
         .toolbar-actions {
           display: inline-flex;
           align-items: center;
-          gap: 8px;
+          gap: 6px;
           flex-shrink: 0;
         }
-        .seg-pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 2px;
-          height: 34px;
-          padding: 2px;
-          box-sizing: border-box;
-          border-radius: 999px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          flex-shrink: 0;
-        }
-        .seg-opt {
-          position: relative;
-          overflow: hidden;
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          border-radius: 999px;
-          height: 28px;
-          padding: 0 10px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          font-family: inherit;
-          font-size: 12px;
-          font-weight: 500;
-          line-height: 1;
-          white-space: nowrap;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 140ms ease, color 140ms ease;
-        }
-        .seg-opt.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
-          color: var(--primary-color, #03a9f4);
-          font-weight: 600;
-        }
-        ${getNativeRippleSurfaceCss(".seg-opt", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
         ${getSearchToggleCss(".search-toggle")}
         .search-bar {
           display: flex;
@@ -809,16 +779,16 @@ class MjBatteriesCard extends HTMLElement {
               .join("")}
           </div>
           <div class="toolbar-actions">
-            <div class="seg-pill" role="group" id="batt-sort-group">
-              <button type="button" class="seg-opt" data-sort-mode="lowest">
-                <ha-ripple></ha-ripple>
-                <span class="seg-label"></span>
-              </button>
-              <button type="button" class="seg-opt" data-sort-mode="area">
-                <ha-ripple></ha-ripple>
-                <span class="seg-label"></span>
-              </button>
-            </div>
+            <button
+              type="button"
+              class="search-toggle sort-toggle"
+              id="batt-sort-menu"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+            >
+              <ha-ripple></ha-ripple>
+              <ha-icon icon="mdi:sort-variant"></ha-icon>
+            </button>
             <button type="button" class="search-toggle" id="batt-search-toggle">
               <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:magnify"></ha-icon>
@@ -861,17 +831,51 @@ class MjBatteriesCard extends HTMLElement {
       });
     });
 
-    this.shadowRoot.querySelectorAll("#batt-sort-group [data-sort-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextSort = btn.getAttribute("data-sort-mode") === "area" ? "area" : "lowest";
-        if (nextSort === this._sortMode) {
-          return;
-        }
-        this._sortMode = nextSort;
-        this._writeStorage(SORT_STORAGE_KEY, this._sortMode);
-        this._animateNextResults = true;
-        this._lastSignature = "";
-        this._render();
+    const sortMenuBtn = this.shadowRoot.getElementById("batt-sort-menu");
+    sortMenuBtn?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (this._closeSortMenu) {
+        this._closeSortMenu();
+        this._closeSortMenu = null;
+        return;
+      }
+      const language = resolveLanguage(this._config, this._hass);
+      triggerHaptic("light");
+      this._closeSortMenu = openTopLayerDropdownMenu({
+        hostElement: this,
+        triggerElement: sortMenuBtn,
+        align: "right",
+        minWidth: 204,
+        ariaLabel: translate("sort.toggle", language),
+        items: [
+          {
+            value: "lowest",
+            label: translate("sort.lowest_first", language),
+            icon: "mdi:sort-ascending",
+            selected: this._sortMode === "lowest",
+          },
+          {
+            value: "area",
+            label: translate("sort.area", language),
+            icon: "mdi:home-group",
+            selected: this._sortMode === "area",
+          },
+        ],
+        onSelect: (chosenMode) => {
+          const nextSort = chosenMode === "area" ? "area" : "lowest";
+          if (nextSort === this._sortMode) {
+            return;
+          }
+          triggerHaptic("selection");
+          this._sortMode = nextSort;
+          this._writeStorage(SORT_STORAGE_KEY, this._sortMode);
+          this._animateNextResults = true;
+          this._lastSignature = "";
+          this._render();
+        },
+        onClose: () => {
+          this._closeSortMenu = null;
+        },
       });
     });
 
@@ -990,16 +994,13 @@ class MjBatteriesCard extends HTMLElement {
         }
       });
 
-      this.shadowRoot.querySelectorAll("#batt-sort-group [data-sort-mode]").forEach((btn) => {
-        const mode = btn.getAttribute("data-sort-mode") || "lowest";
-        const isActive = this._sortMode === mode;
-        btn.classList.toggle("active", isActive);
-        btn.setAttribute("aria-pressed", isActive ? "true" : "false");
-        const labelEl = btn.querySelector(".seg-label");
-        if (labelEl) {
-          labelEl.textContent = translate(mode === "area" ? "sort.area" : "sort.lowest", language);
-        }
-      });
+      const sortMenuBtn = this.shadowRoot.getElementById("batt-sort-menu");
+      if (sortMenuBtn) {
+        sortMenuBtn.classList.toggle("active", this._sortMode === "area");
+        const sortLabel = translate("sort.toggle", language);
+        sortMenuBtn.setAttribute("aria-label", sortLabel);
+        sortMenuBtn.setAttribute("title", sortLabel);
+      }
 
       const searchToggle = this.shadowRoot.getElementById("batt-search-toggle");
       if (searchToggle) {

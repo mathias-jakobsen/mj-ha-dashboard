@@ -491,8 +491,13 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       <style>
         :host { display: block; ${getMotionTokensCss()} }
         ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn")}
-        ${getIconButtonCss(".icon-btn", { size: "34px", iconSize: "18px" })}
+        ${getIconButtonCss(".icon-btn", { size: "32px", iconSize: "16px" })}
         ${getReducedMotionCss()}
+        .icon-btn {
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
+          color: var(--primary-text-color);
+        }
         .tile-strip-grid {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
@@ -641,8 +646,13 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       <style>
         :host { display: block; ${getMotionTokensCss()} }
         ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn")}
-        ${getIconButtonCss(".icon-btn", { size: "34px", iconSize: "18px" })}
+        ${getIconButtonCss(".icon-btn", { size: "32px", iconSize: "16px" })}
         ${getReducedMotionCss()}
+        .icon-btn {
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
+          color: var(--primary-text-color);
+        }
         .tile-strip-grid {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));

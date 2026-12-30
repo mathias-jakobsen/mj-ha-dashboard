@@ -4725,18 +4725,18 @@ test("v2.1.1-beta03: Sensors and Batteries render clear 2-option segmented pills
   sensorsCard.isConnected = true;
   sensorsCard.hass = hass;
   const sHtml = sensorsCard.shadowRoot.innerHTML;
-  assert.equal(sHtml.includes('data-group-mode="grouped"'), true);
-  assert.equal(sHtml.includes('data-group-mode="all"'), true);
-  assert.equal(sHtml.includes('data-sort-mode="area"'), true);
-  assert.equal(sHtml.includes('data-sort-mode="value"'), true);
+  assert.equal(sHtml.includes('id="toggle-display-menu"'), true);
+  assert.equal(sHtml.includes('icon="mdi:tune-variant"'), true);
+  assert.equal(sHtml.includes("seg-pill"), false);
 
   const battCard = new BatteriesCtor();
   battCard.setConfig({});
   battCard.isConnected = true;
   battCard.hass = hass;
   const bHtml = battCard.shadowRoot.innerHTML;
-  assert.equal(bHtml.includes('data-sort-mode="lowest"'), true);
-  assert.equal(bHtml.includes('data-sort-mode="area"'), true);
+  assert.equal(bHtml.includes('id="batt-sort-menu"'), true);
+  assert.equal(bHtml.includes('icon="mdi:sort-variant"'), true);
+  assert.equal(bHtml.includes("seg-pill"), false);
 });
 
 test("v2.2.0: native <ha-switch>, non-admin scene/devices/health/energy guards, observer survival, and dialog_host adoption", async () => {

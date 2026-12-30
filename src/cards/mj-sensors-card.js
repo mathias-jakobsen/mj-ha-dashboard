@@ -47,6 +47,13 @@ const TRANSLATIONS = {
     "sort.by_value": "Highest",
     "group.grouped": "Grouped",
     "group.all": "All",
+    "menu.toggle": "View and sort",
+    "menu.grouped": "Grouped by device",
+    "menu.grouped_sub": "Combine sensors from the same device",
+    "menu.all": "All individual sensors",
+    "menu.all_sub": "Show every sensor as its own tile",
+    "menu.sort_area": "Sort by area",
+    "menu.sort_value": "Sort by highest value",
     "group.other_areas": "Other sensors",
     "empty.no_sensors": "No sensors match this filter",
     "search.placeholder": "Search sensors...",
@@ -70,6 +77,13 @@ const TRANSLATIONS = {
     "sort.by_value": "Højest",
     "group.grouped": "Grupperet",
     "group.all": "Alle",
+    "menu.toggle": "Visning og sortering",
+    "menu.grouped": "Grupperet pr. enhed",
+    "menu.grouped_sub": "Saml sensorer fra samme enhed",
+    "menu.all": "Alle enkelte sensorer",
+    "menu.all_sub": "Vis hver sensor som eget kort",
+    "menu.sort_area": "Sortér efter rum",
+    "menu.sort_value": "Sortér efter højeste værdi",
     "group.other_areas": "Øvrige sensorer",
     "empty.no_sensors": "Ingen sensorer matcher dette filter",
     "search.placeholder": "Søg i sensorer...",
@@ -164,11 +178,13 @@ import {
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
   loadSharedCardHelpers,
+  openTopLayerDropdownMenu,
   renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
   stripAreaPrefix,
   triggerCardMountFade,
+  triggerHaptic,
 } from "./shared/ui_helpers.js";
 
 const FILTER_STORAGE_KEY = "mj_sensors_filter_v1";
@@ -334,6 +350,10 @@ class MjSensorsCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._closeDisplayMenu) {
+      this._closeDisplayMenu();
+      this._closeDisplayMenu = null;
+    }
     if (this._stripOverflowCleanup) {
       this._stripOverflowCleanup();
       this._stripOverflowCleanup = null;
@@ -1284,26 +1304,18 @@ class MjSensorsCard extends HTMLElement {
                 .join("")}
             </div>
             <div class="toolbar-actions">
-              <div class="seg-pill" role="group" aria-label="${escapeHtml(translate("group.grouped", language))}">
-                <button type="button" class="seg-opt ${!this._showAllIndividual ? "active" : ""}" data-group-mode="grouped" aria-pressed="${!this._showAllIndividual ? "true" : "false"}">
-                  <ha-ripple></ha-ripple>
-                  <span>${escapeHtml(translate("group.grouped", language))}</span>
-                </button>
-                <button type="button" class="seg-opt ${this._showAllIndividual ? "active" : ""}" data-group-mode="all" aria-pressed="${this._showAllIndividual ? "true" : "false"}">
-                  <ha-ripple></ha-ripple>
-                  <span>${escapeHtml(translate("group.all", language))}</span>
-                </button>
-              </div>
-              <div class="seg-pill" role="group" aria-label="${escapeHtml(translate("sort.by_area", language))}">
-                <button type="button" class="seg-opt ${this._sortMode === "area" ? "active" : ""}" data-sort-mode="area" aria-pressed="${this._sortMode === "area" ? "true" : "false"}">
-                  <ha-ripple></ha-ripple>
-                  <span>${escapeHtml(translate("sort.by_area", language))}</span>
-                </button>
-                <button type="button" class="seg-opt ${this._sortMode === "value" ? "active" : ""}" data-sort-mode="value" aria-pressed="${this._sortMode === "value" ? "true" : "false"}">
-                  <ha-ripple></ha-ripple>
-                  <span>${escapeHtml(translate("sort.by_value", language))}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                class="search-toggle display-toggle ${this._showAllIndividual || this._sortMode === "value" ? "active" : ""}"
+                id="toggle-display-menu"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                title="${escapeHtml(translate("menu.toggle", language))}"
+                aria-label="${escapeHtml(translate("menu.toggle", language))}"
+              >
+                <ha-ripple></ha-ripple>
+                <ha-icon icon="mdi:tune-variant"></ha-icon>
+              </button>
               <button
                 type="button"
                 class="search-toggle ${this._searchOpen || this._searchQuery ? "active" : ""}"
@@ -1370,12 +1382,12 @@ class MjSensorsCard extends HTMLElement {
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-          flex-wrap: wrap;
+          flex-wrap: nowrap;
         }
         .toolbar-actions {
           display: inline-flex;
           align-items: center;
-          gap: 8px;
+          gap: 6px;
           flex-shrink: 0;
         }
         .filter-strip {
@@ -1433,46 +1445,6 @@ class MjSensorsCard extends HTMLElement {
           justify-content: center;
         }
         ${getFilterChipCss()}
-        .seg-pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 2px;
-          height: 34px;
-          padding: 2px;
-          box-sizing: border-box;
-          border-radius: 999px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          flex-shrink: 0;
-        }
-        .seg-opt {
-          position: relative;
-          overflow: hidden;
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          border-radius: 999px;
-          height: 28px;
-          padding: 0 10px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          font-family: inherit;
-          font-size: 12px;
-          font-weight: 500;
-          line-height: 1;
-          white-space: nowrap;
-          -webkit-tap-highlight-color: transparent;
-          transition: background-color 140ms ease, color 140ms ease;
-        }
-        .seg-opt.active {
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
-          color: var(--primary-color, #03a9f4);
-          font-weight: 600;
-        }
-        ${getNativeRippleSurfaceCss(".seg-opt", { hoverOpacity: "0.06", pressedOpacity: "0.12", includePosition: false })}
         .results-container {
           display: flex;
           flex-direction: column;
@@ -1753,32 +1725,78 @@ class MjSensorsCard extends HTMLElement {
       });
     });
 
-    this.shadowRoot.querySelectorAll("[data-group-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextAll = btn.getAttribute("data-group-mode") === "all";
-        if (nextAll === Boolean(this._showAllIndividual)) {
+    const displayMenuBtn = this.shadowRoot.getElementById("toggle-display-menu");
+    if (displayMenuBtn) {
+      displayMenuBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (this._closeDisplayMenu) {
+          this._closeDisplayMenu();
+          this._closeDisplayMenu = null;
           return;
         }
-        this._animateNextResults = true;
-        this._showAllIndividual = nextAll;
-        this._lastLayoutSignature = "";
-        this._render();
+        triggerHaptic("light");
+        this._closeDisplayMenu = openTopLayerDropdownMenu({
+          hostElement: this,
+          triggerElement: displayMenuBtn,
+          align: "right",
+          minWidth: 224,
+          ariaLabel: translate("menu.toggle", language),
+          items: [
+            {
+              value: "group:grouped",
+              label: translate("menu.grouped", language),
+              subtitle: translate("menu.grouped_sub", language),
+              icon: "mdi:view-grid-outline",
+              selected: !this._showAllIndividual,
+            },
+            {
+              value: "group:all",
+              label: translate("menu.all", language),
+              subtitle: translate("menu.all_sub", language),
+              icon: "mdi:format-list-bulleted",
+              selected: Boolean(this._showAllIndividual),
+            },
+            {
+              value: "sort:area",
+              label: translate("menu.sort_area", language),
+              icon: "mdi:home-group",
+              selected: this._sortMode === "area",
+            },
+            {
+              value: "sort:value",
+              label: translate("menu.sort_value", language),
+              icon: "mdi:sort-descending",
+              selected: this._sortMode === "value",
+            },
+          ],
+          onSelect: (choice) => {
+            if (choice === "group:grouped" || choice === "group:all") {
+              const nextAll = choice === "group:all";
+              if (nextAll !== Boolean(this._showAllIndividual)) {
+                triggerHaptic("selection");
+                this._animateNextResults = true;
+                this._showAllIndividual = nextAll;
+                this._lastLayoutSignature = "";
+                this._render();
+              }
+            } else if (choice === "sort:area" || choice === "sort:value") {
+              const nextSort = choice === "sort:value" ? "value" : "area";
+              if (nextSort !== this._sortMode) {
+                triggerHaptic("selection");
+                this._animateNextResults = true;
+                this._sortMode = nextSort;
+                this._writeStorage(SORT_STORAGE_KEY, this._sortMode);
+                this._lastLayoutSignature = "";
+                this._render();
+              }
+            }
+          },
+          onClose: () => {
+            this._closeDisplayMenu = null;
+          },
+        });
       });
-    });
-
-    this.shadowRoot.querySelectorAll("[data-sort-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextSort = btn.getAttribute("data-sort-mode") === "value" ? "value" : "area";
-        if (nextSort === this._sortMode) {
-          return;
-        }
-        this._animateNextResults = true;
-        this._sortMode = nextSort;
-        this._writeStorage(SORT_STORAGE_KEY, this._sortMode);
-        this._lastLayoutSignature = "";
-        this._render();
-      });
-    });
+    }
 
     const syncSearchOpenState = (shouldFocus = false) => {
       const expandableEl = this.shadowRoot?.getElementById("search-expandable");

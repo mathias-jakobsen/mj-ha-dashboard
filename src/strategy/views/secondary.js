@@ -342,29 +342,27 @@ export function generateLightsView(options, hass) {
       dynamicAreasBundle.enabled && areaId
         ? dynamicAreasBundle.areaScopeByAreaId.get(areaId) || null
         : null;
-    const isZonedArea =
+    const zoneScope =
       dynamicAreasBundle.enabled && areaId
-        ? dynamicAreasBundle.zoneScopeByAreaId.has(areaId)
-        : false;
+        ? dynamicAreasBundle.zoneScopeByAreaId.get(areaId) || null
+        : null;
+    const effectiveHoldSwitch =
+      areaScope?.presenceHoldSwitch || zoneScope?.presenceHoldSwitch || null;
     const areaBadges = [];
 
-    // Standalone (non-zoned) rooms get the same native "Keep lights on" heading toggle as the room view;
-    // zoned rooms already expose "Keep lights on" in the Zones strip directly above.
-    if (
-      !isZonedArea &&
-      areaScope?.presenceHoldSwitch &&
-      hass?.states?.[areaScope.presenceHoldSwitch]
-    ) {
+    // Show the same native "Keep lights on" heading toggle on every room with automatic lighting
+    // (including zoned rooms, wired to the shared zone switch for easy access in place).
+    if (effectiveHoldSwitch && hass?.states?.[effectiveHoldSwitch]) {
       areaBadges.push(
         {
           type: "button",
           text: t("rooms.keep_lights_on", language),
           icon: "mdi:hand-back-right-outline",
-          visibility: [stateCondition(areaScope.presenceHoldSwitch, "off")],
+          visibility: [stateCondition(effectiveHoldSwitch, "off")],
           tap_action: {
             action: "perform-action",
             perform_action: "switch.turn_on",
-            target: { entity_id: areaScope.presenceHoldSwitch },
+            target: { entity_id: effectiveHoldSwitch },
           },
         },
         {
@@ -372,11 +370,11 @@ export function generateLightsView(options, hass) {
           text: t("rooms.keep_lights_on", language),
           icon: "mdi:hand-back-right",
           color: "amber",
-          visibility: [stateCondition(areaScope.presenceHoldSwitch, "on")],
+          visibility: [stateCondition(effectiveHoldSwitch, "on")],
           tap_action: {
             action: "perform-action",
             perform_action: "switch.turn_off",
-            target: { entity_id: areaScope.presenceHoldSwitch },
+            target: { entity_id: effectiveHoldSwitch },
           },
         }
       );

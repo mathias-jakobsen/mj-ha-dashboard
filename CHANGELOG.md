@@ -4,6 +4,24 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.4.0] - 2026-12-30
+
+### Added
+- **Dynamic Lighting Visualizer (`custom:mj-dynamic-lighting-card`):** Added a native, zero-CDN interactive 24-hour circadian curve visualizer synced live to `Dynamic Lighting` profile entities (all 5 curve shapes, `time`, `sun`, and `hybrid_winter` modes, winter afternoon hold band, sleep mode indicator, equal-size curve comparison chips, seasonal solar presets, direct axis-locked touch/mouse scrubbing across the SVG chart, and a 1:1 24-hour seek slider beneath the graph). Mounted automatically at the top of `#dl-profile-*` popups and available standalone in the dashboard card picker.
+- **Native segmented tabs in popups (`mj-popup-card`):** Added `tabs` and pinned `header_cards` support to `mj-popup-card` using Home Assistant's native segmented tab bar with in-place panel switching and zero scroll jumps.
+- **Dedicated Dynamic Lighting trigger and Dynamic Scenes controls:** Decoupled Dynamic Lighting from `#room-settings` by placing a dedicated `mdi:sun-clock-outline` button directly in each room's **Lights** heading, added a dedicated **Dynamic scenes** tab inside `#dl-profile-*` popups whenever Dynamic Scene subentries exist, and added a subtle active scene pill on the **Lights** view's Dynamic Lighting strip while a scene is animating.
+
+### Improved
+- **Single-row mobile filter toolbars on Sensors and Batteries:** Consolidated the wide `Grouped | All` and `By area | Highest` segmented controls on **Sensors** (`mj-sensors-card`) and `Lowest | By area` on **Batteries** (`mj-batteries-card`) into compact `34px` view-and-sort menu buttons next to Search, giving device-class and health filter chips almost the full screen width on mobile and matching **Devices** and **Automations** visually.
+- **Cleaner, uniform 2-column settings popups:** Reorganized `#room-settings` and `#zone-settings` into two balanced tabs (**Controls** and **Darkness & schedule**) with pinned live status badges, and `#dl-profile-*` into three tabs (**Circadian**, **Sleep & transitions**, and **Dynamic scenes**).
+- **Consistent Lights view actions and Keep lights on access:** Matched the settings gear buttons on the **Zones** and **Dynamic Lighting** strips to the exact height, background, and subtle border of the adjacent action pills, and added the native **Keep lights on** heading button to every room on **Lights** (including rooms belonging to a custom zone, wired directly to the shared zone switch).
+- **Calmer, more perceptible page transitions on mobile:** Tuned view transition durations (`230–280 ms`) and glide distance (`14–18 px`) so tab switches, drill-ins, and popup navigations read smoothly on phones.
+
+### Fixed
+- **Empty grey bar at top of non-tabbed popups (`#active-lights`):** Explicitly forced `[hidden] { display: none !important; }` on `.popup-tabs-track`, `.popup-tab-panels`, `.cards-grid`, and `.empty-state` in `mj-popup-card`.
+- **Seek slider thumb tracking (`renderNativeSliderHtml`):** Placed `.mj-slider-thumb` as a direct sibling of `.mj-slider-rail` for `mj-seek-slider` bars so the thumb tracks pointer and touch position 1:1 across the full track width (fixing both the Dynamic Lighting 24-hour scrubber and the TV media seek bar).
+- **Dynamic Scenes subentry discovery:** Separated `Dynamic Lighting` v2.2+ **Dynamic Scene** subentry devices from circadian profiles in `discoverDynamicLighting()`.
+
 ## [v2.4.0-beta03] - 2026-12-30
 
 ### Improved
