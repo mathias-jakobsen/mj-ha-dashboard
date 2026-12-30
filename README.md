@@ -103,6 +103,7 @@ strategy:
     navigation:
       use_navbar: true
       use_popups: true
+      page_transitions: true # Subtle direction-aware transitions between dashboard views
       show_media_player: true
       media_require_area: false
       desktop_position: top # top | bottom | left | right

@@ -1660,7 +1660,9 @@ test("mouse hover polish: TV, Media player, Vehicle, and Cover cards use full-ca
 
 test("segmented tab indicator, Navbar header height, and Weather hero parity regressions", () => {
   const uiHelpersSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "ui_helpers.js"), "utf8");
-  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_customizer.js"), "utf8");
   const weatherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-weather-card.js"), "utf8");
 
   assert.ok(
@@ -2106,7 +2108,9 @@ test("v1.7.0-beta02 regressions: customizer ripple/dropdown/header actions, Medi
     path.join(CARDS_DIR, "shared", "bento_editor.js"),
     "utf8"
   );
-  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_customizer.js"), "utf8");
   const navTileSource = fs.readFileSync(path.join(CARDS_DIR, "mj-nav-tile-card.js"), "utf8");
 
   assert.ok(
@@ -3087,6 +3091,7 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
   const customizerSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "right_now_customizer.js"), "utf8");
   const navbarSource =
     fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_customizer.js"), "utf8") +
     fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_styles.js"), "utf8");
   const healthSource = fs.readFileSync(path.join(CARDS_DIR, "mj-system-health-card.js"), "utf8");
   assert.ok(
@@ -3461,7 +3466,9 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
     "bento_widgets CSS must define GPU-composited micro-animations with reduced-motion suppression"
   );
 
-  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_customizer.js"), "utf8");
   const navSectionRule = navbarSource.match(/\.nav-cust-section-title\s*\{[\s\S]*?\}/)?.[0] || "";
   assert.equal(
     navSectionRule.includes("text-transform: uppercase"),
@@ -3561,7 +3568,9 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
 });
 
 test("mj-navbar-card: decouples nav and media layers (no hover-like flash on pause) and keeps sliding indicator synced on mobile-to-tablet resize", () => {
-  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_customizer.js"), "utf8");
 
   assert.ok(
     navbarSource.includes('id="mj-navbar-media-layer"') &&
@@ -3602,6 +3611,7 @@ test("mj-navbar-card: decouples nav and media layers (no hover-like flash on pau
 test("touch drag stability: Customize navigation prevents FLIP ping-pong and Right now / Explore protect touch scrolling", () => {
   const navbarSource =
     fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_customizer.js"), "utf8") +
     fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_styles.js"), "utf8");
   const editorSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8");
 
@@ -3611,8 +3621,9 @@ test("touch drag stability: Customize navigation prevents FLIP ping-pong and Rig
       navbarSource.includes("candidate.offsetTop") &&
       navbarSource.includes("candidate.offsetHeight") &&
       navbarSource.includes("flipCleanupTimers") &&
-      navbarSource.includes("this.isDraggingCustomizer") &&
-      navbarSource.includes("(this.customizerBodyEl || this.shadowRoot).appendChild(ghostEl)"),
+      navbarSource.includes("isDraggingCustomizer") &&
+      navbarSource.includes("customizerBodyEl || ") &&
+      navbarSource.includes(".appendChild(ghostEl)"),
     "Customize navigation drag must use untransformed layout slots, per-element FLIP timer cleanup, render guard, and Top-Layer dialog ghost mounting"
   );
 
@@ -3644,7 +3655,9 @@ test("touch drag stability: Customize navigation prevents FLIP ping-pong and Rig
 });
 
 test("back-swipe & history consistency: shared consumeHistoryEntryWithBack and capture-phase popstate isolation across Edit Mode and popups", () => {
-  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_customizer.js"), "utf8");
   const editorSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8");
   const customizerSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "right_now_customizer.js"), "utf8");
   const popupCardSource = fs.readFileSync(path.join(CARDS_DIR, "mj-popup-card.js"), "utf8");
@@ -4051,6 +4064,7 @@ test("mj-quick-launcher-card & mj-nav-tile-card: dynamic Auto tile sizing by liv
 test("mj-navbar-card: mini player group badge is not clipped by ripple overflow and group drawer scales dynamically with viewport height", () => {
   const navbarSource =
     fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_customizer.js"), "utf8") +
     fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_styles.js"), "utf8");
 
   assert.ok(
@@ -4439,7 +4453,9 @@ test("mj-home-badges-card: hybrid empty state stays editable initially, stays hi
 
 test("mj-navbar-card: Customize navigation dialog renders active draggable routes and available routes without throwing", async () => {
   await import("../src/cards/mj-navbar-card.js");
-  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_customizer.js"), "utf8");
   assert.ok(
     !navbarSource.includes('data-nav-drag-id="${escapeHtml(routeId)}" role="listitem" tabindex="0" aria-label="${escapeHtml(label)}"'),
     "Customize navigation draggable row must reference entry.label, never undefined label"

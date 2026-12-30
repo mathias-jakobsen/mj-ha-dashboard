@@ -22,12 +22,20 @@ import {
   resolveSoonestPausedExpiry,
   setPausedMediaRecord,
 } from "../strategy/helpers/media_activity.js";
+import { setPageTransitionContext } from "../strategy/helpers/page_transitions.js";
 import {
   canViewSystemAdmin,
   evaluateSystemAttentionSnapshot,
 } from "../strategy/helpers/system_health.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import { smartPlayOrPauseSpeaker } from "./shared/music_playback.js";
+import {
+  closeNavbarCustomizerDialog,
+  consumeNavbarCustomizerHistoryEntry,
+  openNavbarCustomizerDialog,
+  syncNavbarCustomizerDialog,
+  teardownNavbarCustomizerDialog,
+} from "./shared/navbar_customizer.js";
 import {
   computeMediaProgressPercent,
   discoverPlayingMedia,
@@ -53,9 +61,6 @@ import {
 import {
   bindAxisLockedSlider,
   bindFadeImages,
-  bindNativeDialogClose,
-  configureAdaptiveDialog,
-  consumeHistoryEntryWithBack,
   copyThemeVars,
   escapeHtml,
   markArtworkUrlFailed,
@@ -66,23 +71,9 @@ import {
 } from "./shared/ui_helpers.js";
 import {
   ensureDashboardPrefsSynced,
-  isPrefsSyncedToUser,
   readEffectiveNavbarRoutes,
-  togglePrefsSyncScope,
   writeEffectiveNavbarRoutes,
 } from "./shared/dashboard_prefs_sync.js";
-import {
-  HANDLE_DRAG_START_DISTANCE_PX,
-  MOUSE_DRAG_START_DISTANCE_PX,
-  TOUCH_DRAG_HOLD_DELAY_MS,
-  TOUCH_EDGE_SWIPE_GUARD_PX,
-  TOUCH_HANDLE_EDGE_GUARD_PX,
-  TOUCH_HOLD_CANCEL_DISTANCE_PX,
-  findScrollableAncestor,
-  isTouchInViewportEdgeZone,
-  resolveVerticalListDropTargetIndex,
-  translateEditor,
-} from "./shared/bento_editor.js";
 
 const TRANSLATIONS = {
   en: {
@@ -1796,784 +1787,40 @@ const NavbarPortalManager = {
   },
 
   openCustomizerDialog({ fromHash = false } = {}) {
-    if (this.customizerOpen) {
-      return;
-    }
-    this.customizerOpen = true;
-    if (fromHash || window.location.hash === CUSTOMIZE_NAVBAR_HASH) {
-      this.customizerHistoryMode =
-        window.history.state?.__mjPopupHash === CUSTOMIZE_NAVBAR_HASH ? "hash" : null;
-    } else {
-      try {
-        const existingState =
-          window.history.state && typeof window.history.state === "object"
-            ? window.history.state
-            : {};
-        window.history.pushState(
-          { ...existingState, __mjNavbarCustomizer: true },
-          "",
-          window.location.href
-        );
-        this.customizerHistoryMode = "state";
-      } catch {
-        this.customizerHistoryMode = null;
-      }
-    }
-    this.render(true);
+    openNavbarCustomizerDialog(this, {
+      fromHash,
+      customizerHash: CUSTOMIZE_NAVBAR_HASH,
+    });
   },
 
   consumeCustomizerHistoryEntry() {
-    const mode = this.customizerHistoryMode;
-    this.customizerHistoryMode = null;
-    if (mode === "hash") {
-      if (window.location.hash === CUSTOMIZE_NAVBAR_HASH) {
-        if (window.history.state?.__mjPopupHash === CUSTOMIZE_NAVBAR_HASH) {
-          consumeHistoryEntryWithBack({ suppressHashchange: true });
-        } else {
-          window.history.replaceState(
-            null,
-            "",
-            `${window.location.pathname}${window.location.search}`
-          );
-        }
-      }
-      return;
-    }
-    if (mode === "state") {
-      if (window.history.state?.__mjNavbarCustomizer) {
-        consumeHistoryEntryWithBack();
-      }
-      return;
-    }
-    if (window.location.hash === CUSTOMIZE_NAVBAR_HASH) {
-      window.history.replaceState(
-        null,
-        "",
-        `${window.location.pathname}${window.location.search}`
-      );
-    }
+    consumeNavbarCustomizerHistoryEntry(this, CUSTOMIZE_NAVBAR_HASH);
   },
 
   closeCustomizerDialog({ fromPopState = false } = {}) {
-    this.customizerOpen = false;
-    if (fromPopState) {
-      this.customizerHistoryMode = null;
-    } else {
-      this.consumeCustomizerHistoryEntry();
-    }
-    this.teardownCustomizerDialog(true);
-    this.render(true);
+    closeNavbarCustomizerDialog(this, {
+      fromPopState,
+      customizerHash: CUSTOMIZE_NAVBAR_HASH,
+    });
   },
 
   teardownCustomizerDialog(animate = false) {
-    if (typeof this.activeCustomizerDragCleanup === "function") {
-      const cleanup = this.activeCustomizerDragCleanup;
-      this.activeCustomizerDragCleanup = null;
-      cleanup();
-    }
-    this.isDraggingCustomizer = false;
-    if (this.customizerCloseTimer !== null) {
-      window.clearTimeout(this.customizerCloseTimer);
-      this.customizerCloseTimer = null;
-    }
-    const dialogEl = this.customizerDialogEl;
-    if (!dialogEl) {
-      if (this.customizerLayerEl) {
-        this.customizerLayerEl.innerHTML = "";
-      }
-      this.customizerBodyEl = null;
-      return;
-    }
-    if (animate && dialogEl.tagName === "HA-ADAPTIVE-DIALOG") {
-      dialogEl.open = false;
-      this.customizerCloseTimer = window.setTimeout(() => {
-        this.customizerCloseTimer = null;
-        if (!this.customizerOpen && this.customizerDialogEl === dialogEl) {
-          dialogEl.remove();
-          this.customizerDialogEl = null;
-          this.customizerBodyEl = null;
-        }
-      }, 360);
-    } else {
-      dialogEl.remove();
-      this.customizerDialogEl = null;
-      this.customizerBodyEl = null;
-    }
+    teardownNavbarCustomizerDialog(this, animate);
   },
 
   syncCustomizerDialog(config, effective, routes, language, hass) {
-    if (!this.customizerLayerEl) {
-      return;
-    }
-    if (!this.customizerOpen || !effective.canCustomize) {
-      if (this.customizerDialogEl) {
-        this.teardownCustomizerDialog(true);
-      }
-      return;
-    }
-
-    if (this.customizerCloseTimer !== null) {
-      window.clearTimeout(this.customizerCloseTimer);
-      this.customizerCloseTimer = null;
-    }
-
-    const titleText = translate("nav.customize_title", language);
-    const resetLabel = translate("nav.reset", language);
-
-    if (!this.customizerDialogEl) {
-      const hasAdaptiveDialog =
-        typeof customElements !== "undefined" && Boolean(customElements.get("ha-adaptive-dialog"));
-
-      if (hasAdaptiveDialog) {
-        const dialogEl = document.createElement("ha-adaptive-dialog");
-        configureAdaptiveDialog(dialogEl, { tagName: "ha-adaptive-dialog" });
-        dialogEl.setAttribute("width", "medium");
-        dialogEl.setAttribute("flexcontent", "");
-        dialogEl.setAttribute("header-title", titleText);
-        dialogEl.headerTitle = titleText;
-        dialogEl.width = "medium";
-        dialogEl.flexcontent = true;
-        dialogEl.style.setProperty("--dialog-content-padding", "0");
-        if (hass) {
-          dialogEl.hass = hass;
-        }
-
-        const actionsSlot = document.createElement("div");
-        actionsSlot.setAttribute("slot", "headerActionItems");
-        actionsSlot.className = "dialog-header-actions";
-
-        const syncBtn = document.createElement("button");
-        syncBtn.type = "button";
-        syncBtn.className = "header-icon-btn";
-        syncBtn.id = "nav-cust-sync-btn";
-        const updateSyncBtnState = () => {
-          const synced = isPrefsSyncedToUser();
-          const label = translateEditor(synced ? "toolbar.sync_user" : "toolbar.sync_device", language);
-          const tip = translateEditor(
-            synced ? "toolbar.sync_user_tooltip" : "toolbar.sync_device_tooltip",
-            language
-          );
-          syncBtn.title = tip;
-          syncBtn.setAttribute("aria-label", `${label}: ${tip}`);
-          syncBtn.setAttribute("aria-pressed", synced ? "true" : "false");
-          syncBtn.style.color = synced ? "var(--primary-color, #03a9f4)" : "";
-          syncBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="${synced ? "mdi:cloud-check-outline" : "mdi:cellphone"}"></ha-icon>`;
-        };
-        updateSyncBtnState();
-        syncBtn.addEventListener("click", () => {
-          triggerHaptic("selection");
-          togglePrefsSyncScope(this.getLiveHass());
-          updateSyncBtnState();
-          this.render(true);
-        });
-        actionsSlot.appendChild(syncBtn);
-
-        const resetBtn = document.createElement("button");
-        resetBtn.type = "button";
-        resetBtn.className = "header-icon-btn";
-        resetBtn.id = "nav-cust-reset-btn";
-        resetBtn.title = resetLabel;
-        resetBtn.setAttribute("aria-label", resetLabel);
-        resetBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:restore"></ha-icon>`;
-        resetBtn.addEventListener("click", () => {
-          triggerHaptic("selection");
-          writeStoredCustomRouteIds(null);
-          this.render(true);
-        });
-        actionsSlot.appendChild(resetBtn);
-
-        const doneLabel = translate("nav.done", language);
-        const doneBtn = document.createElement("button");
-        doneBtn.type = "button";
-        doneBtn.className = "header-text-btn";
-        doneBtn.id = "nav-cust-done-btn";
-        doneBtn.setAttribute("aria-label", doneLabel);
-        doneBtn.innerHTML = `<ha-ripple></ha-ripple><span>${escapeHtml(doneLabel)}</span>`;
-        doneBtn.addEventListener("click", () => {
-          triggerHaptic("selection");
-          this.closeCustomizerDialog();
-        });
-        actionsSlot.appendChild(doneBtn);
-        dialogEl.appendChild(actionsSlot);
-
-        const bodyEl = document.createElement("div");
-        bodyEl.className = "nav-cust-body";
-        dialogEl.appendChild(bodyEl);
-
-        const onNativeClosed = () => {
-          if (this.customizerDialogEl !== dialogEl) {
-            return;
-          }
-          const wasOpen = this.customizerOpen;
-          this.customizerOpen = false;
-          if (wasOpen) {
-            this.consumeCustomizerHistoryEntry();
-          } else {
-            this.customizerHistoryMode = null;
-          }
-          dialogEl.remove();
-          this.customizerDialogEl = null;
-          this.customizerBodyEl = null;
-          this.render(true);
-        };
-        bindNativeDialogClose(dialogEl, onNativeClosed, { tagName: "ha-adaptive-dialog" });
-
-        this.customizerLayerEl.innerHTML = "";
-        this.customizerLayerEl.appendChild(dialogEl);
-        this.customizerDialogEl = dialogEl;
-        this.customizerBodyEl = bodyEl;
-
-        window.requestAnimationFrame(() => {
-          if (this.customizerDialogEl === dialogEl && this.customizerOpen) {
-            dialogEl.open = true;
-          }
-        });
-      } else {
-        const backdrop = document.createElement("div");
-        backdrop.className = "nav-customizer-backdrop";
-        backdrop.id = "nav-customizer-backdrop";
-        backdrop.innerHTML = `
-          <div class="nav-customizer-dialog" role="dialog" aria-modal="true" aria-label="${escapeHtml(titleText)}">
-            <div class="nav-cust-header">
-              <span class="nav-cust-title">${escapeHtml(titleText)}</span>
-              <div class="dialog-header-actions">
-                <button type="button" class="header-icon-btn" id="nav-cust-reset-btn" title="${escapeHtml(resetLabel)}" aria-label="${escapeHtml(resetLabel)}">
-                  <ha-ripple></ha-ripple>
-                  <ha-icon icon="mdi:restore"></ha-icon>
-                </button>
-                <button type="button" class="header-icon-btn" id="nav-cust-close-btn" aria-label="${escapeHtml(translate("nav.done", language))}">
-                  <ha-ripple></ha-ripple>
-                  <ha-icon icon="mdi:close"></ha-icon>
-                </button>
-              </div>
-            </div>
-            <div class="nav-cust-body" id="nav-cust-fallback-body"></div>
-          </div>
-        `;
-        backdrop.addEventListener("click", (evt) => {
-          if (evt.target?.id === "nav-customizer-backdrop") {
-            this.closeCustomizerDialog();
-          }
-        });
-        backdrop.querySelector("#nav-cust-close-btn")?.addEventListener("click", () => {
-          this.closeCustomizerDialog();
-        });
-        backdrop.querySelector("#nav-cust-reset-btn")?.addEventListener("click", () => {
-          triggerHaptic("selection");
-          writeStoredCustomRouteIds(null);
-          this.render(true);
-        });
-        this.customizerLayerEl.innerHTML = "";
-        this.customizerLayerEl.appendChild(backdrop);
-        this.customizerDialogEl = backdrop;
-        this.customizerBodyEl = backdrop.querySelector("#nav-cust-fallback-body");
-      }
-    } else if (this.customizerDialogEl.tagName === "HA-ADAPTIVE-DIALOG") {
-      this.customizerDialogEl.setAttribute("header-title", titleText);
-      this.customizerDialogEl.headerTitle = titleText;
-      if (hass) {
-        this.customizerDialogEl.hass = hass;
-      }
-    }
-
-    if (!this.customizerBodyEl) {
-      return;
-    }
-
-    const activeMiddleSet = new Set(effective.middleIds);
-    const availableCatalog = Array.isArray(effective.availableCatalog)
-      ? effective.availableCatalog
-      : Array.isArray(config.available_routes)
-        ? config.available_routes
-        : [];
-    const unselectedRoutes = availableCatalog.filter((route) => !activeMiddleSet.has(route.id));
-    const homeEntry = routes[0];
-    const moreEntry = routes[routes.length - 1];
-    const canAddMore = effective.middleIds.length < MAX_CUSTOM_MIDDLE_ROUTES;
-
-    this.customizerBodyEl.innerHTML = `
-      <div class="nav-cust-hint">${escapeHtml(translate("nav.customize_hint", language))}</div>
-      <div class="nav-cust-section-row">
-        <span class="nav-cust-section-title">${escapeHtml(translate("nav.active_section", language))}</span>
-        <span class="nav-cust-counter">${effective.middleIds.length} / ${MAX_CUSTOM_MIDDLE_ROUTES}</span>
-      </div>
-      <div class="nav-cust-list">
-        <div class="nav-cust-row is-locked">
-          <span class="nav-cust-row-left">
-            <span class="nav-cust-icon-badge" style="${getRouteAccentStyle("home")}">
-              <ha-icon icon="${escapeHtml(homeEntry.icon_selected || homeEntry.icon)}"></ha-icon>
-            </span>
-            <span>${escapeHtml(homeEntry.label)}</span>
-          </span>
-          <span class="nav-cust-pill">
-            <ha-icon icon="mdi:lock-outline"></ha-icon>
-            <span>${escapeHtml(translate("nav.pinned", language))}</span>
-          </span>
-        </div>
-        <div class="nav-cust-sortable" id="nav-cust-sortable">
-          ${effective.middleIds
-            .map((routeId) => {
-              const entry = effective.availableById.get(routeId);
-              if (!entry) return "";
-              return `
-                <div class="nav-cust-row is-draggable" data-nav-drag-id="${escapeHtml(routeId)}" role="listitem" tabindex="0" aria-label="${escapeHtml(entry.label)}">
-                  <span class="nav-cust-row-left">
-                    <span class="nav-cust-drag-handle" data-nav-drag-handle="${escapeHtml(routeId)}" aria-hidden="true">
-                      <ha-icon icon="mdi:drag-vertical"></ha-icon>
-                    </span>
-                    <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(routeId)}">
-                      <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
-                    </span>
-                    <span class="nav-cust-row-label">${escapeHtml(entry.label)}</span>
-                  </span>
-                  <span class="nav-cust-row-actions">
-                    <button type="button" class="nav-cust-icon-btn" data-nav-remove="${escapeHtml(routeId)}" title="${escapeHtml(translate("nav.remove", language))}" aria-label="${escapeHtml(translate("nav.remove", language))}">
-                      <ha-ripple></ha-ripple>
-                      <ha-icon icon="mdi:close"></ha-icon>
-                    </button>
-                  </span>
-                </div>
-              `;
-            })
-            .join("")}
-        </div>
-        <div class="nav-cust-row is-locked">
-          <span class="nav-cust-row-left">
-            <span class="nav-cust-icon-badge" style="${getRouteAccentStyle("more")}">
-              <ha-icon icon="${escapeHtml(moreEntry.icon_selected || moreEntry.icon)}"></ha-icon>
-            </span>
-            <span>${escapeHtml(moreEntry.label)}</span>
-          </span>
-          <span class="nav-cust-pill">
-            <ha-icon icon="mdi:lock-outline"></ha-icon>
-            <span>${escapeHtml(translate("nav.pinned", language))}</span>
-          </span>
-        </div>
-      </div>
-      ${
-        unselectedRoutes.length > 0
-          ? `
-            <div class="nav-cust-section-row">
-              <span class="nav-cust-section-title">${escapeHtml(translate("nav.available_section", language))}</span>
-            </div>
-            <div class="nav-cust-list">
-              ${unselectedRoutes
-                .map(
-                  (entry) => `
-                    <button type="button" class="nav-cust-row is-add-row" data-nav-add="${escapeHtml(entry.id)}" ${canAddMore ? "" : "disabled"} aria-label="${escapeHtml(`${translate("nav.add", language)}: ${entry.label}`)}">
-                      <ha-ripple></ha-ripple>
-                      <span class="nav-cust-row-left">
-                        <span class="nav-cust-icon-badge" style="${getRouteAccentStyle(entry.id)}">
-                          <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
-                        </span>
-                        <span class="nav-cust-row-label">${escapeHtml(entry.label)}</span>
-                      </span>
-                      <span class="nav-cust-add-pill">
-                        <ha-icon icon="mdi:plus"></ha-icon>
-                        <span>${escapeHtml(translate("nav.add", language))}</span>
-                      </span>
-                    </button>
-                  `
-                )
-                .join("")}
-            </div>
-          `
-          : ""
-      }
-    `;
-
-    this.customizerBodyEl.querySelectorAll("[data-nav-add]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const routeId = btn.getAttribute("data-nav-add");
-        if (!routeId || effective.middleIds.length >= MAX_CUSTOM_MIDDLE_ROUTES) {
-          return;
-        }
-        triggerHaptic("light");
-        writeStoredCustomRouteIds([...effective.middleIds, routeId]);
-        this.render(true);
-      });
+    syncNavbarCustomizerDialog(this, {
+      config,
+      effective,
+      routes,
+      language,
+      hass,
+      maxCustomMiddleRoutes: MAX_CUSTOM_MIDDLE_ROUTES,
+      translate,
+      getRouteAccentStyle,
+      writeStoredCustomRouteIds,
+      customizerHash: CUSTOMIZE_NAVBAR_HASH,
     });
-    this.customizerBodyEl.querySelectorAll("[data-nav-remove]").forEach((btn) => {
-      btn.addEventListener("pointerdown", (pointerEvent) => {
-        pointerEvent.stopPropagation();
-      });
-      btn.addEventListener("click", (clickEvent) => {
-        clickEvent.stopPropagation();
-        const routeId = btn.getAttribute("data-nav-remove");
-        if (!routeId) {
-          return;
-        }
-        triggerHaptic("light");
-        writeStoredCustomRouteIds(effective.middleIds.filter((id) => id !== routeId));
-        this.render(true);
-      });
-    });
-
-    const sortableList = this.customizerBodyEl.querySelector("#nav-cust-sortable");
-    if (sortableList) {
-      const reducedMotion = Boolean(
-        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
-      );
-      const flipCleanupTimers = new WeakMap();
-      let isActiveListTouchDrag = false;
-      const getCurrentOrder = () =>
-        Array.from(sortableList.querySelectorAll("[data-nav-drag-id]"))
-          .map((row) => row.getAttribute("data-nav-drag-id"))
-          .filter(Boolean);
-
-      // Prevent enclosing <ha-adaptive-dialog> / <ha-bottom-sheet> swipe-to-dismiss
-      // from hijacking touch drags inside the sortable list, while keeping OS screen-edge
-      // back swipes completely unblocked.
-      sortableList.addEventListener(
-        "touchstart",
-        (touchEvent) => {
-          const firstTouch = touchEvent.touches?.[0];
-          if (
-            firstTouch &&
-            isTouchInViewportEdgeZone(
-              firstTouch.clientX,
-              window.innerWidth || 0,
-              TOUCH_HANDLE_EDGE_GUARD_PX
-            )
-          ) {
-            return;
-          }
-          if (touchEvent.target?.closest?.("[data-nav-drag-handle]")) {
-            touchEvent.stopPropagation();
-          }
-        },
-        { passive: true }
-      );
-      sortableList.addEventListener(
-        "touchmove",
-        (touchEvent) => {
-          if (isActiveListTouchDrag) {
-            if (touchEvent.cancelable) {
-              touchEvent.preventDefault();
-            }
-            touchEvent.stopPropagation();
-          }
-        },
-        { passive: false }
-      );
-
-      sortableList.querySelectorAll("[data-nav-drag-id]").forEach((rowEl) => {
-        const routeId = rowEl.getAttribute("data-nav-drag-id");
-        if (!routeId) return;
-
-        rowEl.addEventListener("contextmenu", (ev) => ev.preventDefault());
-        rowEl.addEventListener("keydown", (keyEvent) => {
-          if (keyEvent.target !== rowEl) return;
-          if (keyEvent.key === "Delete" || keyEvent.key === "Backspace") {
-            keyEvent.preventDefault();
-            triggerHaptic("light");
-            writeStoredCustomRouteIds(effective.middleIds.filter((id) => id !== routeId));
-            this.render(true);
-            return;
-          }
-          if (!keyEvent.altKey) return;
-          const dir =
-            keyEvent.key === "ArrowUp" ? -1 : keyEvent.key === "ArrowDown" ? 1 : 0;
-          if (!dir) return;
-          const ids = getCurrentOrder();
-          const idx = ids.indexOf(routeId);
-          const nextIdx = idx + dir;
-          if (idx < 0 || nextIdx < 0 || nextIdx >= ids.length) return;
-          keyEvent.preventDefault();
-          const nextIds = [...ids];
-          [nextIds[idx], nextIds[nextIdx]] = [nextIds[nextIdx], nextIds[idx]];
-          triggerHaptic("selection");
-          writeStoredCustomRouteIds(nextIds);
-          this.render(true);
-        });
-
-        rowEl.addEventListener("pointerdown", (startEvent) => {
-          if (startEvent.button !== 0) return;
-          if (startEvent.target?.closest?.("[data-nav-remove]")) return;
-          if (typeof this.activeCustomizerDragCleanup === "function") {
-            const previousCleanup = this.activeCustomizerDragCleanup;
-            this.activeCustomizerDragCleanup = null;
-            previousCleanup();
-          }
-
-          const activePointerId = startEvent.pointerId;
-          const isHandle = Boolean(startEvent.target?.closest?.("[data-nav-drag-handle]"));
-          const isTouch = startEvent.pointerType === "touch";
-          if (
-            isTouch &&
-            isTouchInViewportEdgeZone(
-              startEvent.clientX,
-              window.innerWidth || 0,
-              isHandle ? TOUCH_HANDLE_EDGE_GUARD_PX : TOUCH_EDGE_SWIPE_GUARD_PX
-            )
-          ) {
-            return;
-          }
-          const startX = startEvent.clientX;
-          const startY = startEvent.clientY;
-          let latestClientX = startX;
-          let latestClientY = startY;
-          let isDragging = false;
-          let didReorder = false;
-          let liftTimer = null;
-          let ghostEl = null;
-          let ghostOffsetX = 0;
-          let ghostOffsetY = 0;
-          let grabOffsetY = 0;
-          let draggedHeight = 0;
-          let rowLeft = 0;
-          const scrollContainer = findScrollableAncestor(sortableList);
-          const initialScrollTop = scrollContainer ? scrollContainer.scrollTop : 0;
-          const initialWindowScrollY = typeof window !== "undefined" ? window.scrollY || 0 : 0;
-          let arePendingGuardsAttached = false;
-
-          const hasPendingScrollChanged = () =>
-            (scrollContainer && Math.abs(scrollContainer.scrollTop - initialScrollTop) > 1) ||
-            Math.abs((window.scrollY || 0) - initialWindowScrollY) > 1;
-
-          const onPendingScroll = () => {
-            if (!isDragging) {
-              finishDrag(false);
-            }
-          };
-
-          const onSecondaryPointerDown = (otherEvent) => {
-            if (!isDragging && otherEvent.pointerId !== activePointerId) {
-              finishDrag(false);
-            }
-          };
-
-          const detachPendingGuards = () => {
-            if (!arePendingGuardsAttached) return;
-            arePendingGuardsAttached = false;
-            window.removeEventListener("scroll", onPendingScroll, true);
-            if (scrollContainer && scrollContainer !== window) {
-              scrollContainer.removeEventListener("scroll", onPendingScroll);
-            }
-            window.removeEventListener("pointerdown", onSecondaryPointerDown, true);
-          };
-
-          const positionGhost = (viewportLeft, viewportTop, scale = 1.02) => {
-            if (!ghostEl) return;
-            ghostEl.style.transform = `translate3d(${viewportLeft - ghostOffsetX}px, ${viewportTop - ghostOffsetY}px, 0) scale(${scale})`;
-          };
-
-          const startDrag = (clientY, anchorY = clientY) => {
-            if (isDragging) return;
-            isDragging = true;
-            isActiveListTouchDrag = isTouch;
-            this.isDraggingCustomizer = true;
-            detachPendingGuards();
-            triggerHaptic(isTouch ? "medium" : "light");
-
-            const rect = rowEl.getBoundingClientRect();
-            rowLeft = rect.left;
-            draggedHeight = rect.height;
-            grabOffsetY = anchorY - rect.top;
-
-            ghostEl = rowEl.cloneNode(true);
-            ghostEl.classList.remove("is-dragging-source");
-            ghostEl.classList.add("nav-cust-drag-ghost");
-            ghostEl.style.transition = "none";
-            ghostEl.style.width = `${rect.width}px`;
-            ghostEl.style.height = `${rect.height}px`;
-            ghostEl.style.transform = "translate3d(0, 0, 0)";
-            // Mount inside customizerBodyEl (slotted in <ha-adaptive-dialog>) so Top-Layer
-            // modal backdrops never occlude the floating drag ghost.
-            (this.customizerBodyEl || this.shadowRoot).appendChild(ghostEl);
-            const baseRect = ghostEl.getBoundingClientRect();
-            ghostOffsetX = baseRect.left;
-            ghostOffsetY = baseRect.top;
-            positionGhost(rowLeft, clientY - grabOffsetY, 1.02);
-            rowEl.classList.add("is-dragging-source");
-            try {
-              rowEl.setPointerCapture(activePointerId);
-            } catch {
-              // Ignore unsupported pointer capture.
-            }
-          };
-
-          const onMove = (moveEvent) => {
-            if (moveEvent.pointerId !== activePointerId) return;
-            latestClientX = moveEvent.clientX;
-            latestClientY = moveEvent.clientY;
-            const dy = moveEvent.clientY - startY;
-            const dx = moveEvent.clientX - startX;
-            if (!isDragging) {
-              if (isTouch && !isHandle) {
-                if (Math.hypot(dx, dy) > TOUCH_HOLD_CANCEL_DISTANCE_PX || hasPendingScrollChanged()) {
-                  finishDrag(false);
-                }
-                return;
-              }
-              const startThreshold = isHandle
-                ? HANDLE_DRAG_START_DISTANCE_PX
-                : MOUSE_DRAG_START_DISTANCE_PX;
-              if (Math.hypot(dx, dy) < startThreshold) {
-                return;
-              }
-              startDrag(moveEvent.clientY, startY);
-            }
-            if (moveEvent.cancelable) {
-              moveEvent.preventDefault();
-            }
-            const ghostViewportTop = moveEvent.clientY - grabOffsetY;
-            positionGhost(rowLeft, ghostViewportTop, 1.02);
-
-            const siblings = Array.from(sortableList.querySelectorAll("[data-nav-drag-id]"));
-            const dragIdx = siblings.indexOf(rowEl);
-            if (dragIdx < 0 || siblings.length < 2) return;
-
-            // Use untransformed offsetTop/offsetHeight layout slots so in-flight FLIP
-            // transforms can never bounce items back and forth under the finger.
-            const listRect = sortableList.getBoundingClientRect();
-            const listOriginY = listRect.top + sortableList.clientTop;
-            const slotBoxes = siblings.map((candidate) => ({
-              top: candidate.offsetTop,
-              bottom: candidate.offsetTop + candidate.offsetHeight,
-            }));
-            const draggedCenterY = ghostViewportTop + draggedHeight / 2 - listOriginY;
-            const targetIdx = resolveVerticalListDropTargetIndex(
-              slotBoxes,
-              dragIdx,
-              draggedCenterY
-            );
-            if (targetIdx === dragIdx) return;
-
-            const targetRow = siblings[targetIdx];
-            if (!targetRow || targetRow === rowEl) return;
-
-            const beforeVisualTops = new Map();
-            if (!reducedMotion) {
-              siblings.forEach((sibling) => {
-                if (sibling !== rowEl) {
-                  beforeVisualTops.set(sibling, sibling.getBoundingClientRect().top);
-                }
-              });
-            }
-            if (dragIdx < targetIdx) {
-              targetRow.after(rowEl);
-            } else {
-              targetRow.before(rowEl);
-            }
-            didReorder = true;
-            triggerHaptic("selection");
-            if (!reducedMotion) {
-              const updatedListRect = sortableList.getBoundingClientRect();
-              const updatedListOriginY = updatedListRect.top + sortableList.clientTop;
-              beforeVisualTops.forEach((beforeTop, sibling) => {
-                const afterLayoutTop = updatedListOriginY + sibling.offsetTop;
-                const deltaY = beforeTop - afterLayoutTop;
-                if (Math.abs(deltaY) < 1) return;
-                const previousTimer = flipCleanupTimers.get(sibling);
-                if (previousTimer !== undefined) {
-                  window.clearTimeout(previousTimer);
-                }
-                sibling.style.transition = "none";
-                sibling.style.transform = `translate3d(0, ${deltaY}px, 0)`;
-                void sibling.offsetHeight;
-                sibling.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
-                sibling.style.transform = "";
-                const timerId = window.setTimeout(() => {
-                  flipCleanupTimers.delete(sibling);
-                  sibling.style.transition = "";
-                }, 210);
-                flipCleanupTimers.set(sibling, timerId);
-              });
-            }
-          };
-
-          const onTouchMove = (ev) => {
-            if (isDragging && ev.cancelable) ev.preventDefault();
-          };
-
-          const finishDrag = (shouldCommit) => {
-            if (liftTimer !== null) {
-              window.clearTimeout(liftTimer);
-              liftTimer = null;
-            }
-            detachPendingGuards();
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("touchmove", onTouchMove);
-            window.removeEventListener("pointerup", onUp);
-            window.removeEventListener("pointercancel", onCancel);
-            isActiveListTouchDrag = false;
-            if (this.activeCustomizerDragCleanup === cancelDrag) {
-              this.activeCustomizerDragCleanup = null;
-            }
-            if (!isDragging) {
-              return;
-            }
-            isDragging = false;
-            const settledGhost = ghostEl;
-            ghostEl = null;
-            const finalOrder = shouldCommit && didReorder ? getCurrentOrder() : null;
-
-            const finalizeState = () => {
-              settledGhost?.remove();
-              rowEl.classList.remove("is-dragging-source");
-              this.isDraggingCustomizer = false;
-              if (finalOrder) {
-                writeStoredCustomRouteIds(finalOrder);
-                this.render(true);
-              } else if (this.pendingDeferredRender && this.customizerOpen) {
-                this.render(false);
-              }
-            };
-
-            if (settledGhost && !reducedMotion && shouldCommit && settledGhost.isConnected) {
-              const landRect = rowEl.getBoundingClientRect();
-              settledGhost.style.transition =
-                "transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease";
-              settledGhost.style.transform = `translate3d(${landRect.left - ghostOffsetX}px, ${landRect.top - ghostOffsetY}px, 0) scale(1)`;
-              settledGhost.style.opacity = "0.95";
-              window.setTimeout(finalizeState, 155);
-            } else {
-              finalizeState();
-            }
-          };
-
-          const cancelDrag = () => finishDrag(false);
-          const onUp = (upEvent) => {
-            if (upEvent.pointerId !== activePointerId) return;
-            finishDrag(true);
-          };
-          const onCancel = (cancelEvent) => {
-            if (cancelEvent.pointerId !== activePointerId) return;
-            finishDrag(false);
-          };
-          this.activeCustomizerDragCleanup = cancelDrag;
-          window.addEventListener("pointermove", onMove, { passive: false });
-          window.addEventListener("touchmove", onTouchMove, { passive: false });
-          window.addEventListener("pointerup", onUp);
-          window.addEventListener("pointercancel", onCancel);
-
-          if (isHandle) {
-            isActiveListTouchDrag = isTouch;
-            startEvent.stopPropagation();
-            if (!isTouch && startEvent.cancelable) startEvent.preventDefault();
-          } else if (isTouch) {
-            arePendingGuardsAttached = true;
-            window.addEventListener("scroll", onPendingScroll, { passive: true, capture: true });
-            if (scrollContainer && scrollContainer !== window) {
-              scrollContainer.addEventListener("scroll", onPendingScroll, { passive: true });
-            }
-            window.addEventListener("pointerdown", onSecondaryPointerDown, { passive: true, capture: true });
-            liftTimer = window.setTimeout(() => {
-              liftTimer = null;
-              if (
-                Math.hypot(latestClientX - startX, latestClientY - startY) > TOUCH_HOLD_CANCEL_DISTANCE_PX ||
-                hasPendingScrollChanged()
-              ) {
-                finishDrag(false);
-                return;
-              }
-              startDrag(latestClientY);
-            }, TOUCH_DRAG_HOLD_DELAY_MS);
-          }
-        });
-      });
-    }
   },
 
   registerHost(hostElement) {
@@ -2706,6 +1953,11 @@ const NavbarPortalManager = {
     if (basePath) {
       this.lastBasePath = basePath;
     }
+    setPageTransitionContext({
+      enabled: config.page_transitions !== false,
+      basePath: basePath || "/",
+      routeUrls: routes.map((route) => route.url),
+    });
     const pathname = window.location.pathname || "/";
     if (window.location.hash === CUSTOMIZE_NAVBAR_HASH && effective.canCustomize && !this.customizerOpen) {
       this.customizerOpen = true;

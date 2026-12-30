@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "2.2.0";
+export const STRATEGY_VERSION = "2.3.0-beta01";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -12,6 +12,7 @@ export const DEFAULT_OPTIONS = {
   navigation: {
     use_navbar: true,
     use_popups: true,
+    page_transitions: true,
     show_media_player: true,
     media_require_area: false,
     desktop_position: "top",

@@ -1142,9 +1142,16 @@ test("v2.2.0: 1280px form-factor splits, HA 2026.12 tile features, and admin vs.
     "Room view must surface timer.* entities"
   );
 
-  // Navbar builder forwards admin_only flag.
+  // Navbar builder forwards admin_only and page_transitions flags.
   const navbarCfg = buildNavbarCard(options, "en", {});
   assert.equal(navbarCfg.admin_only, true);
+  assert.equal(navbarCfg.page_transitions, true);
+  const noTransitionsNavbar = buildNavbarCard(
+    resolveStrategyOptions({ navigation: { page_transitions: false } }),
+    "en",
+    {}
+  );
+  assert.equal(noTransitionsNavbar.page_transitions, false);
 
   // 5. Room in a Dynamic Areas Zone injects strictly areaScope occupied/illuminance sensors (not zoneScope).
   const zonedRoomHass = {

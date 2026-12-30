@@ -28,6 +28,7 @@ import "../cards/mj-weather-card.js";
 import { loadSharedCardHelpers } from "../cards/shared/ui_helpers.js";
 import { resolveStrategyOptions } from "./config/defaults.js";
 import { installAttentionAutoSeen } from "./helpers/attention_seen.js";
+import { installPageTransitions } from "./helpers/page_transitions.js";
 import { installScrollMemory } from "./helpers/scroll_memory.js";
 import { runStorageMaintenance } from "./helpers/storage.js";
 import { generateDashboardConfig } from "./views/dashboard.js";
@@ -78,6 +79,7 @@ for (const [tagName, generateCallback] of STRATEGY_REGISTRATIONS) {
 runStorageMaintenance();
 installAttentionAutoSeen();
 installScrollMemory();
+installPageTransitions();
 loadSharedCardHelpers();
 
 window.customStrategies = window.customStrategies || [];

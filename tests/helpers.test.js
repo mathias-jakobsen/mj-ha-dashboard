@@ -3862,3 +3862,72 @@ test("v2.2.0: WeakMap caching (discoverDynamicAreas, system_health), dialog_host
     0
   );
 });
+
+test("v2.3.0: classifyPageTransition direction awareness, scroll-restore fade downgrade, and card mount fade suppression", async () => {
+  const {
+    classifyPageTransition,
+    isViewTransitionActive,
+    normalizePathname,
+  } = await import("../src/strategy/helpers/page_transitions.js");
+  const { triggerCardMountFade } = await import("../src/cards/shared/ui_helpers.js");
+
+  const routeUrls = [
+    "/mj-home/home",
+    "/mj-home/media",
+    "/mj-home/energy",
+    "/mj-home/vehicles",
+    "/mj-home/more",
+  ];
+  const baseCtx = { enabled: true, basePath: "/mj-home", routeUrls };
+
+  // 1. Top-level tab forward & backward transitions match navbar order.
+  const fwd = classifyPageTransition("/mj-home/home", "/mj-home/energy", baseCtx);
+  assert.equal(fwd.kind, "tab-forward");
+  assert.ok(fwd.translateX > 0 && fwd.translateY === 0);
+
+  const bwd = classifyPageTransition("/mj-home/more", "/mj-home/media", baseCtx);
+  assert.equal(bwd.kind, "tab-backward");
+  assert.ok(bwd.translateX < 0 && bwd.translateY === 0);
+
+  // Base dashboard root matches home route cleanly.
+  assert.equal(
+    classifyPageTransition("/mj-home", "/mj-home/media", baseCtx).kind,
+    "tab-forward"
+  );
+
+  // 2. Drill-in to room/subview vs. Back to parent (with scroll-restore pure-fade downgrade).
+  const drillIn = classifyPageTransition("/mj-home/home", "/mj-home/room_living", baseCtx);
+  assert.equal(drillIn.kind, "drill-in");
+  assert.ok(drillIn.translateY > 0 && drillIn.translateX === 0);
+
+  const backNormal = classifyPageTransition("/mj-home/room_living", "/mj-home/home", baseCtx);
+  assert.equal(backNormal.kind, "back");
+  assert.ok(backNormal.translateY < 0);
+
+  const backRestoring = classifyPageTransition("/mj-home/room_living", "/mj-home/home", {
+    ...baseCtx,
+    isRestoringScroll: true,
+  });
+  assert.equal(backRestoring.kind, "back");
+  assert.equal(backRestoring.translateY, 0, "Scroll restoration must downgrade back transition to pure opacity fade");
+
+  // 3. Guards: same path (including hash-only changes), disabled flag, and outside dashboard paths return none.
+  assert.equal(classifyPageTransition("/mj-home/home#weather", "/mj-home/home", baseCtx).kind, "none");
+  assert.equal(classifyPageTransition("/mj-home/home", "/mj-home/media", { ...baseCtx, enabled: false }).kind, "none");
+  assert.equal(classifyPageTransition("/mj-home/more", "/config/dashboard", baseCtx).kind, "none");
+  assert.equal(normalizePathname("/mj-home/home/?edit=1#weather"), "/mj-home/home");
+
+  // 4. Active whole-view transition suppresses redundant per-card mount fade.
+  const prevUntil = globalThis.window?.__mjHomeViewTransitionUntil;
+  if (globalThis.window) {
+    globalThis.window.__mjHomeViewTransitionUntil = Date.now() + 500;
+    assert.equal(isViewTransitionActive(), true);
+    const fakeCard = { classList: { add() {}, remove() {} } };
+    assert.equal(
+      triggerCardMountFade(fakeCard),
+      false,
+      "triggerCardMountFade must skip during an active view transition to avoid double-fading"
+    );
+    globalThis.window.__mjHomeViewTransitionUntil = prevUntil;
+  }
+});

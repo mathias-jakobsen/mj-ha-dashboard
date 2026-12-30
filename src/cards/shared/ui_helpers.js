@@ -1660,7 +1660,10 @@ export function triggerCardMountFade(
   }
   hostElement.__mjHasMountedFade = true;
   if (typeof window !== "undefined") {
-    if (window.__mjHomeIsRestoringScroll) {
+    if (
+      window.__mjHomeIsRestoringScroll ||
+      Number(window.__mjHomeViewTransitionUntil || 0) > Date.now()
+    ) {
       return false;
     }
     if (

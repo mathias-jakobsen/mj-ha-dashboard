@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.3.0-beta01] - 2026-12-30
+
+### Added
+- **Subtle direction-aware page transitions:** Added unified GPU-composited view transitions when switching between dashboard views (`options.navigation.page_transitions: true` by default). Top-level navbar switches glide gently in the direction of the active tab indicator, drill-ins into rooms and subviews rise softly, and Back navigation uses a calm fade that downgrades to pure opacity whenever scroll position is being restored. Transitions cover both native Home Assistant cards and custom cards as one cohesive unit, suppress duplicate per-card mount fades, ignore `#popup` hash changes, keep the navbar stationary, and respect `prefers-reduced-motion`.
+
+### Improved
+- **Modularized navbar customizer:** Extracted the **Customize navigation** dialog and drag-and-drop reorder engine out of `mj-navbar-card.js` into a dedicated shared module (`navbar_customizer.js`), trimming nearly 750 lines from the navbar runtime file.
+
 ## [v2.2.0] - 2026-12-29
 
 ### Added

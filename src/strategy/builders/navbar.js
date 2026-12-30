@@ -176,6 +176,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
   return {
     type: "custom:mj-navbar-card",
     base_path: basePath,
+    page_transitions: navigationOptions.page_transitions !== false,
     desktop_position: navigationOptions.desktop_position || "top",
     desktop_min_width: Number(navigationOptions.desktop_min_width ?? 1024),
     desktop_show_labels: true,
