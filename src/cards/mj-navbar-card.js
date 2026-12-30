@@ -74,6 +74,10 @@ import {
   readEffectiveNavbarRoutes,
   writeEffectiveNavbarRoutes,
 } from "./shared/dashboard_prefs_sync.js";
+import {
+  EDIT_MODE_EVENT_NAME,
+  getActiveEditScope,
+} from "./shared/bento_editor.js";
 
 const TRANSLATIONS = {
   en: {
@@ -550,6 +554,8 @@ const NavbarPortalManager = {
   lastMediaRenderSignature: "",
   lastNavPositionInlineStyle: "",
   lastThemeKey: "",
+  lastIsDesktop: false,
+  lastDesktopPosition: "top",
   panelRect: { left: 0, width: window.innerWidth },
   headerRect: { top: 0, height: 56 },
   topBarFreeSpan: null,
@@ -1160,12 +1166,16 @@ const NavbarPortalManager = {
           this.render(false);
         }
       };
+      const onEditModeChanged = () => {
+        this.syncEditModeSuppression();
+      };
       window.addEventListener("location-changed", onLocationOrResize, true);
       window.addEventListener("popstate", onLocationOrResize, true);
       window.addEventListener("hashchange", onLocationOrResize, true);
       window.addEventListener("resize", onLocationOrResize);
       window.addEventListener("orientationchange", onLocationOrResize);
       window.visualViewport?.addEventListener?.("resize", onLocationOrResize);
+      window.addEventListener(EDIT_MODE_EVENT_NAME, onEditModeChanged);
       window.__mjSyncTopLevelHeader = (targetPath) => {
         if (!this.lastBasePath) {
           return;
@@ -1537,6 +1547,27 @@ const NavbarPortalManager = {
       this.panelRect = { left: measuredPanelLeft, width: measuredPanelWidth };
     } else {
       this.panelRect = { left: 0, width: window.innerWidth };
+    }
+    if (typeof document !== "undefined" && document.documentElement?.style) {
+      document.documentElement.style.setProperty("--mj-panel-left", `${this.panelRect.left}px`);
+      document.documentElement.style.setProperty("--mj-panel-width", `${this.panelRect.width}px`);
+    }
+  },
+
+  syncEditModeSuppression(
+    isDesktop = this.lastIsDesktop,
+    desktopPosition = this.lastDesktopPosition
+  ) {
+    const isEditing = Boolean(getActiveEditScope());
+    const shouldSuppressNav = isEditing && (!isDesktop || desktopPosition === "bottom");
+    if (this.navLayerEl) {
+      this.navLayerEl.classList.toggle("is-edit-mode-suppressed", shouldSuppressNav);
+    }
+    if (this.mediaLayerEl) {
+      this.mediaLayerEl.classList.toggle("is-edit-mode-suppressed", isEditing);
+    }
+    if (isEditing && this.groupOpen) {
+      this.dismissGroupDrawerInPlace();
     }
   },
 
@@ -2293,6 +2324,9 @@ const NavbarPortalManager = {
 
     // Update spacer / side padding on all active host views even when portal DOM signature is unchanged.
     const hasExpandedMediaBar = Boolean(primaryPlayer) && !this.mediaMinimized;
+    this.lastIsDesktop = isDesktop;
+    this.lastDesktopPosition = desktopPosition;
+    this.syncEditModeSuppression(isDesktop, desktopPosition);
     this.lastLayoutClearanceArgs = [isDesktop, desktopPosition, mobileMode, hasExpandedMediaBar];
     for (const activeHost of this.activeHosts) {
       activeHost._applyLayoutClearance(isDesktop, desktopPosition, mobileMode, hasExpandedMediaBar);

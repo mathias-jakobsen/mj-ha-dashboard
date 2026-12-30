@@ -21,15 +21,16 @@ import {
 } from "../strategy/helpers/storage.js";
 import {
   getCardEnterCss,
-  getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
+  getMorphToolbarCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
   getSearchToggleCss,
   getSharedKeyframesCss,
   getStripOverflowFadeCss,
+  renderMorphSearchOverlayHtml,
 } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
@@ -37,6 +38,7 @@ import {
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
+  syncMorphToolbarState,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -59,8 +61,10 @@ const TRANSLATIONS = {
     "sort.area": "Sort by area",
     "sort.toggle": "Sort order",
     "search.toggle": "Search batteries",
+    "search.close": "Close search",
     "search.placeholder": "Filter by device or area...",
     "search.clear": "Clear search",
+    "search.clear_filter": "Clear filter",
     "state.low": "Low",
     "state.ok": "OK",
     "group.other_areas": "House & system",
@@ -80,8 +84,10 @@ const TRANSLATIONS = {
     "sort.area": "Sortér efter rum",
     "sort.toggle": "Sortering",
     "search.toggle": "Søg i batterier",
+    "search.close": "Luk søgning",
     "search.placeholder": "Filtrer efter enhed eller rum...",
     "search.clear": "Ryd søgning",
+    "search.clear_filter": "Fjern filter",
     "state.low": "Lavt",
     "state.ok": "OK",
     "group.other_areas": "Hus & system",
@@ -473,7 +479,7 @@ class MjBatteriesCard extends HTMLElement {
           display: flex;
           flex-direction: column;
         }
-        .toolbar-group[hidden] {
+        .mj-morph-toolbar[hidden] {
           display: none;
         }
         .toolbar {
@@ -483,7 +489,7 @@ class MjBatteriesCard extends HTMLElement {
           gap: 8px;
           flex-wrap: nowrap;
         }
-        ${getExpandablePanelCss(".search-expandable", ".search-expandable-inner", { openMarginTop: "10px" })}
+        ${getMorphToolbarCss()}
         .results-container.filter-fade {
           animation: mjFadeIn 140ms var(--mj-ease-decelerate, ease-out);
         }
@@ -495,7 +501,7 @@ class MjBatteriesCard extends HTMLElement {
           scrollbar-width: none;
           flex: 1;
           min-width: 0;
-          padding: 2px 0;
+          padding: 1px 0;
         }
         .filter-strip::-webkit-scrollbar {
           display: none;
@@ -536,39 +542,6 @@ class MjBatteriesCard extends HTMLElement {
           flex-shrink: 0;
         }
         ${getSearchToggleCss(".search-toggle")}
-        .search-bar {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          padding: 4px 10px 4px 12px;
-          border-radius: 14px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-          --mdc-icon-size: 18px;
-          color: var(--secondary-text-color);
-        }
-        .search-input {
-          flex: 1;
-          min-width: 0;
-          border: none;
-          outline: none;
-          background: transparent;
-          color: var(--primary-text-color);
-          font-family: inherit;
-          font-size: 14px;
-          padding: 7px 0;
-        }
-        .search-clear {
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          cursor: pointer;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          padding: 4px;
-        }
         .results-container {
           display: flex;
           flex-direction: column;
@@ -764,8 +737,8 @@ class MjBatteriesCard extends HTMLElement {
         ${getReducedMotionCss()}
       </style>
       <div class="wrapper">
-        <div class="toolbar-group" id="batt-toolbar">
-          <div class="toolbar">
+        <div class="mj-morph-toolbar" id="batt-toolbar">
+          <div class="toolbar mj-morph-filters">
             <div class="filter-strip" id="batt-filter-strip">
             ${filterKeys
               .map(
@@ -790,23 +763,21 @@ class MjBatteriesCard extends HTMLElement {
               <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:sort-variant"></ha-icon>
             </button>
-            <button type="button" class="search-toggle" id="batt-search-toggle">
+            <button type="button" class="search-toggle" id="batt-search-toggle" aria-expanded="false">
               <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:magnify"></ha-icon>
             </button>
           </div>
           </div>
-          <div class="search-expandable" id="batt-search-expandable">
-            <div class="search-expandable-inner">
-              <div class="search-bar" id="batt-search-bar">
-                <ha-icon icon="mdi:magnify"></ha-icon>
-                <input type="search" class="search-input" id="batt-search-input" />
-                <button type="button" class="search-clear" id="batt-search-clear">
-                  <ha-icon icon="mdi:close"></ha-icon>
-                </button>
-              </div>
-            </div>
-          </div>
+          ${renderMorphSearchOverlayHtml({
+            overlayId: "batt-search-bar",
+            inputId: "batt-search-input",
+            backId: "batt-search-close",
+            clearId: "batt-search-clear",
+            filterPillId: "batt-clear-active-filter",
+            inputClass: "search-input",
+            isOpen: false,
+          })}
         </div>
         <div class="results-container" id="batt-results"></div>
       </div>
@@ -883,73 +854,77 @@ class MjBatteriesCard extends HTMLElement {
     const syncSearchOpenState = (shouldFocus = false) => {
       const showFilters = this._config.show_filters !== false;
       const isSearchVisible = Boolean(showFilters && this._searchOpen);
-      const expandableEl = this.shadowRoot.getElementById("batt-search-expandable");
+      const language = resolveLanguage(this._config, this._hass);
+      const toolbarEl = this.shadowRoot.getElementById("batt-toolbar");
       const toggleBtn = this.shadowRoot.getElementById("batt-search-toggle");
-      const inputEl = this.shadowRoot.getElementById("batt-search-input");
-      const clearBtn = this.shadowRoot.getElementById("batt-search-clear");
-      expandableEl?.classList.toggle("is-open", isSearchVisible);
-      toggleBtn?.classList.toggle("active", Boolean(this._searchOpen || this._searchQuery));
-      if (inputEl) {
-        inputEl.tabIndex = isSearchVisible ? 0 : -1;
-        if (!this._searchOpen && inputEl.value !== "") {
-          inputEl.value = "";
-        }
-        if (shouldFocus && isSearchVisible) {
-          inputEl.focus({ preventScroll: true });
-        }
-      }
-      if (clearBtn) {
-        clearBtn.tabIndex = isSearchVisible ? 0 : -1;
+      syncMorphToolbarState(toolbarEl, {
+        isOpen: isSearchVisible,
+        query: this._searchQuery,
+        activeFilterLabel:
+          this._activeFilter !== "all" ? translate(`filter.${this._activeFilter}`, language) : "",
+        shouldFocus,
+        toggleBtn,
+      });
+    };
+
+    const closeAndClearSearch = () => {
+      const hadQuery = Boolean(this._searchQuery);
+      this._searchQuery = "";
+      this._searchOpen = false;
+      syncSearchOpenState(false);
+      if (hadQuery) {
+        this._lastSignature = "";
+        this._render();
       }
     };
 
     this.shadowRoot.getElementById("batt-search-toggle")?.addEventListener("click", () => {
-      const hadQuery = Boolean(this._searchQuery);
-      this._searchOpen = !this._searchOpen;
-      if (!this._searchOpen && hadQuery) {
-        this._searchQuery = "";
+      if (this._searchOpen) {
+        closeAndClearSearch();
+      } else {
+        this._searchOpen = true;
+        syncSearchOpenState(true);
       }
-      syncSearchOpenState(this._searchOpen);
-      if (hadQuery && !this._searchOpen) {
-        this._lastSignature = "";
-        this._render();
-      }
+    });
+
+    this.shadowRoot.getElementById("batt-search-close")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      closeAndClearSearch();
+    });
+
+    this.shadowRoot.getElementById("batt-clear-active-filter")?.addEventListener("click", () => {
+      if (this._activeFilter === "all") return;
+      triggerHaptic("selection");
+      this._activeFilter = "all";
+      this._writeStorage(FILTER_STORAGE_KEY, "all");
+      this._animateNextResults = true;
+      this._lastSignature = "";
+      this._render();
     });
 
     const inputEl = this.shadowRoot.getElementById("batt-search-input");
     if (inputEl) {
       inputEl.addEventListener("input", () => {
         this._searchQuery = inputEl.value;
+        syncSearchOpenState(false);
         this._lastSignature = "";
         this._render();
       });
       inputEl.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
-          const hadQuery = Boolean(this._searchQuery);
-          this._searchQuery = "";
-          this._searchOpen = false;
-          syncSearchOpenState(false);
-          if (hadQuery) {
-            this._lastSignature = "";
-            this._render();
-          }
+          closeAndClearSearch();
         }
       });
     }
 
     this.shadowRoot.getElementById("batt-search-clear")?.addEventListener("click", () => {
-      const searchInput = this.shadowRoot.getElementById("batt-search-input");
       if (this._searchQuery) {
         this._searchQuery = "";
-        if (searchInput) {
-          searchInput.value = "";
-          searchInput.focus({ preventScroll: true });
-        }
+        syncSearchOpenState(true);
         this._lastSignature = "";
         this._render();
       } else {
-        this._searchOpen = false;
-        syncSearchOpenState(false);
+        closeAndClearSearch();
       }
     });
 
@@ -1033,23 +1008,39 @@ class MjBatteriesCard extends HTMLElement {
       }
     }
 
-    const searchExpandable = this.shadowRoot.getElementById("batt-search-expandable");
-    if (searchExpandable) {
+    if (toolbarEl) {
       const isSearchVisible = Boolean(showFilters && this._searchOpen);
-      searchExpandable.classList.toggle("is-open", isSearchVisible);
       const inputEl = this.shadowRoot.getElementById("batt-search-input");
       if (inputEl) {
         inputEl.setAttribute("placeholder", translate("search.placeholder", language));
-        inputEl.tabIndex = isSearchVisible ? 0 : -1;
-        if (inputEl.value !== this._searchQuery) {
-          inputEl.value = this._searchQuery;
-        }
+        inputEl.setAttribute("aria-label", translate("search.placeholder", language));
+      }
+      const closeBtn = this.shadowRoot.getElementById("batt-search-close");
+      if (closeBtn) {
+        const closeLabel = translate("search.close", language);
+        closeBtn.setAttribute("aria-label", closeLabel);
+        closeBtn.setAttribute("title", closeLabel);
+      }
+      const clearFilterBtn = this.shadowRoot.getElementById("batt-clear-active-filter");
+      if (clearFilterBtn) {
+        const clearFilterLabel = translate("search.clear_filter", language);
+        clearFilterBtn.setAttribute("aria-label", clearFilterLabel);
+        clearFilterBtn.setAttribute("title", clearFilterLabel);
       }
       const clearBtn = this.shadowRoot.getElementById("batt-search-clear");
       if (clearBtn) {
-        clearBtn.setAttribute("aria-label", translate("search.clear", language));
-        clearBtn.tabIndex = isSearchVisible ? 0 : -1;
+        const clearLabel = translate("search.clear", language);
+        clearBtn.setAttribute("aria-label", clearLabel);
+        clearBtn.setAttribute("title", clearLabel);
       }
+      syncMorphToolbarState(toolbarEl, {
+        isOpen: isSearchVisible,
+        query: this._searchQuery,
+        activeFilterLabel:
+          this._activeFilter !== "all" ? translate(`filter.${this._activeFilter}`, language) : "",
+        shouldFocus: false,
+        toggleBtn: this.shadowRoot.getElementById("batt-search-toggle"),
+      });
     }
 
     const query = this._searchQuery.trim().toLowerCase();

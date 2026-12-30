@@ -23,9 +23,9 @@ import {
   getCardEnterCss,
   getChevronHoverCss,
   getDropdownTriggerCss,
-  getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
+  getMorphToolbarCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
@@ -33,6 +33,7 @@ import {
   getSharedKeyframesCss,
   getStripOverflowFadeCss,
   renderFilterChipHtml,
+  renderMorphSearchOverlayHtml,
 } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
@@ -42,6 +43,7 @@ import {
   renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
+  syncMorphToolbarState,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -66,7 +68,9 @@ const TRANSLATIONS = {
     "section.other_areas": "Other areas",
     "search.placeholder": "Search devices...",
     "search.toggle": "Search devices",
+    "search.close": "Close search",
     "search.clear": "Clear search",
+    "search.clear_filter": "Clear filter",
     "editor.title": "Title",
     "editor.area_id": "Area (optional)",
     "editor.low_battery_threshold": "Low battery threshold (%)",
@@ -93,7 +97,9 @@ const TRANSLATIONS = {
     "section.other_areas": "Øvrige områder",
     "search.placeholder": "Søg i enheder...",
     "search.toggle": "Søg i enheder",
+    "search.close": "Luk søgning",
     "search.clear": "Ryd søgning",
+    "search.clear_filter": "Fjern filter",
     "editor.title": "Titel",
     "editor.area_id": "Område (valgfrit)",
     "editor.low_battery_threshold": "Grænse for lavt batteri (%)",
@@ -922,10 +928,12 @@ class MjDevicesCard extends HTMLElement {
     const activeDeviceFilterItem =
       deviceFilterItems.find((item) => item.key === this._activeFilter) || deviceFilterItems[0];
 
+    const activeFilterBadgeLabel =
+      this._activeFilter !== "all" ? activeDeviceFilterItem?.label || "" : "";
     const filterBarHtml = showFilters
       ? `
-        <div class="toolbar-group">
-        <div class="toolbar-row">
+        <div class="mj-morph-toolbar ${this._searchOpen ? "is-search-open" : ""}" id="search-toolbar">
+        <div class="toolbar-row mj-morph-filters">
           ${
             useCompactDropdown
               ? `
@@ -983,36 +991,27 @@ class MjDevicesCard extends HTMLElement {
             type="button"
             class="search-toggle ${this._searchOpen || this._searchQuery ? "active" : ""}"
             id="toggle-search"
+            aria-expanded="${this._searchOpen ? "true" : "false"}"
             aria-label="${escapeHtml(translate("search.toggle", language))}"
           >
             <ha-ripple></ha-ripple>
             <ha-icon icon="mdi:magnify"></ha-icon>
           </button>
         </div>
-        <div class="search-expandable ${this._searchOpen ? "is-open" : ""}" id="search-expandable">
-          <div class="search-expandable-inner">
-            <div class="search-bar">
-              <ha-icon icon="mdi:magnify"></ha-icon>
-              <input
-                type="search"
-                class="search-input"
-                id="search-input"
-                tabindex="${this._searchOpen ? "0" : "-1"}"
-                value="${escapeHtml(this._searchQuery)}"
-                placeholder="${escapeHtml(translate("search.placeholder", language))}"
-              />
-              <button
-                type="button"
-                class="search-clear"
-                id="clear-search"
-                tabindex="${this._searchOpen ? "0" : "-1"}"
-                aria-label="${escapeHtml(translate("search.clear", language))}"
-              >
-                <ha-icon icon="mdi:close"></ha-icon>
-              </button>
-            </div>
-          </div>
-        </div>
+        ${renderMorphSearchOverlayHtml({
+          inputId: "search-input",
+          backId: "close-search",
+          clearId: "clear-search",
+          filterPillId: "clear-active-filter",
+          inputClass: "search-input",
+          placeholder: translate("search.placeholder", language),
+          value: this._searchQuery,
+          backLabel: translate("search.close", language),
+          clearLabel: translate("search.clear", language),
+          activeFilterLabel: activeFilterBadgeLabel,
+          clearFilterLabel: translate("search.clear_filter", language),
+          isOpen: this._searchOpen,
+        })}
         </div>
       `
       : "";
@@ -1026,11 +1025,7 @@ class MjDevicesCard extends HTMLElement {
         }
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
-        .toolbar-group {
-          display: flex;
-          flex-direction: column;
-        }
-        ${getExpandablePanelCss(".search-expandable", ".search-expandable-inner", { openMarginTop: "10px" })}
+        ${getMorphToolbarCss()}
         .results-container.filter-fade {
           animation: mjFadeIn 140ms var(--mj-ease-decelerate, ease-out);
         }
@@ -1073,7 +1068,7 @@ class MjDevicesCard extends HTMLElement {
           scrollbar-width: none;
           flex: 1;
           min-width: 0;
-          padding: 2px 0;
+          padding: 1px 0;
         }
         .filter-bar::-webkit-scrollbar {
           display: none;
@@ -1081,42 +1076,6 @@ class MjDevicesCard extends HTMLElement {
         ${getStripOverflowFadeCss(".filter-bar")}
         ${getSearchToggleCss(".search-toggle")}
         ${getChevronHoverCss(".device-row", ".row-chevron")}
-        .search-bar {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          padding: 4px 10px 4px 12px;
-          border-radius: 14px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--ha-card-background, var(--card-background-color));
-        }
-        .search-bar ha-icon {
-          --mdc-icon-size: 18px;
-          color: var(--secondary-text-color);
-          flex-shrink: 0;
-        }
-        .search-input {
-          flex: 1;
-          min-width: 0;
-          border: none;
-          background: transparent;
-          color: var(--primary-text-color);
-          font-family: inherit;
-          font-size: 14px;
-          padding: 7px 0;
-          outline: none;
-        }
-        .search-clear {
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          padding: 4px;
-          cursor: pointer;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-        }
         ${getFilterChipCss()}
         .chip-alert {
           color: var(--warning-color, #ff9800);
@@ -1386,45 +1345,60 @@ class MjDevicesCard extends HTMLElement {
     }
 
     const syncSearchOpenState = (shouldFocus = false) => {
-      const expandableEl = this.shadowRoot?.getElementById("search-expandable");
+      const toolbarEl = this.shadowRoot?.getElementById("search-toolbar");
       const toggleBtn = this.shadowRoot?.getElementById("toggle-search");
-      const inputEl = this.shadowRoot?.getElementById("search-input");
-      const clearBtn = this.shadowRoot?.getElementById("clear-search");
-      expandableEl?.classList.toggle("is-open", this._searchOpen);
-      toggleBtn?.classList.toggle("active", Boolean(this._searchOpen || this._searchQuery));
-      if (inputEl) {
-        inputEl.tabIndex = this._searchOpen ? 0 : -1;
-        if (!this._searchOpen && inputEl.value !== "") {
-          inputEl.value = "";
-        }
-        if (shouldFocus && this._searchOpen) {
-          inputEl.focus({ preventScroll: true });
-        }
-      }
-      if (clearBtn) {
-        clearBtn.tabIndex = this._searchOpen ? 0 : -1;
+      const currentFilterItem = deviceFilterItems.find((item) => item.key === this._activeFilter);
+      syncMorphToolbarState(toolbarEl, {
+        isOpen: this._searchOpen,
+        query: this._searchQuery,
+        activeFilterLabel: this._activeFilter !== "all" ? currentFilterItem?.label || "" : "",
+        shouldFocus,
+        toggleBtn,
+      });
+    };
+
+    const closeAndClearSearch = () => {
+      const hadQuery = Boolean(this._searchQuery);
+      this._searchQuery = "";
+      this._searchOpen = false;
+      syncSearchOpenState(false);
+      if (hadQuery) {
+        this._lastRenderSignature = this._computeRenderSignature();
+        this._renderResultsOnly();
       }
     };
 
     const searchToggleBtn = this.shadowRoot.getElementById("toggle-search");
     if (searchToggleBtn) {
       searchToggleBtn.addEventListener("click", () => {
-        const hadQuery = Boolean(this._searchQuery);
-        this._searchOpen = !this._searchOpen;
-        if (!this._searchOpen) {
-          this._searchQuery = "";
-        }
-        syncSearchOpenState(this._searchOpen);
-        if (hadQuery && !this._searchOpen) {
-          this._renderResultsOnly();
+        if (this._searchOpen) {
+          closeAndClearSearch();
+        } else {
+          this._searchOpen = true;
+          syncSearchOpenState(true);
         }
       });
     }
 
+    this.shadowRoot.getElementById("close-search")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      closeAndClearSearch();
+    });
+
+    this.shadowRoot.getElementById("clear-active-filter")?.addEventListener("click", () => {
+      if (this._activeFilter === "all") return;
+      triggerHaptic("selection");
+      this._activeFilter = "all";
+      this._saveFilter("all");
+      this._animateNextResults = true;
+      this._lastRenderSignature = "";
+      this._render();
+    });
+
     const searchInput = this.shadowRoot.getElementById("search-input");
     if (searchInput) {
       if (wasSearchFocused && this._searchOpen) {
-        searchInput.focus();
+        searchInput.focus({ preventScroll: true });
         if (selectionStart !== null && selectionEnd !== null) {
           try {
             searchInput.setSelectionRange(selectionStart, selectionEnd);
@@ -1435,18 +1409,13 @@ class MjDevicesCard extends HTMLElement {
       }
       searchInput.addEventListener("input", () => {
         this._searchQuery = searchInput.value || "";
+        syncSearchOpenState(false);
         this._lastRenderSignature = this._computeRenderSignature();
         this._renderResultsOnly();
       });
       searchInput.addEventListener("keydown", (keyEvent) => {
         if (keyEvent.key === "Escape") {
-          const hadQuery = Boolean(this._searchQuery);
-          this._searchQuery = "";
-          this._searchOpen = false;
-          syncSearchOpenState(false);
-          if (hadQuery) {
-            this._renderResultsOnly();
-          }
+          closeAndClearSearch();
         }
       });
     }
@@ -1456,16 +1425,11 @@ class MjDevicesCard extends HTMLElement {
       clearSearchBtn.addEventListener("click", () => {
         if (this._searchQuery) {
           this._searchQuery = "";
-          const inputEl = this.shadowRoot.getElementById("search-input");
-          if (inputEl) {
-            inputEl.value = "";
-            inputEl.focus();
-          }
+          syncSearchOpenState(true);
           this._lastRenderSignature = this._computeRenderSignature();
           this._renderResultsOnly();
         } else {
-          this._searchOpen = false;
-          syncSearchOpenState(false);
+          closeAndClearSearch();
         }
       });
     }

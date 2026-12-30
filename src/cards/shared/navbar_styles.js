@@ -1366,5 +1366,29 @@ export function getNavbarPortalStylesCss() {
           color: var(--primary-color, #03a9f4);
           --mj-ripple-color: var(--primary-color, #03a9f4);
         }
+        #mj-navbar-nav-layer,
+        #mj-navbar-media-layer {
+          position: fixed;
+          inset: 0;
+          pointer-events: none;
+          transition:
+            opacity 190ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)),
+            transform 210ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1));
+        }
+        #mj-navbar-nav-layer.is-edit-mode-suppressed,
+        #mj-navbar-media-layer.is-edit-mode-suppressed {
+          opacity: 0;
+          transform: translate3d(0, 18px, 0);
+        }
+        #mj-navbar-nav-layer.is-edit-mode-suppressed *,
+        #mj-navbar-media-layer.is-edit-mode-suppressed * {
+          pointer-events: none !important;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          #mj-navbar-nav-layer,
+          #mj-navbar-media-layer {
+            transition: none !important;
+          }
+        }
   `;
 }

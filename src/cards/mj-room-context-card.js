@@ -24,9 +24,9 @@ import {
 import {
   getCardEnterCss,
   getDropdownTriggerCss,
-  getExpandablePanelCss,
   getFilterChipCss,
   getInteractiveTileCss,
+  getMorphToolbarCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
@@ -35,6 +35,7 @@ import {
   getSharedKeyframesCss,
   getStripOverflowFadeCss,
   renderFilterChipHtml,
+  renderMorphSearchOverlayHtml,
 } from "./shared/card_styles.js";
 import {
   attachStripOverflowFade,
@@ -45,6 +46,7 @@ import {
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   stripAreaPrefix,
+  syncMorphToolbarState,
   syncSegmentedTabIndicator,
   triggerCardMountFade,
   triggerHaptic,
@@ -105,7 +107,9 @@ const TRANSLATIONS = {
     "filter.other": "Other",
     "search.sensors_placeholder": "Search sensors...",
     "search.sensors_toggle": "Search sensors",
+    "search.sensors_close": "Close search",
     "search.sensors_clear": "Clear search",
+    "search.sensors_clear_filter": "Clear filter",
     "editor.area_id": "Area",
     "editor.layout": "Layout",
     "editor.layout_tabs": "Tabs (sidebar)",
@@ -162,7 +166,9 @@ const TRANSLATIONS = {
     "filter.other": "Øvrige",
     "search.sensors_placeholder": "Søg i sensorer...",
     "search.sensors_toggle": "Søg i sensorer",
+    "search.sensors_close": "Luk søgning",
     "search.sensors_clear": "Ryd søgning",
+    "search.sensors_clear_filter": "Fjern filter",
     "editor.area_id": "Område",
     "editor.layout": "Layout",
     "editor.layout_tabs": "Faner (sidepanel)",
@@ -925,7 +931,7 @@ class MjRoomContextCard extends HTMLElement {
           animation: mjFadeSlideIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
         }
         ${getCardEnterCss()}
-        ${getExpandablePanelCss(".sensor-search-expandable", ".sensor-search-expandable-inner", { openMarginTop: "8px" })}
+        ${getMorphToolbarCss()}
         .sensor-grid-fade {
           animation: mjFadeIn 140ms var(--mj-ease-decelerate, ease-out);
         }
@@ -961,7 +967,7 @@ class MjRoomContextCard extends HTMLElement {
           gap: 8px;
           overflow-x: auto;
           scrollbar-width: none;
-          padding: 2px 0;
+          padding: 1px 0;
         }
         .sensor-filter-bar::-webkit-scrollbar {
           display: none;
@@ -969,46 +975,6 @@ class MjRoomContextCard extends HTMLElement {
         ${getStripOverflowFadeCss(".sensor-filter-bar")}
         ${getFilterChipCss()}
         ${getSearchToggleCss(".sensor-search-toggle")}
-        .sensor-search-bar {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          height: 38px;
-          padding: 0 10px 0 12px;
-          border-radius: var(--ha-card-border-radius, 12px);
-          border: var(--ha-card-border-width, 1px) solid
-            var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.2)));
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--secondary-text-color);
-          --mdc-icon-size: 18px;
-        }
-        .sensor-search-input {
-          flex: 1 1 auto;
-          min-width: 0;
-          border: none;
-          outline: none;
-          background: transparent;
-          color: var(--primary-text-color);
-          font-family: inherit;
-          font-size: 14px;
-        }
-        .sensor-search-input::placeholder {
-          color: var(--secondary-text-color);
-        }
-        .sensor-search-clear {
-          appearance: none;
-          border: none;
-          background: transparent;
-          color: var(--secondary-text-color);
-          width: 28px;
-          height: 28px;
-          border-radius: 50%;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          --mdc-icon-size: 16px;
-        }
         .sensor-empty-match {
           padding: 16px 12px;
           text-align: center;
@@ -1670,41 +1636,32 @@ class MjRoomContextCard extends HTMLElement {
               attrs: `data-sensor-filter="all"`,
             })}</div>`;
 
+      const activeFilterBadgeLabel = state.filter !== "all" ? activeChip?.label || "" : "";
       toolbarHost.innerHTML = `
-        <div class="sensor-toolbar-row">
-          ${chipsHtml}
-          <button
-            type="button"
-            class="sensor-search-toggle ${state.searchOpen || state.searchQuery ? "active" : ""}"
-            data-sensor-search-toggle="1"
-            aria-label="${escapeHtml(translate("search.sensors_toggle", language))}"
-          >
-            <ha-ripple></ha-ripple>
-            <ha-icon icon="mdi:magnify"></ha-icon>
-          </button>
-        </div>
-        <div class="sensor-search-expandable ${state.searchOpen ? "is-open" : ""}" data-sensor-search-expandable="1">
-          <div class="sensor-search-expandable-inner">
-            <div class="sensor-search-bar">
+        <div class="mj-morph-toolbar ${state.searchOpen ? "is-search-open" : ""}" data-sensor-morph-toolbar="1">
+          <div class="sensor-toolbar-row mj-morph-filters">
+            ${chipsHtml}
+            <button
+              type="button"
+              class="sensor-search-toggle ${state.searchOpen || state.searchQuery ? "active" : ""}"
+              data-sensor-search-toggle="1"
+              aria-expanded="${state.searchOpen ? "true" : "false"}"
+              aria-label="${escapeHtml(translate("search.sensors_toggle", language))}"
+            >
+              <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:magnify"></ha-icon>
-              <input
-                type="search"
-                class="sensor-search-input"
-                data-sensor-search-input="1"
-                tabindex="${state.searchOpen ? "0" : "-1"}"
-                placeholder="${escapeHtml(translate("search.sensors_placeholder", language))}"
-                value="${escapeHtml(state.searchQuery)}"
-              />
-              <button
-                type="button"
-                class="sensor-search-clear"
-                data-sensor-search-clear="1"
-                tabindex="${state.searchOpen ? "0" : "-1"}"
-                aria-label="${escapeHtml(translate("search.sensors_clear", language))}"
-                ${state.searchQuery ? "" : "hidden"}
-              ><ha-icon icon="mdi:close"></ha-icon></button>
-            </div>
+            </button>
           </div>
+          ${renderMorphSearchOverlayHtml({
+            inputClass: "sensor-search-input",
+            placeholder: translate("search.sensors_placeholder", language),
+            value: state.searchQuery,
+            backLabel: translate("search.sensors_close", language),
+            clearLabel: translate("search.sensors_clear", language),
+            activeFilterLabel: activeFilterBadgeLabel,
+            clearFilterLabel: translate("search.sensors_clear_filter", language),
+            isOpen: state.searchOpen,
+          })}
         </div>
       `;
 
@@ -1716,24 +1673,25 @@ class MjRoomContextCard extends HTMLElement {
         }
       }
       const syncSensorSearchDom = (shouldFocus = false) => {
-        const expEl = toolbarHost.querySelector("[data-sensor-search-expandable]");
+        const morphEl = toolbarHost.querySelector("[data-sensor-morph-toolbar]");
         const toggleBtn = toolbarHost.querySelector("[data-sensor-search-toggle]");
-        const searchIn = toolbarHost.querySelector("[data-sensor-search-input]");
-        const clearBtn = toolbarHost.querySelector("[data-sensor-search-clear]");
-        expEl?.classList.toggle("is-open", state.searchOpen);
-        toggleBtn?.classList.toggle("active", Boolean(state.searchOpen || state.searchQuery));
-        if (searchIn) {
-          searchIn.tabIndex = state.searchOpen ? 0 : -1;
-          if (!state.searchOpen && searchIn.value !== "") {
-            searchIn.value = "";
-          }
-          if (shouldFocus && state.searchOpen) {
-            searchIn.focus?.({ preventScroll: true });
-          }
-        }
-        if (clearBtn) {
-          clearBtn.hidden = !state.searchQuery;
-          clearBtn.tabIndex = state.searchOpen ? 0 : -1;
+        const currentChip = chipList.find((chip) => chip.key === state.filter);
+        syncMorphToolbarState(morphEl, {
+          isOpen: state.searchOpen,
+          query: state.searchQuery,
+          activeFilterLabel: state.filter !== "all" ? currentChip?.label || "" : "",
+          shouldFocus,
+          toggleBtn,
+        });
+      };
+
+      const closeAndClearSensorSearch = () => {
+        const hadQuery = Boolean(state.searchQuery);
+        state.searchQuery = "";
+        state.searchOpen = false;
+        syncSensorSearchDom(false);
+        if (hadQuery) {
+          renderGrid();
         }
       };
 
@@ -1794,51 +1752,48 @@ class MjRoomContextCard extends HTMLElement {
       });
       toolbarHost.querySelector("[data-sensor-search-toggle]")?.addEventListener("click", () => {
         triggerHaptic("selection");
-        const hadQuery = Boolean(state.searchQuery);
-        state.searchOpen = !state.searchOpen;
-        if (!state.searchOpen && hadQuery) {
-          state.searchQuery = "";
-          renderGrid();
+        if (state.searchOpen) {
+          closeAndClearSensorSearch();
+        } else {
+          state.searchOpen = true;
+          syncSensorSearchDom(true);
         }
-        syncSensorSearchDom(state.searchOpen);
       });
-      const inputEl = toolbarHost.querySelector("[data-sensor-search-input]");
+      toolbarHost.querySelector("[data-morph-search-back]")?.addEventListener("click", () => {
+        triggerHaptic("selection");
+        closeAndClearSensorSearch();
+      });
+      toolbarHost.querySelector("[data-morph-clear-filter]")?.addEventListener("click", () => {
+        if (state.filter === "all") return;
+        triggerHaptic("selection");
+        state.filter = "all";
+        renderToolbar(true);
+        renderGrid();
+      });
+      const inputEl = toolbarHost.querySelector(".sensor-search-input");
       if (inputEl) {
         inputEl.addEventListener("input", (evt) => {
           state.searchQuery = evt.target?.value || "";
-          const clearBtn = toolbarHost.querySelector("[data-sensor-search-clear]");
-          if (clearBtn) {
-            clearBtn.hidden = !state.searchQuery;
-          }
+          syncSensorSearchDom(false);
           renderGrid();
         });
         inputEl.addEventListener("keydown", (keyEvt) => {
           if (keyEvt.key === "Escape") {
-            const hadQuery = Boolean(state.searchQuery);
-            state.searchQuery = "";
-            state.searchOpen = false;
-            syncSensorSearchDom(false);
-            if (hadQuery) {
-              renderGrid();
-            }
+            closeAndClearSensorSearch();
           }
         });
         if (focusSearch && state.searchOpen) {
-          window.requestAnimationFrame?.(() => inputEl.focus?.());
+          window.requestAnimationFrame?.(() => inputEl.focus?.({ preventScroll: true }));
         }
       }
-      toolbarHost.querySelector("[data-sensor-search-clear]")?.addEventListener("click", () => {
-        state.searchQuery = "";
-        const searchIn = toolbarHost.querySelector("[data-sensor-search-input]");
-        if (searchIn) {
-          searchIn.value = "";
-          searchIn.focus?.();
+      toolbarHost.querySelector("[data-morph-search-clear]")?.addEventListener("click", () => {
+        if (state.searchQuery) {
+          state.searchQuery = "";
+          syncSensorSearchDom(true);
+          renderGrid();
+        } else {
+          closeAndClearSensorSearch();
         }
-        const clearBtn = toolbarHost.querySelector("[data-sensor-search-clear]");
-        if (clearBtn) {
-          clearBtn.hidden = true;
-        }
-        renderGrid();
       });
     };
 

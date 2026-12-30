@@ -19,17 +19,20 @@ import {
 } from "./shared/card_styles.js";
 import {
   EDIT_MODE_EVENT_NAME,
+  animateEditModeTransition,
   attachChipStripEditor,
-  bindEditToolbar,
   canUndoEditSession,
+  captureEditElementsRects,
   commitEditMode,
   getActiveEditScope,
   getBentoEditorCss,
   getChipEditTriggerCss,
   getShowStandbyPreviews,
+  hideFloatingEditDock,
   mergeVisibleOrderPreservingUnlisted,
   renderChipEditControlsHtml,
   renderChipEditOverlaysHtml,
+  syncFloatingEditDock,
   toggleEditModeScope,
   toggleShowStandbyPreviews,
   translateEditor,
@@ -354,6 +357,9 @@ class MjHomeBadgesCard extends HTMLElement {
     this._holdTimerId = null;
     this._isEditGestureActive = false;
     this._hasPendingRender = false;
+    this._wasEditMode = false;
+    this._wasHiddenEmpty = false;
+    this._wasSiblingEditRelevant = false;
     this._editControllerCleanup = null;
     this._onBentoPrefsChanged = () => {
       if (this.isConnected && this._hass) {
@@ -362,10 +368,18 @@ class MjHomeBadgesCard extends HTMLElement {
       }
     };
     this._onEditModeChanged = () => {
-      if (this.isConnected && this._hass) {
-        this._lastSignature = "";
-        this._render(true);
+      if (!this.isConnected || !this._hass) {
+        return;
       }
+      const scope = getActiveEditScope();
+      const nextEditMode = scope === "home_chips";
+      const isSiblingRelevant =
+        this._wasSiblingEditRelevant ||
+        ((scope === "home_right_now" || this._wasHiddenEmpty) && this.hidden);
+      if (!nextEditMode && !this._wasEditMode && !isSiblingRelevant) {
+        return;
+      }
+      this._render(false);
     };
   }
 
@@ -433,6 +447,10 @@ class MjHomeBadgesCard extends HTMLElement {
     if (this._editControllerCleanup) {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
+    }
+    if (this._wasEditMode) {
+      this._wasEditMode = false;
+      hideFloatingEditDock("home_chips");
     }
     this._teardownEditViewportObserver();
     this._isEditGestureActive = false;
@@ -1570,7 +1588,13 @@ class MjHomeBadgesCard extends HTMLElement {
           }
         }
       } else {
-        chips.push(...this._resolveEntryChips(entry, language));
+        const normalChips = this._resolveEntryChips(entry, language);
+        normalChips.forEach((chip, chipIdx) => {
+          chips.push({
+            ...chip,
+            editKey: chipIdx === 0 ? entry.id : `${entry.id}:${chipIdx}`,
+          });
+        });
       }
     }
 
@@ -1603,8 +1627,18 @@ class MjHomeBadgesCard extends HTMLElement {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
     }
+    if (this._wasEditMode) {
+      this._wasEditMode = false;
+      hideFloatingEditDock("home_chips");
+    }
 
     if (shouldHideEmptyStrip) {
+      if (this._wasEditMode) {
+        hideFloatingEditDock("home_chips");
+      }
+      this._wasEditMode = false;
+      this._wasHiddenEmpty = true;
+      this._wasSiblingEditRelevant = allChipsExplicitlyHidden;
       this._setHiddenState(true);
       const existingRoot = this.shadowRoot.getElementById("mj-badges-root");
       if (existingRoot) {
@@ -1614,6 +1648,17 @@ class MjHomeBadgesCard extends HTMLElement {
       }
       return;
     }
+
+    const wasEditMode = this._wasEditMode;
+    const didEditModeChange = isEditMode !== wasEditMode;
+    const existingStripEl = this.shadowRoot.querySelector(".home-badges-strip");
+    const preEditRects =
+      didEditModeChange && existingStripEl
+        ? captureEditElementsRects(existingStripEl, ".home-chip")
+        : null;
+    this._wasEditMode = isEditMode;
+    this._wasHiddenEmpty = false;
+    this._wasSiblingEditRelevant = allChipsExplicitlyHidden;
 
     this._setHiddenState(false);
     this._syncEditViewportWidth(isEditMode);
@@ -1810,25 +1855,11 @@ class MjHomeBadgesCard extends HTMLElement {
           outline-offset: 2px;
         }
         ${getChipEditTriggerCss()}
+        ${getBentoEditorCss({ chipSelector: ".home-chip" })}
       </style>
     `;
 
     const bodyMarkup = `
-      ${isEditMode ? `<style data-mj-edit-style>${getBentoEditorCss({ chipSelector: ".home-chip" })}</style>` : ""}
-      ${
-        isEditMode
-          ? renderChipEditControlsHtml({
-              language,
-              hiddenCount: hiddenChipCount,
-              allowCustomEntities: true,
-              showStandbyPreviews: shouldShowStandby,
-              standbyCount: standbyEligibleCount,
-              hasOverrides: prefs.hasDeviceOverrides,
-              canUndo: canUndoEditSession(),
-              isSyncedToUser: isPrefsSyncedToUser(),
-            })
-          : ""
-      }
       <div class="home-badges-strip ${isEditMode ? "is-editing-strip" : ""}" role="list">
         ${chips
           .map((chip, idx) => {
@@ -1890,6 +1921,7 @@ class MjHomeBadgesCard extends HTMLElement {
                 type="button"
                 class="home-chip ${chip.isTwoLine ? "is-two-line" : ""}"
                 data-chip-index="${idx}"
+                data-edit-key="${escapeHtml(chip.editKey || chip.key)}"
                 role="listitem"
                 aria-label="${escapeHtml(ariaLabel)}"
               >
@@ -1935,6 +1967,13 @@ class MjHomeBadgesCard extends HTMLElement {
     `;
 
     renderWithPersistentStyle(this.shadowRoot, "mj-badges-root", styleMarkup, bodyMarkup);
+
+    const nextStripEl = this.shadowRoot.querySelector(".home-badges-strip");
+    if (didEditModeChange && preEditRects && nextStripEl) {
+      animateEditModeTransition(nextStripEl, ".home-chip", preEditRects, {
+        isEnteringEdit: isEditMode,
+      });
+    }
 
     const openBadgesAddDialog = (editCustomEntityId = "") => {
       openAddItemsDialog({
@@ -2023,26 +2062,44 @@ class MjHomeBadgesCard extends HTMLElement {
           });
         },
       });
-      const editControlsEl = this.shadowRoot.querySelector(".mj-chip-edit-controls");
-      bindEditToolbar(editControlsEl, {
-        onOpenAdd: openBadgesAddDialog,
-        onToggleStandby: () => {
-          toggleShowStandbyPreviews();
-        },
-        onToggleSyncScope: () => {
-          togglePrefsSyncScope(this._hass);
-        },
-        onUndo: () => {
-          undoLastEditStep();
-        },
-        onReset: () => {
-          resetBentoPrefs("badges");
-        },
-        onDone: () => {
-          commitEditMode();
+      const toolbarHtml = renderChipEditControlsHtml({
+        language,
+        hiddenCount: hiddenChipCount,
+        allowCustomEntities: true,
+        showStandbyPreviews: shouldShowStandby,
+        standbyCount: standbyEligibleCount,
+        hasOverrides: prefs.hasDeviceOverrides,
+        canUndo: canUndoEditSession(),
+        isSyncedToUser: isPrefsSyncedToUser(),
+      });
+      syncFloatingEditDock({
+        scope: "home_chips",
+        hostElement: this,
+        toolbarHtml,
+        callbacks: {
+          onOpenAdd: openBadgesAddDialog,
+          onToggleStandby: () => {
+            toggleShowStandbyPreviews();
+          },
+          onToggleSyncScope: () => {
+            togglePrefsSyncScope(this._hass);
+          },
+          onUndo: () => {
+            undoLastEditStep();
+          },
+          onReset: () => {
+            resetBentoPrefs("badges");
+          },
+          onDone: () => {
+            commitEditMode();
+          },
         },
       });
       return;
+    }
+
+    if (wasEditMode) {
+      hideFloatingEditDock("home_chips");
     }
 
     this.shadowRoot.querySelectorAll("[data-chip-index]").forEach((btnEl) => {

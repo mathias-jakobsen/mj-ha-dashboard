@@ -3108,26 +3108,27 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
   );
 });
 
-test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbars, standby previews, and edit overlays cleanly", async () => {
+test("on-page Edit Mode: Right now, Top chips, and Explore render floating dock toolbars, standby previews, and edit overlays cleanly", async () => {
   const {
     setEditModeScope,
     getActiveEditScope,
     setShowStandbyPreviews,
+    getFloatingEditDockHtml,
+    teardownFloatingEditDock,
   } = await import("../src/cards/shared/bento_editor.js");
   const { resetBentoPrefs, writeBentoPrefs } = await import("../src/cards/shared/right_now_customizer.js");
 
+  teardownFloatingEditDock();
   resetBentoPrefs("all");
   setShowStandbyPreviews(true);
   setEditModeScope("home_right_now");
   assert.equal(getActiveEditScope(), "home_right_now");
 
-  // 1. Right now card renders inline edit toolbar, edit overlays, and standby "When active" previews for idle contextual tiles.
+  // 1. Right now card mounts the shared floating bottom dock toolbar, edit overlays, and standby previews for idle contextual tiles.
   const LauncherCard = registeredElements.get("mj-quick-launcher-card");
   const launcher = new LauncherCard();
-  const toolbarSlot = new HTMLElement();
   const itemsSlot = new HTMLElement();
   launcher.shadowRoot.querySelector = (selector) => {
-    if (selector === "[data-edit-toolbar]") return toolbarSlot;
     if (selector === "[data-launcher-items]") return itemsSlot;
     return null;
   };
@@ -3153,18 +3154,19 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
     },
   };
   launcher.connectedCallback();
+  const rightNowDockHtml = getFloatingEditDockHtml();
   assert.ok(
-    toolbarSlot.innerHTML.includes("mj-edit-toolbar") &&
-      toolbarSlot.innerHTML.includes("is-view-row") &&
-      toolbarSlot.innerHTML.includes("is-actions-row") &&
-      toolbarSlot.innerHTML.includes("mj-edit-style-track") &&
-      toolbarSlot.innerHTML.includes("mj-tab-indicator") &&
-      toolbarSlot.innerHTML.includes("data-edit-undo") &&
-      toolbarSlot.innerHTML.includes("filter-chip mj-edit-pill") &&
-      toolbarSlot.innerHTML.includes("Inaktive") &&
-      toolbarSlot.innerHTML.includes("Gem") &&
-      toolbarSlot.innerHTML.includes("Tilføj"),
-    "Right now Edit Mode must render the structured 2-row toolbar with sliding Bento/Compact tabs, Inactive toggle, Undo, Add, and Save"
+    rightNowDockHtml.includes("mj-edit-toolbar") &&
+      rightNowDockHtml.includes("is-view-row") &&
+      rightNowDockHtml.includes("is-actions-row") &&
+      rightNowDockHtml.includes("mj-edit-style-track") &&
+      rightNowDockHtml.includes("mj-tab-indicator") &&
+      rightNowDockHtml.includes("data-edit-undo") &&
+      rightNowDockHtml.includes("filter-chip mj-edit-pill") &&
+      rightNowDockHtml.includes("Inaktive") &&
+      rightNowDockHtml.includes("Gem") &&
+      rightNowDockHtml.includes("Tilføj"),
+    "Right now Edit Mode must mount the structured 2-row toolbar in the floating bottom dock with sliding Bento/Compact tabs, Inactive toggle, Undo, Add, and Save"
   );
   assert.ok(
     itemsSlot.innerHTML.includes("is-standby-preview") &&
@@ -3186,9 +3188,9 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
     "Turning Inactive previews off must hide idle contextual demo tiles so users see their current live setup"
   );
   assert.ok(
-    toolbarSlot.innerHTML.includes("data-edit-toggle-standby") &&
-      toolbarSlot.innerHTML.includes("mdi:eye-off-outline"),
-    "Inactive toggle must remain visible in the toolbar with eye-off icon so users can turn previews back on"
+    getFloatingEditDockHtml().includes("data-edit-toggle-standby") &&
+      getFloatingEditDockHtml().includes("mdi:eye-off-outline"),
+    "Inactive toggle must remain visible in the floating bottom dock with eye-off icon so users can turn previews back on"
   );
   setShowStandbyPreviews(true);
   launcher._evaluateAndRender(true);
@@ -3256,20 +3258,20 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
   setEditModeScope("home_chips");
   badgesCard._render(true);
   const badgesHtml = badgesCard.shadowRoot.innerHTML;
+  const badgesDockHtml = getFloatingEditDockHtml();
   assert.ok(
     badgesHtml.includes("is-editing-strip") &&
-      badgesHtml.includes("mj-chip-edit-controls") &&
-      badgesHtml.includes("mj-edit-icon-btn") &&
-      badgesHtml.includes("data-edit-toggle-sync-scope") &&
       badgesHtml.includes("mj-chip-edit-trigger is-active") &&
       badgesHtml.includes("Personer (2)") &&
       badgesHtml.includes('data-edit-key="persons"') &&
       badgesHtml.includes('data-edit-key="rain"') &&
       badgesHtml.includes("is-standby-preview") &&
-      badgesHtml.includes("Tilføj") &&
-      badgesHtml.indexOf('<div class="mj-chip-edit-controls"') <
-        badgesHtml.indexOf('<div class="home-badges-strip'),
-    "Top chips Edit Mode must place unified toolbar above wrapped chips, keep active Edit toggle, and match Right now / Explore controls"
+      !badgesHtml.includes('<div class="mj-chip-edit-controls"') &&
+      badgesDockHtml.includes("mj-chip-edit-controls") &&
+      badgesDockHtml.includes("mj-edit-icon-btn") &&
+      badgesDockHtml.includes("data-edit-toggle-sync-scope") &&
+      badgesDockHtml.includes("Tilføj"),
+    "Top chips Edit Mode must mount controls in the floating bottom dock without pushing chips down, keep active Edit toggle, and render wrapped/standby chips"
   );
   badgesCard.disconnectedCallback();
 
@@ -3364,16 +3366,19 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render inline toolbar
   exploreCard.hass = { language: "da", states: {}, entities: {}, devices: {}, areas: {} };
   exploreCard.connectedCallback();
   const exploreHtml = exploreCard.shadowRoot.innerHTML;
+  const exploreDockHtml = getFloatingEditDockHtml();
   assert.ok(
-    exploreHtml.includes("mj-edit-toolbar") &&
+    exploreDockHtml.includes("mj-edit-toolbar") &&
+      !exploreHtml.includes('<div class="mj-edit-toolbar"') &&
       exploreHtml.includes("is-editing-grid") &&
       exploreHtml.includes('data-edit-key="lights"') &&
       exploreHtml.includes("mj-edit-resize-handle") &&
       exploreHtml.includes("mj-edit-hide-btn"),
-    "Explore Edit Mode must render inline toolbar, drag/size overlays, and corner resize handles"
+    "Explore Edit Mode must mount toolbar in floating bottom dock with drag/size overlays and corner resize handles"
   );
   exploreCard.disconnectedCallback();
   setEditModeScope(null);
+  teardownFloatingEditDock();
   resetBentoPrefs("all");
 
   // 4. Phase 2 polish: Cameras circular icon badge, Indoor climate teal + red heating pill,
@@ -3996,14 +4001,16 @@ test("mj-quick-launcher-card & mj-nav-tile-card: dynamic Auto tile sizing by liv
   );
   assert.equal(appMulti?.bentoSize, "1x1");
 
-  // 10. Edit Mode toolbar renders packing dropdown in Bento mode and hides it in Compact mode.
+  // 10. Edit Mode floating dock renders packing dropdown in Bento mode and hides it in Compact mode.
+  const { getFloatingEditDockHtml, teardownFloatingEditDock } = await import(
+    "../src/cards/shared/bento_editor.js"
+  );
+  teardownFloatingEditDock();
   setEditModeScope("home_right_now");
   resetBentoPrefs("all");
   const editCard = new LauncherCard();
-  const editToolbar = new HTMLElement();
   const editItems = new HTMLElement();
   editCard.shadowRoot.querySelector = (selector) => {
-    if (selector === "[data-edit-toolbar]") return editToolbar;
     if (selector === "[data-launcher-items]") return editItems;
     return null;
   };
@@ -4024,9 +4031,9 @@ test("mj-quick-launcher-card & mj-nav-tile-card: dynamic Auto tile sizing by liv
   editCard.connectedCallback();
   editCard._evaluateAndRender(true);
   assert.ok(
-    editToolbar.innerHTML.includes("data-edit-packing-trigger") &&
-      editToolbar.innerHTML.includes("Tæt"),
-    "Bento Edit Mode toolbar must render the packing mode dropdown trigger with Danish label"
+    getFloatingEditDockHtml().includes("data-edit-packing-trigger") &&
+      getFloatingEditDockHtml().includes("Tæt"),
+    "Bento Edit Mode floating dock must render the packing mode dropdown trigger with Danish label"
   );
 
   // Switch to compact style: packing dropdown must hide.
@@ -4038,9 +4045,9 @@ test("mj-quick-launcher-card & mj-nav-tile-card: dynamic Auto tile sizing by liv
   });
   editCard._evaluateAndRender(true);
   assert.equal(
-    editToolbar.innerHTML.includes("data-edit-packing-trigger"),
+    getFloatingEditDockHtml().includes("data-edit-packing-trigger"),
     false,
-    "Compact Edit Mode toolbar must hide the Bento packing mode dropdown"
+    "Compact Edit Mode floating dock must hide the Bento packing mode dropdown"
   );
 
   // packing: "off" outside Edit Mode adds .is-packing-off to grid container.
@@ -4607,6 +4614,9 @@ test("v2.1.0: custom entities render in Header chips, Right now 4-size Bento, an
   launcherCard.connectedCallback();
   assert.ok(launcherItemsSlot.innerHTML.includes("Dishwasher"));
 
+  const { getFloatingEditDockHtml, teardownFloatingEditDock } = await import(
+    "../src/cards/shared/bento_editor.js"
+  );
   setEditModeScope("home_right_now");
   launcherCard._evaluateAndRender(true);
   assert.ok(
@@ -4614,9 +4624,10 @@ test("v2.1.0: custom entities render in Header chips, Right now 4-size Bento, an
     "Custom Right now tiles must expose inline edit pencil button in Edit Mode"
   );
   assert.ok(
-    !launcherToolbarSlot.innerHTML.includes('data-edit-open-add\n          disabled'),
-    "+ Add pill in Right now Edit Mode must stay enabled even with 0 hidden built-in tiles"
+    !getFloatingEditDockHtml().includes('data-edit-open-add\n          disabled'),
+    "+ Add pill in Right now Edit Mode floating dock must stay enabled even with 0 hidden built-in tiles"
   );
+  teardownFloatingEditDock();
 
   // 4. Reset per scope clears custom entities cleanly
   resetBentoPrefs("badges");
@@ -5172,4 +5183,86 @@ test("v2.4.2: getExpandablePanelCss uses flow-root inner margin without dual mar
   assert.ok(css.includes("margin-top: 10px"));
   assert.ok(css.includes("translateY(-6px)"));
   assert.equal(css.includes("margin-top 210ms"), false);
+});
+
+test("v2.5.0: Smooth Edit Mode floating dock, navbar suppression, persistent edit styles, and zero-reflow morph search", async () => {
+  const {
+    getMorphToolbarCss,
+    renderMorphSearchOverlayHtml,
+  } = await import("../src/cards/shared/card_styles.js");
+  const {
+    setEditModeScope,
+    getFloatingEditDockHtml,
+    teardownFloatingEditDock,
+  } = await import("../src/cards/shared/bento_editor.js");
+
+  // 1. Zero-reflow morph toolbar CSS & overlay HTML contracts
+  const morphCss = getMorphToolbarCss();
+  assert.ok(morphCss.includes("min-height: 36px"));
+  assert.ok(morphCss.includes("position: absolute;"));
+  assert.ok(morphCss.includes("translate3d(12px, 0, 0)"));
+  assert.ok(morphCss.includes(".mj-morph-filter-pill"));
+
+  const morphHtml = renderMorphSearchOverlayHtml({
+    inputId: "test-search",
+    placeholder: "Search sensors...",
+    value: "temp",
+    activeFilterLabel: "Temperature",
+    isOpen: true,
+  });
+  assert.ok(morphHtml.includes("data-morph-search-back"));
+  assert.ok(morphHtml.includes("data-morph-clear-filter"));
+  assert.ok(morphHtml.includes("Temperature"));
+  assert.ok(morphHtml.includes("data-morph-search-clear"));
+
+  // 2. All 5 search cards adopt mj-morph-toolbar without legacy search-expandable
+  for (const fileName of [
+    "mj-devices-card.js",
+    "mj-sensors-card.js",
+    "mj-automations-card.js",
+    "mj-batteries-card.js",
+    "mj-room-context-card.js",
+  ]) {
+    const cardSource = fs.readFileSync(path.join(CARDS_DIR, fileName), "utf8");
+    assert.ok(
+      cardSource.includes("getMorphToolbarCss") && cardSource.includes("renderMorphSearchOverlayHtml"),
+      `${fileName} must use shared zero-reflow morph toolbar primitives`
+    );
+    assert.equal(
+      cardSource.includes("getExpandablePanelCss"),
+      false,
+      `${fileName} must no longer use height-reflowing getExpandablePanelCss for search`
+    );
+  }
+
+  // 3. Navbar suppresses bottom bar + media layer under Edit Mode while keeping desktop top bar visible
+  const navbarSource = fs.readFileSync(path.join(CARDS_DIR, "mj-navbar-card.js"), "utf8");
+  const navbarStylesSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "navbar_styles.js"), "utf8");
+  assert.ok(navbarSource.includes("syncEditModeSuppression"));
+  assert.ok(navbarSource.includes("(!isDesktop || desktopPosition === \"bottom\")"));
+  assert.ok(navbarSource.includes("--mj-panel-left") && navbarSource.includes("--mj-panel-width"));
+  assert.ok(navbarStylesSource.includes("#mj-navbar-nav-layer.is-edit-mode-suppressed"));
+
+  // 4. All 3 editable cards keep persistent edit CSS and never inject/remove style[data-mj-edit-style]
+  for (const fileName of [
+    "mj-home-badges-card.js",
+    "mj-quick-launcher-card.js",
+    "mj-nav-tile-card.js",
+  ]) {
+    const cardSource = fs.readFileSync(path.join(CARDS_DIR, fileName), "utf8");
+    assert.equal(
+      cardSource.includes("data-mj-edit-style"),
+      false,
+      `${fileName} must not dynamically inject/remove edit <style> tags on toggle`
+    );
+    assert.ok(
+      cardSource.includes("syncFloatingEditDock"),
+      `${fileName} must mount its Edit Mode toolbar via the shared floating bottom dock`
+    );
+  }
+
+  // 5. Exiting Edit Mode hides floating dock cleanly
+  setEditModeScope(null);
+  teardownFloatingEditDock();
+  assert.equal(getFloatingEditDockHtml(), "");
 });

@@ -37,6 +37,7 @@ import {
   bindNativeDialogClose,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
+  copyThemeVars,
   escapeHtml,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
@@ -804,6 +805,7 @@ export function setEditModeScope(nextScope, options = {}) {
   } else if (!normalizedScope && previousScope) {
     setNavigationGuard(null);
     clearEditSessionHistory();
+    hideFloatingEditDock();
   }
 
   if (typeof window !== "undefined") {
@@ -1414,8 +1416,27 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       isolation: isolate;
       grid-auto-flow: row !important;
       row-gap: 15px !important;
-      padding: 12px 4px 8px 8px;
+      padding: 12px 4px 12px 8px;
       box-sizing: border-box;
+    }
+    @keyframes mjEditOverlayIn {
+      from {
+        opacity: 0;
+        transform: scale(0.84);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+    .is-edit-entering .mj-edit-hide-btn,
+    .is-edit-entering .mj-edit-tile-cluster,
+    .is-edit-entering .mj-edit-resize-handle,
+    .is-edit-entering .mj-edit-demo-pill,
+    .is-edit-entering .mj-chip-drag-grip,
+    .is-edit-entering .mj-chip-remove-btn,
+    .is-edit-entering .mj-chip-edit-custom-btn {
+      animation: mjEditOverlayIn 190ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     /* Calm Native Plus Edit Mode tile state (never use transform:!important so FLIP & ghost animate cleanly) */
@@ -1887,8 +1908,277 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       .mj-resize-hud {
         transition: none !important;
       }
+      .is-edit-entering .mj-edit-hide-btn,
+      .is-edit-entering .mj-edit-tile-cluster,
+      .is-edit-entering .mj-edit-resize-handle,
+      .is-edit-entering .mj-edit-demo-pill,
+      .is-edit-entering .mj-chip-drag-grip,
+      .is-edit-entering .mj-chip-remove-btn,
+      .is-edit-entering .mj-chip-edit-custom-btn {
+        animation: none !important;
+      }
     }
   `;
+}
+
+// ---------------------------------------------------------------------------
+// Shared Floating Edit Mode Bottom Dock Portal (0 px page reflow)
+// ---------------------------------------------------------------------------
+
+let editDockPortalEl = null;
+let editDockShadow = null;
+let editDockShellEl = null;
+let editDockContentEl = null;
+let editDockHideTimerId = null;
+let editDockOpenRafId = null;
+let editDockActiveScope = null;
+
+function getFloatingEditDockCss() {
+  return `
+    :host {
+      all: initial;
+      ${getMotionTokensCss()}
+      color: var(--primary-text-color);
+    }
+    ${getBentoEditorCss()}
+    .mj-edit-dock-shell {
+      position: fixed;
+      left: calc(var(--mj-panel-left, 0px) + var(--mj-panel-width, 100vw) / 2);
+      bottom: max(14px, calc(10px + env(safe-area-inset-bottom, 0px)));
+      width: min(680px, calc(var(--mj-panel-width, 100vw) - 24px));
+      max-width: calc(100vw - 16px);
+      box-sizing: border-box;
+      border-radius: 18px;
+      background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color, var(--primary-background-color))) 94%, transparent);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22), 0 1px 4px rgba(0, 0, 0, 0.1);
+      pointer-events: none;
+      opacity: 0;
+      transform: translate3d(-50%, 22px, 0);
+      will-change: transform, opacity;
+      transition:
+        transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 180ms ease;
+      overflow: hidden;
+    }
+    .mj-edit-dock-shell.is-open {
+      opacity: 1;
+      transform: translate3d(-50%, 0, 0);
+      pointer-events: auto;
+    }
+    .mj-edit-dock-content {
+      container-type: inline-size;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .mj-edit-dock-content .mj-edit-toolbar,
+    .mj-edit-dock-content .mj-chip-edit-controls {
+      margin-bottom: 0;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      width: 100%;
+      max-width: 100%;
+    }
+    @container (min-width: 600px) {
+      .mj-edit-dock-content .mj-edit-toolbar {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 12px;
+        gap: 10px;
+      }
+      .mj-edit-dock-content .mj-edit-toolbar-row {
+        padding: 0;
+        gap: 8px;
+      }
+      .mj-edit-dock-content .mj-edit-view-toggles {
+        flex: 0 1 auto;
+      }
+      .mj-edit-dock-content .mj-edit-toolbar-row.is-actions-row {
+        border-top: none;
+        background: transparent;
+      }
+      .mj-edit-dock-content .mj-chip-edit-controls {
+        padding: 8px 12px;
+      }
+    }
+    @media (max-width: 639px) {
+      .mj-edit-dock-shell {
+        left: var(--mj-panel-left, 0px);
+        bottom: 0;
+        width: var(--mj-panel-width, 100vw);
+        max-width: 100vw;
+        border-radius: 18px 18px 0 0;
+        border-left: none;
+        border-right: none;
+        border-bottom: none;
+        padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+        transform: translate3d(0, 24px, 0);
+      }
+      .mj-edit-dock-shell.is-open {
+        transform: translate3d(0, 0, 0);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .mj-edit-dock-shell {
+        transition: none !important;
+      }
+    }
+  `;
+}
+
+function ensureFloatingEditDockPortal() {
+  if (typeof document === "undefined" || !document.body) {
+    return null;
+  }
+  const isPortalConnected =
+    Boolean(editDockPortalEl) &&
+    (editDockPortalEl.isConnected !== false || Boolean(editDockContentEl));
+  if (!isPortalConnected) {
+    editDockPortalEl = document.createElement("div");
+    editDockPortalEl.id = "mj-edit-dock-portal";
+    editDockPortalEl.style.cssText =
+      "position:fixed;inset:0;pointer-events:none;z-index:8;";
+    editDockShadow = editDockPortalEl.attachShadow({ mode: "open" });
+    const styleEl = document.createElement("style");
+    styleEl.id = "mj-edit-dock-style";
+    styleEl.textContent = getFloatingEditDockCss();
+    editDockShellEl = document.createElement("div");
+    editDockShellEl.className = "mj-edit-dock-shell";
+    editDockShellEl.id = "mj-edit-dock-shell";
+    editDockShellEl.setAttribute("aria-hidden", "true");
+    editDockContentEl = document.createElement("div");
+    editDockContentEl.className = "mj-edit-dock-content";
+    editDockContentEl.id = "mj-edit-dock-content";
+    editDockShellEl.appendChild(editDockContentEl);
+    editDockShadow.appendChild(styleEl);
+    editDockShadow.appendChild(editDockShellEl);
+    document.body.appendChild(editDockPortalEl);
+  }
+  return {
+    portalEl: editDockPortalEl,
+    shadowRoot: editDockShadow,
+    shellEl: editDockShellEl,
+    contentEl: editDockContentEl,
+  };
+}
+
+/**
+ * Mounts or updates the shared GPU-animated floating Edit Mode bottom dock.
+ * Replaces inline per-card toolbars so entering/exiting Edit Mode causes zero toolbar layout shift.
+ */
+export function syncFloatingEditDock({ scope, hostElement = null, toolbarHtml = "", callbacks = {} } = {}) {
+  const normalizedScope = normalizeEditScope(scope);
+  if (!normalizedScope || !toolbarHtml) {
+    hideFloatingEditDock(normalizedScope);
+    return null;
+  }
+  const dock = ensureFloatingEditDockPortal();
+  if (!dock || !dock.shellEl || !dock.contentEl) {
+    return null;
+  }
+  if (editDockHideTimerId !== null) {
+    window.clearTimeout(editDockHideTimerId);
+    editDockHideTimerId = null;
+  }
+  if (editDockOpenRafId !== null) {
+    window.cancelAnimationFrame(editDockOpenRafId);
+    editDockOpenRafId = null;
+  }
+  editDockActiveScope = normalizedScope;
+  copyThemeVars(hostElement, dock.portalEl);
+  dock.shellEl.setAttribute("data-edit-dock-scope", normalizedScope);
+  dock.shellEl.setAttribute("aria-hidden", "false");
+  dock.contentEl.innerHTML = toolbarHtml;
+  bindEditToolbar(dock.contentEl, {
+    ...callbacks,
+    hostElement: dock.portalEl,
+  });
+
+  if (!dock.shellEl.classList?.contains?.("is-open")) {
+    if (prefersReducedMotion() || typeof window.requestAnimationFrame !== "function") {
+      dock.shellEl.classList?.add?.("is-open");
+    } else {
+      editDockOpenRafId = window.requestAnimationFrame(() => {
+        editDockOpenRafId = null;
+        if (editDockActiveScope === normalizedScope && dock.shellEl) {
+          dock.shellEl.classList?.add?.("is-open");
+        }
+      });
+    }
+  }
+  return dock.portalEl;
+}
+
+/**
+ * Smoothly slides out and clears the shared floating Edit Mode bottom dock.
+ * Passing `expectedScope` prevents a disconnected or sibling card from closing another active scope's dock.
+ */
+export function hideFloatingEditDock(expectedScope = null) {
+  const normalizedExpected = expectedScope ? normalizeEditScope(expectedScope) : null;
+  if (normalizedExpected && editDockActiveScope && editDockActiveScope !== normalizedExpected) {
+    return;
+  }
+  editDockActiveScope = null;
+  if (editDockOpenRafId !== null && typeof window !== "undefined") {
+    window.cancelAnimationFrame(editDockOpenRafId);
+    editDockOpenRafId = null;
+  }
+  if (!editDockShellEl || !editDockContentEl) {
+    return;
+  }
+  editDockShellEl.classList?.remove?.("is-open");
+  editDockShellEl.setAttribute("aria-hidden", "true");
+  editDockShellEl.removeAttribute?.("data-edit-dock-scope");
+
+  const clearIfClosed = () => {
+    if (editDockHideTimerId !== null && typeof window !== "undefined") {
+      window.clearTimeout(editDockHideTimerId);
+      editDockHideTimerId = null;
+    }
+    if (!editDockActiveScope && editDockContentEl) {
+      editDockContentEl.innerHTML = "";
+    }
+  };
+
+  if (prefersReducedMotion() || typeof window === "undefined") {
+    clearIfClosed();
+    return;
+  }
+  editDockShellEl.addEventListener("transitionend", clearIfClosed, { once: true });
+  editDockHideTimerId = window.setTimeout(clearIfClosed, 260);
+}
+
+/**
+ * Returns the currently mounted floating Edit Mode dock portal element (or null).
+ */
+export function getFloatingEditDockPortal() {
+  return editDockPortalEl && editDockPortalEl.isConnected !== false ? editDockPortalEl : null;
+}
+
+/**
+ * Returns the current HTML rendered inside the floating Edit Mode bottom dock (useful for tests).
+ */
+export function getFloatingEditDockHtml() {
+  return String(editDockContentEl?.innerHTML || "");
+}
+
+/**
+ * Removes the floating Edit Mode dock portal cleanly (useful for tests/cleanup).
+ */
+export function teardownFloatingEditDock() {
+  hideFloatingEditDock();
+  if (editDockPortalEl?.parentNode) {
+    editDockPortalEl.parentNode.removeChild(editDockPortalEl);
+  }
+  editDockPortalEl = null;
+  editDockShadow = null;
+  editDockShellEl = null;
+  editDockContentEl = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -2471,6 +2761,106 @@ function prefersReducedMotion() {
     typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
   );
+}
+
+export function captureEditElementsRects(container, itemSelector) {
+  if (!container || typeof container.querySelectorAll !== "function") {
+    return new Map();
+  }
+  return captureItemRects(container, itemSelector);
+}
+
+/**
+ * Smoothly animates entering or exiting Edit Mode:
+ * - Persistent elements matching `previousRects` glide into their new slot via GPU FLIP.
+ * - Newly revealed elements (e.g. standby previews) fade and gently settle in place.
+ * - Optional overlay enter class runs once and cleans up automatically so drags stay gesture-safe.
+ */
+export function animateEditModeTransition(
+  container,
+  itemSelector,
+  previousRects,
+  { isEnteringEdit = false, durationMs = 220 } = {}
+) {
+  if (!container || typeof container.querySelectorAll !== "function") {
+    return;
+  }
+  if (prefersReducedMotion()) {
+    return;
+  }
+  if (isEnteringEdit) {
+    container.classList?.add?.("is-edit-entering");
+    window.setTimeout(() => {
+      container.classList?.remove?.("is-edit-entering");
+    }, durationMs + 40);
+  }
+
+  const prevMap = previousRects instanceof Map ? previousRects : new Map();
+  const hasPrev = prevMap.size > 0;
+  const elementsToAnimate = [];
+
+  container.querySelectorAll(itemSelector).forEach((itemElement) => {
+    const key = itemElement.getAttribute("data-edit-key");
+    if (!key) {
+      return;
+    }
+    const previousRect = hasPrev ? prevMap.get(key) : null;
+    if (previousRect) {
+      const nextRect = itemElement.getBoundingClientRect();
+      if (!nextRect || (nextRect.width === 0 && nextRect.height === 0)) {
+        return;
+      }
+      const deltaX = previousRect.left - nextRect.left;
+      const deltaY = previousRect.top - nextRect.top;
+      const distance = Math.hypot(deltaX, deltaY);
+      if (distance < 1) {
+        return;
+      }
+      if (distance > 420) {
+        itemElement.style.transition = "none";
+        itemElement.style.opacity = "0.55";
+        elementsToAnimate.push({ element: itemElement, kind: "fade" });
+        return;
+      }
+      itemElement.style.transition = "none";
+      itemElement.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
+      elementsToAnimate.push({ element: itemElement, kind: "flip" });
+    } else if (hasPrev) {
+      itemElement.style.transition = "none";
+      itemElement.style.opacity = "0";
+      itemElement.style.transform = "scale(0.96)";
+      elementsToAnimate.push({ element: itemElement, kind: "enter" });
+    }
+  });
+
+  if (elementsToAnimate.length === 0) {
+    return;
+  }
+
+  void container.offsetHeight;
+  for (const entry of elementsToAnimate) {
+    const { element: itemElement, kind } = entry;
+    if (kind === "fade") {
+      itemElement.style.transition = "opacity 170ms ease";
+      itemElement.style.opacity = "";
+    } else if (kind === "enter") {
+      itemElement.style.transition =
+        "opacity 190ms ease, transform 210ms cubic-bezier(0.22, 1, 0.36, 1)";
+      itemElement.style.opacity = "";
+      itemElement.style.transform = "";
+    } else {
+      itemElement.style.transition = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      itemElement.style.transform = "";
+    }
+    const cleanup = () => {
+      itemElement.style.transition = "";
+      itemElement.style.opacity = "";
+      itemElement.style.transform = "";
+      itemElement.removeEventListener("transitionend", cleanup);
+    };
+    itemElement.addEventListener("transitionend", cleanup, { once: true });
+    window.setTimeout(cleanup, durationMs + 70);
+  }
 }
 
 function captureItemRects(container, itemSelector) {

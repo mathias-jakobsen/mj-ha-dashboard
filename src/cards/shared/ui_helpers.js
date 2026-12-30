@@ -2029,3 +2029,62 @@ const ROTATABLE_FAN_ICONS = new Set([
 export function isRotatableFanIcon(iconName) {
   return ROTATABLE_FAN_ICONS.has(String(iconName || "").trim().toLowerCase());
 }
+
+/**
+ * Synchronizes a zero-reflow `.mj-morph-toolbar` between filter chips and inline search overlay.
+ * Updates classes, tabindex, aria attributes, active filter badge, and optional scroll-safe focus
+ * strictly in-place without rebuilding toolbar DOM or triggering layout shifts.
+ */
+export function syncMorphToolbarState(
+  toolbarEl,
+  { isOpen = false, query = "", activeFilterLabel = "", shouldFocus = false, toggleBtn = null } = {}
+) {
+  if (!toolbarEl) {
+    return;
+  }
+  const open = Boolean(isOpen);
+  const queryStr = String(query || "");
+  const filterLabelStr = String(activeFilterLabel || "").trim();
+  const hasFilter = Boolean(filterLabelStr);
+
+  toolbarEl.classList.toggle("is-search-open", open);
+  const searchLayer = toolbarEl.querySelector(".mj-morph-search");
+  if (searchLayer) {
+    searchLayer.setAttribute("aria-hidden", open ? "false" : "true");
+  }
+  if (toggleBtn) {
+    toggleBtn.classList.toggle("active", open || Boolean(queryStr));
+    toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  const tabIndex = open ? 0 : -1;
+  const backBtn = toolbarEl.querySelector("[data-morph-search-back]");
+  const inputEl = toolbarEl.querySelector(".mj-morph-search-input");
+  const filterPillEl = toolbarEl.querySelector("[data-morph-clear-filter]");
+  const filterLabelEl = toolbarEl.querySelector("[data-morph-filter-label]");
+  const clearBtn = toolbarEl.querySelector("[data-morph-search-clear]");
+
+  if (backBtn) {
+    backBtn.tabIndex = tabIndex;
+  }
+  if (filterPillEl) {
+    filterPillEl.hidden = !hasFilter;
+    filterPillEl.tabIndex = open && hasFilter ? 0 : -1;
+  }
+  if (filterLabelEl && filterLabelEl.textContent !== filterLabelStr) {
+    filterLabelEl.textContent = filterLabelStr;
+  }
+  if (clearBtn) {
+    clearBtn.hidden = !queryStr;
+    clearBtn.tabIndex = open && Boolean(queryStr) ? 0 : -1;
+  }
+  if (inputEl) {
+    inputEl.tabIndex = tabIndex;
+    if (inputEl.value !== queryStr) {
+      inputEl.value = queryStr;
+    }
+    if (shouldFocus && open) {
+      inputEl.focus({ preventScroll: true });
+    }
+  }
+}

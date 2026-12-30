@@ -22,14 +22,17 @@ import {
 import { renderBentoTileInnerHtml } from "./shared/bento_renderers.js";
 import {
   EDIT_MODE_EVENT_NAME,
+  animateEditModeTransition,
   attachBentoGridEditor,
-  bindEditToolbar,
   canUndoEditSession,
+  captureEditElementsRects,
   commitEditMode,
   getActiveEditScope,
   getBentoEditorCss,
+  hideFloatingEditDock,
   renderEditToolbarHtml,
   renderTileEditOverlaysHtml,
+  syncFloatingEditDock,
   translateEditor,
   undoLastEditStep,
 } from "./shared/bento_editor.js";
@@ -84,6 +87,7 @@ import {
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
   navigateToDashboardPath,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveEntityDisplayName,
   triggerCardMountFade,
@@ -363,6 +367,7 @@ class MjNavTileCard extends HTMLElement {
     this._editControllerCleanup = null;
     this._isEditGestureActive = false;
     this._hasPendingRender = false;
+    this._wasEditMode = false;
     this._currentAttentionKey = "";
     this._currentAttentionFingerprint = "";
     // Keep mounted inside <hui-card> while hidden so Edit Mode and route-sync
@@ -386,10 +391,15 @@ class MjNavTileCard extends HTMLElement {
       }
     };
     this._onEditModeChanged = () => {
-      if (this.isConnected && this._config?.mode === "hidden_nav_grid") {
-        this._lastSignature = "";
-        this._render(true);
+      if (!this.isConnected || this._config?.mode !== "hidden_nav_grid") {
+        return;
       }
+      const nextEditMode =
+        this._config?.use_device_prefs === true && getActiveEditScope() === "explore";
+      if (!nextEditMode && !this._wasEditMode) {
+        return;
+      }
+      this._render(false);
     };
   }
 
@@ -515,6 +525,10 @@ class MjNavTileCard extends HTMLElement {
     if (this._editControllerCleanup) {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
+    }
+    if (this._wasEditMode) {
+      this._wasEditMode = false;
+      hideFloatingEditDock("explore");
     }
     this._isEditGestureActive = false;
     this._hasPendingRender = false;
@@ -1752,7 +1766,7 @@ class MjNavTileCard extends HTMLElement {
       (entry) => Boolean(entry?.id) && explorePrefs.exploreHidden.has(entry.id)
     ).length;
 
-    const sig = `hidden_nav_grid|${isBentoMode ? "bento" : "compact"}|${explorePrefs.explorePacking}|${isEditMode ? 1 : 0}|${canUndoEditSession() ? 1 : 0}|${explorePrefs.hasDeviceOverrides ? 1 : 0}|${hiddenExploreCount}|${visibleEntries
+    const sig = `hidden_nav_grid|${isBentoMode ? "bento" : "compact"}|${explorePrefs.explorePacking}|${isEditMode ? 1 : 0}|${canUndoEditSession() ? 1 : 0}|${isPrefsSyncedToUser() ? 1 : 0}|${explorePrefs.hasDeviceOverrides ? 1 : 0}|${hiddenExploreCount}|${visibleEntries
       .map(
         (e) =>
           `${e.id || e.navigation_path}:${e.resolvedSize}:${e.isUserSized ? 1 : 0}:${e.title}:${e.subtitle}:${e.featuredValue}:${e.bentoKpi}:${e.bentoMeta}:${e.bentoTodoBadge}:${e.bentoWidget?.avgBrightnessPercent || ""}:${e.bentoWidget?.rangeText || ""}:${(e.bentoWidget?.hourlySlots || []).length}:${e.bentoWidget?.lastTriggeredText || ""}:${e.bentoWidget?.mediaTitle || ""}:${(e.bentoWidget?.slots || []).length}:${(e.bentoAgendaEvents || []).map((ev) => `${ev.summary}@${ev.whenLabel}`).join(";")}:${e.icon}:${e.color}:${e.showBadge ? e.badgeColor : ""}`
@@ -1767,29 +1781,39 @@ class MjNavTileCard extends HTMLElement {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
     }
+    if (this._wasEditMode) {
+      this._wasEditMode = false;
+      hideFloatingEditDock("explore");
+    }
 
     if (!isEditMode && visibleEntries.length === 0) {
+      if (this._wasEditMode) {
+        hideFloatingEditDock("explore");
+      }
+      this._wasEditMode = false;
       this.hidden = true;
       this.style.display = "none";
-      this.shadowRoot.innerHTML = "";
+      const existingRoot = this.shadowRoot.getElementById("mj-explore-grid-root");
+      if (existingRoot) {
+        existingRoot.innerHTML = "";
+      } else {
+        this.shadowRoot.innerHTML = "";
+      }
       return;
     }
 
+    const wasEditMode = this._wasEditMode;
+    const didEditModeChange = isEditMode !== wasEditMode;
+    const existingGridEl = this.shadowRoot.querySelector(".hidden-nav-grid");
+    const preEditRects =
+      didEditModeChange && existingGridEl
+        ? captureEditElementsRects(existingGridEl, "ha-card.hidden-nav-tile")
+        : null;
+    this._wasEditMode = isEditMode;
+
     this.hidden = false;
     this.style.display = "";
-    const editToolbarHtml = isEditMode
-      ? renderEditToolbarHtml({
-          scope: "explore",
-          language,
-          style: isBentoMode ? "bento" : "compact",
-          packingMode: explorePrefs.explorePacking,
-          hiddenCount: hiddenExploreCount,
-          hasOverrides: explorePrefs.hasDeviceOverrides,
-          canUndo: canUndoEditSession(),
-          isSyncedToUser: isPrefsSyncedToUser(),
-        })
-      : "";
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -1803,6 +1827,7 @@ class MjNavTileCard extends HTMLElement {
           grid-auto-flow: dense;
           gap: 8px;
           align-items: stretch;
+          contain: layout style;
         }
         ha-card.hidden-nav-tile {
           position: relative;
@@ -1954,9 +1979,11 @@ class MjNavTileCard extends HTMLElement {
           flex-shrink: 0;
         }
         ${getReducedMotionCss()}
-        ${isEditMode ? getBentoEditorCss({ tileSelector: "ha-card.hidden-nav-tile" }) : ""}
+        ${getBentoEditorCss({ tileSelector: "ha-card.hidden-nav-tile" })}
       </style>
-      ${editToolbarHtml}
+    `;
+
+    const bodyMarkup = `
       <div class="hidden-nav-grid ${isBentoMode && !isEditMode && explorePrefs.explorePacking === "off" ? "is-packing-off" : ""} ${isEditMode ? "is-editing-grid" : ""}">
         ${
           isEditMode && visibleEntries.length === 0
@@ -2051,7 +2078,7 @@ class MjNavTileCard extends HTMLElement {
                       style="${inlineStyle}"
                       data-nav-path="${escapeHtml(entry.navigation_path || "")}"
                       data-bento-size="${sizeToken}"
-                      ${isEditMode && editKey ? `data-edit-key="${escapeHtml(editKey)}"` : ""}
+                      ${editKey ? `data-edit-key="${escapeHtml(editKey)}"` : ""}
                       role="${isEditMode ? "group" : "button"}"
                       tabindex="0"
                       aria-label="${escapeHtml(entry.title || "")}"
@@ -2065,47 +2092,69 @@ class MjNavTileCard extends HTMLElement {
       </div>
     `;
 
+    renderWithPersistentStyle(this.shadowRoot, "mj-explore-grid-root", styleMarkup, bodyMarkup);
+
+    const nextGridEl = this.shadowRoot.querySelector(".hidden-nav-grid");
+    if (didEditModeChange && preEditRects && nextGridEl) {
+      animateEditModeTransition(nextGridEl, "ha-card.hidden-nav-tile", preEditRects, {
+        isEnteringEdit: isEditMode,
+      });
+    }
+
     if (isEditMode) {
-      const toolbarElement = this.shadowRoot.querySelector(".mj-edit-toolbar");
-      bindEditToolbar(toolbarElement, {
+      const toolbarHtml = renderEditToolbarHtml({
+        scope: "explore",
+        language,
+        style: isBentoMode ? "bento" : "compact",
+        packingMode: explorePrefs.explorePacking,
+        hiddenCount: hiddenExploreCount,
+        hasOverrides: explorePrefs.hasDeviceOverrides,
+        canUndo: canUndoEditSession(),
+        isSyncedToUser: isPrefsSyncedToUser(),
+      });
+      syncFloatingEditDock({
+        scope: "explore",
         hostElement: this,
-        onStyleChange: (nextStyle) => {
-          writeBentoPrefs({ ...readBentoPrefs(), explore_style: nextStyle });
-        },
-        onPackingChange: (nextPacking) => {
-          writeBentoPrefs({ ...readBentoPrefs(), explore_packing: nextPacking });
-        },
-        onToggleSyncScope: () => {
-          togglePrefsSyncScope(this._hass);
-        },
-        onOpenAdd: () => {
-          openAddItemsDialog({
-            mode: "explore",
-            hass: this._hass,
-            language,
-            yamlExplore: this._config,
-            availableExploreRoutes: unpinnedCatalog
-              .filter((entry) => Boolean(entry?.id))
-              .map((entry) => ({
-                id: entry.id,
-                title: entry.title,
-                icon: entry.icon,
-                color: entry.color,
-              })),
-          });
-        },
-        onUndo: () => {
-          undoLastEditStep();
-        },
-        onReset: () => {
-          resetBentoPrefs("explore");
-        },
-        onDone: () => {
-          commitEditMode();
+        toolbarHtml,
+        callbacks: {
+          onStyleChange: (nextStyle) => {
+            writeBentoPrefs({ ...readBentoPrefs(), explore_style: nextStyle });
+          },
+          onPackingChange: (nextPacking) => {
+            writeBentoPrefs({ ...readBentoPrefs(), explore_packing: nextPacking });
+          },
+          onToggleSyncScope: () => {
+            togglePrefsSyncScope(this._hass);
+          },
+          onOpenAdd: () => {
+            openAddItemsDialog({
+              mode: "explore",
+              hass: this._hass,
+              language,
+              yamlExplore: this._config,
+              availableExploreRoutes: unpinnedCatalog
+                .filter((entry) => Boolean(entry?.id))
+                .map((entry) => ({
+                  id: entry.id,
+                  title: entry.title,
+                  icon: entry.icon,
+                  color: entry.color,
+                })),
+            });
+          },
+          onUndo: () => {
+            undoLastEditStep();
+          },
+          onReset: () => {
+            resetBentoPrefs("explore");
+          },
+          onDone: () => {
+            commitEditMode();
+          },
         },
       });
 
-      const gridElement = this.shadowRoot.querySelector(".hidden-nav-grid");
+      const gridElement = nextGridEl;
       const hiddenKeysList = Array.from(explorePrefs.exploreHidden);
       const entryByEditKey = new Map(
         visibleEntries.map((entry, idx) => [entry.id || entry.navigation_path || "", { entry, idx }])
@@ -2189,6 +2238,10 @@ class MjNavTileCard extends HTMLElement {
         },
       });
       return;
+    }
+
+    if (wasEditMode) {
+      hideFloatingEditDock("explore");
     }
 
     this.shadowRoot.querySelectorAll("[data-bento-action='explore_lights_off']").forEach((btnEl) => {

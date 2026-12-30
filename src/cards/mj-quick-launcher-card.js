@@ -52,16 +52,18 @@ import {
 import { buildDemoRightNowTile } from "./shared/bento_demo.js";
 import {
   EDIT_MODE_EVENT_NAME,
+  animateEditModeTransition,
   attachBentoGridEditor,
-  bindEditToolbar,
   canUndoEditSession,
+  captureEditElementsRects,
   commitEditMode,
   getActiveEditScope,
-  getBentoEditorCss,
   getShowStandbyPreviews,
+  hideFloatingEditDock,
   mergeVisibleOrderPreservingUnlisted,
   renderEditToolbarHtml,
   renderTileEditOverlaysHtml,
+  syncFloatingEditDock,
   toggleShowStandbyPreviews,
   translateEditor,
   undoLastEditStep,
@@ -594,6 +596,7 @@ class MjQuickLauncherCard extends HTMLElement {
     this._isDraggingVolume = false;
     this._isEditGestureActive = false;
     this._hasPendingRender = false;
+    this._wasEditMode = false;
     this._volumeCommitTimer = null;
     this._editControllerCleanup = null;
     this._bentoColumnCount = 2;
@@ -616,10 +619,14 @@ class MjQuickLauncherCard extends HTMLElement {
       }
     };
     this._onEditModeChanged = () => {
-      if (this.isConnected && this._hass) {
-        this._lastRenderSignature = "";
-        this._evaluateAndRender(true);
+      if (!this.isConnected || !this._hass) {
+        return;
       }
+      const nextEditMode = this._isHomeEditModeActive();
+      if (!nextEditMode && !this._wasEditMode) {
+        return;
+      }
+      this._evaluateAndRender(false);
     };
   }
 
@@ -661,6 +668,10 @@ class MjQuickLauncherCard extends HTMLElement {
     if (this._editControllerCleanup) {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
+    }
+    if (this._wasEditMode) {
+      this._wasEditMode = false;
+      hideFloatingEditDock("home_right_now");
     }
     if (this._containerResizeObserver) {
       this._containerResizeObserver.disconnect();
@@ -2105,6 +2116,10 @@ class MjQuickLauncherCard extends HTMLElement {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
     }
+    if (this._wasEditMode) {
+      this._wasEditMode = false;
+      hideFloatingEditDock("home_right_now");
+    }
 
     const prevHeight = this.isConnected ? this.getBoundingClientRect().height : 0;
     const prevKeys = this._prevItemKeys;
@@ -2115,6 +2130,14 @@ class MjQuickLauncherCard extends HTMLElement {
     const isGridLayout = this._config.layout === "grid" || isSidebarLayout;
     const isBentoActive = this._isBentoModeActive();
     const isEditMode = this._isHomeEditModeActive();
+    const wasEditMode = this._wasEditMode;
+    const didEditModeChange = isEditMode !== wasEditMode;
+    const existingItemsEl = this.shadowRoot.querySelector("[data-launcher-items]");
+    const preEditRects =
+      didEditModeChange && existingItemsEl
+        ? captureEditElementsRects(existingItemsEl, ".launcher-tile")
+        : null;
+    this._wasEditMode = isEditMode;
     const effectivePrefs = this._getEffectivePrefs();
     const useCardSurface = this._config.card_surface === true;
 
@@ -2230,6 +2253,7 @@ class MjQuickLauncherCard extends HTMLElement {
               class="launcher-tile ${item.isActive ? "active" : ""} ${bentoSizeClass} ${tintedClass} ${enterClass} ${attentionClass}"
               data-item-index="${item.index}"
               data-bento-size="${sizeToken}"
+              data-edit-key="${escapeHtml(editKey)}"
               style="${bentoAccentVars}${activeStyle}${attentionRingStyle}"
               aria-pressed="${item.isActive ? "true" : "false"}"
             >
@@ -2300,7 +2324,6 @@ class MjQuickLauncherCard extends HTMLElement {
     ) {
       const shellBodyHtml = `
         <div class="launcher-title" data-launcher-title hidden></div>
-        <div class="edit-toolbar-slot" data-edit-toolbar hidden></div>
         <div class="${containerClass}" data-launcher-items></div>
         <div class="quick-scenes-strip" data-quick-scenes hidden></div>
       `;
@@ -2328,42 +2351,33 @@ class MjQuickLauncherCard extends HTMLElement {
       }
     }
 
-    const toolbarSlot = this.shadowRoot.querySelector("[data-edit-toolbar]");
-    const existingEditStyleEl = this.shadowRoot.querySelector("style[data-mj-edit-style]");
-    if (isEditMode && !existingEditStyleEl) {
-      const editStyleEl = document.createElement("style");
-      editStyleEl.setAttribute("data-mj-edit-style", "");
-      editStyleEl.textContent = getBentoEditorCss({ tileSelector: ".launcher-tile" });
-      this.shadowRoot.appendChild(editStyleEl);
-    } else if (!isEditMode && existingEditStyleEl) {
-      existingEditStyleEl.remove();
-    }
-    if (toolbarSlot) {
-      if (isEditMode) {
-        const availableKinds = (Array.isArray(this._config.items) ? this._config.items : [])
-          .map((entry) => (entry && typeof entry === "object" ? entry.kind : null))
-          .filter(Boolean);
-        const hiddenCount = availableKinds.filter((kind) => effectivePrefs.hiddenItems.has(kind)).length;
-        const hasQuickScenesOption =
-          Array.isArray(this._config.quick_scenes) && this._config.quick_scenes.length > 0;
-        toolbarSlot.innerHTML = renderEditToolbarHtml({
-          scope: "home_right_now",
-          language,
-          style: isBentoActive ? "bento" : "compact",
-          packingMode: effectivePrefs.packing,
-          showQuickScenes: effectivePrefs.showQuickScenes,
-          hasQuickScenesOption,
-          showStandbyPreviews: getShowStandbyPreviews(),
-          standbyCount: this._lastStandbyEligibleCount || 0,
-          hiddenCount,
-          allowCustomEntities: true,
-          hasOverrides: effectivePrefs.hasDeviceOverrides,
-          canUndo: canUndoEditSession(),
-          isSyncedToUser: isPrefsSyncedToUser(),
-        });
-        toolbarSlot.hidden = false;
-        bindEditToolbar(toolbarSlot, {
-          hostElement: this,
+    if (isEditMode) {
+      const availableKinds = (Array.isArray(this._config.items) ? this._config.items : [])
+        .map((entry) => (entry && typeof entry === "object" ? entry.kind : null))
+        .filter(Boolean);
+      const hiddenCount = availableKinds.filter((kind) => effectivePrefs.hiddenItems.has(kind)).length;
+      const hasQuickScenesOption =
+        Array.isArray(this._config.quick_scenes) && this._config.quick_scenes.length > 0;
+      const toolbarHtml = renderEditToolbarHtml({
+        scope: "home_right_now",
+        language,
+        style: isBentoActive ? "bento" : "compact",
+        packingMode: effectivePrefs.packing,
+        showQuickScenes: effectivePrefs.showQuickScenes,
+        hasQuickScenesOption,
+        showStandbyPreviews: getShowStandbyPreviews(),
+        standbyCount: this._lastStandbyEligibleCount || 0,
+        hiddenCount,
+        allowCustomEntities: true,
+        hasOverrides: effectivePrefs.hasDeviceOverrides,
+        canUndo: canUndoEditSession(),
+        isSyncedToUser: isPrefsSyncedToUser(),
+      });
+      syncFloatingEditDock({
+        scope: "home_right_now",
+        hostElement: this,
+        toolbarHtml,
+        callbacks: {
           onStyleChange: (nextStyle) => {
             writeBentoPrefs({ ...readBentoPrefs(), right_now_style: nextStyle });
           },
@@ -2400,11 +2414,10 @@ class MjQuickLauncherCard extends HTMLElement {
           onDone: () => {
             commitEditMode();
           },
-        });
-      } else {
-        toolbarSlot.innerHTML = "";
-        toolbarSlot.hidden = true;
-      }
+        },
+      });
+    } else if (wasEditMode) {
+      hideFloatingEditDock("home_right_now");
     }
 
     const itemsContainer = this.shadowRoot.querySelector("[data-launcher-items]");
@@ -2414,6 +2427,11 @@ class MjQuickLauncherCard extends HTMLElement {
         itemsContainer.innerHTML = `<div class="mj-edit-empty-state" style="grid-column: 1 / -1;">${escapeHtml(translateEditor("empty.tiles", language))}</div>`;
       } else {
         itemsContainer.innerHTML = itemsHtml;
+      }
+      if (didEditModeChange && preEditRects) {
+        animateEditModeTransition(itemsContainer, ".launcher-tile", preEditRects, {
+          isEnteringEdit: isEditMode,
+        });
       }
     }
 
@@ -2549,6 +2567,8 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     if (
+      !isEditMode &&
+      !didEditModeChange &&
       !isSidebarLayout &&
       isPostOpenSettled &&
       didItemSetChange &&

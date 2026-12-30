@@ -1392,6 +1392,262 @@ export function getSearchToggleCss(selector = ".search-toggle") {
 }
 
 /**
+ * Zero-reflow inline toolbar-morph search bar CSS (0 px height shift).
+ * Crossfades and glides the filter toolbar row into a full-width search bar inside
+ * the exact same 36px toolbar slot so the results list below never shifts or reflows.
+ */
+export function getMorphToolbarCss({
+  wrapperSelector = ".mj-morph-toolbar",
+  filtersSelector = ".mj-morph-filters",
+  searchSelector = ".mj-morph-search",
+} = {}) {
+  return `
+    ${wrapperSelector} {
+      position: relative;
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    ${wrapperSelector} > ${filtersSelector} {
+      width: 100%;
+      min-width: 0;
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+      visibility: visible;
+      transition:
+        opacity 160ms ease,
+        transform 190ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)),
+        visibility 0s linear 0s;
+    }
+    ${wrapperSelector}.is-search-open > ${filtersSelector} {
+      opacity: 0;
+      transform: translate3d(-10px, 0, 0);
+      pointer-events: none;
+      visibility: hidden;
+      transition:
+        opacity 130ms ease,
+        transform 170ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)),
+        visibility 0s linear 160ms;
+    }
+    ${wrapperSelector} > ${searchSelector} {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 6px 0 4px;
+      box-sizing: border-box;
+      border-radius: 999px;
+      background: var(--ha-card-background, var(--card-background-color, var(--primary-background-color)));
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
+      opacity: 0;
+      transform: translate3d(12px, 0, 0);
+      pointer-events: none;
+      visibility: hidden;
+      will-change: transform, opacity;
+      transition:
+        opacity 140ms ease,
+        transform 190ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)),
+        border-color 140ms ease,
+        visibility 0s linear 190ms;
+    }
+    ${wrapperSelector}.is-search-open > ${searchSelector} {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+      pointer-events: auto;
+      visibility: visible;
+      transition:
+        opacity 160ms ease 20ms,
+        transform 190ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)),
+        border-color 140ms ease,
+        visibility 0s linear 0s;
+    }
+    ${wrapperSelector} > ${searchSelector}:focus-within {
+      border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.55);
+    }
+    .mj-morph-back-btn,
+    .mj-morph-clear-btn {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--secondary-text-color);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      cursor: pointer;
+      padding: 0;
+      --ha-ripple-color: var(--primary-text-color);
+      -webkit-tap-highlight-color: transparent;
+      transition: color 120ms ease, background-color 120ms ease;
+    }
+    .mj-morph-back-btn {
+      width: 28px;
+      height: 28px;
+      --mdc-icon-size: 18px;
+    }
+    .mj-morph-clear-btn {
+      width: 26px;
+      height: 26px;
+      --mdc-icon-size: 16px;
+    }
+    .mj-morph-clear-btn[hidden] {
+      display: none !important;
+    }
+    .mj-morph-back-btn:hover,
+    .mj-morph-clear-btn:hover {
+      color: var(--primary-text-color);
+    }
+    ${getNativeRippleSurfaceCss(".mj-morph-back-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
+    ${getNativeRippleSurfaceCss(".mj-morph-clear-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
+    .mj-morph-search-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      width: 100%;
+      height: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--primary-text-color);
+      font-family: inherit;
+      font-size: 13.5px;
+      line-height: 1.2;
+      padding: 0 2px;
+      box-sizing: border-box;
+    }
+    .mj-morph-search-input::placeholder {
+      color: var(--secondary-text-color);
+      opacity: 0.78;
+    }
+    .mj-morph-search-input::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    .mj-morph-filter-pill {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.34);
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      color: var(--primary-color, #03a9f4);
+      height: 24px;
+      max-width: 132px;
+      padding: 0 6px 0 9px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: 0 1 auto;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      --mdc-icon-size: 13px;
+      --ha-ripple-color: var(--primary-color, #03a9f4);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .mj-morph-filter-pill[hidden] {
+      display: none !important;
+    }
+    .mj-morph-filter-pill-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    ${getNativeRippleSurfaceCss(".mj-morph-filter-pill", { hoverOpacity: "0.1", pressedOpacity: "0.18", includePosition: false })}
+  `;
+}
+
+/**
+ * Renders the zero-reflow inline morphed search bar overlay inside a `.mj-morph-toolbar`.
+ */
+export function renderMorphSearchOverlayHtml({
+  overlayId = "",
+  inputId = "",
+  backId = "",
+  clearId = "",
+  filterPillId = "",
+  inputClass = "",
+  placeholder = "",
+  value = "",
+  backLabel = "Close search",
+  clearLabel = "Clear search",
+  activeFilterLabel = "",
+  clearFilterLabel = "Clear filter",
+  isOpen = false,
+} = {}) {
+  const safeValue = escapeAttrText(value);
+  const safeFilterLabel = escapeAttrText(activeFilterLabel);
+  const tabIndex = isOpen ? "0" : "-1";
+  const hasFilter = Boolean(String(activeFilterLabel || "").trim());
+  const hasValue = Boolean(String(value || ""));
+  return `
+    <div
+      class="mj-morph-search"
+      ${overlayId ? `id="${escapeAttrText(overlayId)}"` : ""}
+      aria-hidden="${isOpen ? "false" : "true"}"
+    >
+      <button
+        type="button"
+        class="mj-morph-back-btn"
+        ${backId ? `id="${escapeAttrText(backId)}"` : ""}
+        data-morph-search-back
+        aria-label="${escapeAttrText(backLabel)}"
+        title="${escapeAttrText(backLabel)}"
+        tabindex="${tabIndex}"
+      >
+        <ha-ripple></ha-ripple>
+        <ha-icon icon="mdi:arrow-left"></ha-icon>
+      </button>
+      <input
+        type="search"
+        class="mj-morph-search-input${inputClass ? ` ${escapeAttrText(inputClass)}` : ""}"
+        ${inputId ? `id="${escapeAttrText(inputId)}"` : ""}
+        placeholder="${escapeAttrText(placeholder)}"
+        value="${safeValue}"
+        aria-label="${escapeAttrText(placeholder)}"
+        tabindex="${tabIndex}"
+      />
+      <button
+        type="button"
+        class="mj-morph-filter-pill"
+        ${filterPillId ? `id="${escapeAttrText(filterPillId)}"` : ""}
+        data-morph-clear-filter
+        aria-label="${escapeAttrText(clearFilterLabel)}"
+        title="${escapeAttrText(clearFilterLabel)}"
+        tabindex="${tabIndex}"
+        ${hasFilter ? "" : "hidden"}
+      >
+        <ha-ripple></ha-ripple>
+        <span class="mj-morph-filter-pill-label" data-morph-filter-label>${safeFilterLabel}</span>
+        <ha-icon icon="mdi:close"></ha-icon>
+      </button>
+      <button
+        type="button"
+        class="mj-morph-clear-btn"
+        ${clearId ? `id="${escapeAttrText(clearId)}"` : ""}
+        data-morph-search-clear
+        aria-label="${escapeAttrText(clearLabel)}"
+        title="${escapeAttrText(clearLabel)}"
+        tabindex="${tabIndex}"
+        ${hasValue ? "" : "hidden"}
+      >
+        <ha-ripple></ha-ripple>
+        <ha-icon icon="mdi:close"></ha-icon>
+      </button>
+    </div>
+  `;
+}
+
+/**
  * Shared desktop-only subtle chevron nudge on pointer hover (`translateX(2px)`).
  */
 export function getChevronHoverCss(hostSelector, chevronSelector = ".chevron") {
