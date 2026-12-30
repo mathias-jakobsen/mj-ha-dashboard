@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.3.0-beta02] - 2026-12-30
+
+### Fixed
+- **Horizontal scrollbar flash during tab transitions:** Temporarily clips horizontal overflow (`overflow-x: clip`) on `#view` and `document.documentElement` while horizontal tab transitions run, preventing brief horizontal scrollbars on **Media** and other wide views.
+- **Smooth popup-to-full-view navigation:** Dissolves the open popup cleanly before navigating to full views (such as **Weather**, **Energy**, or **Calendar**) and observes `<hui-view>` inner view swaps (`<hui-sections-view>`) so lazy strategy views animate cleanly as they mount instead of cutting in hard.
+
 ## [v2.3.0-beta01] - 2026-12-30
 
 ### Added

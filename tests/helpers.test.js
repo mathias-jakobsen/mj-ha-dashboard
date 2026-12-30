@@ -3911,6 +3911,14 @@ test("v2.3.0: classifyPageTransition direction awareness, scroll-restore fade do
   assert.equal(backRestoring.kind, "back");
   assert.equal(backRestoring.translateY, 0, "Scroll restoration must downgrade back transition to pure opacity fade");
 
+  const fromPopup = classifyPageTransition("/mj-home/home", "/mj-home/weather", {
+    ...baseCtx,
+    fromPopup: true,
+  });
+  assert.equal(fromPopup.kind, "popup-to-view");
+  assert.equal(fromPopup.startOpacity, 0);
+  assert.equal(fromPopup.translateX, 0);
+
   // 3. Guards: same path (including hash-only changes), disabled flag, and outside dashboard paths return none.
   assert.equal(classifyPageTransition("/mj-home/home#weather", "/mj-home/home", baseCtx).kind, "none");
   assert.equal(classifyPageTransition("/mj-home/home", "/mj-home/media", { ...baseCtx, enabled: false }).kind, "none");

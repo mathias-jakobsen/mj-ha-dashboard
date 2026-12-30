@@ -868,13 +868,55 @@ class MjPopupCard extends HTMLElement {
   _runSubButtonAction(tapAction, label, language) {
     const actionType = tapAction.action;
     if (actionType === "navigate" && tapAction.navigation_path) {
+      if (this._isNavigatingOut) {
+        return;
+      }
+      this._isNavigatingOut = true;
       triggerHaptic("selection");
       const shouldReplaceHash = Boolean(
         this._config?.hash && window.location.hash === this._config.hash
       );
       this._ownsHistoryEntry = false;
-      this._closeInternal({ animate: false });
-      navigateToDashboardPath(tapAction.navigation_path, { replace: shouldReplaceHash });
+      window.__mjHomeFromPopupNavigationUntil = Date.now() + 380;
+
+      const finishNavigate = () => {
+        this._isNavigatingOut = false;
+        this._closeInternal({ animate: false });
+        navigateToDashboardPath(tapAction.navigation_path, { replace: shouldReplaceHash });
+      };
+
+      const reducedMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const dialogSurface = this._activeDialogEl || this._fallbackPortal;
+      if (!reducedMotion && dialogSurface && typeof dialogSurface.animate === "function") {
+        try {
+          const anim = dialogSurface.animate(
+            [
+              { opacity: 1 },
+              { opacity: 0 },
+            ],
+            {
+              duration: 90,
+              easing: "ease-out",
+              fill: "forwards",
+            }
+          );
+          let settled = false;
+          const onDone = () => {
+            if (settled) return;
+            settled = true;
+            finishNavigate();
+          };
+          anim.onfinish = onDone;
+          anim.oncancel = onDone;
+          window.setTimeout(onDone, 110);
+          return;
+        } catch {
+          // Fall through to immediate navigation.
+        }
+      }
+      finishNavigate();
       return;
     }
 

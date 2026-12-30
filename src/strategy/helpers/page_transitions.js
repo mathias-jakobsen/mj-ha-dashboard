@@ -14,8 +14,8 @@
  */
 
 const EASE_OUT_DECEL = "cubic-bezier(0.22, 1, 0.36, 1)";
-const MOUNT_WAIT_TIMEOUT_MS = 140;
-const CARD_FADE_SUPPRESS_MS = 260;
+const MOUNT_WAIT_TIMEOUT_MS = 120;
+const CARD_FADE_SUPPRESS_MS = 320;
 
 const transitionContext = {
   enabled: true,
@@ -27,6 +27,7 @@ let isInstalled = false;
 let currentPathname =
   typeof window !== "undefined" ? normalizePathname(window.location?.pathname) : "";
 let activeAnimation = null;
+let activeOverflowRestore = null;
 let cancelPendingWait = null;
 
 /**
@@ -94,6 +95,7 @@ export function classifyPageTransition(
     routeUrls = [],
     triggeredByPopstate = false,
     isRestoringScroll = false,
+    fromPopup = false,
   } = {}
 ) {
   if (!enabled) {
@@ -107,6 +109,16 @@ export function classifyPageTransition(
   const cleanBase = basePath ? normalizePathname(basePath) : "";
   if (cleanBase && (!isInsideBasePath(prev, cleanBase) || !isInsideBasePath(next, cleanBase))) {
     return { kind: "none" };
+  }
+
+  if (fromPopup) {
+    return {
+      kind: "popup-to-view",
+      translateX: 0,
+      translateY: 10,
+      startOpacity: 0,
+      durationMs: 190,
+    };
   }
 
   const prevIdx = resolveTopLevelRouteIndex(prev, cleanBase, routeUrls);
@@ -185,17 +197,30 @@ function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function resolveInnerViewElement(huiView) {
+  if (!huiView) {
+    return null;
+  }
+  const selector = "hui-sections-view, hui-masonry-view, hui-panel-view, hui-sidebar-view";
+  return (
+    huiView.querySelector?.(selector) ||
+    huiView.shadowRoot?.querySelector?.(selector) ||
+    huiView.firstElementChild ||
+    null
+  );
+}
+
 /**
- * Walks Home Assistant's Shadow DOM to locate the active Lovelace view container (`#view`)
- * and its inner view element (`hui-view` / `hui-sections-view`).
+ * Walks Home Assistant's Shadow DOM to locate the active Lovelace view container (`#view`),
+ * its `<hui-view>` wrapper, and the inner view element (`<hui-sections-view>`).
  */
 function findActiveLovelaceViewTarget() {
   if (typeof document === "undefined") {
-    return { viewContainer: null, viewChild: null };
+    return { viewContainer: null, huiView: null, innerView: null };
   }
   const homeAssistantRoot = document.querySelector("home-assistant");
   if (!homeAssistantRoot) {
-    return { viewContainer: null, viewChild: null };
+    return { viewContainer: null, huiView: null, innerView: null };
   }
 
   const queue = [{ node: homeAssistantRoot, depth: 0 }];
@@ -212,11 +237,12 @@ function findActiveLovelaceViewTarget() {
     if (shadow) {
       const viewContainer = shadow.querySelector("#view, hui-view-container");
       if (viewContainer) {
-        const viewChild =
-          viewContainer.querySelector?.("hui-view, hui-sections-view, hui-masonry-view") ||
+        const huiView =
+          viewContainer.querySelector?.("hui-view") ||
           viewContainer.firstElementChild ||
           null;
-        return { viewContainer, viewChild };
+        const innerView = resolveInnerViewElement(huiView);
+        return { viewContainer, huiView, innerView };
       }
 
       const nextNodes = shadow.querySelectorAll(
@@ -241,10 +267,38 @@ function findActiveLovelaceViewTarget() {
     }
   }
 
-  return { viewContainer: null, viewChild: null };
+  return { viewContainer: null, huiView: null, innerView: null };
 }
 
-function playViewEnterAnimation(targetElement, descriptor) {
+function restoreHorizontalClip() {
+  if (typeof activeOverflowRestore === "function") {
+    const restore = activeOverflowRestore;
+    activeOverflowRestore = null;
+    restore();
+  }
+}
+
+function applyTemporaryHorizontalClip(viewContainer) {
+  restoreHorizontalClip();
+  const clipValue =
+    typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("overflow-x", "clip")
+      ? "clip"
+      : "hidden";
+  const targets = [viewContainer, typeof document !== "undefined" ? document.documentElement : null].filter(
+    (el) => Boolean(el?.style)
+  );
+  const previous = targets.map((el) => [el, el.style.overflowX]);
+  for (const el of targets) {
+    el.style.overflowX = clipValue;
+  }
+  activeOverflowRestore = () => {
+    for (const [el, prevValue] of previous) {
+      el.style.overflowX = prevValue;
+    }
+  };
+}
+
+function playViewEnterAnimation(targetElement, descriptor, viewContainer = null) {
   if (!targetElement || typeof targetElement.animate !== "function" || !descriptor || descriptor.kind === "none") {
     return;
   }
@@ -256,9 +310,13 @@ function playViewEnterAnimation(targetElement, descriptor) {
     }
     activeAnimation = null;
   }
+  restoreHorizontalClip();
 
   const tx = Number(descriptor.translateX || 0);
   const ty = Number(descriptor.translateY || 0);
+  if (tx !== 0) {
+    applyTemporaryHorizontalClip(viewContainer);
+  }
   const fromTransform =
     tx !== 0 || ty !== 0 ? `translate3d(${tx}px, ${ty}px, 0)` : "none";
   const keyframes =
@@ -283,11 +341,13 @@ function playViewEnterAnimation(targetElement, descriptor) {
       if (activeAnimation === anim) {
         activeAnimation = null;
       }
+      restoreHorizontalClip();
     };
     anim.onfinish = clearRef;
     anim.oncancel = clearRef;
   } catch {
     activeAnimation = null;
+    restoreHorizontalClip();
   }
 }
 
@@ -308,29 +368,28 @@ function triggerPendingViewTransition(descriptor) {
     }
     activeAnimation = null;
   }
+  restoreHorizontalClip();
 
   window.__mjHomeViewTransitionUntil = Date.now() + CARD_FADE_SUPPRESS_MS;
 
-  const { viewContainer, viewChild: previousChild } = findActiveLovelaceViewTarget();
+  const {
+    viewContainer,
+    huiView: previousHuiView,
+    innerView: previousInnerView,
+  } = findActiveLovelaceViewTarget();
   let completed = false;
-  let observer = null;
-  let raf1 = null;
-  let raf2 = null;
+  const observers = [];
+  let rafId = null;
   let timeoutId = null;
 
   const cleanup = () => {
     completed = true;
-    if (observer) {
-      observer.disconnect();
-      observer = null;
+    while (observers.length > 0) {
+      observers.pop().disconnect();
     }
-    if (raf1 !== null && typeof window.cancelAnimationFrame === "function") {
-      window.cancelAnimationFrame(raf1);
-      raf1 = null;
-    }
-    if (raf2 !== null && typeof window.cancelAnimationFrame === "function") {
-      window.cancelAnimationFrame(raf2);
-      raf2 = null;
+    if (rafId !== null && typeof window.cancelAnimationFrame === "function") {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
     }
     if (timeoutId !== null) {
       globalThis.clearTimeout(timeoutId);
@@ -346,45 +405,62 @@ function triggerPendingViewTransition(descriptor) {
       return;
     }
     cleanup();
-    const { viewContainer: latestContainer, viewChild: latestChild } = findActiveLovelaceViewTarget();
-    const target = latestChild || latestContainer;
+    const {
+      viewContainer: latestContainer,
+      huiView: latestHuiView,
+      innerView: latestInnerView,
+    } = findActiveLovelaceViewTarget();
+    const target = latestInnerView || latestHuiView || latestContainer;
     if (!target) {
       return;
     }
-    // If scroll restoration engaged during the 1-frame wait, downgrade vertical motion to a pure fade.
+    // If scroll restoration engaged during the wait, downgrade vertical motion to a pure fade.
     const effectiveDescriptor =
       window.__mjHomeIsRestoringScroll && descriptor.translateY
         ? { ...descriptor, translateY: 0, startOpacity: Math.max(descriptor.startOpacity ?? 0.35, 0.45) }
         : descriptor;
-    playViewEnterAnimation(target, effectiveDescriptor);
+    playViewEnterAnimation(target, effectiveDescriptor, latestContainer);
   };
 
   cancelPendingWait = cleanup;
 
-  if (viewContainer && typeof MutationObserver === "function") {
-    observer = new MutationObserver(() => {
-      const { viewChild: nextChild } = findActiveLovelaceViewTarget();
-      if (nextChild && nextChild !== previousChild) {
-        if (typeof window.requestAnimationFrame === "function") {
-          raf1 = window.requestAnimationFrame(commit);
-        } else {
-          commit();
+  const checkForViewSwap = () => {
+    if (completed) {
+      return;
+    }
+    const { huiView: nextHuiView, innerView: nextInnerView } = findActiveLovelaceViewTarget();
+    const didSwap =
+      (nextHuiView && nextHuiView !== previousHuiView) ||
+      (nextInnerView && nextInnerView !== previousInnerView);
+    if (didSwap) {
+      if (typeof window.requestAnimationFrame === "function") {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
         }
+        rafId = window.requestAnimationFrame(commit);
+      } else {
+        commit();
       }
-    });
-    observer.observe(viewContainer, { childList: true, subtree: false });
+    }
+  };
+
+  if (typeof MutationObserver === "function") {
+    const observeTargets = [viewContainer, previousHuiView, previousHuiView?.shadowRoot].filter(
+      Boolean
+    );
+    const seen = new Set();
+    for (const node of observeTargets) {
+      if (seen.has(node)) {
+        continue;
+      }
+      seen.add(node);
+      const obs = new MutationObserver(checkForViewSwap);
+      obs.observe(node, { childList: true, subtree: false });
+      observers.push(obs);
+    }
   }
 
-  // Fallback for reused hui-view elements that swap inner content in place.
-  if (typeof window.requestAnimationFrame === "function") {
-    raf1 = window.requestAnimationFrame(() => {
-      raf1 = null;
-      raf2 = window.requestAnimationFrame(() => {
-        raf2 = null;
-        commit();
-      });
-    });
-  }
+  // Fallback when HA updates an existing view in place without replacing the inner view element.
   timeoutId = globalThis.setTimeout(commit, MOUNT_WAIT_TIMEOUT_MS);
 }
 
@@ -406,12 +482,18 @@ export function installPageTransitions() {
     }
     currentPathname = nextPathname;
 
+    const fromPopup = Number(window.__mjHomeFromPopupNavigationUntil || 0) > Date.now();
+    if (fromPopup) {
+      window.__mjHomeFromPopupNavigationUntil = 0;
+    }
+
     const descriptor = classifyPageTransition(previousPathname, nextPathname, {
       enabled: transitionContext.enabled,
       basePath: transitionContext.basePath,
       routeUrls: transitionContext.routeUrls,
       triggeredByPopstate,
       isRestoringScroll: Boolean(window.__mjHomeIsRestoringScroll),
+      fromPopup,
     });
 
     if (descriptor.kind !== "none") {
