@@ -337,8 +337,6 @@ class MjSensorsCard extends HTMLElement {
     this._lastLayoutSignature = "";
     this._hassThrottleTimer = null;
     this._stripOverflowCleanup = null;
-    this._tileObserver = null;
-    this._pendingSlotHydrators = new WeakMap();
     this._cachedSiblingsEntitiesRef = null;
     this._cachedSiblingsDevicesRef = null;
     this._cachedSiblingsByDeviceId = new Map();
@@ -367,10 +365,6 @@ class MjSensorsCard extends HTMLElement {
     if (this._stripOverflowCleanup) {
       this._stripOverflowCleanup();
       this._stripOverflowCleanup = null;
-    }
-    if (this._tileObserver) {
-      this._tileObserver.disconnect();
-      this._tileObserver = null;
     }
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
@@ -1019,79 +1013,16 @@ class MjSensorsCard extends HTMLElement {
     return buttonEl;
   }
 
-  _ensureTileObserver() {
-    if (this._tileObserver) {
-      this._tileObserver.disconnect();
-      this._tileObserver = null;
-    }
-    if (typeof IntersectionObserver !== "function") {
-      return null;
-    }
-    this._tileObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) {
-            continue;
-          }
-          const slotEl = entry.target;
-          this._tileObserver?.unobserve(slotEl);
-          const hydrate = this._pendingSlotHydrators.get(slotEl);
-          if (typeof hydrate === "function") {
-            this._pendingSlotHydrators.delete(slotEl);
-            hydrate();
-          }
-        }
-      },
-      { rootMargin: "220px 0px" }
-    );
-    return this._tileObserver;
-  }
-
   _buildTileSlot(record, showArea) {
     const slotEl = document.createElement("div");
     slotEl.className = `tile-slot${record.hasGraph ? " is-graph-slot" : ""}`;
-    const { cacheKey } = this._getTileCacheKey(record, showArea);
-    const cachedTile = this._peekCachedNativeTile(cacheKey);
-    if (cachedTile) {
-      if (this._hass) {
-        cachedTile.hass = this._hass;
-      }
-      slotEl.appendChild(cachedTile);
-      return slotEl;
-    }
-
-    // Eagerly hydrate the first 8 visible graph tiles immediately so above-the-fold trend
-    // graphs complete quickly without fighting a large batch of off-screen recorder queries.
-    const shouldHydrateEagerly = record.hasGraph && (this._eagerGraphRemaining ?? 0) > 0;
-    if (shouldHydrateEagerly) {
-      this._eagerGraphRemaining -= 1;
-    }
-
-    // Defer remaining below-the-fold graph tiles until near viewport (220px ahead).
-    if (record.hasGraph && !shouldHydrateEagerly && this._cardHelpers && this._tileObserver) {
-      const fallbackTile = this._createFallbackTile(record, showArea);
-      slotEl.appendChild(fallbackTile);
-      this._pendingSlotHydrators.set(slotEl, () => {
-        if (!slotEl.isConnected || !this.isConnected) {
-          return;
-        }
-        const nativeTile = this._getOrCreateNativeTile(record, showArea);
-        if (nativeTile) {
-          slotEl.replaceChildren(nativeTile);
-        }
-      });
-      this._tileObserver.observe(slotEl);
-      return slotEl;
-    }
-
-    const tileEl = this._getOrCreateNativeTile(record, showArea) || this._createFallbackTile(record, showArea);
+    const tileEl =
+      this._getOrCreateNativeTile(record, showArea) || this._createFallbackTile(record, showArea);
     slotEl.appendChild(tileEl);
     return slotEl;
   }
 
   _renderResultsInto(container, allRecords, language) {
-    this._ensureTileObserver();
-    this._eagerGraphRemaining = 8;
     container.innerHTML = "";
     const normalizedQuery = this._searchQuery.trim().toLowerCase();
     const filtered = allRecords.filter((record) => {

@@ -5282,6 +5282,12 @@ test("v2.5.0: Smooth Edit Mode floating dock, navbar suppression, persistent edi
   assert.ok(editorSource.includes("syncDockThemeVars"));
   assert.ok(badgesSource.includes('entry.id === "persons"'));
 
+  // 7. v2.5.3: mj-sensors-card mounts native trend-graph tiles directly without half-height lazy fallback swaps
+  const sensorsSource = fs.readFileSync(path.join(CARDS_DIR, "mj-sensors-card.js"), "utf8");
+  assert.equal(sensorsSource.includes("_tileObserver"), false);
+  assert.equal(sensorsSource.includes("_pendingSlotHydrators"), false);
+  assert.ok(sensorsSource.includes("SHARED_SENSOR_TILE_CACHE"));
+
   // Verify _wasEditMode is only reset inside disconnectedCallback (not before captureEditElementsRects in _render)
   for (const fileName of [
     "mj-quick-launcher-card.js",

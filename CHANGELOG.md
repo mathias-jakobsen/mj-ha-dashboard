@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.5.3] - 2026-12-30
+
+### Improved
+- **Direct native trend-graph rendering on Sensors (`mj-sensors-card`):** Removed the scroll-deferred `IntersectionObserver` fallback swap so sensor tiles mount genuine native Home Assistant `<hui-tile-card>` elements with `trend-graph` footers directly (matching the Room view and keeping `SHARED_SENSOR_TILE_CACHE`), eliminating the awkward half-height tile placeholder while scrolling.
+
 ## [v2.5.2] - 2026-12-30
 
 ### Fixed
