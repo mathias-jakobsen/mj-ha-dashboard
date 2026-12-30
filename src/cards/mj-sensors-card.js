@@ -639,8 +639,20 @@ class MjSensorsCard extends HTMLElement {
   }
 
   _resolveTileTitle(record, showArea) {
-    const primaryLabel =
-      record.deviceName && record.deviceName.length <= 28 ? record.deviceName : record.name;
+    const isAreaNamedAggregate =
+      Boolean(record.aggregateInfo) ||
+      Boolean(
+        record.areaName &&
+          record.deviceName &&
+          record.deviceName.trim().toLowerCase() === record.areaName.trim().toLowerCase()
+      );
+    let primaryLabel =
+      !isAreaNamedAggregate && record.deviceName && record.deviceName.length <= 28
+        ? record.deviceName
+        : record.name;
+    if (record.aggregateInfo && record.aggregateInfo.sourceEntityIds.length > 1) {
+      primaryLabel = `${primaryLabel} · ${record.aggregateInfo.sourceEntityIds.length}`;
+    }
 
     // When filtered to a single measurement category (e.g. Temperature), every card shares the same metric
     // so prioritizing the short device name avoids repeating "Temperature" on every tile.
@@ -1000,7 +1012,7 @@ class MjSensorsCard extends HTMLElement {
           }
         }
       },
-      { rootMargin: "600px 0px" }
+      { rootMargin: "220px 0px" }
     );
     return this._tileObserver;
   }
@@ -1018,14 +1030,14 @@ class MjSensorsCard extends HTMLElement {
       return slotEl;
     }
 
-    // Eagerly hydrate the first 12 visible graph tiles immediately so above-the-fold trend
-    // graphs start loading on the very first frame without waiting for IntersectionObserver.
+    // Eagerly hydrate the first 8 visible graph tiles immediately so above-the-fold trend
+    // graphs complete quickly without fighting a large batch of off-screen recorder queries.
     const shouldHydrateEagerly = record.hasGraph && (this._eagerGraphRemaining ?? 0) > 0;
     if (shouldHydrateEagerly) {
       this._eagerGraphRemaining -= 1;
     }
 
-    // Defer remaining below-the-fold graph tiles until near viewport (600px ahead).
+    // Defer remaining below-the-fold graph tiles until near viewport (220px ahead).
     if (record.hasGraph && !shouldHydrateEagerly && this._cardHelpers && this._tileObserver) {
       const fallbackTile = this._createFallbackTile(record, showArea);
       slotEl.appendChild(fallbackTile);
@@ -1049,7 +1061,7 @@ class MjSensorsCard extends HTMLElement {
 
   _renderResultsInto(container, allRecords, language) {
     this._ensureTileObserver();
-    this._eagerGraphRemaining = 12;
+    this._eagerGraphRemaining = 8;
     container.innerHTML = "";
     const normalizedQuery = this._searchQuery.trim().toLowerCase();
     const filtered = allRecords.filter((record) => {

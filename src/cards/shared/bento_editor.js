@@ -1215,7 +1215,7 @@ export function getChipEditTriggerCss() {
 export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelector = ".home-chip" } = {}) {
   return `
     /* Structured, balanced Edit Mode toolbar: 2 clean edge-to-edge rows on narrow sidebar/mobile,
-       expanding smoothly into 1 clean horizontal row on wide containers (>= 560px) */
+       expanding smoothly into 1 clean horizontal row only when container has ample room (>= 720px) */
     .mj-edit-toolbar {
       position: relative;
       z-index: 0;
@@ -1237,8 +1237,8 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
+      gap: 8px 10px;
+      padding: 9px 11px;
       box-sizing: border-box;
       min-width: 0;
     }
@@ -1247,17 +1247,26 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     }
     .mj-edit-toolbar-row.is-actions-row {
       border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.14));
-      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.02);
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.025);
+      flex-wrap: nowrap;
     }
-    .mj-edit-view-toggles,
+    .mj-edit-view-toggles {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      flex: 1 1 auto;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
     .mj-edit-action-buttons {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       flex-shrink: 0;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
     }
-    @container (min-width: 560px) {
+    @container (min-width: 720px) {
       .mj-edit-toolbar {
         flex-direction: row;
         align-items: center;
@@ -1268,6 +1277,9 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
       .mj-edit-toolbar-row {
         padding: 0;
         gap: 8px;
+      }
+      .mj-edit-view-toggles {
+        flex: 0 1 auto;
       }
       .mj-edit-toolbar-row.is-actions-row {
         border-top: none;

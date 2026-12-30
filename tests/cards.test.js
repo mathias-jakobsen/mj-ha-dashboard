@@ -5023,4 +5023,40 @@ test("v2.2.0: native <ha-switch>, non-admin scene/devices/health/energy guards, 
     false,
     "Dark binary_sensor with sensor.* illuminance sources must not be treated as a binary aggregate"
   );
+
+  // 8. v2.3.0 polish: Sensors aggregate titles use metric name (+ count), Dynamic Lighting Apply pill shows text,
+  //    and Customize navigation icon badges center ha-icon with line-height: 0.
+  const SensorsCtor = customElements.get("mj-sensors-card");
+  const aggSensorsCard = new SensorsCtor();
+  aggSensorsCard.setConfig({});
+  aggSensorsCard._activeFilter = "all";
+  const resolvedAggTitle = aggSensorsCard._resolveTileTitle(
+    {
+      name: "Temperature",
+      deviceName: "Living room",
+      areaName: "Living room",
+      aggregateInfo: { sourceEntityIds: ["sensor.t1", "sensor.t2"] },
+    },
+    false
+  );
+  assert.equal(
+    resolvedAggTitle,
+    "Temperature · 2",
+    "Sensors aggregate tiles must display metric name and source count instead of repeating the area name"
+  );
+
+  const intSettingsSrc = fs.readFileSync(path.join(cardsDir, "mj-integrations-settings-card.js"), "utf8");
+  assert.equal(
+    intSettingsSrc.includes('class="pill-btn" data-press-button="${escapeHtml(profile.applyNowButton)}"') &&
+      intSettingsSrc.includes('translate("dl.apply", lang)'),
+    true,
+    "Dynamic Lighting Apply now control must render as a labeled pill button"
+  );
+
+  const navStylesSrc = fs.readFileSync(path.join(cardsDir, "shared/navbar_styles.js"), "utf8");
+  assert.equal(
+    navStylesSrc.includes(".nav-cust-icon-badge ha-icon"),
+    true,
+    "Customize navigation icon badges must flex-center ha-icon with zero line-height"
+  );
 });

@@ -614,7 +614,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
               }
               ${
                 profile.applyNowButton
-                  ? `<button type="button" class="icon-btn" data-press-button="${escapeHtml(profile.applyNowButton)}" title="${escapeHtml(translate("dl.apply", lang))}" aria-label="${escapeHtml(translate("dl.apply", lang))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:auto-fix"></ha-icon></button>`
+                  ? `<button type="button" class="pill-btn" data-press-button="${escapeHtml(profile.applyNowButton)}" title="${escapeHtml(translate("dl.apply", lang))}" aria-label="${escapeHtml(translate("dl.apply", lang))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:auto-fix"></ha-icon><span>${escapeHtml(translate("dl.apply", lang))}</span></button>`
                   : ""
               }
               ${

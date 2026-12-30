@@ -4,6 +4,24 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.3.0] - 2026-12-30
+
+### Added
+- **Subtle direction-aware page transitions:** Added unified GPU-composited view transitions when switching between dashboard views (`options.navigation.page_transitions: true` by default). Top-level navbar switches glide gently in the direction of the active tab indicator, drill-ins into rooms and subviews rise softly, popup-to-full-view navigation dissolves cleanly into the target page, and Back navigation downgrades to pure opacity fade whenever scroll restoration is active. Transitions animate both native Home Assistant cards and custom cards as one cohesive unit, suppress duplicate per-card mount fades, ignore `#popup` hash changes, keep the navbar stationary, and respect `prefers-reduced-motion`.
+- **Standalone room Keep lights on badges on Lights view:** Standalone rooms with a `Dynamic Areas` **Keep lights on** switch now display the same native heading toggle on the **Lights** view as on individual room views (while zoned rooms continue to use the **Zones** strip above without duplication).
+
+### Improved
+- **Dynamic Lighting Apply now pill:** Added a clear text label (**Apply now** / **Anvend nu**) alongside the wand icon on the **Dynamic Lighting** strip on **Lights**.
+- **Faster above-the-fold Sensors trend graphs:** Prioritized the first 8 visible graph tiles with a tighter `220px` lazy-load margin so above-the-fold trend graphs finish faster without competing against large batches of off-screen recorder queries.
+- **Refined Edit Mode toolbar layout:** Raised the single-row toolbar breakpoint to `720px` and balanced row spacing so narrow desktop sidebars (**Right now**) present a clean, uncramped 2-row toolbar.
+- **Modularized navbar customizer:** Extracted the **Customize navigation** dialog and drag-and-drop reorder engine out of `mj-navbar-card.js` into a dedicated shared module (`navbar_customizer.js`), trimming nearly 750 lines from the navbar runtime file.
+
+### Fixed
+- **Sensors aggregate tile titles:** Fixed `Dynamic Areas` aggregate tiles on **Sensors** displaying the area name (e.g. `Living room`, `Kitchen`) instead of the metric name and source count (`Temperature · 2`, `Illuminance · 2`, `Humidity`).
+- **Duplicate All off button on Lights view:** Removed the redundant `All off` badge from the **Active lights** heading since the live card directly underneath already includes an **All off** button.
+- **Customize navigation icon alignment:** Added optical flex centering (`line-height: 0` + `display: inline-flex` on `<ha-icon>`) to `.nav-cust-icon-badge`, `.nav-cust-pill`, and `.nav-cust-add-pill`.
+- **Horizontal scrollbar flash during tab transitions:** Temporarily clips horizontal overflow (`overflow-x: clip`) during horizontal tab slides so wide views like **Media** never flash a brief scrollbar.
+
 ## [v2.3.0-beta02] - 2026-12-30
 
 ### Fixed

@@ -223,20 +223,7 @@ export function generateLightsView(options, hass) {
       column_span: 2,
       visibility: [orCondition(activeLightConditions)],
       cards: [
-        buildSectionHeading(t("sections.active_lights", language), "mdi:lightbulb-on-outline", {
-          badges: [
-            {
-              type: "button",
-              text: t("actions.turn_off_all", language),
-              icon: "mdi:lightbulb-off-outline",
-              tap_action: {
-                action: "perform-action",
-                perform_action: "light.turn_off",
-                target: { entity_id: turnOffAllTarget },
-              },
-            },
-          ],
-        }),
+        buildSectionHeading(t("sections.active_lights", language), "mdi:lightbulb-on-outline"),
         {
           type: "custom:mj-quick-launcher-card",
           layout: "grid",
@@ -353,28 +340,71 @@ export function generateLightsView(options, hass) {
       hass,
       sortLightEntitiesByPriority(hass, areaGroup.entities, options?.lighting?.priority_labels)
     );
-    const areaBadges =
-      orderedAreaLights.length > 1
-        ? [
-            {
-              type: "button",
-              text: t("rooms.turn_off_area_lights", language),
-              icon: "mdi:lightbulb-off-outline",
-              visibility: [
-                orCondition(orderedAreaLights.map((lightId) => stateCondition(lightId, "on"))),
-              ],
-              tap_action: {
-                action: "perform-action",
-                perform_action: "light.turn_off",
-                target: { entity_id: orderedAreaLights },
-              },
-            },
-          ]
-        : undefined;
+    const areaId = areaGroup.area?.area_id || null;
+    const areaScope =
+      dynamicAreasBundle.enabled && areaId
+        ? dynamicAreasBundle.areaScopeByAreaId.get(areaId) || null
+        : null;
+    const isZonedArea =
+      dynamicAreasBundle.enabled && areaId
+        ? dynamicAreasBundle.zoneScopeByAreaId.has(areaId)
+        : false;
+    const areaBadges = [];
+
+    // Standalone (non-zoned) rooms get the same native "Keep lights on" heading toggle as the room view;
+    // zoned rooms already expose "Keep lights on" in the Zones strip directly above.
+    if (
+      !isZonedArea &&
+      areaScope?.presenceHoldSwitch &&
+      hass?.states?.[areaScope.presenceHoldSwitch]
+    ) {
+      areaBadges.push(
+        {
+          type: "button",
+          text: t("rooms.keep_lights_on", language),
+          icon: "mdi:hand-back-right-outline",
+          visibility: [stateCondition(areaScope.presenceHoldSwitch, "off")],
+          tap_action: {
+            action: "perform-action",
+            perform_action: "switch.turn_on",
+            target: { entity_id: areaScope.presenceHoldSwitch },
+          },
+        },
+        {
+          type: "button",
+          text: t("rooms.keep_lights_on", language),
+          icon: "mdi:hand-back-right",
+          color: "amber",
+          visibility: [stateCondition(areaScope.presenceHoldSwitch, "on")],
+          tap_action: {
+            action: "perform-action",
+            perform_action: "switch.turn_off",
+            target: { entity_id: areaScope.presenceHoldSwitch },
+          },
+        }
+      );
+    }
+
+    if (orderedAreaLights.length > 1) {
+      areaBadges.push({
+        type: "button",
+        text: t("rooms.turn_off_area_lights", language),
+        icon: "mdi:lightbulb-off-outline",
+        visibility: [
+          orCondition(orderedAreaLights.map((lightId) => stateCondition(lightId, "on"))),
+        ],
+        tap_action: {
+          action: "perform-action",
+          perform_action: "light.turn_off",
+          target: { entity_id: orderedAreaLights },
+        },
+      });
+    }
+
     return [
       buildAreaNavigationHeading(areaGroup.area, {
         headingStyle: "subtitle",
-        badges: areaBadges,
+        badges: areaBadges.length > 0 ? areaBadges : undefined,
         options,
         language,
       }),

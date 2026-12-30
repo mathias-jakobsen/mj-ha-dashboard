@@ -1252,4 +1252,77 @@ test("v2.2.0: 1280px form-factor splits, HA 2026.12 tile features, and admin vs.
     false,
     "Room Sensors must never inject zoneScope illuminance sensor into an area room view"
   );
+
+  // 6. Lights view: Active lights heading has no duplicate All off badge, and standalone rooms get Keep lights on.
+  const lightsPolishHass = {
+    language: "en",
+    locale: { language: "en" },
+    floors: { ground: { floor_id: "ground", name: "Ground floor" } },
+    areas: {
+      living: { area_id: "living", name: "Living room", floor_id: "ground" },
+      office: { area_id: "office", name: "Office", floor_id: "ground" },
+    },
+    devices: {
+      da_zone_living: { id: "da_zone_living", name: "Living zone", model: "zone" },
+      da_area_office: { id: "da_area_office", name: "Office", model: "area" },
+    },
+    entities: {
+      "light.living_lamp": { entity_id: "light.living_lamp", area_id: "living" },
+      "light.office_lamp": { entity_id: "light.office_lamp", area_id: "office" },
+      "light.living_zone_all": {
+        entity_id: "light.living_zone_all",
+        platform: "dynamic_areas",
+        device_id: "da_zone_living",
+        translation_key: "all",
+      },
+      "switch.living_zone_hold": {
+        entity_id: "switch.living_zone_hold",
+        platform: "dynamic_areas",
+        device_id: "da_zone_living",
+        translation_key: "presence_hold",
+      },
+      "switch.office_hold": {
+        entity_id: "switch.office_hold",
+        platform: "dynamic_areas",
+        device_id: "da_area_office",
+        translation_key: "presence_hold",
+      },
+    },
+    states: {
+      "light.living_lamp": { state: "on", attributes: { friendly_name: "Lamp" } },
+      "light.office_lamp": { state: "on", attributes: { friendly_name: "Desk lamp" } },
+      "light.living_zone_all": {
+        state: "on",
+        attributes: { scope_type: "zone", scope_id: "living_zone", entity_id: ["light.living_lamp"] },
+      },
+      "switch.living_zone_hold": { state: "off", attributes: { scope_type: "zone", scope_id: "living_zone" } },
+      "switch.office_hold": { state: "off", attributes: { scope_type: "area", scope_id: "office" } },
+    },
+  };
+  const lightsPolishView = generateLightsView(options, lightsPolishHass);
+  const lightsAllCards = lightsPolishView.sections.flatMap((s) => s.cards || []);
+  const activeLightsHeading = lightsAllCards.find(
+    (c) => c.type === "heading" && c.heading === "Active lights"
+  );
+  assert.equal(
+    activeLightsHeading?.badges,
+    undefined,
+    "Active lights heading must not duplicate the All off button already inside the Active lights card"
+  );
+  const officeHeading = lightsAllCards.find(
+    (c) => c.type === "heading" && c.heading === "Office"
+  );
+  assert.equal(
+    (officeHeading?.badges || []).some((b) => b.tap_action?.target?.entity_id === "switch.office_hold"),
+    true,
+    "Standalone rooms on Lights view must show Keep lights on heading badge"
+  );
+  const livingHeading = lightsAllCards.find(
+    (c) => c.type === "heading" && c.heading === "Living room"
+  );
+  assert.equal(
+    (livingHeading?.badges || []).some((b) => b.tap_action?.target?.entity_id === "switch.living_zone_hold"),
+    false,
+    "Zoned rooms on Lights view must not duplicate the Zone Keep lights on button"
+  );
 });

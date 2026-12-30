@@ -1297,7 +1297,16 @@ export function getNavbarPortalStylesCss() {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          line-height: 0;
           --mdc-icon-size: 19px;
+        }
+        .nav-cust-icon-badge ha-icon,
+        .nav-cust-pill ha-icon,
+        .nav-cust-add-pill ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          line-height: 0;
         }
         .nav-cust-row-actions {
           display: inline-flex;
