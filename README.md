@@ -11,7 +11,7 @@ Create a complete, polished Home Assistant dashboard in three lines of YAML — 
 ## Features
 
 - **Automatic discovery**: Builds your Home, Room, Media, Energy, Vehicles, Lights, Climate, Security, Sensors, Calendar, Automations, Weather, and System views straight from Home Assistant's floors, areas, devices, and entities (including sub-device inheritance).
-- **Zero third-party HACS dependencies**: Bundles 22 first-party custom cards into a single file (`mj-ha-dashboard.js`), matching Home Assistant's native Sections layout, tile cards, sliders, and light/dark themes.
+- **Zero third-party HACS dependencies**: Bundles 24 first-party custom cards into a single file (`mj-ha-dashboard.js`), matching Home Assistant's native Sections layout, tile cards, sliders, and light/dark themes.
 - **Customize directly on screen**: Drag, resize, hide, or add Home tiles, top status chips, Explore cards, and navigation bar shortcuts visually — synced to your Home Assistant user account or overridden per device.
 - **Built for every screen**: Adaptive desktop layouts with top bar or side rail, docked or floating mobile bottom navigation, native adaptive popups, and a floating mini media player.
 - **English and Danish built in**: Follows each logged-in user's Home Assistant language automatically, with optional display-name localization without renaming entities.
@@ -320,10 +320,10 @@ Resolution priority (highest first):
 
 ## Included custom cards
 
-All 23 custom cards are bundled automatically and can also be used standalone on any Home Assistant dashboard:
+All 24 custom cards are bundled automatically and can also be used standalone on any Home Assistant dashboard:
 
 <details>
-<summary>View all 23 bundled custom cards</summary>
+<summary>View all 24 bundled custom cards</summary>
 
 - `custom:mj-activity-card` — Compact active / all floor -> area sensor overview for Indoor activity, Outdoor activity, and Perimeter safety popups
 - `custom:mj-area-card` — Room summary card with multi-badge indicators and horizontal brightness slide
@@ -331,6 +331,7 @@ All 23 custom cards are bundled automatically and can also be used standalone on
 - `custom:mj-batteries-card` — Live battery health grid with threshold filters
 - `custom:mj-cover-card` — Native 2-row cover control card with optional My position support
 - `custom:mj-devices-card` — Live device browser grouped by area
+- `custom:mj-dynamic-lighting-card` — Interactive 24-hour circadian lighting curve visualizer synced live to Dynamic Lighting entities across all 5 curve shapes, time/sun/hybrid winter modes, winter hold, and sleep mode
 - `custom:mj-energy-price-card` — Responsive 1:1 hourly spot price chart, cheapest-window planner, and inline price threshold steppers
 - `custom:mj-home-badges-card` — Configurable 19-chip Home header status strip with on-page edit mode
 - `custom:mj-integrations-settings-card` — Admin-gated Integrations & settings hub with UI opt-out toggles plus contextual Dynamic Lighting and Dynamic Areas control bars

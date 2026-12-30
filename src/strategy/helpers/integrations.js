@@ -650,16 +650,38 @@ export function discoverDynamicLighting(hass, options = {}) {
       detected,
       enabled: enabled && detected,
       profiles: [],
+      dynamicScenes: [],
     };
   }
+
+  const SCENE_ONLY_KEYS = new Set([
+    "scene_active",
+    "stop_scene",
+    "animation_mode",
+    "direction",
+    "step_interval_seconds",
+    "transition_seconds",
+    "brightness_variation",
+    "hue_variation",
+    "saturation_variation",
+    "kelvin_variation",
+  ]);
 
   const byDeviceId = new Map();
   for (const { entityId, regEntry, stateObj } of rawEntries) {
     const deviceId = regEntry.device_id || "dynamic_lighting_default";
+    const deviceEntry = hass?.devices?.[deviceId];
+    const domain = entityId.split(".")[0];
+    const tKey = String(regEntry.translation_key || "").toLowerCase();
+
     if (!byDeviceId.has(deviceId)) {
-      const deviceEntry = hass?.devices?.[deviceId];
+      const isSceneDevice =
+        String(deviceEntry?.model || "").toLowerCase() === "dynamic scene" ||
+        SCENE_ONLY_KEYS.has(tKey);
       byDeviceId.set(deviceId, {
         deviceId,
+        viaDeviceId: deviceEntry?.via_device_id || null,
+        isDynamicScene: isSceneDevice,
         name: deviceEntry?.name_by_user || deviceEntry?.name || "Dynamic Lighting",
         enabledSwitch: null,
         adaptBrightnessSwitch: null,
@@ -670,39 +692,45 @@ export function discoverDynamicLighting(hass, options = {}) {
         circadianProgressSensor: null,
         manualOverridesSensor: null,
         pausedBinarySensor: null,
+        activeBinarySensor: null,
         applyNowButton: null,
         resetOverridesButton: null,
+        stopSceneButton: null,
         configEntities: [],
         managedLights: [],
+        dynamicScenes: [],
       });
     }
-    const profile = byDeviceId.get(deviceId);
-    const domain = entityId.split(".")[0];
-    const tKey = String(regEntry.translation_key || "").toLowerCase();
+    const bucket = byDeviceId.get(deviceId);
+    if (SCENE_ONLY_KEYS.has(tKey)) {
+      bucket.isDynamicScene = true;
+    }
 
     if (domain === "switch") {
-      if (tKey === "adapt_brightness") profile.adaptBrightnessSwitch = entityId;
-      else if (tKey === "adapt_color") profile.adaptColorSwitch = entityId;
-      else if (tKey === "sleep_mode") profile.sleepModeSwitch = entityId;
-      else if (!profile.enabledSwitch) profile.enabledSwitch = entityId;
+      if (tKey === "adapt_brightness") bucket.adaptBrightnessSwitch = entityId;
+      else if (tKey === "adapt_color") bucket.adaptColorSwitch = entityId;
+      else if (tKey === "sleep_mode") bucket.sleepModeSwitch = entityId;
+      else if (!bucket.enabledSwitch) bucket.enabledSwitch = entityId;
     } else if (domain === "sensor") {
-      if (tKey === "color_temperature") profile.colorTempSensor = entityId;
-      else if (tKey === "brightness") profile.brightnessSensor = entityId;
-      else if (tKey === "circadian_progress") profile.circadianProgressSensor = entityId;
+      if (tKey === "color_temperature") bucket.colorTempSensor = entityId;
+      else if (tKey === "brightness") bucket.brightnessSensor = entityId;
+      else if (tKey === "circadian_progress") bucket.circadianProgressSensor = entityId;
       else if (tKey === "manual_overrides") {
-        profile.manualOverridesSensor = entityId;
+        bucket.manualOverridesSensor = entityId;
         const managed = stateObj?.attributes?.managed_lights;
         if (Array.isArray(managed)) {
-          profile.managedLights = managed.filter((id) => typeof id === "string");
+          bucket.managedLights = managed.filter((id) => typeof id === "string");
         }
       }
     } else if (domain === "binary_sensor") {
-      if (tKey === "paused") profile.pausedBinarySensor = entityId;
+      if (tKey === "paused") bucket.pausedBinarySensor = entityId;
+      else if (tKey === "scene_active") bucket.activeBinarySensor = entityId;
     } else if (domain === "button") {
-      if (tKey === "apply_now") profile.applyNowButton = entityId;
-      else if (tKey === "reset_manual_overrides") profile.resetOverridesButton = entityId;
+      if (tKey === "apply_now") bucket.applyNowButton = entityId;
+      else if (tKey === "reset_manual_overrides") bucket.resetOverridesButton = entityId;
+      else if (tKey === "stop_scene") bucket.stopSceneButton = entityId;
     } else if (regEntry.entity_category === "config") {
-      profile.configEntities.push({
+      bucket.configEntities.push({
         entityId,
         domain,
         translationKey: tKey,
@@ -728,7 +756,20 @@ export function discoverDynamicLighting(hass, options = {}) {
     "winter_hold_until",
   ];
 
-  const profiles = Array.from(byDeviceId.values())
+  const SCENE_CONFIG_ORDER = [
+    "animation_mode",
+    "direction",
+    "step_interval_seconds",
+    "transition_seconds",
+    "brightness_variation",
+    "hue_variation",
+    "saturation_variation",
+    "kelvin_variation",
+  ];
+
+  const allBuckets = Array.from(byDeviceId.values());
+  const profiles = allBuckets
+    .filter((bucket) => !bucket.isDynamicScene)
     .map((profile) => {
       profile.configEntities.sort((a, b) => {
         const rankA = DL_CONFIG_ORDER.indexOf(a.translationKey);
@@ -739,10 +780,30 @@ export function discoverDynamicLighting(hass, options = {}) {
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  const profileByDeviceId = new Map(profiles.map((p) => [p.deviceId, p]));
+  const dynamicScenes = allBuckets
+    .filter((bucket) => bucket.isDynamicScene)
+    .map((sceneBucket) => {
+      sceneBucket.configEntities.sort((a, b) => {
+        const rankA = SCENE_CONFIG_ORDER.indexOf(a.translationKey);
+        const rankB = SCENE_CONFIG_ORDER.indexOf(b.translationKey);
+        return (rankA === -1 ? 99 : rankA) - (rankB === -1 ? 99 : rankB) || a.entityId.localeCompare(b.entityId);
+      });
+      const parent = sceneBucket.viaDeviceId
+        ? profileByDeviceId.get(sceneBucket.viaDeviceId)
+        : profiles[0] || null;
+      if (parent) {
+        parent.dynamicScenes.push(sceneBucket);
+      }
+      return sceneBucket;
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
   return {
     detected: true,
     enabled: true,
     profiles,
+    dynamicScenes,
   };
 }
 

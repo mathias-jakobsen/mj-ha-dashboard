@@ -594,3 +594,102 @@ test("integrations v2.1.1-beta03: native tile/heading mj-popup-card settings, co
     184
   );
 });
+
+test("dynamic_lighting_math matches circadian.py curves, overnight time windows, and winter hold", async () => {
+  const {
+    applyCurve,
+    calculateTimeProgressAtMinute,
+    calculateSunProgressAtMinute,
+    sampleCircadianDay,
+  } = await import("../src/cards/shared/dynamic_lighting_math.js");
+
+  for (const curve of ["sinusoidal", "sigmoid", "linear", "logarithmic", "quintic"]) {
+    assert.equal(applyCurve(0, curve), 0);
+    assert.ok(Math.abs(applyCurve(1, curve) - 1) < 1e-9);
+  }
+  assert.ok(Math.abs(applyCurve(0.5, "sinusoidal") - 0.5) < 1e-9);
+  assert.ok(applyCurve(0.5, "logarithmic") > 0.7);
+
+  const timeParams = {
+    mode: "time",
+    curve: "sinusoidal",
+    minKelvin: 2200,
+    maxKelvin: 4000,
+    minBrightnessPct: 10,
+    maxBrightnessPct: 100,
+    timeMorningStart: "06:00:00",
+    timePeakStart: "08:00:00",
+    timePeakEnd: "20:00:00",
+    timeEveningEnd: "01:00:00",
+  };
+  assert.equal(calculateTimeProgressAtMinute(5 * 60, timeParams), 0);
+  assert.ok(Math.abs(calculateTimeProgressAtMinute(7 * 60, timeParams) - 0.5) < 1e-6);
+  assert.equal(calculateTimeProgressAtMinute(14 * 60, timeParams), 1);
+  // Overnight wind-down at 00:30 (30 min before 01:00 out of 5 hours = 0.1 progress remaining)
+  assert.ok(Math.abs(calculateTimeProgressAtMinute(30, timeParams) - 0.1) < 1e-6);
+
+  // Hybrid winter holds 1.0 until 17:30 even when sun is below horizon
+  const winterHold = calculateSunProgressAtMinute(17 * 60, -10, true, {
+    mode: "hybrid_winter",
+    minElevation: -6,
+    maxElevation: 45,
+    winterHoldUntil: "17:30:00",
+  });
+  assert.equal(winterHold, 1);
+
+  const samples = sampleCircadianDay(timeParams, { stepMinutes: 60 });
+  assert.equal(samples.length, 25);
+  assert.equal(samples[12].kelvin, 4000);
+  assert.equal(samples[12].brightnessPct, 100);
+});
+
+test("discoverDynamicLighting separates Dynamic Scene subentries from circadian profiles", () => {
+  const hass = {
+    devices: {
+      dl_main: { id: "dl_main", name: "Dynamic lighting", model: "Dynamic Lighting" },
+      dl_scene_1: {
+        id: "dl_scene_1",
+        name: "Living room gaming",
+        model: "Dynamic Scene",
+        via_device_id: "dl_main",
+      },
+    },
+    entities: {
+      "switch.dynamic_lighting": {
+        entity_id: "switch.dynamic_lighting",
+        platform: "dynamic_lighting",
+        device_id: "dl_main",
+      },
+      "sensor.dynamic_lighting_color_temperature": {
+        entity_id: "sensor.dynamic_lighting_color_temperature",
+        platform: "dynamic_lighting",
+        device_id: "dl_main",
+        translation_key: "color_temperature",
+      },
+      "switch.living_room_gaming": {
+        entity_id: "switch.living_room_gaming",
+        platform: "dynamic_lighting",
+        device_id: "dl_scene_1",
+      },
+      "binary_sensor.living_room_gaming_active": {
+        entity_id: "binary_sensor.living_room_gaming_active",
+        platform: "dynamic_lighting",
+        device_id: "dl_scene_1",
+        translation_key: "scene_active",
+      },
+    },
+    states: {
+      "switch.dynamic_lighting": { state: "on", attributes: {} },
+      "sensor.dynamic_lighting_color_temperature": { state: "3500", attributes: {} },
+      "switch.living_room_gaming": { state: "on", attributes: {} },
+      "binary_sensor.living_room_gaming_active": { state: "off", attributes: {} },
+    },
+  };
+
+  const bundle = discoverDynamicLighting(hass, {});
+  assert.equal(bundle.profiles.length, 1);
+  assert.equal(bundle.profiles[0].deviceId, "dl_main");
+  assert.equal(bundle.dynamicScenes.length, 1);
+  assert.equal(bundle.dynamicScenes[0].deviceId, "dl_scene_1");
+  assert.equal(bundle.profiles[0].dynamicScenes.length, 1);
+});

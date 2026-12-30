@@ -1298,6 +1298,15 @@ function buildDynamicLightingProfileCards(
     );
   }
 
+  if (!compactShortcut) {
+    cards.push({
+      type: "custom:mj-dynamic-lighting-card",
+      device_id: profile.deviceId || "",
+      language,
+      grid_options: { columns: 12 },
+    });
+  }
+
   const switchTiles = [
     profile.enabledSwitch
       ? buildSettingsEntityTile(hass, profile.enabledSwitch, prefix, {

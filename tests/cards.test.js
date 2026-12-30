@@ -5059,4 +5059,61 @@ test("v2.2.0: native <ha-switch>, non-admin scene/devices/health/energy guards, 
     true,
     "Customize navigation icon badges must flex-center ha-icon with zero line-height"
   );
+
+  // 9. v2.4.0 Dynamic Lighting Visualizer card renders live SVG curve and comparison chips
+  const DlVizCtor = customElements.get("mj-dynamic-lighting-card");
+  assert.ok(DlVizCtor, "mj-dynamic-lighting-card must be registered");
+  const dlCard = new DlVizCtor();
+  dlCard.setConfig({ language: "da" });
+  dlCard.hass = {
+    language: "da",
+    config: { latitude: 55.68 },
+    devices: {
+      dl_dev_1: { id: "dl_dev_1", name: "Dynamic lighting", model: "Dynamic Lighting" },
+    },
+    entities: {
+      "switch.dynamic_lighting": {
+        entity_id: "switch.dynamic_lighting",
+        platform: "dynamic_lighting",
+        device_id: "dl_dev_1",
+      },
+      "sensor.dl_kelvin": {
+        entity_id: "sensor.dl_kelvin",
+        platform: "dynamic_lighting",
+        device_id: "dl_dev_1",
+        translation_key: "color_temperature",
+      },
+      "sensor.dl_bri": {
+        entity_id: "sensor.dl_bri",
+        platform: "dynamic_lighting",
+        device_id: "dl_dev_1",
+        translation_key: "brightness",
+      },
+      "select.dl_mode": {
+        entity_id: "select.dl_mode",
+        platform: "dynamic_lighting",
+        device_id: "dl_dev_1",
+        entity_category: "config",
+        translation_key: "calculation_mode",
+      },
+      "select.dl_curve": {
+        entity_id: "select.dl_curve",
+        platform: "dynamic_lighting",
+        device_id: "dl_dev_1",
+        entity_category: "config",
+        translation_key: "curve_shape",
+      },
+    },
+    states: {
+      "switch.dynamic_lighting": { state: "on", attributes: {} },
+      "sensor.dl_kelvin": { state: "3400", attributes: { exact_kelvin: 3400 } },
+      "sensor.dl_bri": { state: "85", attributes: {} },
+      "select.dl_mode": { state: "time", attributes: {} },
+      "select.dl_curve": { state: "sinusoidal", attributes: {} },
+    },
+  };
+  assert.ok(dlCard.shadowRoot.innerHTML.includes("<svg class=\"dl-svg\""));
+  assert.ok(dlCard.shadowRoot.innerHTML.includes("3400 K"));
+  assert.ok(dlCard.shadowRoot.innerHTML.includes("85%"));
+  assert.ok(dlCard.shadowRoot.innerHTML.includes("Døgnrytmekurve"));
 });

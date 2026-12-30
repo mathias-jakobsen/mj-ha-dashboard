@@ -8,6 +8,7 @@ import "../cards/mj-automations-card.js";
 import "../cards/mj-batteries-card.js";
 import "../cards/mj-cover-card.js";
 import "../cards/mj-devices-card.js";
+import "../cards/mj-dynamic-lighting-card.js";
 import "../cards/mj-energy-price-card.js";
 import "../cards/mj-home-badges-card.js";
 import "../cards/mj-integrations-settings-card.js";

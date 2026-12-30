@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.4.0-beta01] - 2026-12-30
+
+### Added
+- **Dynamic Lighting Visualizer (`custom:mj-dynamic-lighting-card`):** Added a native, zero-CDN interactive 24-hour circadian curve visualizer synced live to `Dynamic Lighting` profile entities (all 5 curve shapes, `time`, `sun`, and `hybrid_winter` modes, winter afternoon hold band, sleep mode indicator, curve overlay comparison chips, seasonal solar presets, and touch/pointer scrubbing across all 24 hours). Mounted automatically at the top of each Dynamic Lighting profile settings popup (`#dl-profile-*`) and available standalone in the dashboard card picker.
+
+### Fixed
+- **Dynamic Scenes subentry discovery:** Separated `Dynamic Lighting` v2.2+ **Dynamic Scene** subentry devices from circadian profiles in `discoverDynamicLighting()` so Dynamic Scene subentries never appear as duplicate circadian profiles.
+
 ## [v2.3.0] - 2026-12-30
 
 ### Added
