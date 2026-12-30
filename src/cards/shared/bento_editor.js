@@ -1436,7 +1436,7 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     .is-edit-entering .mj-chip-drag-grip,
     .is-edit-entering .mj-chip-remove-btn,
     .is-edit-entering .mj-chip-edit-custom-btn {
-      animation: mjEditOverlayIn 190ms cubic-bezier(0.22, 1, 0.36, 1);
+      animation: mjEditOverlayIn 260ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     /* Calm Native Plus Edit Mode tile state (never use transform:!important so FLIP & ghost animate cleanly) */
@@ -1956,17 +1956,20 @@ function getFloatingEditDockCss() {
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22), 0 1px 4px rgba(0, 0, 0, 0.1);
       pointer-events: none;
       opacity: 0;
-      transform: translate3d(-50%, 22px, 0);
+      transform: translate3d(-50%, 32px, 0);
       will-change: transform, opacity;
       transition:
-        transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 180ms ease;
+        transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 220ms ease;
       overflow: hidden;
     }
     .mj-edit-dock-shell.is-open {
       opacity: 1;
       transform: translate3d(-50%, 0, 0);
       pointer-events: auto;
+      transition:
+        transform 320ms cubic-bezier(0.22, 1, 0.36, 1) 45ms,
+        opacity 260ms ease 45ms;
     }
     .mj-edit-dock-content {
       width: 100%;
@@ -2029,7 +2032,7 @@ function getFloatingEditDockCss() {
         border-right: none;
         border-bottom: none;
         padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
-        transform: translate3d(0, 24px, 0);
+        transform: translate3d(0, 40px, 0);
       }
       .mj-edit-dock-shell.is-open {
         transform: translate3d(0, 0, 0);
@@ -2162,7 +2165,7 @@ export function hideFloatingEditDock(expectedScope = null) {
     return;
   }
   editDockShellEl.addEventListener("transitionend", clearIfClosed, { once: true });
-  editDockHideTimerId = window.setTimeout(clearIfClosed, 260);
+  editDockHideTimerId = window.setTimeout(clearIfClosed, 340);
 }
 
 /**
@@ -2812,7 +2815,7 @@ export function animateEditModeTransition(
   container,
   itemSelector,
   previousSnapshot,
-  { isEnteringEdit = false, durationMs = 240 } = {}
+  { isEnteringEdit = false, durationMs = 320 } = {}
 ) {
   if (!container || typeof container.querySelectorAll !== "function") {
     return;
@@ -2892,20 +2895,20 @@ export function animateEditModeTransition(
     } else if (typeof itemElement.animate === "function") {
       itemElement.animate(
         [
-          { opacity: 0, transform: "scale(0.96)" },
+          { opacity: 0, transform: "scale(0.95)" },
           { opacity: 1, transform: "scale(1)" },
         ],
         {
-          duration: 210,
+          duration: 290,
           easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         }
       );
     }
   });
 
-  // Dissolve exiting elements (e.g. standby demo tiles when closing Edit Mode) behind gliding live tiles.
+  // Dissolve exiting elements (e.g. standby demo tiles on exit, or individual person chips <-> Persons group)
+  // in-place behind gliding live elements so enter and exit transitions feel symmetrical.
   if (
-    !isEnteringEdit &&
     prevElements.size > 0 &&
     nextContainerRect &&
     typeof container.prepend === "function"
@@ -2948,17 +2951,17 @@ export function animateEditModeTransition(
         const anim = ghostEl.animate(
           [
             { opacity: 0.78, transform: "scale(1)" },
-            { opacity: 0, transform: "scale(0.95)" },
+            { opacity: 0, transform: "scale(0.94)" },
           ],
           {
-            duration: 180,
+            duration: 250,
             easing: "cubic-bezier(0.2, 0, 0, 1)",
             fill: "forwards",
           }
         );
         anim.onfinish = removeGhost;
         anim.oncancel = removeGhost;
-        window.setTimeout(removeGhost, 230);
+        window.setTimeout(removeGhost, 300);
       } else {
         removeGhost();
       }

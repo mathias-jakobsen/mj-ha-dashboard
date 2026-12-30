@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.5.0] - 2026-12-30
+
+### Improved
+- **Smooth Edit Mode with floating bottom dock (`Top chips`, `Right now`, `Explore`):** Replaced the inline 2-row edit toolbars with a single GPU-animated floating bottom dock portal that sits cleanly on one row on desktop (`width: max-content` centered inside the Lovelace panel) and docks cleanly at the bottom on mobile with zero toolbar layout shift. Bottom navigation and the mini-player perform a calm baton-pass fade out and in while a top-positioned desktop navigation bar remains visible, persistent shells and stylesheets eliminate toggle teardown flashes, and tiles/chips glide smoothly on both enter and exit using Web Animations API (WAAPI) FLIP and in-place standby ghost dissolve.
+- **Symmetrical Top chips editing transition (`mj-home-badges-card`):** Removed extra vertical strip padding in Edit Mode so single-row chips keep exact `36 px` height without shifting content below, and crossfade individual resident chips symmetrically with the grouped **Persons** chip while sibling chips glide smoothly into place.
+- **Zero-reflow inline search bar morph (`Devices`, `Sensors`, `Automations`, `Batteries`, `Room`):** Replaced the expanding second-row search bar with an inline toolbar morph inside the exact same `36 px` toolbar row (0 px vertical shift across all screen sizes), keeping any active filter chip visible as a removable badge inside the search field and cleanly clearing the query when closing with Back or Escape.
+
 ## [v2.5.0-beta03] - 2026-12-30
 
 ### Fixed

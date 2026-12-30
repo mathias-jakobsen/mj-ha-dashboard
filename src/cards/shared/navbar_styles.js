@@ -1372,13 +1372,16 @@ export function getNavbarPortalStylesCss() {
           inset: 0;
           pointer-events: none;
           transition:
-            opacity 190ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)),
-            transform 210ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1));
+            opacity 260ms ease 50ms,
+            transform 320ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)) 50ms;
         }
         #mj-navbar-nav-layer.is-edit-mode-suppressed,
         #mj-navbar-media-layer.is-edit-mode-suppressed {
           opacity: 0;
-          transform: translate3d(0, 18px, 0);
+          transform: translate3d(0, 32px, 0);
+          transition:
+            opacity 220ms ease,
+            transform 280ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1));
         }
         #mj-navbar-nav-layer.is-edit-mode-suppressed *,
         #mj-navbar-media-layer.is-edit-mode-suppressed * {

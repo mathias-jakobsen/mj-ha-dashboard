@@ -1592,7 +1592,12 @@ class MjHomeBadgesCard extends HTMLElement {
         normalChips.forEach((chip, chipIdx) => {
           chips.push({
             ...chip,
-            editKey: chipIdx === 0 ? entry.id : `${entry.id}:${chipIdx}`,
+            editKey:
+              entry.id === "persons"
+                ? chip.key
+                : chipIdx === 0
+                  ? entry.id
+                  : `${entry.id}:${chipIdx}`,
           });
         });
       }
