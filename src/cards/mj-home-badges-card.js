@@ -1682,6 +1682,7 @@ class MjHomeBadgesCard extends HTMLElement {
           50% { transform: scale(1.25); opacity: 0.65; }
         }
         .home-badges-strip {
+          position: relative;
           display: flex;
           flex-wrap: nowrap;
           align-items: center;

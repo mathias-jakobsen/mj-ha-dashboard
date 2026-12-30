@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.5.0-beta02] - 2026-12-30
+
+### Fixed
+- **Single-row desktop Edit Mode dock (`Right now`):** Switched the floating bottom dock on desktop (`>= 780 px`) from a fixed `680 px` cap to `width: max-content` (up to `920 px` within the Lovelace panel width) with `flex-wrap: nowrap`, so **Right now** (including the **Inactive** pill) stays on one crisp row matching **Explore** and **Top chips**.
+- **Top chips Edit Mode height shift:** Removed the extra `4 px` vertical padding on `.is-editing-strip` so entering Edit Mode on **Top chips** adds zero vertical jump when chips stay on one row.
+- **Smooth Edit Mode close animation (`Right now`, `Top chips`, `Explore`):** Upgraded Edit Mode enter/exit transitions to GPU-composited Web Animations API (WAAPI) FLIP gliding for surviving tiles/chips (up to `900 px` travel) combined with in-place ghost dissolve for exiting standby previews, so closing Edit Mode glides cleanly instead of snapping.
+
 ## [v2.5.0-beta01] - 2026-12-30
 
 ### Improved

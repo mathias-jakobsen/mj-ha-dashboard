@@ -2175,6 +2175,7 @@ class MjQuickLauncherCard extends HTMLElement {
         const iconStyle = `color: ${accent.fg};`;
         const isEntering =
           !isEditMode &&
+          !didEditModeChange &&
           isPostOpenSettled &&
           prevKeys.size > 0 &&
           item.itemKey &&

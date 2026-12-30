@@ -1655,7 +1655,7 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     /* Calm Native Plus Edit Mode chip state (clean inline controls, zero icon overlap) */
     .is-editing-strip {
       flex-wrap: wrap !important;
-      padding: 4px 0 !important;
+      padding: 0 !important;
       gap: 8px !important;
     }
     ${chipSelector}.is-editing {
@@ -1945,7 +1945,7 @@ function getFloatingEditDockCss() {
       position: fixed;
       left: calc(var(--mj-panel-left, 0px) + var(--mj-panel-width, 100vw) / 2);
       bottom: max(14px, calc(10px + env(safe-area-inset-bottom, 0px)));
-      width: min(680px, calc(var(--mj-panel-width, 100vw) - 24px));
+      width: min(600px, calc(var(--mj-panel-width, 100vw) - 24px));
       max-width: calc(100vw - 16px);
       box-sizing: border-box;
       border-radius: 18px;
@@ -1969,7 +1969,6 @@ function getFloatingEditDockCss() {
       pointer-events: auto;
     }
     .mj-edit-dock-content {
-      container-type: inline-size;
       width: 100%;
       box-sizing: border-box;
     }
@@ -1983,26 +1982,39 @@ function getFloatingEditDockCss() {
       width: 100%;
       max-width: 100%;
     }
-    @container (min-width: 600px) {
+    @media (min-width: 780px) {
+      .mj-edit-dock-shell {
+        width: max-content;
+        max-width: min(920px, calc(var(--mj-panel-width, 100vw) - 24px));
+      }
       .mj-edit-dock-content .mj-edit-toolbar {
         flex-direction: row;
         align-items: center;
         justify-content: space-between;
         padding: 8px 12px;
-        gap: 10px;
+        gap: 14px;
       }
       .mj-edit-dock-content .mj-edit-toolbar-row {
         padding: 0;
         gap: 8px;
+        flex-wrap: nowrap;
+      }
+      .mj-edit-dock-content .mj-edit-toolbar-row.is-view-row {
+        flex-wrap: nowrap;
       }
       .mj-edit-dock-content .mj-edit-view-toggles {
-        flex: 0 1 auto;
+        flex: 0 0 auto;
+        flex-wrap: nowrap;
       }
       .mj-edit-dock-content .mj-edit-toolbar-row.is-actions-row {
         border-top: none;
         background: transparent;
       }
+      .mj-edit-dock-content .mj-edit-style-track {
+        min-width: 132px;
+      }
       .mj-edit-dock-content .mj-chip-edit-controls {
+        flex-wrap: nowrap;
         padding: 8px 12px;
       }
     }
@@ -2764,23 +2776,43 @@ function prefersReducedMotion() {
 }
 
 export function captureEditElementsRects(container, itemSelector) {
+  const rects = new Map();
+  const elements = new Map();
   if (!container || typeof container.querySelectorAll !== "function") {
-    return new Map();
+    return { rects, elements, containerRect: null };
   }
-  return captureItemRects(container, itemSelector);
+  const containerRect =
+    typeof container.getBoundingClientRect === "function"
+      ? container.getBoundingClientRect()
+      : null;
+  container.querySelectorAll(itemSelector).forEach((itemElement) => {
+    if (itemElement.classList?.contains?.("mj-edit-exit-ghost")) {
+      return;
+    }
+    const key = itemElement.getAttribute("data-edit-key");
+    if (key && typeof itemElement.getBoundingClientRect === "function") {
+      const rect = itemElement.getBoundingClientRect();
+      if (rect && (rect.width > 0 || rect.height > 0)) {
+        rects.set(key, rect);
+        elements.set(key, itemElement);
+      }
+    }
+  });
+  return { rects, elements, containerRect };
 }
 
 /**
- * Smoothly animates entering or exiting Edit Mode:
- * - Persistent elements matching `previousRects` glide into their new slot via GPU FLIP.
- * - Newly revealed elements (e.g. standby previews) fade and gently settle in place.
- * - Optional overlay enter class runs once and cleans up automatically so drags stay gesture-safe.
+ * Smoothly animates entering or exiting Edit Mode using GPU-composited WAAPI:
+ * - Persistent elements matching `previousSnapshot` glide into their new slot via WAAPI FLIP.
+ * - Newly revealed elements (e.g. standby previews on enter) fade and settle in smoothly.
+ * - Removed elements (e.g. standby previews on exit) dissolve cleanly in-place as non-interactive
+ *   ghost clones behind the gliding live items so closing Edit Mode never snaps abruptly.
  */
 export function animateEditModeTransition(
   container,
   itemSelector,
-  previousRects,
-  { isEnteringEdit = false, durationMs = 220 } = {}
+  previousSnapshot,
+  { isEnteringEdit = false, durationMs = 240 } = {}
 ) {
   if (!container || typeof container.querySelectorAll !== "function") {
     return;
@@ -2795,18 +2827,40 @@ export function animateEditModeTransition(
     }, durationMs + 40);
   }
 
-  const prevMap = previousRects instanceof Map ? previousRects : new Map();
+  const prevMap =
+    previousSnapshot instanceof Map
+      ? previousSnapshot
+      : previousSnapshot?.rects instanceof Map
+        ? previousSnapshot.rects
+        : new Map();
+  const prevElements =
+    previousSnapshot?.elements instanceof Map ? previousSnapshot.elements : new Map();
   const hasPrev = prevMap.size > 0;
-  const elementsToAnimate = [];
+  if (!hasPrev) {
+    return;
+  }
+
+  const nextKeys = new Set();
+  const nextContainerRect =
+    typeof container.getBoundingClientRect === "function"
+      ? container.getBoundingClientRect()
+      : null;
 
   container.querySelectorAll(itemSelector).forEach((itemElement) => {
+    if (itemElement.classList?.contains?.("mj-edit-exit-ghost")) {
+      return;
+    }
     const key = itemElement.getAttribute("data-edit-key");
     if (!key) {
       return;
     }
-    const previousRect = hasPrev ? prevMap.get(key) : null;
+    nextKeys.add(key);
+    const previousRect = prevMap.get(key);
     if (previousRect) {
-      const nextRect = itemElement.getBoundingClientRect();
+      const nextRect =
+        typeof itemElement.getBoundingClientRect === "function"
+          ? itemElement.getBoundingClientRect()
+          : null;
       if (!nextRect || (nextRect.width === 0 && nextRect.height === 0)) {
         return;
       }
@@ -2816,50 +2870,99 @@ export function animateEditModeTransition(
       if (distance < 1) {
         return;
       }
-      if (distance > 420) {
-        itemElement.style.transition = "none";
-        itemElement.style.opacity = "0.55";
-        elementsToAnimate.push({ element: itemElement, kind: "fade" });
-        return;
+      if (typeof itemElement.animate === "function") {
+        if (distance > 900) {
+          itemElement.animate([{ opacity: 0.5 }, { opacity: 1 }], {
+            duration: 180,
+            easing: "ease-out",
+          });
+        } else {
+          itemElement.animate(
+            [
+              { transform: `translate3d(${deltaX}px, ${deltaY}px, 0)` },
+              { transform: "translate3d(0, 0, 0)" },
+            ],
+            {
+              duration: durationMs,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            }
+          );
+        }
       }
-      itemElement.style.transition = "none";
-      itemElement.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
-      elementsToAnimate.push({ element: itemElement, kind: "flip" });
-    } else if (hasPrev) {
-      itemElement.style.transition = "none";
-      itemElement.style.opacity = "0";
-      itemElement.style.transform = "scale(0.96)";
-      elementsToAnimate.push({ element: itemElement, kind: "enter" });
+    } else if (typeof itemElement.animate === "function") {
+      itemElement.animate(
+        [
+          { opacity: 0, transform: "scale(0.96)" },
+          { opacity: 1, transform: "scale(1)" },
+        ],
+        {
+          duration: 210,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        }
+      );
     }
   });
 
-  if (elementsToAnimate.length === 0) {
-    return;
-  }
+  // Dissolve exiting elements (e.g. standby demo tiles when closing Edit Mode) behind gliding live tiles.
+  if (
+    !isEnteringEdit &&
+    prevElements.size > 0 &&
+    nextContainerRect &&
+    typeof container.prepend === "function"
+  ) {
+    const viewportH = typeof window !== "undefined" ? window.innerHeight || 1200 : 1200;
+    let ghostCount = 0;
+    for (const [key, prevRect] of prevMap.entries()) {
+      if (nextKeys.has(key) || ghostCount >= 8) {
+        continue;
+      }
+      if (prevRect.bottom < -40 || prevRect.top > viewportH + 40) {
+        continue;
+      }
+      const sourceEl = prevElements.get(key);
+      if (!sourceEl || typeof sourceEl.cloneNode !== "function") {
+        continue;
+      }
+      const ghostEl = sourceEl.cloneNode(true);
+      ghostEl.removeAttribute?.("id");
+      ghostEl.removeAttribute?.("data-edit-key");
+      ghostEl.setAttribute?.("aria-hidden", "true");
+      ghostEl.classList?.add?.("mj-edit-exit-ghost");
+      ghostEl.style.position = "absolute";
+      ghostEl.style.left = `${Math.round(prevRect.left - nextContainerRect.left)}px`;
+      ghostEl.style.top = `${Math.round(prevRect.top - nextContainerRect.top)}px`;
+      ghostEl.style.width = `${Math.round(prevRect.width)}px`;
+      ghostEl.style.height = `${Math.round(prevRect.height)}px`;
+      ghostEl.style.margin = "0";
+      ghostEl.style.pointerEvents = "none";
+      ghostEl.style.zIndex = "0";
+      container.prepend(ghostEl);
+      ghostCount += 1;
 
-  void container.offsetHeight;
-  for (const entry of elementsToAnimate) {
-    const { element: itemElement, kind } = entry;
-    if (kind === "fade") {
-      itemElement.style.transition = "opacity 170ms ease";
-      itemElement.style.opacity = "";
-    } else if (kind === "enter") {
-      itemElement.style.transition =
-        "opacity 190ms ease, transform 210ms cubic-bezier(0.22, 1, 0.36, 1)";
-      itemElement.style.opacity = "";
-      itemElement.style.transform = "";
-    } else {
-      itemElement.style.transition = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
-      itemElement.style.transform = "";
+      const removeGhost = () => {
+        if (ghostEl.parentNode) {
+          ghostEl.parentNode.removeChild(ghostEl);
+        }
+      };
+      if (typeof ghostEl.animate === "function") {
+        const anim = ghostEl.animate(
+          [
+            { opacity: 0.78, transform: "scale(1)" },
+            { opacity: 0, transform: "scale(0.95)" },
+          ],
+          {
+            duration: 180,
+            easing: "cubic-bezier(0.2, 0, 0, 1)",
+            fill: "forwards",
+          }
+        );
+        anim.onfinish = removeGhost;
+        anim.oncancel = removeGhost;
+        window.setTimeout(removeGhost, 230);
+      } else {
+        removeGhost();
+      }
     }
-    const cleanup = () => {
-      itemElement.style.transition = "";
-      itemElement.style.opacity = "";
-      itemElement.style.transform = "";
-      itemElement.removeEventListener("transitionend", cleanup);
-    };
-    itemElement.addEventListener("transitionend", cleanup, { once: true });
-    window.setTimeout(cleanup, durationMs + 70);
   }
 }
 
