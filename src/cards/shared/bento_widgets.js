@@ -179,6 +179,12 @@ function collectGapClosingCandidates(items, simulation, columns, allowUserSized)
     }
   };
 
+  const earliestHoleRow = holes.reduce(
+    (minRow, hole) => (hole.row < minRow ? hole.row : minRow),
+    totalRows
+  );
+  const { placements } = simulation;
+
   for (const hole of holes) {
     const { row, col } = hole;
 
@@ -231,7 +237,101 @@ function collectGapClosingCandidates(items, simulation, columns, allowUserSized)
     }
   }
 
+  // 3. Bidirectional Auto-tile adaptation (higher priority numbers so natural expansions stay
+  //    preferred first, while enabling gap-free packing beside user-locked 1x2 / 1x1 / 2x1 tiles):
+  //    - Convert Auto 2x1 -> 1x2 (preserves 2-cell area while slotting cleanly beside a locked 1x2)
+  //    - Convert Auto 2x2 -> 1x2 (keeps tall layout while pairing beside a locked 1x2)
+  //    - Compact Auto 2x1 -> 1x1 (slides into a 1-column gap beside a locked 1x1 or 1x2)
+  //    - Compact Auto 1x2 -> 1x1 (removes an unpaired Auto 1x2 overhang when nothing can pair it)
+  for (const placement of placements) {
+    if (placement.row < earliestHoleRow) {
+      continue;
+    }
+    const item = items[placement.index];
+    if (!item || (item.isUserSized && !allowUserSized)) {
+      continue;
+    }
+    const size = normalizeBentoSize(item.bentoSize);
+    if (size === "2x1") {
+      registerCandidate(placement.index, "1x2", false, 6);
+      registerCandidate(placement.index, "1x1", false, 7);
+    } else if (size === "2x2") {
+      registerCandidate(placement.index, "1x2", false, 7);
+      registerCandidate(placement.index, "2x1", false, 8);
+    } else if (size === "1x2") {
+      registerCandidate(placement.index, "1x1", false, 9);
+    }
+  }
+
   return Array.from(candidateMap.values());
+}
+
+function findTwoStepGapClosingMove(items, currentSim, columns, allowUserSized) {
+  const firstStepCandidates = collectGapClosingCandidates(items, currentSim, columns, allowUserSized)
+    .sort((a, b) => a.priority - b.priority || b.index - a.index)
+    .slice(0, 14);
+
+  let bestPair = null;
+
+  for (const step1 of firstStepCandidates) {
+    const item1 = items[step1.index];
+    const prevSize1 = item1.bentoSize;
+    const prevFullRow1 = item1.bentoFullRow;
+    item1.bentoSize = step1.nextSize;
+    item1.bentoFullRow = step1.nextFullRow;
+
+    const midSim = simulateDenseBentoPlacement(items, columns);
+    const secondStepCandidates = collectGapClosingCandidates(items, midSim, columns, allowUserSized)
+      .sort((a, b) => a.priority - b.priority || b.index - a.index)
+      .slice(0, 14);
+
+    for (const step2 of secondStepCandidates) {
+      if (step2.index === step1.index) {
+        continue;
+      }
+      const item2 = items[step2.index];
+      const prevSize2 = item2.bentoSize;
+      const prevFullRow2 = item2.bentoFullRow;
+      item2.bentoSize = step2.nextSize;
+      item2.bentoFullRow = step2.nextFullRow;
+
+      const finalSim = simulateDenseBentoPlacement(items, columns);
+
+      item2.bentoSize = prevSize2;
+      item2.bentoFullRow = prevFullRow2;
+
+      if (finalSim.holes.length >= currentSim.holes.length) {
+        continue;
+      }
+
+      const combinedScore = {
+        step1,
+        step2,
+        holes: finalSim.holes.length,
+        totalRows: finalSim.totalRows,
+        prioritySum: step1.priority + step2.priority,
+        maxIndex: Math.max(step1.index, step2.index),
+      };
+
+      if (
+        !bestPair ||
+        combinedScore.holes < bestPair.holes ||
+        (combinedScore.holes === bestPair.holes &&
+          (combinedScore.prioritySum < bestPair.prioritySum ||
+            (combinedScore.prioritySum === bestPair.prioritySum &&
+              (combinedScore.totalRows < bestPair.totalRows ||
+                (combinedScore.totalRows === bestPair.totalRows &&
+                  combinedScore.maxIndex > bestPair.maxIndex)))))
+      ) {
+        bestPair = combinedScore;
+      }
+    }
+
+    item1.bentoSize = prevSize1;
+    item1.bentoFullRow = prevFullRow1;
+  }
+
+  return bestPair;
 }
 
 function runGapClosingPass(items, columns, allowUserSized) {
@@ -279,8 +379,8 @@ function runGapClosingPass(items, columns, allowUserSized) {
         continue;
       }
 
-      // Prefer strictly fewer remaining holes -> smaller priority number (vertical 1x1->1x2 before
-      // horizontal expansion -> 4-col full-row last) -> fewer total rows -> tiles closer to the end.
+      // Prefer strictly fewer remaining holes -> smaller priority number (natural expansion before
+      // Auto re-shaping) -> fewer total rows -> tiles closer to the end.
       const isBetter =
         moveScore.holes < bestMove.holes ||
         (moveScore.holes === bestMove.holes &&
@@ -295,13 +395,22 @@ function runGapClosingPass(items, columns, allowUserSized) {
       }
     }
 
-    if (!bestMove) {
-      return false;
+    if (bestMove) {
+      const chosen = items[bestMove.candidate.index];
+      chosen.bentoSize = bestMove.candidate.nextSize;
+      chosen.bentoFullRow = bestMove.candidate.nextFullRow;
+      continue;
     }
 
-    const chosen = items[bestMove.candidate.index];
-    chosen.bentoSize = bestMove.candidate.nextSize;
-    chosen.bentoFullRow = bestMove.candidate.nextFullRow;
+    // Bounded 2-step lookahead fallback when two Auto tiles must cooperate to close a pocket.
+    const twoStep = findTwoStepGapClosingMove(items, currentSim, columns, allowUserSized);
+    if (!twoStep) {
+      return false;
+    }
+    items[twoStep.step1.index].bentoSize = twoStep.step1.nextSize;
+    items[twoStep.step1.index].bentoFullRow = twoStep.step1.nextFullRow;
+    items[twoStep.step2.index].bentoSize = twoStep.step2.nextSize;
+    items[twoStep.step2.index].bentoFullRow = twoStep.step2.nextFullRow;
   }
 
   return simulateDenseBentoPlacement(items, columns).holes.length === 0;
@@ -992,12 +1101,16 @@ export function getBentoWidgetsCss(options = {}) {
     .bento-icon-flame ha-icon {
       animation: mjFlameBreath 2.8s ease-in-out infinite;
     }
+    .bento-icon-fan {
+      font-size: 0;
+      line-height: 0;
+    }
     .bento-icon-fan ha-icon {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
+      --ha-icon-display: block;
+      display: block;
       width: var(--mdc-icon-size, 20px);
       height: var(--mdc-icon-size, 20px);
+      font-size: 0;
       line-height: 0;
       transform-origin: center center;
       animation: mjSpin 3.4s linear infinite;
@@ -1501,6 +1614,73 @@ export function getBentoWidgetsCss(options = {}) {
       font-variant-numeric: tabular-nums;
     }
 
+    /* Custom entity auto-detected trend sparkline, sliders, and interactive option chips */
+    .bento-trend-svg {
+      width: 100%;
+      height: 30px;
+      display: block;
+      overflow: visible;
+    }
+    .bento-2x1-spark .bento-trend-svg {
+      height: 24px;
+    }
+    .bento-custom-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-custom-slider-row .mj-slider-track {
+      --mj-slider-accent: var(--bento-accent-fg, var(--primary-color, #03a9f4));
+      --mj-slider-bg: var(--bento-accent-bg, rgba(var(--rgb-primary-color, 3, 169, 244), 0.16));
+    }
+    .bento-custom-slider-val {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+      min-width: 34px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .bento-option-chips {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .bento-option-chip {
+      position: relative;
+      overflow: hidden;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.16);
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+      color: var(--secondary-text-color);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      min-width: 0;
+      flex: 0 1 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .bento-option-chip.is-selected {
+      background: var(--bento-accent-bg, rgba(var(--rgb-primary-color, 3, 169, 244), 0.18));
+      border-color: var(--bento-accent-border, rgba(var(--rgb-primary-color, 3, 169, 244), 0.36));
+      color: var(--bento-accent-fg, var(--primary-color, #03a9f4));
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .bento-battery-fill.is-charging::after,
       .bento-icon-flame ha-icon,
@@ -1572,6 +1752,62 @@ export function renderEnergySparklineSvg(slots, options = {}) {
     <div class="bento-sparkline-wrap">
       <svg class="bento-sparkline-svg" viewBox="0 0 ${viewWidth} ${viewHeight}" preserveAspectRatio="none" ${ariaAttr}>
         ${barsHtml}
+      </svg>
+      ${axisHtml}
+    </div>
+  `;
+}
+
+/**
+ * Renders a smooth inline SVG trend sparkline (line + soft gradient area fill) for
+ * auto-detected numeric custom sensor tiles in Right now.
+ *
+ * @param {{ points: Array<number>, minText?: string, maxText?: string, hasVariation?: boolean }} series
+ * @param {{ color?: string, showAxis?: boolean, ariaLabel?: string }} [options={}]
+ * @returns {string} HTML/SVG markup or empty string when insufficient points.
+ */
+export function renderEntityTrendSparklineSvg(series, options = {}) {
+  const points = Array.isArray(series?.points) ? series.points : [];
+  if (points.length < 2) {
+    return "";
+  }
+  const viewWidth = 140;
+  const viewHeight = 30;
+  const padY = 3;
+  const usableHeight = viewHeight - padY * 2;
+  const stepX = viewWidth / (points.length - 1);
+
+  const coords = points.map((ratio, index) => {
+    const x = Number((index * stepX).toFixed(2));
+    const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+    const y = Number((viewHeight - padY - clamped * usableHeight).toFixed(2));
+    return { x, y };
+  });
+
+  const linePoints = coords.map((pt) => `${pt.x},${pt.y}`).join(" ");
+  const areaPath = `M 0,${viewHeight} L ${coords.map((pt) => `${pt.x},${pt.y}`).join(" L ")} L ${viewWidth},${viewHeight} Z`;
+  const lastPt = coords[coords.length - 1];
+  const strokeColor = options.color || "var(--bento-accent-fg, var(--primary-color, #03a9f4))";
+  const ariaAttr = options.ariaLabel
+    ? `role="img" aria-label="${escapeHtml(options.ariaLabel)}"`
+    : `aria-hidden="true"`;
+
+  const axisHtml =
+    options.showAxis && series.minText && series.maxText
+      ? `
+        <div class="bento-sparkline-axis">
+          <span>${escapeHtml(series.minText)}</span>
+          <span>${escapeHtml(series.maxText)}</span>
+        </div>
+      `
+      : "";
+
+  return `
+    <div class="bento-sparkline-wrap">
+      <svg class="bento-trend-svg" viewBox="0 0 ${viewWidth} ${viewHeight}" preserveAspectRatio="none" ${ariaAttr}>
+        <path d="${areaPath}" fill="${strokeColor}" fill-opacity="0.14" />
+        <polyline points="${linePoints}" fill="none" stroke="${strokeColor}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+        <circle cx="${lastPt.x}" cy="${lastPt.y}" r="2.5" fill="${strokeColor}" />
       </svg>
       ${axisHtml}
     </div>

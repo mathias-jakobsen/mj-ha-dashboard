@@ -2065,7 +2065,7 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
       const stateObject = hass.states[entityId];
       const stateValue = String(stateObject?.state || "").toLowerCase();
       const isActive =
-        (domain === "fan" && stateValue === "on") ||
+        ((domain === "fan" || domain === "humidifier") && stateValue === "on") ||
         (domain === "vacuum" && ["cleaning", "returning"].includes(stateValue)) ||
         (domain === "lawn_mower" && ["mowing", "returning"].includes(stateValue));
       if (!isActive) {
@@ -2082,6 +2082,7 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
       let defaultIcon = "mdi:air-purifier";
       if (domain === "vacuum") defaultIcon = "mdi:robot-vacuum";
       else if (domain === "lawn_mower") defaultIcon = "mdi:robot-mower";
+      else if (domain === "humidifier") defaultIcon = "mdi:air-humidifier";
 
       const statusLabel = translate(statusKey, language);
       activeEntries.push({
@@ -2106,9 +2107,11 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
       const stopAction =
         primary.domain === "fan"
           ? "fan.turn_off"
-          : primary.domain === "vacuum"
-            ? "vacuum.return_to_base"
-            : "lawn_mower.dock";
+          : primary.domain === "humidifier"
+            ? "humidifier.turn_off"
+            : primary.domain === "vacuum"
+              ? "vacuum.return_to_base"
+              : "lawn_mower.dock";
       holdAction = {
         type: "service",
         performAction: stopAction,
@@ -2128,13 +2131,18 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
       defaultBentoSize: isSingle ? "2x1" : "1x1",
       bentoWidget: {
         type: "active_appliances",
-        isFan: primary.domain === "fan",
-        canSpinIcon: primary.domain === "fan" && isRotatableFanIcon(primary.icon),
+        isFan: primary.domain === "fan" || primary.domain === "humidifier",
+        canSpinIcon:
+          (primary.domain === "fan" || primary.domain === "humidifier") &&
+          isRotatableFanIcon(primary.icon),
         stopEntityId: isSingle ? primary.entityId : "",
         stopDomain: isSingle ? primary.domain : "",
-        stopIcon: primary.domain === "fan" ? "mdi:power" : "mdi:home-import-outline",
+        stopIcon:
+          primary.domain === "fan" || primary.domain === "humidifier"
+            ? "mdi:power"
+            : "mdi:home-import-outline",
         stopLabel:
-          primary.domain === "fan"
+          primary.domain === "fan" || primary.domain === "humidifier"
             ? translate("live.action_stop", language)
             : translate("live.action_dock", language),
       },

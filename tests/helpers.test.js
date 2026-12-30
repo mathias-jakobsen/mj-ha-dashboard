@@ -3939,3 +3939,201 @@ test("v2.3.0: classifyPageTransition direction awareness, scroll-restore fade do
     globalThis.window.__mjHomeViewTransitionUntil = prevUntil;
   }
 });
+
+test("v2.6.0: cold-start >3 min paused media suppression, bidirectional gap-free Bento packing, and entity history sparkline downsampling", async () => {
+  const { balanceBentoGridSizes, simulateDenseBentoPlacement } = await import(
+    "../src/cards/shared/bento_widgets.js"
+  );
+  const { buildSparklineSeriesFromHistory } = await import(
+    "../src/strategy/helpers/entity_history.js"
+  );
+
+  const nowMs = Date.UTC(2026, 11, 30, 21, 0, 0);
+
+  // 1. Cold-start paused media > 3 min old must never surface even if a stale pause record exists.
+  const staleSpeaker = "media_player.cold_start_stale_speaker";
+  clearPlayerActivityHistory(staleSpeaker);
+  const staleResult = evaluatePausedOrIdlePlayer({
+    entityId: staleSpeaker,
+    stateObject: {
+      state: "paused",
+      last_changed: new Date(nowMs - PAUSED_GRACE_MS - 60_000).toISOString(),
+      attributes: {
+        media_title: "Podcast Episode",
+        media_artist: "Host",
+        media_position: 300,
+        media_duration: 3600,
+        media_position_updated_at: new Date(nowMs - PAUSED_GRACE_MS - 60_000).toISOString(),
+      },
+    },
+    isTv: false,
+    isIdleState: false,
+    isTvPassthrough: false,
+    mediaTitle: "Podcast Episode",
+    mediaArtist: "Host",
+    mediaDuration: 3600,
+    nowMs,
+  });
+  assert.equal(staleResult.isActive, false, "Paused media older than 3 minutes on cold start must be hidden");
+
+  // 2. Cold-start paused speaker with volatile media_position_updated_at refresh on reconnect must stay suppressed.
+  const reconnectSpeaker = "media_player.cold_start_reconnect_speaker";
+  clearPlayerActivityHistory(reconnectSpeaker);
+  evaluatePausedOrIdlePlayer({
+    entityId: reconnectSpeaker,
+    stateObject: {
+      state: "paused",
+      last_changed: new Date(nowMs - 10 * 60_000).toISOString(),
+      attributes: {
+        media_title: "Old Song",
+        media_artist: "Artist",
+        media_position: 42,
+        media_duration: 240,
+        media_position_updated_at: new Date(nowMs - 10 * 60_000).toISOString(),
+      },
+    },
+    isTv: false,
+    isIdleState: false,
+    isTvPassthrough: false,
+    mediaTitle: "Old Song",
+    mediaArtist: "Artist",
+    mediaDuration: 240,
+    nowMs,
+  });
+  const afterReconnect = evaluatePausedOrIdlePlayer({
+    entityId: reconnectSpeaker,
+    stateObject: {
+      state: "paused",
+      last_changed: new Date(nowMs - 20_000).toISOString(),
+      attributes: {
+        media_title: "Old Song",
+        media_artist: "Artist",
+        media_position: 42,
+        media_duration: 240,
+        media_position_updated_at: new Date(nowMs - 15_000).toISOString(),
+      },
+    },
+    isTv: false,
+    isIdleState: false,
+    isTvPassthrough: false,
+    mediaTitle: "Old Song",
+    mediaArtist: "Artist",
+    mediaDuration: 240,
+    nowMs,
+  });
+  assert.equal(
+    afterReconnect.isActive,
+    false,
+    "Reconnect bumping media_position_updated_at and last_changed must not resurrect an expired paused song"
+  );
+
+  // 3. Cold-start Sonos/MA restart ghost at position 0 with duration > 0 must be suppressed.
+  const zeroPosSpeaker = "media_player.cold_start_zero_pos_speaker";
+  clearPlayerActivityHistory(zeroPosSpeaker);
+  const zeroPosResult = evaluatePausedOrIdlePlayer({
+    entityId: zeroPosSpeaker,
+    stateObject: {
+      state: "paused",
+      last_changed: new Date(nowMs - 30_000).toISOString(),
+      attributes: {
+        media_title: "Queued Song",
+        media_artist: "Singer",
+        media_position: 0,
+        media_duration: 240,
+        media_position_updated_at: new Date(nowMs - 25_000).toISOString(),
+      },
+    },
+    isTv: false,
+    isIdleState: false,
+    isTvPassthrough: false,
+    mediaTitle: "Queued Song",
+    mediaArtist: "Singer",
+    mediaDuration: 240,
+    nowMs,
+  });
+  assert.equal(zeroPosResult.isActive, false, "Cold-start paused queue restored at position 0 must not ghost-appear");
+
+  // 4. Genuine recent pause (< 3 min ago, mid-track) on cold start still surfaces within grace window.
+  const recentSpeaker = "media_player.cold_start_recent_pause";
+  clearPlayerActivityHistory(recentSpeaker);
+  const recentResult = evaluatePausedOrIdlePlayer({
+    entityId: recentSpeaker,
+    stateObject: {
+      state: "paused",
+      last_changed: new Date(nowMs - 45_000).toISOString(),
+      attributes: {
+        media_title: "Active Track",
+        media_artist: "Band",
+        media_position: 95,
+        media_duration: 220,
+        media_position_updated_at: new Date(nowMs - 45_000).toISOString(),
+      },
+    },
+    isTv: false,
+    isIdleState: false,
+    isTvPassthrough: false,
+    mediaTitle: "Active Track",
+    mediaArtist: "Band",
+    mediaDuration: 220,
+    nowMs,
+  });
+  assert.equal(recentResult.isActive, true, "Genuine <3 min mid-track pause on cold start must still appear");
+
+  // 5. Gap-free Bento packing when only ONE tile is user-locked and remaining tiles are Auto.
+  const oneLockedTallPlusWides = [
+    { kind: "active_lights", bentoSize: "1x2", isUserSized: true },
+    { kind: "calendar", bentoSize: "2x1", isUserSized: false },
+    { kind: "weather_now", bentoSize: "2x1", isUserSized: false },
+  ];
+  balanceBentoGridSizes(oneLockedTallPlusWides, { columns: 2, packingMode: "smart" });
+  assert.equal(oneLockedTallPlusWides[0].bentoSize, "1x2", "User-locked tile must never change in smart mode");
+  assert.equal(
+    simulateDenseBentoPlacement(oneLockedTallPlusWides, 2).holes.length,
+    0,
+    "Auto 2x1 tiles must adapt to close the 1x2 pocket beside a single user-locked 1x2 tile"
+  );
+
+  const oneLockedCompactPlusWides = [
+    { kind: "indoor_climate", bentoSize: "1x1", isUserSized: true },
+    { kind: "calendar", bentoSize: "2x1", isUserSized: false },
+    { kind: "energy_price", bentoSize: "2x1", isUserSized: false },
+  ];
+  balanceBentoGridSizes(oneLockedCompactPlusWides, { columns: 2, packingMode: "smart" });
+  assert.equal(oneLockedCompactPlusWides[0].bentoSize, "1x1");
+  assert.equal(
+    simulateDenseBentoPlacement(oneLockedCompactPlusWides, 2).holes.length,
+    0,
+    "Auto 2x1 tile must adapt to 1x1 beside a single user-locked 1x1 tile"
+  );
+
+  const tabletOneLockedTallPlusWides = [
+    { kind: "active_lights", bentoSize: "1x2", isUserSized: true },
+    { kind: "calendar", bentoSize: "2x1", isUserSized: false },
+    { kind: "weather_now", bentoSize: "2x1", isUserSized: false },
+    { kind: "energy_price", bentoSize: "2x1", isUserSized: false },
+  ];
+  balanceBentoGridSizes(tabletOneLockedTallPlusWides, { columns: 4, packingMode: "smart" });
+  assert.equal(tabletOneLockedTallPlusWides[0].bentoSize, "1x2");
+  assert.equal(
+    simulateDenseBentoPlacement(tabletOneLockedTallPlusWides, 4).holes.length,
+    0,
+    "4-column tablet smart packer must close gaps around a single user-locked 1x2 tile"
+  );
+
+  // 6. Entity history sparkline builder downsampling and formatting.
+  const series = buildSparklineSeriesFromHistory(
+    [
+      { s: "18.0" },
+      { s: "unavailable" },
+      { s: "20.0" },
+      { s: "22.0" },
+    ],
+    { unit: "°C", maxPoints: 12, currentNumericValue: 21.0 }
+  );
+  assert.ok(series);
+  assert.equal(series.minText, "18°C");
+  assert.equal(series.maxText, "22°C");
+  assert.equal(series.hasVariation, true);
+  assert.equal(series.points[0], 0);
+  assert.equal(series.points[series.points.length - 1], 0.75);
+});

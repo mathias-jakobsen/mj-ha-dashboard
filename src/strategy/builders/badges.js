@@ -392,11 +392,12 @@ export function buildHomeHeaderBadges(hass, options, language, sharedContext = n
     });
   }
 
-  // 17. Opt-in contextual Active appliances chip (fans, vacuums, lawn mowers).
+  // 17. Opt-in contextual Active appliances chip (fans, humidifiers, vacuums, lawn mowers).
   const applianceEntities = [
     ...getEntitiesByDomain(hass, "vacuum", options, { excludedVehicleEntitySet: vehicleEntityIdSet }),
     ...getEntitiesByDomain(hass, "lawn_mower", options, { excludedVehicleEntitySet: vehicleEntityIdSet }),
     ...getEntitiesByDomain(hass, "fan", options, { excludedVehicleEntitySet: vehicleEntityIdSet }),
+    ...getEntitiesByDomain(hass, "humidifier", options, { excludedVehicleEntitySet: vehicleEntityIdSet }),
   ];
   if (applianceEntities.length > 0 && (allowUiCustomize || badgeOptions.show_appliances === true)) {
     badgeEntries.push({

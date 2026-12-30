@@ -862,20 +862,17 @@ class MjHomeBadgesCard extends HTMLElement {
           onCount += 1;
         }
       }
+      if (onCount === 0) {
+        return [];
+      }
       return [
         {
           key: `lights:${onCount}`,
           isTwoLine: false,
-          label:
-            onCount > 0
-              ? translate("chip.lights_on", language, { count: onCount })
-              : translate("chip.lights_off", language),
-          icon: onCount > 0 ? "mdi:lightbulb-on" : "mdi:lightbulb-outline",
-          tone: onCount > 0 ? "amber" : "neutral",
-          tapAction:
-            onCount > 0
-              ? entry.tap_action || { type: "navigate", navigationPath: "#active-lights" }
-              : { type: "navigate", navigationPath: "lights" },
+          label: translate("chip.lights_on", language, { count: onCount }),
+          icon: "mdi:lightbulb-on",
+          tone: "amber",
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "#active-lights" },
           holdAction: entry.hold_action || { type: "navigate", navigationPath: "lights" },
         },
       ];
@@ -1014,17 +1011,7 @@ class MjHomeBadgesCard extends HTMLElement {
       const agenda = resolveCalendarAgenda(hass, calendarIds, { lookaheadDays: 2, maxEvents: 1 });
       const primary = agenda?.events?.[0] || null;
       if (!primary) {
-        return [
-          {
-            key: "calendar:empty",
-            isTwoLine: false,
-            label: translate("chip.calendar_empty", language),
-            icon: "mdi:calendar-blank-outline",
-            tone: "neutral",
-            tapAction: entry.tap_action || { type: "navigate", navigationPath: "#calendar" },
-            holdAction: entry.hold_action || { type: "navigate", navigationPath: "calendar" },
-          },
-        ];
+        return [];
       }
       const when = formatCalendarEventWhen(primary, Date.now(), language, { compact: true });
       const summary = truncateText(primary.summary || "", 16);
@@ -1049,17 +1036,17 @@ class MjHomeBadgesCard extends HTMLElement {
       }
       const preview = resolveTodoPreview(hass, todoIds, { maxItems: 3 });
       const count = Number(preview?.totalActiveCount || 0);
-      const label =
-        count === 0
-          ? translate("chip.todo_clear", language)
-          : translate(count === 1 ? "chip.todo_one" : "chip.todo_many", language, { count });
+      if (count === 0) {
+        return [];
+      }
+      const label = translate(count === 1 ? "chip.todo_one" : "chip.todo_many", language, { count });
       return [
         {
           key: `todo:${count}`,
           isTwoLine: false,
           label,
-          icon: count > 0 ? "mdi:checkbox-marked-outline" : "mdi:check-circle-outline",
-          tone: count > 0 ? "primary" : "neutral",
+          icon: "mdi:checkbox-marked-outline",
+          tone: "primary",
           tapAction: entry.tap_action || { type: "navigate", navigationPath: "#todo" },
           holdAction: entry.hold_action || { type: "navigate", navigationPath: "calendar" },
         },
@@ -1174,16 +1161,16 @@ class MjHomeBadgesCard extends HTMLElement {
           openCount += 1;
         }
       }
+      if (openCount === 0) {
+        return [];
+      }
       return [
         {
           key: `covers:${openCount}`,
           isTwoLine: false,
-          label:
-            openCount > 0
-              ? translate("chip.covers_open", language, { count: openCount })
-              : translate("chip.covers_closed", language),
-          icon: openCount > 0 ? "mdi:blinds-open" : "mdi:blinds",
-          tone: openCount > 0 ? "blue" : "neutral",
+          label: translate("chip.covers_open", language, { count: openCount }),
+          icon: "mdi:blinds-open",
+          tone: "blue",
           tapAction: entry.tap_action || { type: "navigate", navigationPath: "#covers" },
         },
       ];
@@ -1244,7 +1231,9 @@ class MjHomeBadgesCard extends HTMLElement {
           ? "mdi:robot-vacuum"
           : first.domain === "lawn_mower"
             ? "mdi:robot-mower"
-            : resolveEntityCustomIcon(hass, first.entityId, "mdi:fan");
+            : first.domain === "humidifier"
+              ? resolveEntityCustomIcon(hass, first.entityId, "mdi:air-humidifier")
+              : resolveEntityCustomIcon(hass, first.entityId, "mdi:fan");
       const label =
         active.length > 1
           ? translate("chip.appliances_running", language, { count: active.length })
@@ -1745,8 +1734,22 @@ class MjHomeBadgesCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          font-size: 0;
+          line-height: 0;
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.12);
           --mdc-icon-size: 18px;
+        }
+        .chip-avatar ha-icon {
+          --ha-icon-display: block;
+          display: block;
+          width: var(--mdc-icon-size, 18px);
+          height: var(--mdc-icon-size, 18px);
+          font-size: 0;
+          line-height: 0;
+          transform-origin: center center;
+        }
+        .chip-avatar ha-icon.is-spinning {
+          animation: mjSpin 3.6s linear infinite;
         }
         .chip-avatar img {
           width: 100%;
@@ -1755,12 +1758,12 @@ class MjHomeBadgesCard extends HTMLElement {
           display: block;
         }
         .chip-icon {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
+          --ha-icon-display: block;
+          display: block;
           flex-shrink: 0;
           width: var(--mdc-icon-size, 18px);
           height: var(--mdc-icon-size, 18px);
+          font-size: 0;
           line-height: 0;
           transform-origin: center center;
           --mdc-icon-size: 18px;
@@ -1805,6 +1808,7 @@ class MjHomeBadgesCard extends HTMLElement {
         }
         @media (prefers-reduced-motion: reduce) {
           .chip-icon.is-spinning,
+          .chip-avatar ha-icon.is-spinning,
           .chip-pulse-dot {
             animation: none !important;
           }
@@ -1876,7 +1880,7 @@ class MjHomeBadgesCard extends HTMLElement {
               leadingHtml = `<span class="chip-avatar" style="color: ${fgColor}; background: ${bgColor};">${
                 chip.pictureUrl
                   ? `<img src="${escapeHtml(chip.pictureUrl)}" alt="" loading="lazy" />`
-                  : `<ha-icon icon="${escapeHtml(chip.icon)}"></ha-icon>`
+                  : `<ha-icon class="${chip.spinIcon ? "is-spinning" : ""}" icon="${escapeHtml(chip.icon)}"></ha-icon>`
               }</span>`;
             } else if (chip.showSoundBars) {
               leadingHtml = `<span style="color: ${fgColor}; display: inline-flex; align-items: center;">${renderSoundIndicatorHtml({ className: "mj-sound-bars" })}</span>`;

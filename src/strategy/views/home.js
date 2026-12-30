@@ -344,6 +344,9 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     ...getEntitiesByDomain(hass, "lawn_mower", options, {
       excludedVehicleEntitySet: context.vehicleEntityIdSet,
     }),
+    ...getEntitiesByDomain(hass, "humidifier", options, {
+      excludedVehicleEntitySet: context.vehicleEntityIdSet,
+    }),
   ];
   if (activeApplianceEntities.length > 0) {
     items.push({

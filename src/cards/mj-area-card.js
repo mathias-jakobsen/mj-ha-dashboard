@@ -1114,15 +1114,16 @@ class MjAreaCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          font-size: 0;
           line-height: 0;
           --mdc-icon-size: 14px;
         }
         .status-dot ha-icon {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
+          --ha-icon-display: block;
+          display: block;
           width: var(--mdc-icon-size, 14px);
           height: var(--mdc-icon-size, 14px);
+          font-size: 0;
           line-height: 0;
           transform-origin: center center;
         }

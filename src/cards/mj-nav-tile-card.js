@@ -1930,7 +1930,19 @@ class MjNavTileCard extends HTMLElement {
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          font-size: 0;
+          line-height: 0;
           --mdc-icon-size: 20px;
+        }
+        .icon-circle ha-icon,
+        .tile-icon-badge ha-icon {
+          --ha-icon-display: block;
+          display: block;
+          width: var(--mdc-icon-size, 20px);
+          height: var(--mdc-icon-size, 20px);
+          font-size: 0;
+          line-height: 0;
+          transform-origin: center center;
         }
         .icon-badge {
           position: absolute;

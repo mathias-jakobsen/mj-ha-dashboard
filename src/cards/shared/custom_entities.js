@@ -662,6 +662,324 @@ export function resolveCustomEntityAction(hass, record) {
   return { kind: "more_info" };
 }
 
+const LIGHT_COLOR_MODES_DIMMABLE = new Set(["brightness", "color_temp", "hs", "xy", "rgb", "rgbw", "rgbww"]);
+const FAN_FEATURE_SET_SPEED = 1;
+const COVER_FEATURE_OPEN = 1;
+const COVER_FEATURE_CLOSE = 2;
+const COVER_FEATURE_STOP = 8;
+const CLIMATE_FEATURE_TARGET_TEMP = 1;
+const MEDIA_FEATURE_PAUSE = 1;
+const MEDIA_FEATURE_PLAY = 16384;
+const PROGRESS_ONLY_SENSOR_CLASSES = new Set(["battery"]);
+const ALERT_BINARY_SENSOR_CLASSES = new Set([
+  "motion",
+  "occupancy",
+  "presence",
+  "door",
+  "window",
+  "garage_door",
+  "opening",
+  "lock",
+  "moisture",
+  "smoke",
+  "gas",
+  "safety",
+  "problem",
+  "tamper",
+  "vibration",
+  "sound",
+  "heat",
+  "cold",
+]);
+
+/**
+ * Auto-detects rich Bento visualization and inline control capabilities for a custom entity
+ * strictly from Home Assistant's live state, domain, `device_class`, `state_class`,
+ * `supported_features`, and attributes (zero manual configuration required).
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {Object} record - Normalized custom entity record.
+ * @param {string} [language="en"] - Resolved language ("en" or "da").
+ * @returns {Object} Structured capability metadata for `bento_renderers.js` & `mj-quick-launcher-card.js`.
+ */
+export function resolveCustomEntityCapabilities(hass, record, language = "en") {
+  const entityId = record?.entity_id || "";
+  const stateObj = hass?.states?.[entityId];
+  const domain = getEntityDomain(entityId);
+  if (!stateObj) {
+    return { kind: "standard", domain, wantsHistory: false };
+  }
+
+  const attrs = stateObj.attributes || {};
+  const rawState = String(stateObj.state ?? "").trim();
+  const lowerState = rawState.toLowerCase();
+  const deviceClass = String(
+    attrs.device_class || hass?.entities?.[entityId]?.device_class || ""
+  ).toLowerCase();
+  const stateClass = String(attrs.state_class || "").toLowerCase();
+  const unit = String(attrs.unit_of_measurement || "").trim();
+  const supportedFeatures = Number(attrs.supported_features || 0);
+  const isDa = String(language || "en").toLowerCase().startsWith("da");
+
+  // 1. Numeric sensors -> trend graph sparkline or percentage/battery progress bar.
+  if (domain === "sensor") {
+    const numericValue = Number(rawState);
+    const isNumeric = rawState !== "" && Number.isFinite(numericValue);
+    if (isNumeric) {
+      const isPercent = unit === "%" && numericValue >= 0 && numericValue <= 100;
+      if (PROGRESS_ONLY_SENSOR_CLASSES.has(deviceClass) && isPercent) {
+        return {
+          kind: "sensor_progress",
+          domain,
+          deviceClass,
+          unit,
+          numericValue,
+          progressPercent: Math.round(numericValue),
+          wantsHistory: false,
+        };
+      }
+      if (stateClass || unit) {
+        return {
+          kind: "sensor_trend",
+          domain,
+          deviceClass,
+          stateClass,
+          unit,
+          numericValue,
+          progressPercent: isPercent ? Math.round(numericValue) : null,
+          wantsHistory: true,
+        };
+      }
+    }
+    return { kind: "standard", domain, deviceClass, wantsHistory: false };
+  }
+
+  // 2. Dimmable lights -> brightness % bar + 2x2 brightness slider.
+  if (domain === "light") {
+    const colorModes = Array.isArray(attrs.supported_color_modes) ? attrs.supported_color_modes : [];
+    const supportsBrightness =
+      colorModes.some((mode) => LIGHT_COLOR_MODES_DIMMABLE.has(String(mode).toLowerCase())) ||
+      typeof attrs.brightness === "number";
+    const brightnessPct =
+      lowerState === "on" && typeof attrs.brightness === "number"
+        ? Math.max(1, Math.min(100, Math.round((attrs.brightness / 255) * 100)))
+        : lowerState === "on"
+          ? 100
+          : 0;
+    if (supportsBrightness) {
+      return {
+        kind: "light_dimmable",
+        domain,
+        isOn: lowerState === "on",
+        sliderMin: 1,
+        sliderMax: 100,
+        sliderStep: 1,
+        sliderValue: brightnessPct,
+        sliderUnit: "%",
+        sliderService: "light.turn_on",
+        sliderAttr: "brightness_pct",
+        wantsHistory: false,
+      };
+    }
+    return { kind: "standard", domain, wantsHistory: false };
+  }
+
+  // 3. Fans with speed percentage -> speed slider on 2x2 + toggle.
+  if (domain === "fan") {
+    const supportsSpeed =
+      (supportedFeatures & FAN_FEATURE_SET_SPEED) !== 0 || typeof attrs.percentage === "number";
+    if (supportsSpeed) {
+      const percentage =
+        lowerState === "on" && typeof attrs.percentage === "number"
+          ? Math.max(0, Math.min(100, Math.round(attrs.percentage)))
+          : 0;
+      return {
+        kind: "fan_speed",
+        domain,
+        isOn: lowerState === "on",
+        sliderMin: 0,
+        sliderMax: 100,
+        sliderStep: Math.max(1, Number(attrs.percentage_step || 5)),
+        sliderValue: percentage,
+        sliderUnit: "%",
+        sliderService: "fan.set_percentage",
+        sliderAttr: "percentage",
+        wantsHistory: false,
+      };
+    }
+    return { kind: "standard", domain, wantsHistory: false };
+  }
+
+  // 4. Humidifiers / dehumidifiers -> target humidity slider on 2x2 + toggle.
+  if (domain === "humidifier") {
+    const minHum = Number.isFinite(Number(attrs.min_humidity)) ? Number(attrs.min_humidity) : 30;
+    const maxHum = Number.isFinite(Number(attrs.max_humidity)) ? Number(attrs.max_humidity) : 80;
+    const targetHum = Number.isFinite(Number(attrs.humidity)) ? Number(attrs.humidity) : minHum;
+    const currentHum = Number.isFinite(Number(attrs.current_humidity))
+      ? Math.round(Number(attrs.current_humidity))
+      : null;
+    return {
+      kind: "humidifier",
+      domain,
+      deviceClass,
+      isOn: lowerState === "on",
+      currentHumidity: currentHum,
+      sliderMin: minHum,
+      sliderMax: maxHum,
+      sliderStep: 1,
+      sliderValue: Math.max(minHum, Math.min(maxHum, Math.round(targetHum))),
+      sliderUnit: "%",
+      sliderService: "humidifier.set_humidity",
+      sliderAttr: "humidity",
+      wantsHistory: false,
+    };
+  }
+
+  // 5. Climate -> target temperature +/- step controls + heating flame indicator.
+  if (domain === "climate") {
+    const tempUnit = hass?.config?.unit_system?.temperature || "°C";
+    const supportsTargetTemp =
+      (supportedFeatures & CLIMATE_FEATURE_TARGET_TEMP) !== 0 ||
+      typeof attrs.temperature === "number";
+    const targetTemp = Number.isFinite(Number(attrs.temperature)) ? Number(attrs.temperature) : null;
+    const currentTemp = Number.isFinite(Number(attrs.current_temperature))
+      ? Number(attrs.current_temperature)
+      : null;
+    const minTemp = Number.isFinite(Number(attrs.min_temp)) ? Number(attrs.min_temp) : 5;
+    const maxTemp = Number.isFinite(Number(attrs.max_temp)) ? Number(attrs.max_temp) : 30;
+    const tempStep = Number.isFinite(Number(attrs.target_temp_step))
+      ? Number(attrs.target_temp_step)
+      : 0.5;
+    const hvacAction = String(attrs.hvac_action || "").toLowerCase();
+    return {
+      kind: "climate",
+      domain,
+      isHeating: hvacAction === "heating",
+      hvacAction,
+      supportsTargetTemp: Boolean(supportsTargetTemp && targetTemp !== null),
+      targetTemp,
+      currentTemp,
+      minTemp,
+      maxTemp,
+      step: tempStep,
+      unit: tempUnit,
+      wantsHistory: false,
+    };
+  }
+
+  // 6. Covers -> open / close / stop buttons + position progress bar.
+  if (domain === "cover") {
+    const canOpen = (supportedFeatures & COVER_FEATURE_OPEN) !== 0 || supportedFeatures === 0;
+    const canClose = (supportedFeatures & COVER_FEATURE_CLOSE) !== 0 || supportedFeatures === 0;
+    const canStop =
+      (supportedFeatures & COVER_FEATURE_STOP) !== 0 &&
+      (lowerState === "opening" || lowerState === "closing");
+    const position =
+      typeof attrs.current_position === "number"
+        ? Math.max(0, Math.min(100, Math.round(attrs.current_position)))
+        : null;
+    return {
+      kind: "cover",
+      domain,
+      canOpen,
+      canClose,
+      canStop,
+      position,
+      wantsHistory: false,
+    };
+  }
+
+  // 7. Locks -> direct Lock / Unlock action button.
+  if (domain === "lock") {
+    const isLocked = lowerState === "locked";
+    return {
+      kind: "lock",
+      domain,
+      isLocked,
+      isJammed: lowerState === "jammed",
+      lockActionName: isLocked ? "unlock" : "lock",
+      lockActionLabel: isLocked ? (isDa ? "Lås op" : "Unlock") : isDa ? "Lås" : "Lock",
+      lockActionIcon: isLocked ? "mdi:lock-open-variant-outline" : "mdi:lock-outline",
+      wantsHistory: false,
+    };
+  }
+
+  // 8. Numbers / input_numbers -> +/- step controls & 2x2 native slider.
+  if (domain === "number" || domain === "input_number") {
+    const numericVal = Number(rawState);
+    const min = Number.isFinite(Number(attrs.min)) ? Number(attrs.min) : 0;
+    const max = Number.isFinite(Number(attrs.max)) ? Number(attrs.max) : 100;
+    const step = Number.isFinite(Number(attrs.step)) && Number(attrs.step) > 0 ? Number(attrs.step) : 1;
+    if (Number.isFinite(numericVal) && max > min) {
+      return {
+        kind: "number",
+        domain,
+        sliderMin: min,
+        sliderMax: max,
+        sliderStep: step,
+        sliderValue: numericVal,
+        sliderUnit: unit,
+        sliderService: `${domain}.set_value`,
+        sliderAttr: "value",
+        wantsHistory: false,
+      };
+    }
+    return { kind: "standard", domain, wantsHistory: false };
+  }
+
+  // 9. Selects / input_selects -> clickable option chips on 2x2.
+  if (domain === "select" || domain === "input_select") {
+    const optionsList = Array.isArray(attrs.options)
+      ? attrs.options.map((opt) => String(opt)).filter(Boolean)
+      : [];
+    if (optionsList.length > 0) {
+      return {
+        kind: "select",
+        domain,
+        options: optionsList,
+        currentOption: rawState,
+        wantsHistory: false,
+      };
+    }
+    return { kind: "standard", domain, wantsHistory: false };
+  }
+
+  // 10. Media players -> artwork + play/pause toggle.
+  if (domain === "media_player") {
+    const isPlaying = lowerState === "playing";
+    const canPlayPause =
+      (supportedFeatures & MEDIA_FEATURE_PAUSE) !== 0 ||
+      (supportedFeatures & MEDIA_FEATURE_PLAY) !== 0;
+    const pictureUrl = String(attrs.entity_picture_local || attrs.entity_picture || "").trim();
+    const mediaTitle = String(attrs.media_title || attrs.app_name || attrs.source || "").trim();
+    const mediaArtist = String(attrs.media_artist || attrs.media_series_title || "").trim();
+    return {
+      kind: "media_player",
+      domain,
+      isPlaying,
+      isPaused: lowerState === "paused",
+      canPlayPause,
+      pictureUrl: pictureUrl && pictureUrl.toLowerCase() !== "none" ? pictureUrl : "",
+      mediaTitle,
+      mediaArtist,
+      wantsHistory: false,
+    };
+  }
+
+  // 11. Binary sensors -> active alert dot + semantic pill.
+  if (domain === "binary_sensor" && ALERT_BINARY_SENSOR_CLASSES.has(deviceClass)) {
+    return {
+      kind: "binary_alert",
+      domain,
+      deviceClass,
+      isTriggered: lowerState === "on",
+      wantsHistory: false,
+    };
+  }
+
+  return { kind: "standard", domain, deviceClass, wantsHistory: false };
+}
+
 /**
  * Resolves suggested defaults when the user first picks an entity in the UI.
  *

@@ -40,9 +40,14 @@ import {
   normalizeCustomEntityList,
   resolveCustomEntityAction,
   resolveCustomEntityAreaId,
+  resolveCustomEntityCapabilities,
   resolveCustomEntityDefaults,
   resolveCustomEntityIcon,
 } from "./shared/custom_entities.js";
+import {
+  ensureEntityHistorySparklinesCached,
+  getCachedEntityHistorySparkline,
+} from "../strategy/helpers/entity_history.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import { smartPlayOrPauseSpeaker } from "./shared/music_playback.js";
 import {
@@ -1270,6 +1275,7 @@ class MjQuickLauncherCard extends HTMLElement {
     const customRecords = Array.isArray(effectivePrefs.customEntities)
       ? effectivePrefs.customEntities
       : [];
+    const customHistoryEntityIds = [];
     for (const record of customRecords) {
       const customKey = buildCustomEntityKey(record.entity_id);
       if (!customKey) {
@@ -1284,6 +1290,15 @@ class MjQuickLauncherCard extends HTMLElement {
       const isMissing = !stateObject;
       const isEntityActive = !isMissing && evaluateCustomEntityActive(hass, record);
       const stateText = formatCustomEntityState(hass, record.entity_id, language);
+      const capabilities = !isMissing
+        ? resolveCustomEntityCapabilities(hass, record, language)
+        : { kind: "standard", wantsHistory: false };
+      if (capabilities.wantsHistory) {
+        customHistoryEntityIds.push(record.entity_id);
+      }
+      const trendSeries = capabilities.wantsHistory
+        ? getCachedEntityHistorySparkline(record.entity_id)
+        : null;
       const isHiddenByRule = isMissing || (record.visibility === "when_active" && !isEntityActive);
 
       if (isHiddenByRule) {
@@ -1316,6 +1331,8 @@ class MjQuickLauncherCard extends HTMLElement {
               isActive: false,
               isMissing,
               actionKind: "more_info",
+              capabilities,
+              trendSeries,
             },
             tapAction: null,
             holdAction: null,
@@ -1380,9 +1397,21 @@ class MjQuickLauncherCard extends HTMLElement {
           actionKind: resolvedAction.kind,
           actionLabel,
           actionIcon,
+          capabilities,
+          trendSeries,
         },
         tapAction,
         holdAction,
+      });
+    }
+
+    if (customHistoryEntityIds.length > 0 && hass && this.isConnected) {
+      ensureEntityHistorySparklinesCached(hass, customHistoryEntityIds, {
+        onUpdate: () => {
+          if (this.isConnected && this._hass) {
+            this._evaluateAndRender(true);
+          }
+        },
       });
     }
 
@@ -1571,6 +1600,13 @@ class MjQuickLauncherCard extends HTMLElement {
     if (widget.type === "active_appliances") {
       return `AP:${widget.isFan ? 1 : 0}:${widget.stopEntityId || ""}`;
     }
+    if (widget.type === "custom_entity") {
+      const cap = widget.capabilities || {};
+      const trendSig = widget.trendSeries
+        ? `${widget.trendSeries.sampleCount}:${widget.trendSeries.minText}:${widget.trendSeries.maxText}`
+        : "";
+      return `CE:${widget.entityId}:${widget.stateText}:${cap.kind || ""}:${cap.sliderValue ?? ""}:${cap.targetTemp ?? ""}:${cap.position ?? ""}:${cap.currentOption || ""}:${cap.isPlaying ? 1 : 0}:${cap.isTriggered ? 1 : 0}:${trendSig}`;
+    }
     if (
       widget.type === "system_attention" ||
       widget.type === "alerts" ||
@@ -1748,6 +1784,94 @@ class MjQuickLauncherCard extends HTMLElement {
       return;
     }
 
+    if (actionName === "custom_climate_step" && actionTarget) {
+      const [entityId, direction] = actionTarget.split("||");
+      const targetItem = items.find((item) => item.isCustomEntity && item.entityId === entityId);
+      const cap = targetItem?.bentoWidget?.capabilities;
+      if (entityId && cap?.supportsTargetTemp && Number.isFinite(cap.targetTemp)) {
+        const step = Number(cap.step || 0.5);
+        const delta = direction === "up" ? step : -step;
+        const nextTemp = Math.max(
+          cap.minTemp,
+          Math.min(cap.maxTemp, Math.round((cap.targetTemp + delta) * 10) / 10)
+        );
+        this._hass.callService("climate", "set_temperature", {
+          entity_id: entityId,
+          temperature: nextTemp,
+        });
+      }
+      return;
+    }
+
+    if (actionName === "custom_cover_cmd" && actionTarget) {
+      const [entityId, serviceName] = actionTarget.split("||");
+      if (entityId && ["open_cover", "close_cover", "stop_cover"].includes(serviceName)) {
+        this._hass.callService("cover", serviceName, { entity_id: entityId });
+      }
+      return;
+    }
+
+    if (actionName === "custom_lock_cmd" && actionTarget) {
+      const [entityId, serviceName] = actionTarget.split("||");
+      if (entityId && ["lock", "unlock"].includes(serviceName)) {
+        this._hass.callService("lock", serviceName, { entity_id: entityId });
+      }
+      return;
+    }
+
+    if (actionName === "custom_number_step" && actionTarget) {
+      const [entityId, direction] = actionTarget.split("||");
+      const targetItem = items.find((item) => item.isCustomEntity && item.entityId === entityId);
+      const cap = targetItem?.bentoWidget?.capabilities;
+      if (entityId && cap && Number.isFinite(cap.sliderValue)) {
+        const step = Number(cap.sliderStep || 1);
+        const delta = direction === "up" ? step : -step;
+        const nextVal = Math.max(
+          cap.sliderMin,
+          Math.min(cap.sliderMax, Math.round((cap.sliderValue + delta) * 100) / 100)
+        );
+        const domain = entityId.split(".")[0];
+        this._hass.callService(domain, "set_value", {
+          entity_id: entityId,
+          value: nextVal,
+        });
+      }
+      return;
+    }
+
+    if (actionName === "custom_select_option" && actionTarget) {
+      const sepIdx = actionTarget.indexOf("||");
+      if (sepIdx > 0) {
+        const entityId = actionTarget.slice(0, sepIdx);
+        const option = actionTarget.slice(sepIdx + 2);
+        const domain = entityId.split(".")[0];
+        if (entityId && option && (domain === "select" || domain === "input_select")) {
+          this._hass.callService(domain, "select_option", {
+            entity_id: entityId,
+            option,
+          });
+        }
+      }
+      return;
+    }
+
+    if (actionName === "custom_media_toggle" && actionTarget) {
+      const stateObj = this._hass.states?.[actionTarget];
+      const isPlaying = stateObj?.state === "playing";
+      const features = Number(stateObj?.attributes?.supported_features || 0);
+      const isMusicAssistant =
+        this._hass.entities?.[actionTarget]?.platform === "music_assistant";
+      if (isPlaying) {
+        setPausedMediaRecord(actionTarget, Date.now(), "");
+      }
+      smartPlayOrPauseSpeaker(this._hass, actionTarget, {
+        isPlaying,
+        supportsPause: (features & 1) !== 0,
+        isMusicAssistant,
+      });
+      return;
+    }
+
     if (actionName === "lights_all_off") {
       const targetItem = items.find((item) => item.kind === "active_lights");
       const targetEntityId = targetItem?.bentoWidget?.turnOffTarget;
@@ -1784,6 +1908,8 @@ class MjQuickLauncherCard extends HTMLElement {
         this._hass.callService("lawn_mower", "dock", { entity_id: actionTarget });
       } else if (stopDomain === "fan") {
         this._hass.callService("fan", "turn_off", { entity_id: actionTarget });
+      } else if (stopDomain === "humidifier") {
+        this._hass.callService("humidifier", "turn_off", { entity_id: actionTarget });
       }
       return;
     }
@@ -1947,6 +2073,82 @@ class MjQuickLauncherCard extends HTMLElement {
             this._volumeCommitTimer = null;
           }
           sendVolume(nextPercent);
+        },
+        onDragEnd: () => {
+          this._isDraggingVolume = false;
+          if (this._hasPendingRender) {
+            this._hasPendingRender = false;
+            this._evaluateAndRender(false);
+          }
+        },
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-bento-custom-slider]").forEach((sliderElement) => {
+      const targetEntityId = sliderElement.getAttribute("data-bento-custom-slider");
+      const serviceSpec = sliderElement.getAttribute("data-slider-service") || "";
+      const attrName = sliderElement.getAttribute("data-slider-attr") || "";
+      const minVal = Number(sliderElement.getAttribute("data-slider-min") ?? 0);
+      const maxVal = Number(sliderElement.getAttribute("data-slider-max") ?? 100);
+      const stepVal = Math.max(0.01, Number(sliderElement.getAttribute("data-slider-step") ?? 1));
+      const unitSuffix = sliderElement.getAttribute("data-slider-unit") || "";
+      if (!targetEntityId || !serviceSpec || !attrName) return;
+      const [serviceDomain, serviceName] = serviceSpec.split(".");
+      if (!serviceDomain || !serviceName) return;
+      const valueLabel = this.shadowRoot.querySelector(
+        `[data-bento-custom-slider-val="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(targetEntityId) : targetEntityId}"]`
+      );
+      sliderElement.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+      sliderElement.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      const snapToStep = (rawNum) => {
+        const clamped = Math.max(minVal, Math.min(maxVal, Number(rawNum)));
+        const stepped = Math.round((clamped - minVal) / stepVal) * stepVal + minVal;
+        return Math.max(minVal, Math.min(maxVal, Math.round(stepped * 100) / 100));
+      };
+      const formatLabel = (num) =>
+        unitSuffix === "%" || unitSuffix.startsWith("°")
+          ? `${num}${unitSuffix}`
+          : unitSuffix
+            ? `${num} ${unitSuffix}`
+            : String(num);
+      const sendCustomSliderValue = (nextVal) => {
+        const snapped = snapToStep(nextVal);
+        if (serviceDomain === "fan" && snapped === 0) {
+          this._hass?.callService("fan", "turn_off", { entity_id: targetEntityId });
+          return;
+        }
+        this._hass?.callService(serviceDomain, serviceName, {
+          entity_id: targetEntityId,
+          [attrName]: snapped,
+        });
+      };
+      bindAxisLockedSlider(sliderElement, {
+        min: minVal,
+        max: maxVal,
+        onDragStart: () => {
+          this._isDraggingVolume = true;
+        },
+        onInput: (nextVal) => {
+          const snapped = snapToStep(nextVal);
+          if (valueLabel) {
+            valueLabel.textContent = formatLabel(snapped);
+          }
+          if (this._volumeCommitTimer === null) {
+            this._volumeCommitTimer = window.setTimeout(() => {
+              this._volumeCommitTimer = null;
+              sendCustomSliderValue(Number(sliderElement.getAttribute("data-value") ?? snapped));
+            }, 120);
+          }
+        },
+        onCommit: (nextVal) => {
+          if (this._volumeCommitTimer !== null) {
+            window.clearTimeout(this._volumeCommitTimer);
+            this._volumeCommitTimer = null;
+          }
+          sendCustomSliderValue(nextVal);
         },
         onDragEnd: () => {
           this._isDraggingVolume = false;

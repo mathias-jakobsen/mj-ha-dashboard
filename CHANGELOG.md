@@ -4,6 +4,19 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta01] - 2026-12-30
+
+### Added
+- **Auto-detected graphs and inline controls for custom entities in Right now:** Custom entities added to **Right now** now automatically adapt to their domain, device class, state class, and supported features — rendering cached 24-hour SVG trend sparklines (with min/max axis on `2x2`) or battery/percentage progress bars for numeric sensors, hairline brightness bars and native `2x2` sliders for dimmable lights, fans, humidifiers, and number helpers, inline temperature step controls and heating flame indicators for climate entities, open/close/stop controls and position bars for covers, direct Lock/Unlock actions for locks, clickable option chips for select helpers, media artwork with play/pause controls, and pulsing alert indicators for active binary sensors.
+
+### Improved
+- **Contextual auto-hide for Home header chips (`mj-home-badges-card`):** Calendar, To-do list, Lights, and Blinds top chips now automatically hide when idle or empty (no upcoming events, zero tasks, all lights off, or all blinds closed) while remaining accessible as standby previews in Edit Mode, and active appliances now also include humidifiers/dehumidifiers.
+- **Gap-free Bento packing (`Right now`, `Explore`):** Upgraded the 2D dense Bento packer with bidirectional Auto-tile adaptation (`2x1` to `1x2`/`1x1`, `2x2` to `1x2`, `1x2` to `1x1`) and a bounded 2-step lookahead fallback so grids stay gap-free even when only a single tile has a custom locked size.
+
+### Fixed
+- **Cold-start >3 min paused media player ghosts:** Stabilized persisted pause tracking keys against volatile `media_position_updated_at` refreshes, clamped cold-start pause records against Home Assistant's `last_changed`, and suppressed 0-second restarted queue ghosts so players paused for more than 3 minutes never reappear in the floating mini player on cold dashboard loads.
+- **Centered fan and humidifier spin animation:** Enforced block icon layout (`--ha-icon-display: block`), zero font-size line-box struts, and explicit `0%` to `100%` rotation across **Area**, **Top chips**, **Right now**, and **Explore** cards (including two-line custom fan chips) so rotating fan icons spin around their exact geometric center.
+
 ## [v2.5.3] - 2026-12-30
 
 ### Improved

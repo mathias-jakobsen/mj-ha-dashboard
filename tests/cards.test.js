@@ -3018,7 +3018,11 @@ test("v1.7.0-beta13: expanded 19-chip Home header catalog renders overview + con
   assert.equal(quietHtml.includes("heating"), false, "Idle climate must hide contextual heating chip");
   assert.equal(quietHtml.includes("Air purifier"), false, "Idle appliances must hide contextual appliances chip");
   assert.equal(quietHtml.includes("updates"), false, "Healthy system must hide contextual system chip");
-  assert.ok(quietHtml.includes("All off") && quietHtml.includes("All secure") && quietHtml.includes("All closed") && quietHtml.includes("78%"));
+  assert.equal(quietHtml.includes("All off"), false, "All-off lights must auto-hide lights chip");
+  assert.equal(quietHtml.includes("All closed"), false, "All-closed covers must auto-hide covers chip");
+  assert.equal(quietHtml.includes("Calendar"), false, "Empty calendar must auto-hide calendar chip");
+  assert.equal(quietHtml.includes("All clear"), false, "Empty todo list must auto-hide todo chip");
+  assert.ok(quietHtml.includes("All secure") && quietHtml.includes("78%"));
 
   // Single-player 2x2 Media hero renders rich 2-zone top identity/status pill + bottom volume & transport/power dock.
   const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
@@ -5300,6 +5304,152 @@ test("v2.5.0: Smooth Edit Mode floating dock, navbar suppression, persistent edi
       matches.length,
       1,
       `${fileName} must only reset _wasEditMode + hideFloatingEditDock in disconnectedCallback, never at the top of _render`
+    );
+  }
+});
+
+test("v2.6.0: auto-detected custom entity Bento widgets (sparkline, sliders, climate, cover, lock, select) and centered fan spin CSS", async () => {
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const { resolveCustomEntityCapabilities } = await import("../src/cards/shared/custom_entities.js");
+
+  const mockHass = {
+    config: { unit_system: { temperature: "°C" } },
+    states: {
+      "sensor.living_temp": {
+        state: "21.4",
+        attributes: { device_class: "temperature", state_class: "measurement", unit_of_measurement: "°C" },
+      },
+      "sensor.phone_battery": {
+        state: "64",
+        attributes: { device_class: "battery", unit_of_measurement: "%" },
+      },
+      "light.desk_lamp": {
+        state: "on",
+        attributes: { brightness: 153, supported_color_modes: ["brightness"] },
+      },
+      "fan.bedroom_purifier": {
+        state: "on",
+        attributes: { percentage: 50, percentage_step: 25, supported_features: 1, icon: "mdi:fan" },
+      },
+      "climate.living_room": {
+        state: "heat",
+        attributes: { current_temperature: 20.5, temperature: 21.5, min_temp: 10, max_temp: 28, target_temp_step: 0.5, hvac_action: "heating", supported_features: 1 },
+      },
+      "cover.kitchen_blind": {
+        state: "open",
+        attributes: { current_position: 45, supported_features: 15 },
+      },
+      "lock.front_door": {
+        state: "unlocked",
+        attributes: {},
+      },
+      "input_select.heating_season_mode": {
+        state: "Auto",
+        attributes: { options: ["Auto", "Winter", "Summer"] },
+      },
+    },
+    entities: {},
+  };
+
+  const tempCap = resolveCustomEntityCapabilities(mockHass, { entity_id: "sensor.living_temp" }, "en");
+  assert.equal(tempCap.kind, "sensor_trend");
+  assert.equal(tempCap.wantsHistory, true);
+
+  const trend2x2Html = renderBentoTileInnerHtml({
+    item: {
+      name: "Living temp",
+      subtitle: "21.4°C",
+      icon: "mdi:thermometer",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "custom_entity",
+        entityId: "sensor.living_temp",
+        stateText: "21.4°C",
+        capabilities: tempCap,
+        trendSeries: { points: [0.2, 0.5, 0.9], minText: "19.8°C", maxText: "22.1°C", hasVariation: true, sampleCount: 3 },
+      },
+    },
+    accent: { fg: "#26a69a", iconBg: "rgba(38, 166, 154, 0.18)" },
+  });
+  assert.ok(trend2x2Html.includes("bento-trend-svg"), "2x2 numeric custom sensor must render SVG trend sparkline");
+  assert.ok(trend2x2Html.includes("19.8°C") && trend2x2Html.includes("22.1°C"), "2x2 sparkline must show min/max axis");
+
+  const battCap = resolveCustomEntityCapabilities(mockHass, { entity_id: "sensor.phone_battery" }, "en");
+  assert.equal(battCap.kind, "sensor_progress");
+  assert.equal(battCap.progressPercent, 64);
+
+  const lightCap = resolveCustomEntityCapabilities(mockHass, { entity_id: "light.desk_lamp" }, "en");
+  assert.equal(lightCap.kind, "light_dimmable");
+  const light2x2Html = renderBentoTileInnerHtml({
+    item: {
+      name: "Desk lamp",
+      subtitle: "60%",
+      icon: "mdi:desk-lamp",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "custom_entity",
+        entityId: "light.desk_lamp",
+        stateText: "60%",
+        actionKind: "toggle",
+        actionLabel: "Off",
+        capabilities: lightCap,
+      },
+    },
+    accent: { fg: "#ffc107", iconBg: "rgba(255, 193, 7, 0.18)" },
+  });
+  assert.ok(light2x2Html.includes('data-bento-custom-slider="light.desk_lamp"'), "2x2 dimmable light must render native brightness slider");
+
+  const climateCap = resolveCustomEntityCapabilities(mockHass, { entity_id: "climate.living_room" }, "en");
+  assert.equal(climateCap.kind, "climate");
+  const climate2x1Html = renderBentoTileInnerHtml({
+    item: {
+      name: "Living room",
+      subtitle: "20.5°C",
+      icon: "mdi:thermostat",
+      bentoSize: "2x1",
+      bentoWidget: {
+        type: "custom_entity",
+        entityId: "climate.living_room",
+        stateText: "20.5°C",
+        capabilities: climateCap,
+      },
+    },
+    accent: { fg: "#ff9800", iconBg: "rgba(255, 152, 0, 0.18)" },
+  });
+  assert.ok(climate2x1Html.includes('data-bento-action="custom_climate_step"'), "2x1 custom climate tile must expose +/- temperature step actions");
+  assert.ok(climate2x1Html.includes("bento-icon-flame"), "Heating custom climate tile must apply flame animation");
+
+  const selectCap = resolveCustomEntityCapabilities(mockHass, { entity_id: "input_select.heating_season_mode" }, "en");
+  assert.equal(selectCap.kind, "select");
+  const select2x2Html = renderBentoTileInnerHtml({
+    item: {
+      name: "Heating season",
+      subtitle: "Auto",
+      icon: "mdi:sun-snowflake-variant",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "custom_entity",
+        entityId: "input_select.heating_season_mode",
+        stateText: "Auto",
+        capabilities: selectCap,
+      },
+    },
+    accent: { fg: "#03a9f4", iconBg: "rgba(3, 169, 244, 0.16)" },
+  });
+  assert.ok(select2x2Html.includes('data-bento-action="custom_select_option"'), "2x2 custom select tile must render clickable option chips");
+
+  // Centered fan spin CSS contract across all spinning surfaces
+  for (const relPath of [
+    "mj-area-card.js",
+    "mj-home-badges-card.js",
+    "mj-nav-tile-card.js",
+    "shared/bento_widgets.js",
+    "shared/quick_launcher_styles.js",
+  ]) {
+    const cssSource = fs.readFileSync(path.join(CARDS_DIR, relPath), "utf8");
+    assert.ok(
+      cssSource.includes("--ha-icon-display: block;") && cssSource.includes("font-size: 0;"),
+      `${relPath} must force block icon display and zero font-size strut for centered rotation`
     );
   }
 });

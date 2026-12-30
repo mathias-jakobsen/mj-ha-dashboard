@@ -308,11 +308,21 @@ export function evaluatePausedOrIdlePlayer({
   const parsedLastChanged = stateObject?.last_changed ? Date.parse(stateObject.last_changed) : 0;
   const validLastChangedMs =
     Number.isFinite(parsedLastChanged) && parsedLastChanged > 0 ? parsedLastChanged : 0;
-  const mediaKey = `${mediaTitle}|${mediaArtist}|${Math.round(Number(attributes.media_position || 0))}|${attributes.media_position_updated_at || ""}`;
-  let pausedSinceMs =
+  // Keep mediaKey independent of volatile `media_position_updated_at`, which Sonos and Music
+  // Assistant refresh on poll/reconnect without changing the track or position.
+  const roundedPosition = Math.round(Number(attributes.media_position || 0));
+  const mediaKey = `${mediaTitle}|${mediaArtist}|${roundedPosition}`;
+  const isMatchingPauseRecord = Boolean(
     existingPauseRecord && (!existingPauseRecord.mediaKey || existingPauseRecord.mediaKey === mediaKey)
-      ? existingPauseRecord.pausedSinceMs
-      : 0;
+  );
+  let pausedSinceMs = isMatchingPauseRecord ? existingPauseRecord.pausedSinceMs : 0;
+
+  // On cold start (no active playback observed in this session), never allow a persisted
+  // pause record to extend past Home Assistant's own older `last_changed` timestamp.
+  if (!cachedSnapshot && validLastChangedMs > 0 && pausedSinceMs > validLastChangedMs) {
+    pausedSinceMs = validLastChangedMs;
+    setPausedMediaRecord(entityId, pausedSinceMs, mediaKey);
+  }
 
   if (!pausedSinceMs) {
     if (cachedSnapshot) {
@@ -321,26 +331,62 @@ export function evaluatePausedOrIdlePlayer({
           ? Math.min(nowMs, validLastChangedMs)
           : nowMs;
     } else {
-      const parsedPosition = Number(attributes.media_position || 0);
+      // Cold start: if HA already reports paused for longer than the 3-minute grace window,
+      // reject immediately before touching position heuristics.
+      if (validLastChangedMs > 0 && nowMs - validLastChangedMs > PAUSED_GRACE_MS) {
+        setPausedMediaRecord(entityId, validLastChangedMs, mediaKey);
+        deletePlayingSnapshot(entityId);
+        return { isActive: false, pausedExpiresAt: 0, cachedSnapshot: null };
+      }
+
+      const hasPositionAttr =
+        attributes.media_position !== undefined &&
+        attributes.media_position !== null &&
+        attributes.media_position !== "";
+      const parsedPosition = hasPositionAttr ? Number(attributes.media_position) : NaN;
       const parsedPosUpdated = attributes.media_position_updated_at
         ? Date.parse(attributes.media_position_updated_at)
         : 0;
+
+      // Sonos/Music Assistant integrations restore queued tracks at position 0 in `paused`
+      // state after a Home Assistant restart or speaker reconnect (bumping `last_changed`).
+      // On cold start with no prior playback snapshot in this session, suppress 0-second ghosts.
+      if (
+        !isIdleState &&
+        !isTv &&
+        mediaDuration > 0 &&
+        Number.isFinite(parsedPosition) &&
+        parsedPosition === 0
+      ) {
+        const suppressedSinceMs =
+          Number.isFinite(parsedPosUpdated) && parsedPosUpdated > 0
+            ? Math.min(parsedPosUpdated, nowMs - PAUSED_GRACE_MS - 1000)
+            : nowMs - PAUSED_GRACE_MS - 1000;
+        setPausedMediaRecord(entityId, suppressedSinceMs, mediaKey);
+        deletePlayingSnapshot(entityId);
+        return { isActive: false, pausedExpiresAt: 0, cachedSnapshot: null };
+      }
+
       if (Number.isFinite(parsedPosUpdated) && parsedPosUpdated > 0) {
-        if (mediaDuration > 0) {
-          const maxPossibleEndMs =
-            parsedPosUpdated + Math.max(0, mediaDuration - Math.max(0, parsedPosition)) * 1000 + 30000;
-          if (nowMs - maxPossibleEndMs > PAUSED_GRACE_MS) {
-            setPausedMediaRecord(entityId, maxPossibleEndMs, mediaKey);
-            deletePlayingSnapshot(entityId);
-            return { isActive: false, pausedExpiresAt: 0, cachedSnapshot: null };
-          }
-        } else if (
+        // If `last_changed` jumped well after `media_position_updated_at` (reconnect/restart)
+        // and the last real position update is already older than 3 minutes, treat as stale.
+        if (
           nowMs - parsedPosUpdated > PAUSED_GRACE_MS &&
           validLastChangedMs > parsedPosUpdated + 30000
         ) {
           setPausedMediaRecord(entityId, parsedPosUpdated, mediaKey);
           deletePlayingSnapshot(entityId);
           return { isActive: false, pausedExpiresAt: 0, cachedSnapshot: null };
+        }
+        if (mediaDuration > 0) {
+          const safePos = Number.isFinite(parsedPosition) ? Math.max(0, parsedPosition) : 0;
+          const maxPossibleEndMs =
+            parsedPosUpdated + Math.max(0, mediaDuration - safePos) * 1000 + 30000;
+          if (nowMs - maxPossibleEndMs > PAUSED_GRACE_MS) {
+            setPausedMediaRecord(entityId, maxPossibleEndMs, mediaKey);
+            deletePlayingSnapshot(entityId);
+            return { isActive: false, pausedExpiresAt: 0, cachedSnapshot: null };
+          }
         }
       }
       pausedSinceMs = validLastChangedMs > 0 ? Math.min(nowMs, validLastChangedMs) : 0;

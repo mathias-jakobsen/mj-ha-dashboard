@@ -11,6 +11,7 @@ import {
   renderBentoInlineActionHtml,
   renderCalendarAgendaRowsHtml,
   renderEnergySparklineSvg,
+  renderEntityTrendSparklineSvg,
   renderVehicleBatteryBarHtml,
 } from "./bento_widgets.js";
 import { escapeHtml, isRotatableFanIcon } from "./ui_helpers.js";
@@ -75,6 +76,327 @@ function renderStandardSingleRow({ icon, iconBg, iconFg, iconExtraClass = "", ti
   `;
 }
 
+function renderCustomEntityProgressBarHtml(percentValue, colorFg) {
+  const clamped = Math.max(0, Math.min(100, Math.round(Number(percentValue) || 0)));
+  return `
+    <div class="bento-battery-track">
+      <div class="bento-battery-fill" style="width:${Math.max(4, clamped)}%; background:${colorFg};"></div>
+    </div>
+  `;
+}
+
+function renderCustomEntityInlineControlsHtml(item, widget, sizeToken, labels) {
+  const cap = widget?.capabilities || null;
+  const entityId = widget?.entityId || item?.entityId || "";
+  const isCompact1x1 = sizeToken === "1x1";
+
+  if (widget?.isMissing) {
+    return "";
+  }
+
+  if (cap?.kind === "climate" && cap.supportsTargetTemp && !isCompact1x1) {
+    return `
+      <div class="bento-actions-row">
+        ${renderBentoInlineActionHtml({
+          icon: "mdi:minus",
+          actionName: "custom_climate_step",
+          actionTarget: `${entityId}||down`,
+          ariaLabel: `${item.name}: -`,
+          variant: "icon",
+        })}
+        ${renderBentoInlineActionHtml({
+          icon: "mdi:plus",
+          actionName: "custom_climate_step",
+          actionTarget: `${entityId}||up`,
+          ariaLabel: `${item.name}: +`,
+          variant: "icon",
+        })}
+      </div>
+    `;
+  }
+
+  if (cap?.kind === "cover" && !isCompact1x1) {
+    return `
+      <div class="bento-actions-row">
+        ${
+          cap.canOpen
+            ? renderBentoInlineActionHtml({
+                icon: "mdi:arrow-up",
+                actionName: "custom_cover_cmd",
+                actionTarget: `${entityId}||open_cover`,
+                ariaLabel: labels.openAll || "Open",
+                variant: "icon",
+              })
+            : ""
+        }
+        ${
+          cap.canStop
+            ? renderBentoInlineActionHtml({
+                icon: "mdi:stop",
+                actionName: "custom_cover_cmd",
+                actionTarget: `${entityId}||stop_cover`,
+                ariaLabel: labels.stop || "Stop",
+                variant: "icon",
+              })
+            : ""
+        }
+        ${
+          cap.canClose
+            ? renderBentoInlineActionHtml({
+                icon: "mdi:arrow-down",
+                actionName: "custom_cover_cmd",
+                actionTarget: `${entityId}||close_cover`,
+                ariaLabel: labels.closeAll || "Close",
+                variant: "icon",
+              })
+            : ""
+        }
+      </div>
+    `;
+  }
+
+  if (cap?.kind === "lock") {
+    return renderBentoInlineActionHtml({
+      icon: cap.lockActionIcon || "mdi:lock-outline",
+      label: cap.lockActionLabel || labels.lock || "Lock",
+      actionName: "custom_lock_cmd",
+      actionTarget: `${entityId}||${cap.lockActionName || "lock"}`,
+      ariaLabel: `${cap.lockActionLabel || "Lock"}: ${item.name}`,
+      variant: "pill",
+    });
+  }
+
+  if (cap?.kind === "number" && (sizeToken === "2x1" || sizeToken === "1x2")) {
+    return `
+      <div class="bento-actions-row">
+        ${renderBentoInlineActionHtml({
+          icon: "mdi:minus",
+          actionName: "custom_number_step",
+          actionTarget: `${entityId}||down`,
+          ariaLabel: `${item.name}: -`,
+          variant: "icon",
+        })}
+        ${renderBentoInlineActionHtml({
+          icon: "mdi:plus",
+          actionName: "custom_number_step",
+          actionTarget: `${entityId}||up`,
+          ariaLabel: `${item.name}: +`,
+          variant: "icon",
+        })}
+      </div>
+    `;
+  }
+
+  if (cap?.kind === "media_player" && cap.canPlayPause) {
+    return renderBentoInlineActionHtml({
+      icon: cap.isPlaying ? "mdi:pause" : "mdi:play",
+      actionName: "custom_media_toggle",
+      actionTarget: entityId,
+      ariaLabel: cap.isPlaying ? labels.pause || "Pause" : labels.play || "Play",
+      variant: "icon",
+      isPrimary: cap.isPlaying,
+    });
+  }
+
+  if (widget.actionKind === "toggle" || widget.actionKind === "run") {
+    return renderBentoInlineActionHtml({
+      icon: widget.actionIcon || (widget.actionKind === "run" ? "mdi:play" : "mdi:power"),
+      label: widget.actionLabel || "",
+      actionName: "custom_entity_action",
+      actionTarget: entityId,
+      ariaLabel: `${widget.actionLabel || item.name}: ${item.name}`,
+      variant: "pill",
+    });
+  }
+
+  return "";
+}
+
+function renderCustomEntityBentoTileHtml({
+  item,
+  widget,
+  sizeToken,
+  isWide,
+  isTall,
+  iconBg,
+  iconFg,
+  iconMotionClass,
+  chevronHtml,
+  labels,
+}) {
+  const cap = widget?.capabilities || null;
+  const entityId = widget?.entityId || item?.entityId || "";
+  const trendSeries = widget?.trendSeries || null;
+  const hasTrendSparkline = Boolean(
+    cap?.kind === "sensor_trend" && Array.isArray(trendSeries?.points) && trendSeries.points.length >= 2
+  );
+  const inlineControlHtml = renderCustomEntityInlineControlsHtml(item, widget, sizeToken, labels);
+
+  // 1x1 & 2x1 compact rows
+  if (!isTall) {
+    const isMediaArt = cap?.kind === "media_player" && cap.pictureUrl;
+    const leadingIconHtml = isMediaArt
+      ? `<span class="bento-media-art compact"><img src="${escapeHtml(cap.pictureUrl)}" alt="" loading="lazy" /></span>`
+      : `<span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};"><ha-icon icon="${escapeHtml(item.icon)}"></ha-icon></span>`;
+
+    let rightSlotHtml = inlineControlHtml;
+    if (!rightSlotHtml && sizeToken === "2x1" && hasTrendSparkline) {
+      rightSlotHtml = `<div class="bento-2x1-spark">${renderEntityTrendSparklineSvg(trendSeries, {
+        color: iconFg,
+        ariaLabel: item.name,
+      })}</div>`;
+    } else if (!rightSlotHtml && cap?.kind === "binary_alert" && cap.isTriggered) {
+      rightSlotHtml = `<span class="bento-mini-chip tone-amber"><span class="bento-live-dot is-orange"></span><span>${escapeHtml(widget.stateText || "")}</span></span>`;
+    } else if (!rightSlotHtml && widget.stateText) {
+      rightSlotHtml = `<span class="bento-pill-tag"><span>${escapeHtml(widget.stateText)}</span></span>`;
+    }
+
+    const rowTitle =
+      cap?.kind === "media_player" && cap.mediaTitle && sizeToken === "2x1"
+        ? cap.mediaTitle
+        : item.name;
+    const rowSub =
+      cap?.kind === "media_player" && cap.mediaTitle && sizeToken === "2x1"
+        ? [cap.mediaArtist, item.name].filter(Boolean).join(" · ")
+        : inlineControlHtml || (sizeToken === "2x1" && hasTrendSparkline)
+          ? item.subtitle
+          : widget.areaName || "";
+
+    const hairlineBrightnessHtml =
+      cap?.kind === "light_dimmable" && cap.isOn && cap.sliderValue > 0
+        ? `<div class="bento-brightness-track"><div class="bento-brightness-fill" style="width:${Math.max(8, Math.min(100, cap.sliderValue))}%; background:${iconFg};"></div></div>`
+        : "";
+
+    return `
+      <div class="bento-2x1-row">
+        ${leadingIconHtml}
+        <span class="tile-text" style="flex:1 1 auto;">
+          <span class="grid-title">${escapeHtml(rowTitle)}</span>
+          ${rowSub ? `<span class="grid-subtitle">${escapeHtml(rowSub)}</span>` : ""}
+        </span>
+        ${rightSlotHtml}
+        ${chevronHtml}
+      </div>
+      ${hairlineBrightnessHtml}
+    `;
+  }
+
+  // Tall 1x2 & 2x2 layouts with auto-detected graphs, sliders, and interactive domain widgets
+  const isMediaArt = cap?.kind === "media_player" && cap.pictureUrl;
+  const leadingIconHtml = isMediaArt
+    ? `<span class="bento-media-art compact"><img src="${escapeHtml(cap.pictureUrl)}" alt="" loading="lazy" /></span>`
+    : `<span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};"><ha-icon icon="${escapeHtml(item.icon)}"></ha-icon></span>`;
+
+  let richBottomHtml = "";
+  const hasSliderCapability =
+    isWide &&
+    cap &&
+    ["light_dimmable", "fan_speed", "humidifier", "number"].includes(cap.kind) &&
+    Number.isFinite(cap.sliderMin) &&
+    Number.isFinite(cap.sliderMax) &&
+    cap.sliderMax > cap.sliderMin;
+
+  if (hasSliderCapability) {
+    const unitSuffix = cap.sliderUnit || "";
+    const formattedSliderVal =
+      unitSuffix === "%" || unitSuffix.startsWith("°")
+        ? `${cap.sliderValue}${unitSuffix}`
+        : unitSuffix
+          ? `${cap.sliderValue} ${unitSuffix}`
+          : String(cap.sliderValue);
+    richBottomHtml = `
+      <div class="bento-custom-slider-row">
+        ${renderNativeSliderHtml({
+          value: cap.sliderValue,
+          min: cap.sliderMin,
+          max: cap.sliderMax,
+          isCompact: true,
+          ariaLabel: item.name,
+          dataAttrs: `data-bento-custom-slider="${escapeHtml(entityId)}" data-slider-min="${cap.sliderMin}" data-slider-max="${cap.sliderMax}" data-slider-step="${cap.sliderStep || 1}" data-slider-service="${escapeHtml(cap.sliderService)}" data-slider-attr="${escapeHtml(cap.sliderAttr)}" data-slider-unit="${escapeHtml(unitSuffix)}"`,
+        })}
+        <span class="bento-custom-slider-val" data-bento-custom-slider-val="${escapeHtml(entityId)}">${escapeHtml(formattedSliderVal)}</span>
+      </div>
+    `;
+  } else if (hasTrendSparkline) {
+    richBottomHtml = renderEntityTrendSparklineSvg(trendSeries, {
+      color: iconFg,
+      showAxis: isWide,
+      ariaLabel: item.name,
+    });
+  } else if (
+    (cap?.kind === "sensor_progress" ||
+      (cap?.kind === "sensor_trend" && cap.progressPercent !== null)) &&
+    cap.progressPercent !== null
+  ) {
+    richBottomHtml = renderCustomEntityProgressBarHtml(cap.progressPercent, iconFg);
+  } else if (cap?.kind === "cover" && cap.position !== null) {
+    richBottomHtml = renderCustomEntityProgressBarHtml(cap.position, iconFg);
+  } else if (cap?.kind === "select" && isWide && Array.isArray(cap.options) && cap.options.length > 0) {
+    const visibleOptions = cap.options.slice(0, 4);
+    richBottomHtml = `
+      <div class="bento-option-chips">
+        ${visibleOptions
+          .map((optionText) => {
+            const isSelected = optionText === cap.currentOption;
+            return `<span
+              class="bento-option-chip ${isSelected ? "is-selected" : ""}"
+              role="button"
+              tabindex="0"
+              data-bento-action="custom_select_option"
+              data-bento-target="${escapeHtml(`${entityId}||${optionText}`)}"
+              aria-pressed="${isSelected ? "true" : "false"}"
+            ><ha-ripple></ha-ripple>${escapeHtml(optionText)}</span>`;
+          })
+          .join("")}
+      </div>
+    `;
+  } else if (cap?.kind === "light_dimmable" && cap.isOn && cap.sliderValue > 0) {
+    richBottomHtml = `<div class="bento-brightness-track"><div class="bento-brightness-fill" style="width:${Math.max(8, Math.min(100, cap.sliderValue))}%; background:${iconFg};"></div></div>`;
+  }
+
+  const detailChips = [];
+  if (!richBottomHtml && widget.areaName) {
+    detailChips.push({ icon: "mdi:home-outline", label: widget.areaName });
+  }
+  if (widget.isMissing) {
+    detailChips.push({ icon: "mdi:alert-circle-outline", label: widget.stateText, tone: "orange" });
+  }
+
+  const kpiMain =
+    cap?.kind === "media_player" && cap.mediaTitle
+      ? cap.mediaTitle
+      : widget.stateText || item.subtitle || item.name;
+  const subLine =
+    cap?.kind === "media_player" && cap.mediaTitle
+      ? [cap.mediaArtist, widget.areaName || item.name].filter(Boolean).join(" · ")
+      : isWide && widget.areaName
+        ? widget.areaName
+        : !isWide
+          ? item.name
+          : widget.domainLabel || item.name;
+
+  return `
+    <div class="bento-top-row">
+      <div class="bento-top-left">
+        ${leadingIconHtml}
+        ${isWide ? `<span class="bento-label">${escapeHtml(item.name)}</span>` : ""}
+      </div>
+      <div class="bento-actions-row">
+        ${cap?.kind === "binary_alert" && cap.isTriggered ? `<span class="bento-live-dot is-orange"></span>` : ""}
+        ${inlineControlHtml}
+        ${chevronHtml}
+      </div>
+    </div>
+    <div class="bento-bottom-stack">
+      <div class="bento-metric-block">
+        <span class="bento-kpi">${escapeHtml(kpiMain)}</span>
+        <span class="bento-sub">${escapeHtml(subLine)}</span>
+      </div>
+      ${richBottomHtml || (isWide && detailChips.length > 0 ? renderChipsHtml(detailChips, 3) : "")}
+    </div>
+  `;
+}
+
 /**
  * Renders the inner HTML of a Bento tile (Right now or Explore) across all 4 sizes:
  * `1x1`, `2x1`, `1x2`, and `2x2`.
@@ -106,7 +428,10 @@ export function renderBentoTileInnerHtml({
 
   const isFlameAnimated =
     (widget?.type === "heating" && widget.isHeating !== false) ||
-    (widget?.type === "explore_climate" && widget.heatingCount > 0);
+    (widget?.type === "explore_climate" && widget.heatingCount > 0) ||
+    (widget?.type === "custom_entity" &&
+      widget.capabilities?.kind === "climate" &&
+      widget.capabilities.isHeating === true);
   const isFanAnimated =
     (widget?.type === "active_appliances" &&
       widget.isFan === true &&
@@ -187,36 +512,18 @@ export function renderBentoTileInnerHtml({
     }
 
     if (widget?.type === "custom_entity") {
-      const actionBtnHtml =
-        widget.actionKind === "toggle" || widget.actionKind === "run"
-          ? renderBentoInlineActionHtml({
-              icon: widget.actionIcon || (widget.actionKind === "run" ? "mdi:play" : "mdi:power"),
-              label: widget.actionLabel || "",
-              actionName: "custom_entity_action",
-              actionTarget: widget.entityId || "",
-              ariaLabel: `${widget.actionLabel || item.name}: ${item.name}`,
-              variant: "pill",
-            })
-          : widget.stateText
-            ? `<span class="bento-pill-tag"><span>${escapeHtml(widget.stateText)}</span></span>`
-            : "";
-      const wideSub =
-        widget.actionKind === "toggle" || widget.actionKind === "run"
-          ? item.subtitle
-          : widget.areaName || "";
-      return `
-        <div class="bento-2x1-row">
-          <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
-            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
-          </span>
-          <span class="tile-text" style="flex:1 1 auto;">
-            <span class="grid-title">${escapeHtml(item.name)}</span>
-            ${wideSub ? `<span class="grid-subtitle">${escapeHtml(wideSub)}</span>` : ""}
-          </span>
-          ${actionBtnHtml}
-          ${chevronHtml}
-        </div>
-      `;
+      return renderCustomEntityBentoTileHtml({
+        item,
+        widget,
+        sizeToken,
+        isWide,
+        isTall,
+        iconBg,
+        iconFg,
+        iconMotionClass,
+        chevronHtml,
+        labels,
+      });
     }
 
     return renderStandardSingleRow({
@@ -521,36 +828,18 @@ export function renderBentoTileInnerHtml({
     }
 
     if (widget?.type === "custom_entity") {
-      const actionBtnHtml =
-        widget.actionKind === "toggle" || widget.actionKind === "run"
-          ? renderBentoInlineActionHtml({
-              icon: widget.actionIcon || (widget.actionKind === "run" ? "mdi:play" : "mdi:power"),
-              label: widget.actionLabel || "",
-              actionName: "custom_entity_action",
-              actionTarget: widget.entityId || "",
-              ariaLabel: `${widget.actionLabel || item.name}: ${item.name}`,
-              variant: "pill",
-            })
-          : widget.stateText
-            ? `<span class="bento-pill-tag"><span>${escapeHtml(widget.stateText)}</span></span>`
-            : "";
-      const wideSub =
-        widget.actionKind === "toggle" || widget.actionKind === "run"
-          ? item.subtitle
-          : widget.areaName || "";
-      return `
-        <div class="bento-2x1-row">
-          <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
-            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
-          </span>
-          <span class="tile-text" style="flex:1 1 auto;">
-            <span class="grid-title">${escapeHtml(item.name)}</span>
-            ${wideSub ? `<span class="grid-subtitle">${escapeHtml(wideSub)}</span>` : ""}
-          </span>
-          ${actionBtnHtml}
-          ${chevronHtml}
-        </div>
-      `;
+      return renderCustomEntityBentoTileHtml({
+        item,
+        widget,
+        sizeToken,
+        isWide,
+        isTall,
+        iconBg,
+        iconFg,
+        iconMotionClass,
+        chevronHtml,
+        labels,
+      });
     }
 
     return renderStandardSingleRow({
@@ -1609,51 +1898,18 @@ export function renderBentoTileInnerHtml({
   }
 
   if (isTall && widget?.type === "custom_entity") {
-    const actionBtnHtml =
-      widget.actionKind === "toggle" || widget.actionKind === "run"
-        ? renderBentoInlineActionHtml({
-            icon: widget.actionIcon || (widget.actionKind === "run" ? "mdi:play" : "mdi:power"),
-            label: widget.actionLabel || "",
-            actionName: "custom_entity_action",
-            actionTarget: widget.entityId || "",
-            ariaLabel: `${widget.actionLabel || item.name}: ${item.name}`,
-            variant: "pill",
-          })
-        : "";
-    const detailChips = [];
-    if (widget.areaName) {
-      detailChips.push({ icon: "mdi:home-outline", label: widget.areaName });
-    }
-    if (widget.isMissing) {
-      detailChips.push({ icon: "mdi:alert-circle-outline", label: widget.stateText, tone: "orange" });
-    }
-    return `
-      <div class="bento-top-row">
-        <div class="bento-top-left">
-          <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
-            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
-          </span>
-          ${isWide ? `<span class="bento-label">${escapeHtml(item.name)}</span>` : ""}
-        </div>
-        <div class="bento-actions-row">
-          ${actionBtnHtml}
-          ${chevronHtml}
-        </div>
-      </div>
-      <div class="bento-bottom-stack">
-        <div class="bento-metric-block">
-          <span class="bento-kpi">${escapeHtml(widget.stateText || item.subtitle || item.name)}</span>
-          <span class="bento-sub">${escapeHtml(
-            isWide && widget.areaName
-              ? widget.areaName
-              : !isWide
-                ? item.name
-                : widget.domainLabel || item.name
-          )}</span>
-        </div>
-        ${isWide && detailChips.length > 0 ? renderChipsHtml(detailChips, 3) : ""}
-      </div>
-    `;
+    return renderCustomEntityBentoTileHtml({
+      item,
+      widget,
+      sizeToken,
+      isWide,
+      isTall,
+      iconBg,
+      iconFg,
+      iconMotionClass,
+      chevronHtml,
+      labels,
+    });
   }
 
   // Universal tall Bento fallback for any custom/static tile configured as 1x2 or 2x2.
