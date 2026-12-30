@@ -1627,10 +1627,6 @@ class MjHomeBadgesCard extends HTMLElement {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
     }
-    if (this._wasEditMode) {
-      this._wasEditMode = false;
-      hideFloatingEditDock("home_chips");
-    }
 
     if (shouldHideEmptyStrip) {
       if (this._wasEditMode) {

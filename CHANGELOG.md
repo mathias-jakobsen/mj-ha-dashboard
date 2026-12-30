@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.5.0-beta03] - 2026-12-30
+
+### Fixed
+- **Edit Mode close transition (`Right now`, `Top chips`, `Explore`):** Removed a duplicate `this._wasEditMode = false` reset at the start of `_render()` in all three editable cards that was preventing `didEditModeChange` from firing on exit, restoring the full WAAPI FLIP glide and standby ghost dissolve when closing Edit Mode (and preventing dock flicker on live ticks during editing).
+
 ## [v2.5.0-beta02] - 2026-12-30
 
 ### Fixed

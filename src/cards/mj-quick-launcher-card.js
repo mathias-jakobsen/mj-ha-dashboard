@@ -2116,10 +2116,6 @@ class MjQuickLauncherCard extends HTMLElement {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
     }
-    if (this._wasEditMode) {
-      this._wasEditMode = false;
-      hideFloatingEditDock("home_right_now");
-    }
 
     const prevHeight = this.isConnected ? this.getBoundingClientRect().height : 0;
     const prevKeys = this._prevItemKeys;

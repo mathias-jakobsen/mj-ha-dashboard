@@ -5266,11 +5266,26 @@ test("v2.5.0: Smooth Edit Mode floating dock, navbar suppression, persistent edi
   teardownFloatingEditDock();
   assert.equal(getFloatingEditDockHtml(), "");
 
-  // 6. v2.5.0-beta02: Single-row desktop dock (max-content), zero-padding Top chips strip, and WAAPI exit dissolve
+  // 6. v2.5.0-beta02 & beta03: Single-row desktop dock (max-content), zero-padding Top chips strip, WAAPI exit dissolve, and preserved _wasEditMode across renders
   const editorSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8");
   assert.ok(editorSource.includes("width: max-content;"));
   assert.ok(editorSource.includes("max-width: min(920px, calc(var(--mj-panel-width, 100vw) - 24px));"));
   assert.ok(editorSource.includes("padding: 0 !important;"));
   assert.ok(editorSource.includes("mj-edit-exit-ghost"));
   assert.ok(editorSource.includes("itemElement.animate("));
+
+  // Verify _wasEditMode is only reset inside disconnectedCallback (not before captureEditElementsRects in _render)
+  for (const fileName of [
+    "mj-quick-launcher-card.js",
+    "mj-home-badges-card.js",
+    "mj-nav-tile-card.js",
+  ]) {
+    const src = fs.readFileSync(path.join(CARDS_DIR, fileName), "utf8");
+    const matches = src.match(/this\._wasEditMode = false;\s*hideFloatingEditDock\(/g) || [];
+    assert.equal(
+      matches.length,
+      1,
+      `${fileName} must only reset _wasEditMode + hideFloatingEditDock in disconnectedCallback, never at the top of _render`
+    );
+  }
 });

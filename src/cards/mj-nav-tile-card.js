@@ -1781,10 +1781,6 @@ class MjNavTileCard extends HTMLElement {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
     }
-    if (this._wasEditMode) {
-      this._wasEditMode = false;
-      hideFloatingEditDock("explore");
-    }
 
     if (!isEditMode && visibleEntries.length === 0) {
       if (this._wasEditMode) {
