@@ -213,7 +213,7 @@ class MjDynamicLightingCard extends HTMLElement {
     this._scrubMinute = null;
     this._lastSignature = "";
     this._minuteTimer = null;
-    this._cleanupGuard = null;
+    this._cleanupGuards = [];
   }
 
   setConfig(config) {
@@ -248,9 +248,19 @@ class MjDynamicLightingCard extends HTMLElement {
       window.clearInterval(this._minuteTimer);
       this._minuteTimer = null;
     }
-    if (this._cleanupGuard) {
-      this._cleanupGuard();
-      this._cleanupGuard = null;
+    this._clearGuards();
+  }
+
+  _clearGuards() {
+    if (Array.isArray(this._cleanupGuards)) {
+      while (this._cleanupGuards.length > 0) {
+        const fn = this._cleanupGuards.pop();
+        try {
+          fn?.();
+        } catch {
+          // Ignore cleanup errors.
+        }
+      }
     }
   }
 
@@ -428,14 +438,17 @@ class MjDynamicLightingCard extends HTMLElement {
   }
 
   _bindInteractions() {
-    if (this._cleanupGuard) {
-      this._cleanupGuard();
-      this._cleanupGuard = null;
+    this._clearGuards();
+
+    const chartWrap = this.shadowRoot?.querySelector(".dl-chart-wrap");
+    if (chartWrap) {
+      this._cleanupGuards.push(installBottomSheetHorizontalGuard(chartWrap));
+      this._bindChartScrub(chartWrap);
     }
 
     const sliderWrap = this.shadowRoot?.querySelector(".dl-slider-row");
     if (sliderWrap) {
-      this._cleanupGuard = installBottomSheetHorizontalGuard(sliderWrap);
+      this._cleanupGuards.push(installBottomSheetHorizontalGuard(sliderWrap));
     }
 
     const sliderTrack = this.shadowRoot?.getElementById("dl-time-slider");
@@ -454,20 +467,6 @@ class MjDynamicLightingCard extends HTMLElement {
           triggerHaptic("selection");
           this._updateScrubVisualsOnly();
         },
-      });
-    }
-
-    // Simple tap-to-jump directly on the SVG chart without hijacking vertical scroll or bottom-sheet swipe
-    const svg = this.shadowRoot?.querySelector(".dl-svg");
-    if (svg) {
-      svg.addEventListener("click", (evt) => {
-        const minute = this._computeScrubFromClientX(evt.clientX);
-        if (minute === null) {
-          return;
-        }
-        this._scrubMinute = minute;
-        triggerHaptic("selection");
-        this._updateScrubVisualsOnly();
       });
     }
 
@@ -505,6 +504,182 @@ class MjDynamicLightingCard extends HTMLElement {
         this._lastSignature = "";
         this._render();
       });
+    });
+  }
+
+  _bindChartScrub(chartWrap) {
+    const applyClientX = (clientX) => {
+      const minute = this._computeScrubFromClientX(clientX);
+      if (minute === null) {
+        return false;
+      }
+      this._scrubMinute = minute;
+      this._updateScrubVisualsOnly();
+      return true;
+    };
+
+    // Axis-locked Touch path: horizontal drags scrub the curve smoothly without vertical scroll
+    // or bottom-sheet dismiss; vertical drags yield immediately to native page scrolling.
+    let touchMode = "idle";
+    let activeTouchId = null;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let lastTouchClientX = 0;
+
+    const findTrackedTouch = (touchList) => {
+      if (!touchList || activeTouchId === null) {
+        return null;
+      }
+      for (let idx = 0; idx < touchList.length; idx += 1) {
+        if (touchList[idx].identifier === activeTouchId) {
+          return touchList[idx];
+        }
+      }
+      return null;
+    };
+
+    chartWrap.addEventListener(
+      "touchstart",
+      (touchEvent) => {
+        if (touchEvent.touches.length !== 1) {
+          return;
+        }
+        touchEvent.stopPropagation();
+        const firstTouch = touchEvent.touches[0];
+        activeTouchId = firstTouch.identifier;
+        touchStartX = firstTouch.clientX;
+        touchStartY = firstTouch.clientY;
+        lastTouchClientX = firstTouch.clientX;
+        touchMode = "pending";
+      },
+      { passive: true }
+    );
+
+    chartWrap.addEventListener(
+      "touchmove",
+      (touchEvent) => {
+        if (touchMode === "idle" || touchMode === "cancelled") {
+          return;
+        }
+        const trackedTouch = findTrackedTouch(touchEvent.touches);
+        if (!trackedTouch) {
+          return;
+        }
+        lastTouchClientX = trackedTouch.clientX;
+        const deltaX = trackedTouch.clientX - touchStartX;
+        const deltaY = trackedTouch.clientY - touchStartY;
+
+        if (touchMode === "pending") {
+          if (Math.hypot(deltaX, deltaY) < 5) {
+            touchEvent.stopPropagation();
+            return;
+          }
+          if (Math.abs(deltaY) > Math.abs(deltaX) * 1.25) {
+            touchMode = "cancelled";
+            return;
+          }
+          touchMode = "dragging";
+          chartWrap.classList.add("is-scrubbing");
+        }
+
+        if (touchMode === "dragging") {
+          if (touchEvent.cancelable) {
+            touchEvent.preventDefault();
+          }
+          touchEvent.stopPropagation();
+          applyClientX(trackedTouch.clientX);
+        }
+      },
+      { passive: false }
+    );
+
+    const finishTouch = (touchEvent, isCancelled) => {
+      const trackedTouch = findTrackedTouch(touchEvent.changedTouches);
+      if (!trackedTouch && activeTouchId !== null && touchEvent.touches.length > 0) {
+        return;
+      }
+      const previousMode = touchMode;
+      const finalClientX = trackedTouch ? trackedTouch.clientX : lastTouchClientX;
+      touchMode = "idle";
+      activeTouchId = null;
+      chartWrap.classList.remove("is-scrubbing");
+
+      if (previousMode === "dragging") {
+        touchEvent.stopPropagation();
+        if (!isCancelled && applyClientX(finalClientX)) {
+          triggerHaptic("selection");
+        }
+      } else if (previousMode === "pending" && !isCancelled) {
+        if (touchEvent.cancelable) {
+          touchEvent.preventDefault();
+        }
+        touchEvent.stopPropagation();
+        if (applyClientX(finalClientX)) {
+          triggerHaptic("selection");
+        }
+      }
+    };
+
+    chartWrap.addEventListener("touchend", (touchEvent) => finishTouch(touchEvent, false), {
+      passive: false,
+    });
+    chartWrap.addEventListener("touchcancel", (touchEvent) => finishTouch(touchEvent, true), {
+      passive: true,
+    });
+
+    // Mouse / Pen drag path (touch pointers are handled cleanly by the Touch path above).
+    let activePointerId = null;
+    let isMouseDragging = false;
+
+    const handleWindowPointerMove = (pointerEvent) => {
+      if (!isMouseDragging || pointerEvent.pointerId !== activePointerId) {
+        return;
+      }
+      pointerEvent.stopPropagation();
+      applyClientX(pointerEvent.clientX);
+    };
+
+    const endMouseDrag = (pointerEvent, isCancelled) => {
+      if (!isMouseDragging || pointerEvent.pointerId !== activePointerId) {
+        return;
+      }
+      isMouseDragging = false;
+      activePointerId = null;
+      chartWrap.classList.remove("is-scrubbing");
+      window.removeEventListener("pointermove", handleWindowPointerMove, true);
+      window.removeEventListener("pointerup", handleWindowPointerUp, true);
+      window.removeEventListener("pointercancel", handleWindowPointerCancel, true);
+      if (!isCancelled && applyClientX(pointerEvent.clientX)) {
+        triggerHaptic("selection");
+      }
+    };
+
+    const handleWindowPointerUp = (pointerEvent) => endMouseDrag(pointerEvent, false);
+    const handleWindowPointerCancel = (pointerEvent) => endMouseDrag(pointerEvent, true);
+
+    chartWrap.addEventListener("pointerdown", (pointerEvent) => {
+      if (pointerEvent.pointerType === "touch" || pointerEvent.button > 0) {
+        return;
+      }
+      pointerEvent.stopPropagation();
+      activePointerId = pointerEvent.pointerId;
+      isMouseDragging = true;
+      chartWrap.classList.add("is-scrubbing");
+      try {
+        chartWrap.setPointerCapture(pointerEvent.pointerId);
+      } catch {
+        // Ignore capture failures.
+      }
+      window.addEventListener("pointermove", handleWindowPointerMove, true);
+      window.addEventListener("pointerup", handleWindowPointerUp, true);
+      window.addEventListener("pointercancel", handleWindowPointerCancel, true);
+      applyClientX(pointerEvent.clientX);
+    });
+
+    this._cleanupGuards.push(() => {
+      window.removeEventListener("pointermove", handleWindowPointerMove, true);
+      window.removeEventListener("pointerup", handleWindowPointerUp, true);
+      window.removeEventListener("pointercancel", handleWindowPointerCancel, true);
     });
   }
 
@@ -834,16 +1009,22 @@ class MjDynamicLightingCard extends HTMLElement {
 
         .dl-chart-wrap {
           width: 100%;
+          touch-action: pan-y;
           user-select: none;
           -webkit-user-select: none;
+          -webkit-tap-highlight-color: transparent;
+          outline: none;
+          cursor: ew-resize;
         }
 
         .dl-svg {
           width: 100%;
           height: auto;
           display: block;
-          cursor: pointer;
+          cursor: ew-resize;
           overflow: visible;
+          -webkit-tap-highlight-color: transparent;
+          outline: none;
         }
 
         .dl-axis-label {

@@ -854,6 +854,9 @@ export function renderNativeSliderHtml({
     .replace(/"/g, "&quot;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
+  const isSeekSlider = String(extraClass || "")
+    .split(/\s+/)
+    .includes("mj-seek-slider");
   return `
     <div
       class="${classes}"
@@ -868,11 +871,15 @@ export function renderNativeSliderHtml({
       ${dataAttrs}
       style="--slider-pct:${pct}%;--slider-ratio:${ratio.toFixed(4)};"
     >
-      <div class="mj-slider-rail">
+      ${
+        isSeekSlider
+          ? `<div class="mj-slider-rail"><div class="mj-slider-fill"></div></div><div class="mj-slider-thumb"></div>`
+          : `<div class="mj-slider-rail">
         <div class="mj-slider-fill">
           <div class="mj-slider-thumb"></div>
         </div>
-      </div>
+      </div>`
+      }
     </div>
   `;
 }

@@ -475,7 +475,11 @@ class MjPopupCard extends HTMLElement {
           grid-template-columns: repeat(var(--popup-tab-count, 2), minmax(0, 1fr));
           margin-bottom: 2px;
         }
-        .popup-tab-panel[hidden] {
+        .popup-tabs-track[hidden],
+        .popup-tab-panels[hidden],
+        .popup-tab-panel[hidden],
+        .cards-grid[hidden],
+        .empty-state[hidden] {
           display: none !important;
         }
         .popup-content-root {
@@ -746,7 +750,7 @@ class MjPopupCard extends HTMLElement {
         .popup-content-root { display: block; width: 100%; box-sizing: border-box; }
         ${getSegmentedTabsCss(".popup-tabs-track", ".popup-tab-btn")}
         .popup-tabs-track { grid-template-columns: repeat(var(--popup-tab-count, 2), minmax(0, 1fr)); margin-bottom: 10px; }
-        .popup-tab-panel[hidden] { display: none !important; }
+        .popup-tabs-track[hidden], .popup-tab-panels[hidden], .popup-tab-panel[hidden], .cards-grid[hidden], .empty-state[hidden] { display: none !important; }
         .cards-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; align-items: start; }
         .card-slot, .nested-slot { min-width: 0; }
         .card-slot[hidden], .nested-slot[hidden] { display: none !important; }

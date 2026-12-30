@@ -15,7 +15,7 @@
 
 const EASE_OUT_DECEL = "cubic-bezier(0.22, 1, 0.36, 1)";
 const MOUNT_WAIT_TIMEOUT_MS = 120;
-const CARD_FADE_SUPPRESS_MS = 320;
+const CARD_FADE_SUPPRESS_MS = 420;
 
 const transitionContext = {
   enabled: true,
@@ -115,9 +115,9 @@ export function classifyPageTransition(
     return {
       kind: "popup-to-view",
       translateX: 0,
-      translateY: 10,
+      translateY: 14,
       startOpacity: 0,
-      durationMs: 190,
+      durationMs: 280,
     };
   }
 
@@ -127,10 +127,10 @@ export function classifyPageTransition(
     const isForward = nextIdx > prevIdx;
     return {
       kind: isForward ? "tab-forward" : "tab-backward",
-      translateX: isForward ? 10 : -10,
+      translateX: isForward ? 18 : -18,
       translateY: 0,
-      startOpacity: 0.25,
-      durationMs: 165,
+      startOpacity: 0,
+      durationMs: 260,
     };
   }
 
@@ -143,18 +143,18 @@ export function classifyPageTransition(
     return {
       kind: "back",
       translateX: 0,
-      translateY: isRestoringScroll ? 0 : -4,
-      startOpacity: isRestoringScroll ? 0.45 : 0.35,
-      durationMs: 145,
+      translateY: isRestoringScroll ? 0 : -8,
+      startOpacity: isRestoringScroll ? 0.2 : 0.05,
+      durationMs: 230,
     };
   }
 
   return {
     kind: "drill-in",
     translateX: 0,
-    translateY: 8,
-    startOpacity: 0.2,
-    durationMs: 170,
+    translateY: 14,
+    startOpacity: 0,
+    durationMs: 270,
   };
 }
 

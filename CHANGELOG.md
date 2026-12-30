@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.4.0-beta03] - 2026-12-30
+
+### Improved
+- **Direct touch and mouse scrubbing on Dynamic Lighting Visualizer:** Added axis-locked horizontal touch dragging and mouse dragging directly across the 24-hour circadian SVG chart (yielding cleanly to vertical scrolling and suppressing mobile tap-highlight rectangles), while keeping the 24-hour seek slider below the chart for precise mouse and touch scrubbing.
+- **Calmer, more perceptible page transitions on mobile:** Tuned dashboard view transition durations (`230–280 ms`) and subtle glide distance (`14–18 px`) so tab switches, drill-ins, and popup navigations read smoothly on mobile screens without feeling sluggish.
+
+### Fixed
+- **Empty grey bar at top of non-tabbed popups (`#active-lights`):** Explicitly forced `[hidden] { display: none !important; }` on `.popup-tabs-track`, `.popup-tab-panels`, `.cards-grid`, and `.empty-state` in `mj-popup-card` so the hidden tab bar never renders on non-tabbed popups.
+- **Seek slider thumb tracking (`renderNativeSliderHtml`):** Placed `.mj-slider-thumb` as a direct sibling of `.mj-slider-rail` when rendering `mj-seek-slider` bars so the circular thumb tracks pointer and touch position 1:1 across the full track width (fixing both the Dynamic Lighting 24-hour scrubber and the TV media seek bar).
+
 ## [v2.4.0-beta02] - 2026-12-30
 
 ### Added

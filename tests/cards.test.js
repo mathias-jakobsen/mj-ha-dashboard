@@ -5122,4 +5122,19 @@ test("v2.2.0: native <ha-switch>, non-admin scene/devices/health/energy guards, 
   assert.ok(dlCard.shadowRoot.innerHTML.includes('data-compare-curve="quintic"'));
   assert.ok(dlCard.shadowRoot.innerHTML.includes('id="dl-time-slider"'));
   assert.ok(dlCard.shadowRoot.innerHTML.includes("mj-seek-slider"));
+  // Verify seek slider thumb renders as a direct child of .mj-slider-track (not nested in .mj-slider-fill)
+  assert.ok(
+    dlCard.shadowRoot.innerHTML.includes('<div class="mj-slider-rail"><div class="mj-slider-fill"></div></div><div class="mj-slider-thumb"></div>')
+  );
+  // Verify chart suppresses mobile tap-highlight rectangle and supports axis-locked dragging
+  assert.ok(dlCard.shadowRoot.innerHTML.includes("-webkit-tap-highlight-color: transparent"));
+  assert.ok(dlCard.shadowRoot.innerHTML.includes("touch-action: pan-y"));
+});
+
+test("v2.4.0-beta03: mj-popup-card hides .popup-tabs-track and .cards-grid explicitly when [hidden]", async () => {
+  await import("../src/cards/mj-popup-card.js");
+  const PopupCtor = customElements.get("mj-popup-card");
+  const popup = new PopupCtor();
+  assert.ok(popup.shadowRoot.innerHTML.includes(".popup-tabs-track[hidden]"));
+  assert.ok(popup.shadowRoot.innerHTML.includes(".cards-grid[hidden]"));
 });
