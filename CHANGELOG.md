@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.4.1] - 2026-12-30
+
+### Fixed
+- **Music Assistant unknown username log error (`mj-music-card`):** Stopped automatically forwarding Home Assistant's display name (`hass.user.name`) as the Music Assistant login `username` on `music_assistant.get_library` and `music_assistant.search` calls (eliminating recurring `The username ... does not exist on the Music Assistant server` errors in Home Assistant logs). Explicit `username` configuration and opt-in `scope_to_user: true` remain supported.
+
 ## [v2.4.0] - 2026-12-30
 
 ### Added

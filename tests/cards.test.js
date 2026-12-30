@@ -5138,3 +5138,27 @@ test("v2.4.0-beta03: mj-popup-card hides .popup-tabs-track and .cards-grid expli
   assert.ok(popup.shadowRoot.innerHTML.includes(".popup-tabs-track[hidden]"));
   assert.ok(popup.shadowRoot.innerHTML.includes(".cards-grid[hidden]"));
 });
+
+test("v2.4.1: mj-music-card never guesses HA display name as Music Assistant username by default", async () => {
+  await import("../src/cards/mj-music-card.js");
+  const MusicCtor = customElements.get("mj-music-card");
+  const card = new MusicCtor();
+  card._config = {};
+  card._hass = {
+    user: { name: "Jane Doe" },
+    services: {
+      music_assistant: {
+        get_library: { fields: { username: {} } },
+        search: { fields: { username: {} } },
+      },
+    },
+  };
+  assert.equal(card._resolveMaUsername("get_library"), "");
+  assert.equal(card._resolveMaUsername("search"), "");
+
+  card._config = { username: "jane" };
+  assert.equal(card._resolveMaUsername("get_library"), "jane");
+
+  card._config = { scope_to_user: true };
+  assert.equal(card._resolveMaUsername("get_library"), "Jane Doe");
+});

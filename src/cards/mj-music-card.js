@@ -1449,7 +1449,9 @@ class MjMusicCard extends HTMLElement {
     if (explicitUsername) {
       return this._unsupportedMaUsernames.has(explicitUsername) ? "" : explicitUsername;
     }
-    if (this._config?.scope_to_user === false) {
+    // Home Assistant's frontend only exposes the display name (`hass.user.name`), not the
+    // Music Assistant login username, so only forward it when the user explicitly opts in.
+    if (this._config?.scope_to_user !== true) {
       return "";
     }
     const haUserName = String(this._hass?.user?.name || "").trim();
