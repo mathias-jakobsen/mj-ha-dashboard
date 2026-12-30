@@ -209,29 +209,35 @@ export function getCardEnterCss(selector = ":host(.mj-card-enter)") {
 export function getExpandablePanelCss(
   selector = ".mj-expandable",
   innerSelector = ".mj-expandable-inner",
-  { duration = "180ms", openMarginTop = "0px" } = {}
+  { duration = "210ms", openMarginTop = "0px" } = {}
 ) {
   return `
     ${selector} {
       display: grid;
       grid-template-rows: 0fr;
       opacity: 0;
-      margin-top: 0;
       pointer-events: none;
       transition:
-        grid-template-rows ${duration} var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
-        opacity 150ms ease,
-        margin-top ${duration} var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+        grid-template-rows ${duration} var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)),
+        opacity 160ms ease;
     }
     ${selector}.is-open {
       grid-template-rows: 1fr;
       opacity: 1;
-      margin-top: ${openMarginTop};
       pointer-events: auto;
     }
     ${selector} > ${innerSelector} {
+      display: flow-root;
       min-height: 0;
       overflow: hidden;
+    }
+    ${selector} > ${innerSelector} > * {
+      margin-top: ${openMarginTop};
+      transform: translateY(-6px);
+      transition: transform ${duration} var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1));
+    }
+    ${selector}.is-open > ${innerSelector} > * {
+      transform: translateY(0);
     }
   `;
 }

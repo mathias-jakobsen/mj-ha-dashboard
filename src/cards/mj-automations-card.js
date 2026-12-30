@@ -354,7 +354,7 @@ class MjAutomationsCard extends HTMLElement {
       .map((record) => `${record.entityId}:${record.isOn ? 1 : 0}:${record.runningCount}:${record.lastTriggeredMs}`)
       .sort()
       .join("|");
-    return `${language}#${this._activeFilter}#${this._searchOpen ? 1 : 0}#${this._searchQuery}#${digest}`;
+    return `${language}#${this._activeFilter}#${this._searchQuery}#${digest}`;
   }
 
   _buildResultsHtml(allRecords, language) {
@@ -727,6 +727,7 @@ class MjAutomationsCard extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 14px;
+          contain: layout style;
         }
         ${getNativeRippleSurfaceCss(".search-toggle", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         ${getFilterChipCss()}
@@ -1075,13 +1076,12 @@ class MjAutomationsCard extends HTMLElement {
           inputEl.value = "";
         }
         if (shouldFocus && this._searchOpen) {
-          inputEl.focus();
+          inputEl.focus({ preventScroll: true });
         }
       }
       if (clearBtn) {
         clearBtn.tabIndex = this._searchOpen ? 0 : -1;
       }
-      this._lastRenderSignature = this._computeSignature();
     };
 
     const searchToggleBtn = this.shadowRoot.getElementById("toggle-search");

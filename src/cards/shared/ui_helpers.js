@@ -833,6 +833,22 @@ export function openTopLayerDropdownMenu({
         background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
         color: var(--primary-color, #03a9f4);
       }
+      .dropdown-divider {
+        height: 1px;
+        margin: 5px 8px;
+        background: var(--divider-color, rgba(127, 127, 127, 0.22));
+        flex-shrink: 0;
+      }
+      .dropdown-section-label {
+        padding: 6px 12px 3px;
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: 0.02em;
+        color: var(--secondary-text-color);
+        user-select: none;
+        -webkit-user-select: none;
+      }
       .dropdown-option ha-icon {
         --mdc-icon-size: ${isNativeMenu ? "20px" : "18px"};
         color: ${isNativeMenu ? "var(--secondary-text-color)" : "inherit"};
@@ -842,6 +858,16 @@ export function openTopLayerDropdownMenu({
     <div class="dropdown-menu" id="dropdown-menu" role="listbox" style="${positionCss}" aria-label="${escapeHtml(ariaLabel)}">
       ${items
         .map((item, itemIndex) => {
+          if (item?.type === "divider") {
+            return `<div class="dropdown-divider" role="separator"></div>`;
+          }
+          if (item?.type === "section") {
+            const dividerHtml = itemIndex > 0 ? `<div class="dropdown-divider" role="separator"></div>` : "";
+            const labelHtml = item.label
+              ? `<div class="dropdown-section-label" role="presentation">${escapeHtml(item.label)}</div>`
+              : "";
+            return `${dividerHtml}${labelHtml}`;
+          }
           const isSelected =
             item.selected === true || (selectedValue !== "" && item.value === selectedValue);
           const hasCustomIconStyle = Boolean(item.iconBg || item.iconColor || item.customSvg);

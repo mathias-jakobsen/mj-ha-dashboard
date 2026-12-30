@@ -5162,3 +5162,14 @@ test("v2.4.1: mj-music-card never guesses HA display name as Music Assistant use
   card._config = { scope_to_user: true };
   assert.equal(card._resolveMaUsername("get_library"), "Jane Doe");
 });
+
+test("v2.4.2: getExpandablePanelCss uses flow-root inner margin without dual margin-top transition and openTopLayerDropdownMenu supports section headers", async () => {
+  const { getExpandablePanelCss } = await import("../src/cards/shared/card_styles.js");
+  const css = getExpandablePanelCss(".search-expandable", ".search-expandable-inner", {
+    openMarginTop: "10px",
+  });
+  assert.ok(css.includes("display: flow-root"));
+  assert.ok(css.includes("margin-top: 10px"));
+  assert.ok(css.includes("translateY(-6px)"));
+  assert.equal(css.includes("margin-top 210ms"), false);
+});

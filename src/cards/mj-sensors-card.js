@@ -48,12 +48,14 @@ const TRANSLATIONS = {
     "group.grouped": "Grouped",
     "group.all": "All",
     "menu.toggle": "View and sort",
+    "menu.section_view": "View",
+    "menu.section_sort": "Sort",
     "menu.grouped": "Grouped by device",
     "menu.grouped_sub": "Combine sensors from the same device",
     "menu.all": "All individual sensors",
     "menu.all_sub": "Show every sensor as its own tile",
-    "menu.sort_area": "Sort by area",
-    "menu.sort_value": "Sort by highest value",
+    "menu.sort_area": "By area",
+    "menu.sort_value": "Highest value",
     "group.other_areas": "Other sensors",
     "empty.no_sensors": "No sensors match this filter",
     "search.placeholder": "Search sensors...",
@@ -78,12 +80,14 @@ const TRANSLATIONS = {
     "group.grouped": "Grupperet",
     "group.all": "Alle",
     "menu.toggle": "Visning og sortering",
+    "menu.section_view": "Visning",
+    "menu.section_sort": "Sortering",
     "menu.grouped": "Grupperet pr. enhed",
     "menu.grouped_sub": "Saml sensorer fra samme enhed",
     "menu.all": "Alle enkelte sensorer",
     "menu.all_sub": "Vis hver sensor som eget kort",
-    "menu.sort_area": "Sortér efter rum",
-    "menu.sort_value": "Sortér efter højeste værdi",
+    "menu.sort_area": "Efter rum",
+    "menu.sort_value": "Højeste værdi",
     "group.other_areas": "Øvrige sensorer",
     "empty.no_sensors": "Ingen sensorer matcher dette filter",
     "search.placeholder": "Søg i sensorer...",
@@ -915,7 +919,7 @@ class MjSensorsCard extends HTMLElement {
             .map((record) => `${record.entityId}:${record.haColor}`)
             .sort()
             .join("|");
-    return `${language}#${this._cardHelpers ? 1 : 0}#${this._activeFilter}#${this._sortMode}#${this._showAllIndividual ? 1 : 0}#${this._searchOpen ? 1 : 0}#${this._searchQuery}#${digest}`;
+    return `${language}#${this._cardHelpers ? 1 : 0}#${this._activeFilter}#${this._sortMode}#${this._showAllIndividual ? 1 : 0}#${this._searchQuery}#${digest}`;
   }
 
   _getTileCacheKey(record, showArea) {
@@ -1449,6 +1453,7 @@ class MjSensorsCard extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 14px;
+          contain: layout style;
         }
         .floor-section {
           display: flex;
@@ -1743,6 +1748,10 @@ class MjSensorsCard extends HTMLElement {
           ariaLabel: translate("menu.toggle", language),
           items: [
             {
+              type: "section",
+              label: translate("menu.section_view", language),
+            },
+            {
               value: "group:grouped",
               label: translate("menu.grouped", language),
               subtitle: translate("menu.grouped_sub", language),
@@ -1755,6 +1764,10 @@ class MjSensorsCard extends HTMLElement {
               subtitle: translate("menu.all_sub", language),
               icon: "mdi:format-list-bulleted",
               selected: Boolean(this._showAllIndividual),
+            },
+            {
+              type: "section",
+              label: translate("menu.section_sort", language),
             },
             {
               value: "sort:area",
@@ -1811,13 +1824,12 @@ class MjSensorsCard extends HTMLElement {
           inputEl.value = "";
         }
         if (shouldFocus && this._searchOpen) {
-          inputEl.focus();
+          inputEl.focus({ preventScroll: true });
         }
       }
       if (clearBtn) {
         clearBtn.tabIndex = this._searchOpen ? 0 : -1;
       }
-      this._lastLayoutSignature = this._computeLayoutSignature();
     };
 
     const searchToggleBtn = this.shadowRoot.getElementById("toggle-search");

@@ -606,7 +606,7 @@ class MjDevicesCard extends HTMLElement {
           `${record.id}:${record.batteryText || ""}:${record.isLowBattery ? 1 : 0}:${record.hasPendingUpdate ? 1 : 0}:${record.isOffline ? 1 : 0}:${record.hasUnavailable ? 1 : 0}`
       )
       .join("|");
-    return `${language}#${this._activeFilter}#${this._searchOpen ? 1 : 0}#${this._searchQuery}#${compactDigest}`;
+    return `${language}#${this._activeFilter}#${this._searchQuery}#${compactDigest}`;
   }
 
   _groupRecordsByFloorAndArea(records, language) {
@@ -1126,6 +1126,7 @@ class MjDevicesCard extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 14px;
+          contain: layout style;
         }
         .floor-section {
           display: flex;
@@ -1397,13 +1398,12 @@ class MjDevicesCard extends HTMLElement {
           inputEl.value = "";
         }
         if (shouldFocus && this._searchOpen) {
-          inputEl.focus();
+          inputEl.focus({ preventScroll: true });
         }
       }
       if (clearBtn) {
         clearBtn.tabIndex = this._searchOpen ? 0 : -1;
       }
-      this._lastRenderSignature = this._computeRenderSignature();
     };
 
     const searchToggleBtn = this.shadowRoot.getElementById("toggle-search");

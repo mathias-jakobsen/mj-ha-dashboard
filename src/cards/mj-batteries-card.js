@@ -573,6 +573,7 @@ class MjBatteriesCard extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 14px;
+          contain: layout style;
         }
         .floor-section {
           display: flex;
@@ -879,19 +880,39 @@ class MjBatteriesCard extends HTMLElement {
       });
     });
 
-    this.shadowRoot.getElementById("batt-search-toggle")?.addEventListener("click", () => {
-      this._searchOpen = !this._searchOpen;
+    const syncSearchOpenState = (shouldFocus = false) => {
+      const showFilters = this._config.show_filters !== false;
+      const isSearchVisible = Boolean(showFilters && this._searchOpen);
+      const expandableEl = this.shadowRoot.getElementById("batt-search-expandable");
+      const toggleBtn = this.shadowRoot.getElementById("batt-search-toggle");
       const inputEl = this.shadowRoot.getElementById("batt-search-input");
-      if (!this._searchOpen && this._searchQuery) {
-        this._searchQuery = "";
-        if (inputEl) {
+      const clearBtn = this.shadowRoot.getElementById("batt-search-clear");
+      expandableEl?.classList.toggle("is-open", isSearchVisible);
+      toggleBtn?.classList.toggle("active", Boolean(this._searchOpen || this._searchQuery));
+      if (inputEl) {
+        inputEl.tabIndex = isSearchVisible ? 0 : -1;
+        if (!this._searchOpen && inputEl.value !== "") {
           inputEl.value = "";
         }
+        if (shouldFocus && isSearchVisible) {
+          inputEl.focus({ preventScroll: true });
+        }
       }
-      this._lastSignature = "";
-      this._render();
-      if (this._searchOpen && inputEl) {
-        inputEl.focus();
+      if (clearBtn) {
+        clearBtn.tabIndex = isSearchVisible ? 0 : -1;
+      }
+    };
+
+    this.shadowRoot.getElementById("batt-search-toggle")?.addEventListener("click", () => {
+      const hadQuery = Boolean(this._searchQuery);
+      this._searchOpen = !this._searchOpen;
+      if (!this._searchOpen && hadQuery) {
+        this._searchQuery = "";
+      }
+      syncSearchOpenState(this._searchOpen);
+      if (hadQuery && !this._searchOpen) {
+        this._lastSignature = "";
+        this._render();
       }
     });
 
@@ -904,11 +925,14 @@ class MjBatteriesCard extends HTMLElement {
       });
       inputEl.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
+          const hadQuery = Boolean(this._searchQuery);
           this._searchQuery = "";
-          inputEl.value = "";
           this._searchOpen = false;
-          this._lastSignature = "";
-          this._render();
+          syncSearchOpenState(false);
+          if (hadQuery) {
+            this._lastSignature = "";
+            this._render();
+          }
         }
       });
     }
@@ -919,13 +943,14 @@ class MjBatteriesCard extends HTMLElement {
         this._searchQuery = "";
         if (searchInput) {
           searchInput.value = "";
-          searchInput.focus();
+          searchInput.focus({ preventScroll: true });
         }
+        this._lastSignature = "";
+        this._render();
       } else {
         this._searchOpen = false;
+        syncSearchOpenState(false);
       }
-      this._lastSignature = "";
-      this._render();
     });
 
     this.shadowRoot.getElementById("batt-results")?.addEventListener("click", (event) => {
@@ -958,7 +983,6 @@ class MjBatteriesCard extends HTMLElement {
       this._config.show_filters !== false ? 1 : 0,
       this._activeFilter,
       this._sortMode,
-      this._searchOpen ? 1 : 0,
       this._searchQuery,
       allRecords.map((r) => `${r.entityId}:${r.sortValue}:${r.bucket}`).join("|"),
     ].join("#");

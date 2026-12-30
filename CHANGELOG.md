@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.4.2] - 2026-12-30
+
+### Improved
+- **Sectioned Sensors view-and-sort menu (`mj-sensors-card`):** Added clean **View** and **Sort** section headers with a subtle divider inside `openTopLayerDropdownMenu` so the two independent settings in the Sensors toolbar menu are immediately distinguishable at a glance.
+- **Silky-smooth search bar expand animation (`Devices`, `Sensors`, `Automations`, `Batteries`, `Room`):** Removed synchronous full-registry signature rescans and list rebuilds on search toggle, isolated results layout with `contain: layout style`, unified the expand animation to a single `grid-template-rows` transition with a soft inner slide, and switched focus handling to `focus({ preventScroll: true })`.
+
 ## [v2.4.1] - 2026-12-30
 
 ### Fixed

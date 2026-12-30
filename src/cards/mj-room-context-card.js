@@ -1728,7 +1728,7 @@ class MjRoomContextCard extends HTMLElement {
             searchIn.value = "";
           }
           if (shouldFocus && state.searchOpen) {
-            window.requestAnimationFrame?.(() => searchIn.focus?.());
+            searchIn.focus?.({ preventScroll: true });
           }
         }
         if (clearBtn) {
