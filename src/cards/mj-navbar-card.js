@@ -1079,9 +1079,24 @@ const NavbarPortalManager = {
       const onLocationOrResize = (event) => {
         const isResize =
           event?.type === "resize" || event?.type === "orientationchange";
+        const currentPathname = window.location.pathname || "/";
+        const currentHash = window.location.hash || "";
+        // Pure same-view hash changes (e.g. #customize-right-now, #customize-explore, #popup)
+        // never alter panel bounds or navbar routes; skip synchronous layout measurement
+        // and the 280ms rAF layout-tracking loop so Edit Mode & popup animations stay 60/120 fps.
+        if (
+          !isResize &&
+          (event?.type === "location-changed" || event?.type === "hashchange") &&
+          !this.customizerOpen &&
+          currentHash !== CUSTOMIZE_NAVBAR_HASH &&
+          this.lastMeasuredPathname &&
+          currentPathname === this.lastMeasuredPathname
+        ) {
+          return;
+        }
         if (!isResize && this.lastBasePath) {
           this.syncDynamicSubviewBackPath(
-            window.location.pathname || "/",
+            currentPathname,
             this.lastBasePath,
             this.lastEffective,
             this.getLiveHass()

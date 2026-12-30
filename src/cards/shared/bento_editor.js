@@ -1960,6 +1960,7 @@ function getFloatingEditDockCss() {
       pointer-events: none;
       opacity: 0;
       transform: translate3d(-50%, 32px, 0);
+      contain: layout style;
       will-change: transform, opacity;
       transition:
         transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -2102,10 +2103,48 @@ function syncDockThemeVars(hostElement, portalEl) {
   copyThemeVars(hostElement, portalEl);
 }
 
+const EDIT_MODE_PREWARM_ICONS = [
+  "mdi:view-quilt-outline",
+  "mdi:view-dashboard",
+  "mdi:view-grid-outline",
+  "mdi:eye-outline",
+  "mdi:eye-off-outline",
+  "mdi:cloud-check-outline",
+  "mdi:undo",
+  "mdi:restore",
+  "mdi:check",
+  "mdi:plus",
+  "mdi:drag",
+  "mdi:minus",
+];
+
+function primeEditModeIconCache(shadowRoot) {
+  if (!shadowRoot || typeof document === "undefined") {
+    return;
+  }
+  const primerEl = document.createElement("div");
+  primerEl.setAttribute("aria-hidden", "true");
+  primerEl.style.cssText =
+    "position:fixed;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;";
+  primerEl.innerHTML = EDIT_MODE_PREWARM_ICONS.map(
+    (iconName) => `<ha-icon icon="${iconName}"></ha-icon>`
+  ).join("");
+  shadowRoot.appendChild(primerEl);
+  const cleanupTimer = window.setTimeout(() => {
+    if (primerEl.parentNode) {
+      primerEl.parentNode.removeChild(primerEl);
+    }
+  }, 900);
+  if (cleanupTimer && typeof cleanupTimer === "object" && typeof cleanupTimer.unref === "function") {
+    cleanupTimer.unref();
+  }
+}
+
 /**
- * Lazily pre-warms the empty floating Edit Mode dock portal during browser idle time
- * after initial card mount so the first Edit Mode tap on cold mobile WebViews never
- * stalls on Shadow DOM creation, stylesheet parsing, or initial theme computation.
+ * Lazily pre-warms the empty floating Edit Mode dock portal and Edit Mode MDI icon cache
+ * during browser idle time after initial card mount so the first Edit Mode tap on cold
+ * mobile WebViews never stalls on Shadow DOM creation, stylesheet parsing, theme lookup,
+ * or IndexedDB icon fetches.
  */
 export function scheduleFloatingEditDockPrewarm(hostElement = null) {
   if (
@@ -2127,6 +2166,7 @@ export function scheduleFloatingEditDockPrewarm(hostElement = null) {
     const dock = ensureFloatingEditDockPortal();
     if (dock?.portalEl) {
       syncDockThemeVars(hostElement, dock.portalEl);
+      primeEditModeIconCache(dock.shadowRoot);
     }
   };
   const timerId = window.setTimeout(() => {
@@ -2135,11 +2175,11 @@ export function scheduleFloatingEditDockPrewarm(hostElement = null) {
       return;
     }
     if (typeof window.requestIdleCallback === "function") {
-      editDockPrewarmIdleId = window.requestIdleCallback(runPrewarm, { timeout: 2000 });
+      editDockPrewarmIdleId = window.requestIdleCallback(runPrewarm, { timeout: 600 });
     } else {
       runPrewarm();
     }
-  }, 1500);
+  }, 350);
   if (timerId && typeof timerId === "object" && typeof timerId.unref === "function") {
     timerId.unref();
   }

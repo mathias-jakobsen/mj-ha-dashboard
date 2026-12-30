@@ -5241,7 +5241,9 @@ test("v2.5.0: Smooth Edit Mode floating dock, navbar suppression, persistent edi
   assert.ok(navbarSource.includes("syncEditModeSuppression"));
   assert.ok(navbarSource.includes("(!isDesktop || desktopPosition === \"bottom\")"));
   assert.ok(navbarSource.includes("--mj-panel-left") && navbarSource.includes("--mj-panel-width"));
-  assert.ok(navbarStylesSource.includes("#mj-navbar-nav-layer.is-edit-mode-suppressed"));
+  assert.ok(navbarStylesSource.includes("#mj-navbar-nav-layer.is-edit-mode-suppressed .nav-shell:not(.desktop-top)"));
+  assert.ok(navbarStylesSource.includes("translate: 0 32px;"));
+  assert.ok(navbarSource.includes("currentPathname === this.lastMeasuredPathname"));
 
   // 4. All 3 editable cards keep persistent edit CSS and never inject/remove style[data-mj-edit-style]
   for (const fileName of [
@@ -5276,6 +5278,7 @@ test("v2.5.0: Smooth Edit Mode floating dock, navbar suppression, persistent edi
   assert.ok(editorSource.includes("itemElement.animate("));
   assert.ok(editorSource.includes("durationMs = 320"));
   assert.ok(editorSource.includes("scheduleFloatingEditDockPrewarm"));
+  assert.ok(editorSource.includes("primeEditModeIconCache"));
   assert.ok(editorSource.includes("syncDockThemeVars"));
   assert.ok(badgesSource.includes('entry.id === "persons"'));
 

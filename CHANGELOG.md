@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.5.2] - 2026-12-30
+
+### Fixed
+- **Cold-start mobile Edit Mode animation jank (`mj-navbar-card`, `bento_editor`):** Skipped redundant panel measurement and the 280 ms rAF layout-tracking loop in `mj-navbar-card` on same-view `#customize-*` hash changes, animated individual compact `.nav-shell` / `.media-pill` / `.media-fab` GPU surfaces (`translate` + `opacity`) instead of promoting full-screen `inset: 0` wrapper layers over `backdrop-filter`, and accelerated idle pre-warming to `350 ms` with Edit Mode MDI icon priming so the very first Edit Mode open on a freshly launched mobile app stays smooth.
+
 ## [v2.5.1] - 2026-12-30
 
 ### Improved

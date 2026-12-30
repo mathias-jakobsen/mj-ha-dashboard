@@ -1366,30 +1366,55 @@ export function getNavbarPortalStylesCss() {
           color: var(--primary-color, #03a9f4);
           --mj-ripple-color: var(--primary-color, #03a9f4);
         }
-        #mj-navbar-nav-layer,
-        #mj-navbar-media-layer {
-          position: fixed;
-          inset: 0;
-          pointer-events: none;
+        #mj-navbar-nav-layer .nav-shell:not(.desktop-top) {
           transition:
+            left 180ms ease,
+            width 180ms ease,
             opacity 260ms ease 50ms,
-            transform 320ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)) 50ms;
+            translate 320ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)) 50ms;
         }
-        #mj-navbar-nav-layer.is-edit-mode-suppressed,
-        #mj-navbar-media-layer.is-edit-mode-suppressed {
+        #mj-navbar-nav-layer.is-edit-mode-suppressed .nav-shell:not(.desktop-top) {
           opacity: 0;
-          transform: translate3d(0, 32px, 0);
+          translate: 0 32px;
+          pointer-events: none !important;
           transition:
+            left 180ms ease,
+            width 180ms ease,
             opacity 220ms ease,
-            transform 280ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1));
+            translate 280ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1));
+        }
+        #mj-navbar-media-layer .media-pill,
+        #mj-navbar-media-layer .media-fab {
+          transition:
+            transform 240ms cubic-bezier(0.2, 0.9, 0.3, 1),
+            opacity 260ms ease 50ms,
+            translate 320ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)) 50ms,
+            border-color 140ms ease,
+            left 180ms ease,
+            width 180ms ease;
+        }
+        #mj-navbar-media-layer.is-edit-mode-suppressed .media-pill,
+        #mj-navbar-media-layer.is-edit-mode-suppressed .media-fab,
+        #mj-navbar-media-layer.is-edit-mode-suppressed .media-swipe-hint {
+          opacity: 0 !important;
+          translate: 0 32px;
+          pointer-events: none !important;
+          transition:
+            transform 240ms cubic-bezier(0.2, 0.9, 0.3, 1),
+            opacity 220ms ease,
+            translate 280ms var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)),
+            border-color 140ms ease,
+            left 180ms ease,
+            width 180ms ease;
         }
         #mj-navbar-nav-layer.is-edit-mode-suppressed *,
         #mj-navbar-media-layer.is-edit-mode-suppressed * {
           pointer-events: none !important;
         }
         @media (prefers-reduced-motion: reduce) {
-          #mj-navbar-nav-layer,
-          #mj-navbar-media-layer {
+          #mj-navbar-nav-layer .nav-shell:not(.desktop-top),
+          #mj-navbar-media-layer .media-pill,
+          #mj-navbar-media-layer .media-fab {
             transition: none !important;
           }
         }
