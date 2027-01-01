@@ -546,7 +546,7 @@ export function openVehiclePreheatDialog({
   activePreheatSession = session;
   session.open({
     hass,
-    contentNodes: [bodyHost],
+    contentNode: bodyHost,
   });
   return session;
 }

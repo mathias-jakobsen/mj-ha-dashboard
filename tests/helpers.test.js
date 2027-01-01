@@ -4749,4 +4749,18 @@ test("v2.6.0-beta08: vehicle preheat capability discovery, target temperature ex
     html1x2.includes('data-bento-action="vehicle_preheat_step"') && html1x2.includes("21 °C"),
     "Tall vehicle_preheat Bento tile must render inline temperature stepper when supported"
   );
+
+  // 5. Vehicle preheat dialog passes singular contentNode to createAdaptiveDialogSession.open().
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const dialogSrc = fs.readFileSync(
+    path.resolve(__dirname, "../src/cards/shared/vehicle_preheat_dialog.js"),
+    "utf8"
+  );
+  assert.ok(
+    dialogSrc.includes("contentNode: bodyHost") && !dialogSrc.includes("contentNodes"),
+    "vehicle_preheat_dialog.js must pass singular contentNode to createAdaptiveDialogSession.open()"
+  );
 });

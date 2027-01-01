@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta09] - 2027-01-01
+
+### Fixed
+- **Empty vehicle preheat confirmation dialog:** Passed the expected singular `contentNode` property (instead of `contentNodes`) to `createAdaptiveDialogSession.open()` so the confirmation prompt, temperature controls, and action buttons mount cleanly inside the dialog.
+
 ## [v2.6.0-beta08] - 2027-01-01
 
 ### Added
