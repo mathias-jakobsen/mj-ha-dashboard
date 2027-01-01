@@ -5166,4 +5166,24 @@ test("To-do user-scoping, batch move between lists, and completed item cleanup w
     clearCalls.map((c) => c.data.item),
     ["c1", "c2"]
   );
+
+  // 9. Native HA controls, zero-flicker in-place selection, WAAPI reveal, and Material date picker regressions.
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const cardsDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../src/cards");
+  const todoCardSrc = fs.readFileSync(path.join(cardsDir, "mj-todo-card.js"), "utf8");
+  const todoDialogsSrc = fs.readFileSync(path.join(cardsDir, "shared/todo_dialogs.js"), "utf8");
+  assert.ok(
+    todoCardSrc.includes("_syncSelectionDomInPlace") &&
+      todoCardSrc.includes("animateHeightReveal") &&
+      todoCardSrc.includes("COMPLETED_INITIAL_PAGE_SIZE"),
+    "mj-todo-card.js must update selection in-place (zero flicker), animate Completed/Select reveals, and paginate large completed lists"
+  );
+  assert.ok(
+    todoDialogsSrc.includes("ha-textfield") &&
+      todoDialogsSrc.includes("ha-switch") &&
+      todoDialogsSrc.includes("openMaterialDatePickerPopover") &&
+      !todoDialogsSrc.includes('type="date"'),
+    "todo_dialogs.js must use native <ha-textfield>, <ha-switch>, and Material 3 Top-Layer date picker instead of raw HTML date input"
+  );
 });

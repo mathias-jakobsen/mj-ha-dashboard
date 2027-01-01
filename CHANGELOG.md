@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta15] - 2027-01-01
+
+### Improved
+- **Native Home Assistant controls & typography in To-do (`mj-todo-card`, `todo_dialogs`):** Upgraded **Edit task** to native `<ha-textfield>` and `<ha-textarea>` inputs plus a localized Material 3 Top-Layer calendar date picker with quick chips (**Today**, **Tomorrow**, **Next week**, **Clear**) replacing the raw browser HTML date input; switched **Manage lists** visibility toggles to native `<ha-switch>` with **Done** in the dialog header; increased button heights (`38–40 px`), card title (`20 px`), and row proportions to match native Home Assistant cards; hid the quick-add bar during multi-select mode; made the header access pill clickable to open **Manage lists**; and paginated large **Completed** sections (first 15 items with **Show all**) with smooth WAAPI height+opacity expand/collapse animations.
+- **Instant optimistic save, move, and delete (`mj-todo-card`, `todo_dialogs`):** Closing **Edit task** on **Save**, **Move**, or **Delete** now updates the list optimistically and dismisses the dialog immediately while syncing with Home Assistant in the background.
+
+### Fixed
+- **Selection bar background flicker (`mj-todo-card`):** Updated multi-select row checkboxes, selection count, and action button states in-place instead of rebuilding and re-animating the batch toolbar on every click, and fixed disabled button contrast in the selection bar.
+
 ## [v2.6.0-beta14] - 2027-01-01
 
 ### Added
