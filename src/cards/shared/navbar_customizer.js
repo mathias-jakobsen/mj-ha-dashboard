@@ -5,6 +5,7 @@
 
 import {
   bindNativeDialogClose,
+  blurDeepActiveElementIfPointer,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
   escapeHtml,
@@ -97,6 +98,9 @@ export function closeNavbarCustomizerDialog(portal, { fromPopState = false, cust
   }
   teardownNavbarCustomizerDialog(portal, true);
   portal.render(true);
+  window.requestAnimationFrame(() => {
+    blurDeepActiveElementIfPointer();
+  });
 }
 
 export function teardownNavbarCustomizerDialog(portal, animate = false) {

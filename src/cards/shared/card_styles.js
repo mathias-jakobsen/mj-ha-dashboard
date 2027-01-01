@@ -465,9 +465,12 @@ export function getIconButtonCss(
     ${selector}:active {
       transform: scale(0.93);
     }
+    ${selector}:focus {
+      outline: none;
+    }
     ${selector}:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
+      outline: none;
+      box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
     }
   `;
 }
@@ -508,10 +511,14 @@ export function getDialogHeaderActionCss() {
     .header-icon-btn:active {
       transform: scale(0.93);
     }
+    .header-icon-btn:focus,
+    .header-text-btn:focus {
+      outline: none;
+    }
     .header-icon-btn:focus-visible,
     .header-text-btn:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
+      outline: none;
+      box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
     }
     .header-text-btn {
       position: relative;
@@ -621,6 +628,13 @@ export function getSegmentedTabsCss(
       --ha-ripple-pressed-opacity: 0.1;
       -webkit-tap-highlight-color: transparent;
       transition: background-color 120ms ease, color 120ms ease;
+    }
+    ${tabSelector}:focus {
+      outline: none;
+    }
+    ${tabSelector}:focus-visible {
+      outline: none;
+      box-shadow: inset 0 0 0 2px ${resolvedAccent};
     }
     ${tabSelector} ha-icon {
       display: inline-flex;

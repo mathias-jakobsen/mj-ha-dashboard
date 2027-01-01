@@ -15,6 +15,7 @@
 
 import {
   bindNativeDialogClose,
+  blurDeepActiveElementIfPointer,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
   copyThemeVars,
@@ -178,6 +179,7 @@ export function createAdaptiveDialogSession({
       targetDialog.remove?.();
     }
 
+    blurDeepActiveElementIfPointer();
     onClosed?.();
   };
 

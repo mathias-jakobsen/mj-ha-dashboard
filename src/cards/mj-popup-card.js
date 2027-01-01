@@ -27,6 +27,7 @@ import {
 } from "../strategy/helpers/media_activity.js";
 import {
   bindNativeDialogClose,
+  blurDeepActiveElementIfPointer,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
   detectNativeDialogTag,
@@ -36,6 +37,7 @@ import {
   loadSharedCardHelpers,
   navigateToDashboardPath,
   resolveCardLanguage as resolveLanguage,
+  syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 
@@ -611,6 +613,7 @@ class MjPopupCard extends HTMLElement {
     );
     this._ownsHistoryEntry = hasTaggedHistoryEntry || (isMatchingHash && !isInitialSync);
     const currentToken = ++this._openToken;
+    blurDeepActiveElementIfPointer();
     markAttentionSeenForDestination(window.location.pathname, this._config?.hash || "");
 
     this._ensureContentContainer();
@@ -700,6 +703,9 @@ class MjPopupCard extends HTMLElement {
       this._isOpen = false;
       this._destroyActiveDialogOnly();
       this._clearMatchingHash();
+      window.requestAnimationFrame(() => {
+        blurDeepActiveElementIfPointer();
+      });
     };
     bindNativeDialogClose(dialogEl, onNativeClosed, { tagName });
 
@@ -710,6 +716,12 @@ class MjPopupCard extends HTMLElement {
     window.requestAnimationFrame(() => {
       if (token === this._openToken && this._activeDialogEl === dialogEl && this._isOpen) {
         dialogEl.open = true;
+        this._syncPopupTabsIndicator(false);
+        window.requestAnimationFrame(() => {
+          if (token === this._openToken && this._isOpen) {
+            this._syncPopupTabsIndicator(false);
+          }
+        });
       }
     });
   }
@@ -809,6 +821,11 @@ class MjPopupCard extends HTMLElement {
     });
     this._fallbackRoot.getElementById("close-btn")?.addEventListener("click", () => this.close());
     document.body.appendChild(this._fallbackPortal);
+    window.requestAnimationFrame(() => {
+      if (this._isOpen) {
+        this._syncPopupTabsIndicator(false);
+      }
+    });
   }
 
   close() {
@@ -1078,7 +1095,18 @@ class MjPopupCard extends HTMLElement {
     }
   }
 
-  _selectPopupTab(tabId) {
+  _syncPopupTabsIndicator(animate = false) {
+    if (!this._tabsTrackEl || this._tabsTrackEl.hidden || !Array.isArray(this._tabRecords)) {
+      return;
+    }
+    const activeRecord =
+      this._tabRecords.find((record) => record.id === this._activeTabId) || this._tabRecords[0];
+    if (activeRecord?.button) {
+      syncSegmentedTabIndicator(this._tabsTrackEl, activeRecord.button, { animate });
+    }
+  }
+
+  _selectPopupTab(tabId, { animate = true } = {}) {
     if (!Array.isArray(this._tabRecords) || this._tabRecords.length === 0) {
       return;
     }
@@ -1089,6 +1117,7 @@ class MjPopupCard extends HTMLElement {
       record.button.setAttribute("aria-selected", isSelected ? "true" : "false");
       record.panel.hidden = !isSelected;
     }
+    this._syncPopupTabsIndicator(animate);
   }
 
   async _buildChildCards() {
@@ -1146,7 +1175,7 @@ class MjPopupCard extends HTMLElement {
         tabBtn.addEventListener("click", () => {
           if (this._activeTabId === tab.id) return;
           triggerHaptic("selection");
-          this._selectPopupTab(tab.id);
+          this._selectPopupTab(tab.id, { animate: true });
         });
         this._tabsTrackEl.appendChild(tabBtn);
 
@@ -1164,7 +1193,7 @@ class MjPopupCard extends HTMLElement {
         this._tabPanelsContainerEl.appendChild(panelEl);
         this._tabRecords.push({ id: tab.id, button: tabBtn, panel: panelEl });
       }
-      this._selectPopupTab(defaultTabId);
+      this._selectPopupTab(defaultTabId, { animate: false });
     } else {
       if (this._tabsTrackEl) this._tabsTrackEl.hidden = true;
       if (this._tabPanelsContainerEl) this._tabPanelsContainerEl.hidden = true;

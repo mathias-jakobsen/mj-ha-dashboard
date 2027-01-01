@@ -4296,3 +4296,76 @@ test("v2.6.0-beta02: bottom-row locked 1x2 packing, Renault preheat stop, reside
   });
   assert.notEqual(fpA, fpB, "Different offline devices at count=1 must yield distinct attention fingerprints");
 });
+
+test("v2.6.0-beta03: shared UI primitives (dropdown wrapping/width, createOneShotExpiryScheduler, inset focus-visible, custom entity native dropdown & persisted state)", async () => {
+  const { createOneShotExpiryScheduler } = await import("../src/cards/shared/ui_helpers.js");
+  const { getDialogHeaderActionCss, getIconButtonCss, getSegmentedTabsCss } = await import(
+    "../src/cards/shared/card_styles.js"
+  );
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const sharedDir = path.resolve(__dirname, "../src/cards/shared");
+
+  // 1. Shared one-shot scheduler schedules and clears cleanly.
+  let firedCount = 0;
+  const scheduler = createOneShotExpiryScheduler(() => {
+    firedCount += 1;
+  });
+  scheduler.schedule(Date.now() + 60000);
+  scheduler.clear();
+  assert.equal(firedCount, 0);
+
+  // 2. Shared button & tab CSS use non-clipped inset :focus-visible rings and suppress plain :focus outline.
+  for (const css of [
+    getIconButtonCss(".test-icon-btn"),
+    getDialogHeaderActionCss(),
+    getSegmentedTabsCss(".test-tabs", ".test-tab"),
+  ]) {
+    assert.ok(
+      css.includes("box-shadow: inset 0 0 0 2px") && !css.includes("outline-offset: 2px"),
+      "Shared button and tab primitives must use inset :focus-visible rings so overflow:hidden never clips them"
+    );
+  }
+
+  // 3. openTopLayerDropdownMenu wraps subtitles cleanly instead of single-line ellipsis truncation.
+  const uiHelpersSrc = fs.readFileSync(path.join(sharedDir, "ui_helpers.js"), "utf8");
+  assert.ok(
+    uiHelpersSrc.includes("white-space: normal;") &&
+      uiHelpersSrc.includes("overflow-wrap: anywhere;") &&
+      uiHelpersSrc.includes("hasSubtitles ? 256 : 180"),
+    "openTopLayerDropdownMenu must wrap descriptions cleanly and widen menus that carry subtitles"
+  );
+
+  // 4. custom_entity_picker.js uses native top-layer dropdown (no raw <select>) + ha-ripple on Remove/Save + persistedState.
+  const pickerSrc = fs.readFileSync(path.join(sharedDir, "custom_entity_picker.js"), "utf8");
+  assert.ok(!pickerSrc.includes("<select "), "custom_entity_picker.js must not render raw HTML <select> elements");
+  assert.ok(
+    pickerSrc.includes("data-cep-rule-op-btn") &&
+      pickerSrc.includes("persistedState") &&
+      pickerSrc.includes('class="cep-danger-btn" data-cep-remove><ha-ripple></ha-ripple>'),
+    "custom_entity_picker.js must use native dropdown for active condition, ha-ripple on Remove, and support persistedState"
+  );
+
+  // 5. right_now_customizer.js preserves picker state across Built-in <-> Custom tab switches and slides sheet tabs.
+  const customizerSrc = fs.readFileSync(path.join(sharedDir, "right_now_customizer.js"), "utf8");
+  assert.ok(
+    customizerSrc.includes("const customPickerState = {};") &&
+      customizerSrc.includes("persistedState: customPickerState") &&
+      customizerSrc.includes('getSegmentedTabsCss(".sheet-tabs", ".sheet-tab-btn")') &&
+      customizerSrc.includes("syncSegmentedTabIndicator(sheetTabsTrack"),
+    "right_now_customizer.js must persist custom entity picker state across tab switches and slide sheet tabs"
+  );
+
+  // 6. mj-popup-card.js slides tabs via syncSegmentedTabIndicator and blurs pointer triggers on open/close.
+  const popupSrc = fs.readFileSync(
+    path.resolve(__dirname, "../src/cards/mj-popup-card.js"),
+    "utf8"
+  );
+  assert.ok(
+    popupSrc.includes("syncSegmentedTabIndicator(this._tabsTrackEl") &&
+      popupSrc.includes("blurDeepActiveElementIfPointer()"),
+    "mj-popup-card.js must animate segmented tabs and clear pointer focus rings on dialog open/close"
+  );
+});

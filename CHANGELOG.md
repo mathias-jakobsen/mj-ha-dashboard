@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta03] - 2027-01-01
+
+### Improved
+- **Native dropdown, ripple feedback, and state preservation in custom entity dialog:** Replaced the raw HTML select for **Active condition** with Home Assistant's native top-layer dropdown, added native `<ha-ripple>` feedback to all buttons (including **Remove**, **Save**, segmented choices, and color swatches), added sliding tabs to the **Add** sheet, and preserved search, filters, and in-progress entity edits when switching between **Built-in** and **Custom entity** tabs (for both **Right now** and **Top chips**).
+- **Readable top-layer dropdown descriptions (`Edit bar`, `Sensors`, `Devices`, `Batteries`):** Upgraded the shared top-layer dropdown menu to size cleanly to content and wrap option descriptions naturally instead of truncating them to narrow single lines.
+- **Sliding segmented tab animation across popups and Edit bar:** Wired the shared sliding tab indicator into **Room settings**, **Zone settings**, and **Dynamic Lighting** popups (`mj-popup-card`), and prevented hidden responsive sibling cards from overwriting the floating Edit bar dock and interrupting the **Bento** / **Compact** tab slide animation.
+
+### Fixed
+- **Sticky and clipped desktop focus rings:** Tracked pointer versus keyboard interactions so mouse-opened popups, menus, and dialogs (including the **Dynamic Lighting** button in room **Lights** headers) never leave a lingering focus outline after closing, and switched shared button and tab focus styles to non-clipped inset `:focus-visible` rings.
+
 ## [v2.6.0-beta02] - 2027-01-01
 
 ### Added

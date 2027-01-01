@@ -36,6 +36,13 @@ import { escapeHtml, openTopLayerDropdownMenu, triggerHaptic } from "./ui_helper
 
 const PREVIEW_BENTO_SIZES = ["1x1", "2x1", "1x2", "2x2"];
 const SAVABLE_TILE_SIZES = ["auto", "1x1", "2x1", "1x2", "2x2"];
+const RULE_OPERATOR_OPTIONS = [
+  { value: "smart", key: "config.rule_smart", icon: "mdi:auto-fix" },
+  { value: "equals", key: "config.rule_equals", icon: "mdi:equal" },
+  { value: "not_equals", key: "config.rule_not_equals", icon: "mdi:not-equal-variant" },
+  { value: "above", key: "config.rule_above", icon: "mdi:greater-than" },
+  { value: "below", key: "config.rule_below", icon: "mdi:less-than" },
+];
 
 function buildCalmFallbackPreviewTrend(hass, entityId) {
   const numericValue = Number(hass?.states?.[entityId]?.state);
@@ -659,9 +666,56 @@ export function getCustomEntityPickerCss() {
       font-size: 13.5px;
       outline: none;
     }
-    .cep-input:focus,
-    .cep-select:focus {
+    .cep-input:focus-visible {
       border-color: var(--primary-color, #03a9f4);
+      outline: none;
+    }
+    .cep-rule-dropdown-btn {
+      width: 100%;
+      height: 38px;
+      padding: 0 11px;
+      justify-content: space-between;
+      border-radius: 10px;
+      background: var(--ha-card-background, var(--card-background-color, transparent));
+      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.26)));
+      color: var(--primary-text-color);
+      font-size: 13px;
+      font-weight: 500;
+    }
+    ${getNativeRippleSurfaceCss(
+      ".cep-back-btn, .cep-preview-size-btn, .cep-seg-btn, .cep-color-swatch, .cep-icon-quick-btn, .cep-danger-btn, .cep-primary-btn, .cep-load-more, .cep-dropdown-btn, .cep-rule-dropdown-btn",
+      { hoverOpacity: "0.08", pressedOpacity: "0.16" }
+    )}
+    .cep-primary-btn {
+      --ha-ripple-color: var(--text-primary-color, #fff);
+    }
+    .cep-danger-btn {
+      --ha-ripple-color: var(--error-color, #f44336);
+    }
+    .cep-back-btn:focus,
+    .cep-preview-size-btn:focus,
+    .cep-seg-btn:focus,
+    .cep-color-swatch:focus,
+    .cep-icon-quick-btn:focus,
+    .cep-danger-btn:focus,
+    .cep-primary-btn:focus,
+    .cep-load-more:focus,
+    .cep-dropdown-btn:focus,
+    .cep-rule-dropdown-btn:focus {
+      outline: none;
+    }
+    .cep-back-btn:focus-visible,
+    .cep-preview-size-btn:focus-visible,
+    .cep-seg-btn:focus-visible,
+    .cep-color-swatch:focus-visible,
+    .cep-icon-quick-btn:focus-visible,
+    .cep-danger-btn:focus-visible,
+    .cep-primary-btn:focus-visible,
+    .cep-load-more:focus-visible,
+    .cep-dropdown-btn:focus-visible,
+    .cep-rule-dropdown-btn:focus-visible {
+      outline: none;
+      box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
     }
     .cep-icon-fallback-row {
       display: flex;
@@ -797,6 +851,7 @@ export function mountCustomEntityPicker({
   getExistingRecords,
   getInitialTileSize,
   initialEditEntityId = "",
+  persistedState = null,
   onSaveRecord,
   onRemoveRecord,
 }) {
@@ -825,19 +880,21 @@ export function mountCustomEntityPicker({
     return SAVABLE_TILE_SIZES.includes(raw) ? raw : "auto";
   };
 
-  const state = {
-    query: "",
-    domainGroup: "all",
-    areaId: "all",
-    labelId: "all",
-    includeHiddenOrDiagnostic: false,
-    limit: PAGE_SIZE,
-    editingDraft: null,
-    isEditingExisting: false,
-    openedDirectlyForEdit: false,
-    selectedTileSize: "auto",
-    previewSize: "1x1",
-  };
+  const state =
+    persistedState && typeof persistedState === "object"
+      ? persistedState
+      : {};
+  if (typeof state.query !== "string") state.query = "";
+  if (typeof state.domainGroup !== "string") state.domainGroup = "all";
+  if (typeof state.areaId !== "string") state.areaId = "all";
+  if (typeof state.labelId !== "string") state.labelId = "all";
+  if (typeof state.includeHiddenOrDiagnostic !== "boolean") state.includeHiddenOrDiagnostic = false;
+  if (!Number.isFinite(state.limit)) state.limit = PAGE_SIZE;
+  if (state.editingDraft === undefined) state.editingDraft = null;
+  if (typeof state.isEditingExisting !== "boolean") state.isEditingExisting = false;
+  if (typeof state.openedDirectlyForEdit !== "boolean") state.openedDirectlyForEdit = false;
+  if (typeof state.selectedTileSize !== "string") state.selectedTileSize = "auto";
+  if (typeof state.previewSize !== "string") state.previewSize = "1x1";
 
   const getExistingMap = () => {
     const list = typeof getExistingRecords === "function" ? getExistingRecords() : [];
@@ -850,7 +907,7 @@ export function mountCustomEntityPicker({
     state.previewSize = savedSize !== "auto" ? normalizeBentoSize(savedSize) : "1x1";
   };
 
-  if (initialEditEntityId) {
+  if (initialEditEntityId && !state.editingDraft) {
     const existing = getExistingMap().get(initialEditEntityId);
     if (existing) {
       state.editingDraft = { ...existing };
@@ -1010,6 +1067,10 @@ export function mountCustomEntityPicker({
       actionOptions.push({ id: "run", label: translatePicker("config.action_run", language) });
     }
 
+    const activeRuleOption =
+      RULE_OPERATOR_OPTIONS.find((opt) => opt.value === (draft.rule_operator || "smart")) ||
+      RULE_OPERATOR_OPTIONS[0];
+
     container.innerHTML = `
       <div class="cep-root cep-config">
         <div class="cep-config-header">
@@ -1017,6 +1078,7 @@ export function mountCustomEntityPicker({
             !state.openedDirectlyForEdit
               ? `
                 <button type="button" class="cep-back-btn" data-cep-back>
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:chevron-left"></ha-icon>
                   <span>${escapeHtml(translatePicker("config.back", language))}</span>
                 </button>
@@ -1041,7 +1103,8 @@ export function mountCustomEntityPicker({
                           data-cep-preview-size="${sizeOpt}"
                           aria-pressed="${state.previewSize === sizeOpt ? "true" : "false"}"
                         >
-                          ${sizeOpt}
+                          <ha-ripple></ha-ripple>
+                          <span>${sizeOpt}</span>
                         </button>
                       `
                     ).join("")}
@@ -1067,7 +1130,8 @@ export function mountCustomEntityPicker({
                         data-cep-tile-size="${sizeOpt}"
                         aria-pressed="${state.selectedTileSize === sizeOpt ? "true" : "false"}"
                       >
-                        ${escapeHtml(sizeOpt === "auto" ? translatePicker("config.size_auto", language) : sizeOpt)}
+                        <ha-ripple></ha-ripple>
+                        <span>${escapeHtml(sizeOpt === "auto" ? translatePicker("config.size_auto", language) : sizeOpt)}</span>
                       </button>
                     `
                   ).join("")}
@@ -1108,6 +1172,7 @@ export function mountCustomEntityPicker({
                   aria-pressed="${isSelected ? "true" : "false"}"
                   style="background:${token.bg};color:${token.fg};"
                 >
+                  <ha-ripple></ha-ripple>
                   ${isSelected ? `<ha-icon icon="mdi:check"></ha-icon>` : `<span style="width:10px;height:10px;border-radius:50%;background:${token.fg};"></span>`}
                 </button>
               `;
@@ -1119,10 +1184,12 @@ export function mountCustomEntityPicker({
           <span class="cep-field-label">${escapeHtml(translatePicker("config.visibility", language))}</span>
           <div class="cep-seg-row">
             <button type="button" class="cep-seg-btn ${draft.visibility === "always" ? "is-active" : ""}" data-cep-vis="always">
-              ${escapeHtml(translatePicker("config.vis_always", language))}
+              <ha-ripple></ha-ripple>
+              <span>${escapeHtml(translatePicker("config.vis_always", language))}</span>
             </button>
             <button type="button" class="cep-seg-btn ${draft.visibility === "when_active" ? "is-active" : ""}" data-cep-vis="when_active">
-              ${escapeHtml(translatePicker("config.vis_when_active", language))}
+              <ha-ripple></ha-ripple>
+              <span>${escapeHtml(translatePicker("config.vis_when_active", language))}</span>
             </button>
           </div>
         </div>
@@ -1131,22 +1198,28 @@ export function mountCustomEntityPicker({
           draft.visibility === "when_active"
             ? `
               <div class="cep-field">
-                <label class="cep-field-label" for="cep-rule-op">${escapeHtml(translatePicker("config.rule", language))}</label>
+                <span class="cep-field-label">${escapeHtml(translatePicker("config.rule", language))}</span>
                 <div class="cep-rule-grid">
-                  <select id="cep-rule-op" class="cep-select">
-                    <option value="smart" ${draft.rule_operator === "smart" ? "selected" : ""}>${escapeHtml(translatePicker("config.rule_smart", language))}</option>
-                    <option value="equals" ${draft.rule_operator === "equals" ? "selected" : ""}>${escapeHtml(translatePicker("config.rule_equals", language))}</option>
-                    <option value="not_equals" ${draft.rule_operator === "not_equals" ? "selected" : ""}>${escapeHtml(translatePicker("config.rule_not_equals", language))}</option>
-                    <option value="above" ${draft.rule_operator === "above" ? "selected" : ""}>${escapeHtml(translatePicker("config.rule_above", language))}</option>
-                    <option value="below" ${draft.rule_operator === "below" ? "selected" : ""}>${escapeHtml(translatePicker("config.rule_below", language))}</option>
-                  </select>
+                  <button
+                    type="button"
+                    id="cep-rule-op"
+                    class="mj-dropdown-trigger cep-rule-dropdown-btn"
+                    data-cep-rule-op-btn
+                    aria-haspopup="listbox"
+                    aria-expanded="false"
+                    aria-label="${escapeHtml(translatePicker("config.rule", language))}"
+                  >
+                    <ha-ripple></ha-ripple>
+                    <span class="mj-dropdown-label" data-cep-rule-op-label>${escapeHtml(translatePicker(activeRuleOption.key, language))}</span>
+                    <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
+                  </button>
                   <input
                     id="cep-rule-val"
                     class="cep-input"
                     type="text"
                     value="${escapeHtml(draft.rule_value || "")}"
                     placeholder="${escapeHtml(translatePicker("config.rule_value_placeholder", language))}"
-                    ${draft.rule_operator === "smart" ? "disabled" : ""}
+                    ${(draft.rule_operator || "smart") === "smart" ? "disabled" : ""}
                   />
                 </div>
               </div>
@@ -1161,7 +1234,8 @@ export function mountCustomEntityPicker({
               .map(
                 (opt) => `
                   <button type="button" class="cep-seg-btn ${draft.tap_action === opt.id ? "is-active" : ""}" data-cep-action="${opt.id}">
-                    ${escapeHtml(opt.label)}
+                    <ha-ripple></ha-ripple>
+                    <span>${escapeHtml(opt.label)}</span>
                   </button>
                 `
               )
@@ -1172,11 +1246,12 @@ export function mountCustomEntityPicker({
         <div class="cep-config-footer">
           ${
             state.isEditingExisting
-              ? `<button type="button" class="cep-danger-btn" data-cep-remove>${escapeHtml(translatePicker("config.remove", language))}</button>`
+              ? `<button type="button" class="cep-danger-btn" data-cep-remove><ha-ripple></ha-ripple><span>${escapeHtml(translatePicker("config.remove", language))}</span></button>`
               : ""
           }
           <button type="button" class="cep-primary-btn" data-cep-save>
-            ${escapeHtml(translatePicker(state.isEditingExisting ? "config.save_update" : "config.save_add", language))}
+            <ha-ripple></ha-ripple>
+            <span>${escapeHtml(translatePicker(state.isEditingExisting ? "config.save_update" : "config.save_add", language))}</span>
           </button>
         </div>
       </div>
@@ -1298,9 +1373,11 @@ export function mountCustomEntityPicker({
           const isMatch = colorId === draft.color;
           swatchBtn.classList.toggle("is-active", isMatch);
           swatchBtn.setAttribute("aria-pressed", isMatch ? "true" : "false");
-          swatchBtn.innerHTML = isMatch
-            ? `<ha-icon icon="mdi:check"></ha-icon>`
-            : `<span style="width:10px;height:10px;border-radius:50%;background:${token.fg};"></span>`;
+          swatchBtn.innerHTML = `<ha-ripple></ha-ripple>${
+            isMatch
+              ? `<ha-icon icon="mdi:check"></ha-icon>`
+              : `<span style="width:10px;height:10px;border-radius:50%;background:${token.fg};"></span>`
+          }`;
         });
         updatePreviewOnly();
       });
@@ -1314,12 +1391,40 @@ export function mountCustomEntityPicker({
       });
     });
 
-    container.querySelector("#cep-rule-op")?.addEventListener("change", (ev) => {
-      draft.rule_operator = String(ev.target?.value || "smart");
-      const valInput = container.querySelector("#cep-rule-val");
-      if (valInput) {
-        valInput.disabled = draft.rule_operator === "smart";
-      }
+    container.querySelector("[data-cep-rule-op-btn]")?.addEventListener("click", (ev) => {
+      const triggerEl = ev.currentTarget;
+      triggerHaptic("selection");
+      closeActiveDropdown();
+      activeDropdownCleanup = openTopLayerDropdownMenu({
+        hostElement,
+        triggerElement: triggerEl,
+        selectedValue: draft.rule_operator || "smart",
+        align: "left",
+        minWidth: 200,
+        ariaLabel: translatePicker("config.rule", language),
+        items: RULE_OPERATOR_OPTIONS.map((opt) => ({
+          value: opt.value,
+          label: translatePicker(opt.key, language),
+          icon: opt.icon,
+        })),
+        onSelect: (selectedOp) => {
+          draft.rule_operator = String(selectedOp || "smart");
+          const matchedOpt =
+            RULE_OPERATOR_OPTIONS.find((opt) => opt.value === draft.rule_operator) ||
+            RULE_OPERATOR_OPTIONS[0];
+          const labelEl = triggerEl.querySelector("[data-cep-rule-op-label]");
+          if (labelEl) {
+            labelEl.textContent = translatePicker(matchedOpt.key, language);
+          }
+          const valInput = container.querySelector("#cep-rule-val");
+          if (valInput) {
+            valInput.disabled = draft.rule_operator === "smart";
+          }
+        },
+        onClose: () => {
+          activeDropdownCleanup = null;
+        },
+      });
     });
 
     container.querySelector("#cep-rule-val")?.addEventListener("input", (ev) => {

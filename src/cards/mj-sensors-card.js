@@ -1634,7 +1634,8 @@ class MjSensorsCard extends HTMLElement {
           hostElement: this,
           triggerElement: displayMenuBtn,
           align: "right",
-          minWidth: 224,
+          minWidth: 264,
+          maxWidth: 340,
           ariaLabel: translate("menu.toggle", language),
           items: [
             {

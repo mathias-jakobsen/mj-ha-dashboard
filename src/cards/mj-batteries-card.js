@@ -817,7 +817,8 @@ class MjBatteriesCard extends HTMLElement {
         hostElement: this,
         triggerElement: sortMenuBtn,
         align: "right",
-        minWidth: 204,
+        minWidth: 230,
+        maxWidth: 300,
         ariaLabel: translate("sort.toggle", language),
         items: [
           {

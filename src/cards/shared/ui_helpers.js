@@ -362,6 +362,7 @@ export function navigateToDashboardPath(
     window.__mjHomeSaveScroll();
   }
   if (targetUrl.startsWith("#")) {
+    blurDeepActiveElementIfPointer();
     if (window.location.hash !== targetUrl) {
       window.history.pushState(
         { __mjPopupHash: targetUrl },
@@ -610,18 +611,44 @@ export function openTopLayerDropdownMenu({
   copyThemeVars(hostElement, portalElement);
 
   const isNativeMenu = variant === "native-menu";
+  const hasSubtitles = items.some((item) => Boolean(item && item.subtitle));
+  const longestTextLen = items.reduce((maxLen, item) => {
+    if (!item || item.type === "divider" || item.type === "section") {
+      return maxLen;
+    }
+    const labelLen = String(item.label || "").length;
+    const subLen = String(item.subtitle || "").length;
+    return Math.max(maxLen, labelLen, Math.round(subLen * 0.78));
+  }, 0);
   const triggerRect = resolvedTrigger.getBoundingClientRect();
   const anchorRect = anchorElement ? anchorElement.getBoundingClientRect() : triggerRect;
-  const resolvedMinWidth = isNativeMenu ? 184 : Math.max(180, Number(minWidth) || 200);
-  const resolvedMaxWidth = isNativeMenu ? 248 : Math.max(resolvedMinWidth, Number(maxWidth) || 280);
-  const resolvedMaxHeight = Math.max(160, Number(maxHeight) || 300);
+  const viewportCap = Math.max(200, Math.round((window.innerWidth || 360) - 24));
+  const baseMinWidth = isNativeMenu
+    ? 184
+    : Math.max(hasSubtitles ? 256 : 180, Number(minWidth) || 200);
+  const baseMaxWidth = isNativeMenu
+    ? hasSubtitles
+      ? 312
+      : 260
+    : Math.max(baseMinWidth, hasSubtitles ? 336 : 280, Number(maxWidth) || 280);
+  const resolvedMinWidth = Math.min(viewportCap, baseMinWidth);
+  const resolvedMaxWidth = Math.min(viewportCap, Math.max(resolvedMinWidth, baseMaxWidth));
+  const resolvedMaxHeight = Math.max(160, Number(maxHeight) || 320);
+  const contentEstimatedWidth = Math.round(
+    (hasSubtitles ? 96 : 84) + Math.min(44, longestTextLen) * 6.8
+  );
   const menuWidth = isNativeMenu
-    ? Math.max(resolvedMinWidth, Math.min(resolvedMaxWidth, Math.round(window.innerWidth - 24)))
+    ? Math.max(resolvedMinWidth, Math.min(resolvedMaxWidth, contentEstimatedWidth, viewportCap))
     : Math.max(
         resolvedMinWidth,
-        Math.min(resolvedMaxWidth, Math.round(triggerRect.width + 56), Math.round(window.innerWidth - 24))
+        Math.min(
+          resolvedMaxWidth,
+          Math.max(Math.round(triggerRect.width + 56), contentEstimatedWidth),
+          viewportCap
+        )
       );
-  const estimatedHeight = Math.min(resolvedMaxHeight, items.length * (isNativeMenu ? 44 : 42) + 16);
+  const estimatedRowHeight = hasSubtitles ? 56 : isNativeMenu ? 44 : 42;
+  const estimatedHeight = Math.min(resolvedMaxHeight, items.length * estimatedRowHeight + 16);
   const spaceBelow = window.innerHeight - anchorRect.bottom - 16;
   const spaceAbove = anchorRect.top - 16;
   const shouldOpenUpward =
@@ -653,8 +680,8 @@ export function openTopLayerDropdownMenu({
   const originHorizontal = resolvedAlign === "left" && !isNativeMenu ? "left" : "right";
   const positionCss = isNativeMenu
     ? shouldOpenUpward
-      ? `right:${clampedRight}px;bottom:${Math.max(12, Math.round(window.innerHeight - anchorRect.top + 4))}px;min-width:184px;max-width:248px;`
-      : `right:${clampedRight}px;top:${Math.max(12, Math.round(anchorRect.bottom + 4))}px;min-width:184px;max-width:248px;`
+      ? `right:${clampedRight}px;bottom:${Math.max(12, Math.round(window.innerHeight - anchorRect.top + 4))}px;min-width:${resolvedMinWidth}px;max-width:${resolvedMaxWidth}px;`
+      : `right:${clampedRight}px;top:${Math.max(12, Math.round(anchorRect.bottom + 4))}px;min-width:${resolvedMinWidth}px;max-width:${resolvedMaxWidth}px;`
     : shouldOpenUpward
       ? `left:${clampedLeft}px;bottom:${Math.max(12, Math.round(window.innerHeight - anchorRect.top + 8))}px;width:${menuWidth}px;`
       : `left:${clampedLeft}px;top:${Math.max(12, Math.round(anchorRect.bottom + 6))}px;width:${menuWidth}px;`;
@@ -736,7 +763,7 @@ export function openTopLayerDropdownMenu({
         text-align: left;
         width: 100%;
         min-height: ${isNativeMenu ? "44px" : "40px"};
-        padding: ${isNativeMenu ? "0 16px" : "7px 12px"};
+        padding: ${isNativeMenu ? (hasSubtitles ? "8px 16px" : "0 16px") : "8px 12px"};
         border-radius: ${isNativeMenu ? "0" : "10px"};
         display: flex;
         align-items: center;
@@ -798,10 +825,10 @@ export function openTopLayerDropdownMenu({
       .dropdown-option-subtitle {
         font-size: 11.5px;
         font-weight: 400;
+        line-height: 1.32;
         color: var(--secondary-text-color);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        white-space: normal;
+        overflow-wrap: anywhere;
       }
       .dropdown-option.is-selected .dropdown-option-subtitle {
         color: inherit;
@@ -973,6 +1000,7 @@ export function openTopLayerDropdownMenu({
     }
     resolvedTrigger.classList.remove("is-open");
     resolvedTrigger.setAttribute("aria-expanded", "false");
+    blurDeepActiveElementIfPointer();
     if (typeof onClose === "function") {
       onClose();
     }
@@ -1895,6 +1923,198 @@ export function syncSegmentedTabIndicator(
   }
   return true;
 }
+
+/**
+ * Shared segmented tab controller that wires click selection, ARIA state, and sliding
+ * `.mj-tab-indicator` animation automatically across dialogs, cards, and toolbars.
+ *
+ * @param {HTMLElement|null} trackElement - Container element holding tab buttons.
+ * @param {Object} [options={}] - Controller configuration.
+ * @returns {{ selectTab: (tabId: string, opts?: { animate?: boolean }) => void, sync: (animate?: boolean) => void }}
+ */
+export function attachSegmentedTabsController(
+  trackElement,
+  {
+    buttonSelector = "[role='tab']",
+    activeClass = "active",
+    getTabId = (btn) => btn?.getAttribute("data-tab-id") || "",
+    onSelect = null,
+    initialAnimate = false,
+  } = {}
+) {
+  const getButtons = () =>
+    trackElement ? Array.from(trackElement.querySelectorAll(buttonSelector)) : [];
+
+  const sync = (animate = false) => {
+    if (!trackElement) {
+      return;
+    }
+    const buttons = getButtons();
+    const activeBtn = buttons.find((btn) => btn.classList.contains(activeClass)) || buttons[0];
+    if (!activeBtn) {
+      return;
+    }
+    const didSync = syncSegmentedTabIndicator(trackElement, activeBtn, { animate });
+    if (!didSync && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => {
+        if (trackElement.isConnected) {
+          const liveActive =
+            getButtons().find((btn) => btn.classList.contains(activeClass)) || activeBtn;
+          syncSegmentedTabIndicator(trackElement, liveActive, { animate: false });
+        }
+      });
+    }
+  };
+
+  const selectTab = (tabId, { animate = true } = {}) => {
+    if (!trackElement) {
+      return;
+    }
+    const buttons = getButtons();
+    let matchedBtn = null;
+    for (const btn of buttons) {
+      const isSelected = getTabId(btn) === String(tabId);
+      btn.classList.toggle(activeClass, isSelected);
+      btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+      if (isSelected) {
+        matchedBtn = btn;
+      }
+    }
+    if (matchedBtn) {
+      syncSegmentedTabIndicator(trackElement, matchedBtn, { animate });
+    }
+  };
+
+  for (const btn of getButtons()) {
+    btn.addEventListener("click", () => {
+      const tabId = getTabId(btn);
+      if (!tabId || btn.classList.contains(activeClass)) {
+        return;
+      }
+      selectTab(tabId, { animate: true });
+      if (typeof onSelect === "function") {
+        onSelect(tabId, btn);
+      }
+    });
+  }
+
+  sync(initialAnimate);
+  return { selectTab, sync };
+}
+
+let isPointerFocusTrackerInstalled = false;
+let lastInteractionWasPointer = false;
+
+/**
+ * Tracks whether the most recent user interaction came from a pointer (mouse/touch)
+ * versus keyboard navigation so pointer-triggered popups and menus can clear sticky
+ * desktop focus rings without affecting keyboard `:focus-visible` accessibility.
+ */
+export function installPointerFocusTracker() {
+  if (
+    isPointerFocusTrackerInstalled ||
+    typeof window === "undefined" ||
+    typeof window.addEventListener !== "function"
+  ) {
+    return;
+  }
+  isPointerFocusTrackerInstalled = true;
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      lastInteractionWasPointer = true;
+    },
+    { passive: true, capture: true }
+  );
+  window.addEventListener(
+    "keydown",
+    (keyEvent) => {
+      if (
+        keyEvent.key === "Tab" ||
+        keyEvent.key === "Enter" ||
+        keyEvent.key === " " ||
+        keyEvent.key.startsWith("Arrow")
+      ) {
+        lastInteractionWasPointer = false;
+      }
+    },
+    { passive: true, capture: true }
+  );
+}
+
+/**
+ * Blurs the deepest active element across open Shadow DOM trees when the most recent
+ * user interaction was pointer-based (mouse/touch), preventing sticky or clipped desktop
+ * focus outlines after clicking triggers that open dialogs or navigate.
+ */
+export function blurDeepActiveElementIfPointer() {
+  installPointerFocusTracker();
+  if (!lastInteractionWasPointer || typeof document === "undefined") {
+    return false;
+  }
+  try {
+    let activeEl = document.activeElement;
+    let depth = 0;
+    while (activeEl && activeEl.shadowRoot && activeEl.shadowRoot.activeElement && depth < 12) {
+      activeEl = activeEl.shadowRoot.activeElement;
+      depth += 1;
+    }
+    if (
+      activeEl &&
+      activeEl !== document.body &&
+      activeEl !== document.documentElement &&
+      typeof activeEl.blur === "function"
+    ) {
+      activeEl.blur();
+      return true;
+    }
+  } catch {
+    // Ignore cross-root focus access errors.
+  }
+  return false;
+}
+
+/**
+ * Creates a reusable one-shot timer scheduler keyed to an epoch target timestamp.
+ * Consolidates unavailable-cooldown and pause-expiry wakeups across live cards.
+ *
+ * @param {() => void} onFire - Callback invoked when the target timestamp is reached.
+ * @returns {{ schedule: (targetMs: number, graceMs?: number) => void, clear: () => void }}
+ */
+export function createOneShotExpiryScheduler(onFire) {
+  let timerId = null;
+  let targetAtMs = 0;
+
+  const clear = () => {
+    if (timerId !== null) {
+      globalThis.clearTimeout(timerId);
+      timerId = null;
+    }
+    targetAtMs = 0;
+  };
+
+  const schedule = (nextTargetMs, graceMs = 150) => {
+    if (!nextTargetMs || nextTargetMs <= 0) {
+      clear();
+      return;
+    }
+    if (timerId !== null && targetAtMs === nextTargetMs) {
+      return;
+    }
+    clear();
+    targetAtMs = nextTargetMs;
+    const delayMs = Math.min(2147483000, Math.max(250, nextTargetMs - Date.now() + graceMs));
+    timerId = globalThis.setTimeout(() => {
+      timerId = null;
+      targetAtMs = 0;
+      onFire?.();
+    }, delayMs);
+  };
+
+  return { schedule, clear };
+}
+
+installPointerFocusTracker();
 
 /**
  * Detects the best available native Home Assistant dialog custom element tag.

@@ -2196,6 +2196,18 @@ export function syncFloatingEditDock({ scope, hostElement = null, toolbarHtml = 
     hideFloatingEditDock(normalizedScope);
     return null;
   }
+  // Ignore hidden sibling screenCondition cards (e.g. mobile grid hidden on desktop) so they
+  // never overwrite the visible card's active dock or cancel an in-flight Bento/Compact tab slide.
+  if (
+    editDockActiveScope === normalizedScope &&
+    hostElement &&
+    typeof hostElement.getBoundingClientRect === "function"
+  ) {
+    const hostRect = hostElement.getBoundingClientRect();
+    if (hostRect && hostRect.width === 0 && hostRect.height === 0) {
+      return null;
+    }
+  }
   const dock = ensureFloatingEditDockPortal();
   if (!dock || !dock.shellEl || !dock.contentEl) {
     return null;
@@ -2683,8 +2695,8 @@ export function bindEditToolbar(toolbarContainer, callbacks = {}) {
         triggerElement: packingTrigger,
         selectedValue: currentPacking,
         align: "auto",
-        minWidth: 230,
-        maxWidth: 280,
+        minWidth: 268,
+        maxWidth: 344,
         ariaLabel: translateEditor("toolbar.packing_label", language),
         items: BENTO_VALID_PACKING_MODES.map((modeOption) => ({
           value: modeOption,

@@ -18,6 +18,7 @@ import {
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSegmentedTabsCss,
 } from "./card_styles.js";
 import {
   recordEditSessionSnapshot,
@@ -39,10 +40,12 @@ import {
 } from "./dashboard_prefs_sync.js";
 import {
   bindNativeDialogClose,
+  blurDeepActiveElementIfPointer,
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
   escapeHtml,
   resolveCardLanguage,
+  syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./ui_helpers.js";
 
@@ -784,6 +787,8 @@ export function openAddItemsDialog(options = {}) {
   let cleanupTimer = null;
   let didPushHistory = false;
   let activePickerCleanup = null;
+  const customPickerState = {};
+  let previousSheetTabRect = null;
   let activeTab =
     !supportsCustomEntities
       ? "builtin"
@@ -812,6 +817,7 @@ export function openAddItemsDialog(options = {}) {
       activeDialogState = null;
     }
     clearCustomizerHashIfPresent();
+    blurDeepActiveElementIfPointer();
   };
 
   const closeDialog = (fromPopState = false) => {
@@ -1032,39 +1038,14 @@ export function openAddItemsDialog(options = {}) {
           padding: 4px 16px 20px;
           box-sizing: border-box;
         }
+        ${getSegmentedTabsCss(".sheet-tabs", ".sheet-tab-btn")}
         .sheet-tabs {
-          display: grid;
           grid-template-columns: 1fr 1fr;
-          gap: 4px;
-          padding: 4px;
-          border-radius: 12px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.07);
         }
         .sheet-tab-btn {
-          position: relative;
-          overflow: hidden;
-          appearance: none;
           height: 34px;
-          border: none;
-          border-radius: 9px;
-          background: transparent;
-          color: var(--secondary-text-color);
-          font-family: inherit;
           font-size: 13px;
-          font-weight: 500;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
-          cursor: pointer;
           --mdc-icon-size: 16px;
-          transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
-        }
-        .sheet-tab-btn.is-active {
-          background: var(--ha-card-background, var(--card-background-color));
-          color: var(--primary-text-color);
-          font-weight: 600;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
         }
         .sheet-tab-count {
           font-size: 11px;
@@ -1185,10 +1166,11 @@ export function openAddItemsDialog(options = {}) {
                 <button
                   type="button"
                   role="tab"
-                  class="sheet-tab-btn ${activeTab === "builtin" ? "is-active" : ""}"
+                  class="sheet-tab-btn ${activeTab === "builtin" ? "active" : ""}"
                   aria-selected="${activeTab === "builtin" ? "true" : "false"}"
                   data-sheet-tab="builtin"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:view-grid-plus-outline"></ha-icon>
                   <span>${escapeHtml(translate("dialog.tab_builtin", language))}</span>
                   ${hiddenItems.length > 0 ? `<span class="sheet-tab-count">${hiddenItems.length}</span>` : ""}
@@ -1196,10 +1178,11 @@ export function openAddItemsDialog(options = {}) {
                 <button
                   type="button"
                   role="tab"
-                  class="sheet-tab-btn ${activeTab === "custom" ? "is-active" : ""}"
+                  class="sheet-tab-btn ${activeTab === "custom" ? "active" : ""}"
                   aria-selected="${activeTab === "custom" ? "true" : "false"}"
                   data-sheet-tab="custom"
                 >
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:magnify-plus-outline"></ha-icon>
                   <span>${escapeHtml(translate("dialog.tab_custom", language))}</span>
                 </button>
@@ -1215,10 +1198,38 @@ export function openAddItemsDialog(options = {}) {
       </div>
     `;
 
+    const sheetTabsTrack = shadow.querySelector(".sheet-tabs");
+    const activeSheetTabBtn = sheetTabsTrack?.querySelector(".sheet-tab-btn.active");
+    if (sheetTabsTrack && activeSheetTabBtn) {
+      const fromRect = previousSheetTabRect;
+      previousSheetTabRect = null;
+      const didSync = syncSegmentedTabIndicator(sheetTabsTrack, activeSheetTabBtn, {
+        animate: Boolean(fromRect),
+        fromRect,
+      });
+      if (!didSync && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(() => {
+          if (sheetTabsTrack.isConnected) {
+            syncSegmentedTabIndicator(sheetTabsTrack, activeSheetTabBtn, {
+              animate: Boolean(fromRect),
+              fromRect,
+            });
+          }
+        });
+      }
+    }
+
     shadow.querySelectorAll("[data-sheet-tab]").forEach((tabBtn) => {
       tabBtn.addEventListener("click", () => {
         const nextTab = tabBtn.getAttribute("data-sheet-tab");
         if (!nextTab || nextTab === activeTab) return;
+        const currentActiveBtn = sheetTabsTrack?.querySelector(".sheet-tab-btn.active");
+        if (currentActiveBtn && currentActiveBtn.offsetWidth > 0) {
+          previousSheetTabRect = {
+            left: currentActiveBtn.offsetLeft,
+            width: currentActiveBtn.offsetWidth,
+          };
+        }
         triggerHaptic("selection");
         activeTab = nextTab;
         renderDialogBody();
@@ -1234,6 +1245,7 @@ export function openAddItemsDialog(options = {}) {
         language,
         mode,
         initialEditEntityId: editCustomEntityId,
+        persistedState: customPickerState,
         getExistingRecords: () => normalizeCustomEntityList(readBentoPrefs()[customListKey]),
         getInitialTileSize: (entityId) => {
           if (isBadgesMode) {
