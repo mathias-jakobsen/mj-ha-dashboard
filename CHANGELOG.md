@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta11] - 2027-01-01
+
+### Improved
+- **Cleaner vehicle preheat dialog:** Removed the redundant `"Start preheating {name}?"` prompt row when temperature controls are shown (the vehicle name and title are already in the dialog header and the action is on the primary button), keeping the prompt only for simple button-only confirmation dialogs.
+
 ## [v2.6.0-beta10] - 2027-01-01
 
 ### Fixed

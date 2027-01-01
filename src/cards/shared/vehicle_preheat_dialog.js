@@ -329,14 +329,20 @@ export function openVehiclePreheatDialog({
       ${getReducedMotionCss()}
     </style>
     <div class="vp-body">
-      <div class="vp-prompt">
-        <span class="vp-icon-badge">
-          <ha-icon icon="mdi:car-defrost-front"></ha-icon>
-        </span>
-        <span class="vp-prompt-text">${escapeHtml(
-          translateDialog("dialog.confirm_message", language, { name: vehicleName })
-        )}</span>
-      </div>
+      ${
+        !supportsTemp
+          ? `
+            <div class="vp-prompt">
+              <span class="vp-icon-badge">
+                <ha-icon icon="mdi:car-defrost-front"></ha-icon>
+              </span>
+              <span class="vp-prompt-text">${escapeHtml(
+                translateDialog("dialog.confirm_message", language, { name: vehicleName })
+              )}</span>
+            </div>
+          `
+          : ""
+      }
       ${
         supportsTemp
           ? `

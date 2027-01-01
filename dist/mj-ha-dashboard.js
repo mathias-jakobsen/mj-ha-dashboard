@@ -4489,12 +4489,10 @@ font-family:${ei};color:var(--primary-text-color);}.vp-body{display:flex;flex-di
 .vp-preset-chip:focus-visible,.vp-btn:focus-visible,.vp-step-btn:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--primary-color,#03a9f4);}${Me()}
 </style>
 <div class="vp-body">
-<div class="vp-prompt">
-<span class="vp-icon-badge">
-<ha-icon icon="mdi:car-defrost-front"></ha-icon>
-</span>
-<span class="vp-prompt-text">${b(Bn("dialog.confirm_message",a,{name:t}))}</span></div>
-${l?`
+${l?"":`
+<div class="vp-prompt"><span class="vp-icon-badge"><ha-icon icon="mdi:car-defrost-front"></ha-icon></span><span class="vp-prompt-text">${b(Bn("dialog.confirm_message",a,{name:t}))}</span></div>
+`}
+      ${l?`
 <div class="vp-temp-panel"><div class="vp-temp-header"><span class="vp-temp-label">${b(Bn("dialog.target_temp",a))}</span><span class="vp-temp-range">${b(`${Yr(d,p)} \u2013 ${Yr(c,p)}`)}</span></div><div class="vp-stepper-row"><button
 type="button"
 class="vp-step-btn"
