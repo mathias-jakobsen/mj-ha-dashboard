@@ -1590,11 +1590,24 @@ test("mj-automations-card: room-scoped mode keeps Recent and Running filter chip
 });
 
 test("motion & reduced-motion contract: every visual mj-*-card respects prefers-reduced-motion", () => {
+  const cardCompanionStyles = {
+    "mj-todo-card.js": "todo_card_styles.js",
+    "mj-tv-card.js": "tv_card_styles.js",
+    "mj-vehicle-card.js": "vehicle_card_styles.js",
+    "mj-music-card.js": "music_card_styles.js",
+    "mj-weather-card.js": "weather_card_styles.js",
+    "mj-energy-price-card.js": "energy_price_styles.js",
+    "mj-quick-launcher-card.js": "quick_launcher_styles.js",
+    "mj-navbar-card.js": "navbar_styles.js",
+  };
   for (const fileName of cardFiles) {
     if (fileName === "mj-popup-card.js") {
       continue;
     }
-    const source = fs.readFileSync(path.join(CARDS_DIR, fileName), "utf8");
+    let source = fs.readFileSync(path.join(CARDS_DIR, fileName), "utf8");
+    if (cardCompanionStyles[fileName]) {
+      source += fs.readFileSync(path.join(CARDS_DIR, "shared", cardCompanionStyles[fileName]), "utf8");
+    }
     const hasReducedMotion =
       source.includes("getReducedMotionCss") || source.includes("prefers-reduced-motion");
     assert.ok(hasReducedMotion, `${fileName} must include getReducedMotionCss() or prefers-reduced-motion`);
@@ -1696,11 +1709,17 @@ test("mj-weather-card: blurs clicked card on more-info open to prevent scroll ju
 });
 
 test("mouse hover polish: TV, Media player, Vehicle, and Cover cards use full-card ha-ripple with inner-control suppression, and Music rows include ha-ripple", () => {
-  const tvSource = fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8");
+  const tvSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "tv_card_styles.js"), "utf8");
   const mediaSource = fs.readFileSync(path.join(CARDS_DIR, "mj-media-player-card.js"), "utf8");
-  const vehicleSource = fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8");
+  const vehicleSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "vehicle_card_styles.js"), "utf8");
   const coverSource = fs.readFileSync(path.join(CARDS_DIR, "mj-cover-card.js"), "utf8");
-  const musicSource = fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8");
+  const musicSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "music_card_speakers_queue_views.js"), "utf8");
 
   assert.equal(tvSource.includes('getNativeRippleSurfaceCss(".hero-media-btn"'), false);
   assert.equal(mediaSource.includes('getNativeRippleSurfaceCss(".active-header"'), false);
@@ -1796,7 +1815,9 @@ test("TV popup seek bar, Settings remote button, Energy persistent tabs, Room li
     false,
     "MJ Area card must not allocate hidden backdrop-filter blur layers on every room card"
   );
-  const tvCardSource = fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8");
+  const tvCardSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "tv_card_styles.js"), "utf8");
   assert.ok(
     tvCardSource.includes("background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);"),
     "TV card source dropdown chip must match Media player card background tint"
@@ -1818,12 +1839,16 @@ test("Native Plus motion system, play/pause shadow, desktop Room filter dropdown
     fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8") +
     fs.readFileSync(path.join(CARDS_DIR, "shared", "music_card_styles.js"), "utf8");
   const tvPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "tv_remote_popup.js"), "utf8");
-  const tvCardSource = fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8");
+  const tvCardSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-tv-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "tv_card_styles.js"), "utf8");
   const roomContextSource = fs.readFileSync(path.join(CARDS_DIR, "mj-room-context-card.js"), "utf8");
   const devicesSource = fs.readFileSync(path.join(CARDS_DIR, "mj-devices-card.js"), "utf8");
   const automationsSource = fs.readFileSync(path.join(CARDS_DIR, "mj-automations-card.js"), "utf8");
   const coverSource = fs.readFileSync(path.join(CARDS_DIR, "mj-cover-card.js"), "utf8");
-  const vehicleSource = fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8");
+  const vehicleSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "vehicle_card_styles.js"), "utf8");
   const launcherSource =
     fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8") +
     fs.readFileSync(path.join(CARDS_DIR, "shared", "quick_launcher_resolvers.js"), "utf8") +
@@ -1935,7 +1960,9 @@ test("mj-vehicle-card & mj-popup-card: switch vehicle card to horizontal 2-colum
     "Popup nested grids must trigger columns_lg at 680px so wide tablet bottom sheets render 3-column controls"
   );
 
-  const vehicleSource = fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8");
+  const vehicleSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-vehicle-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "vehicle_card_styles.js"), "utf8");
   assert.ok(
     vehicleSource.includes("container-type: inline-size;") &&
       vehicleSource.includes("@container (min-width: 600px)") &&
@@ -3255,7 +3282,9 @@ test("on-page Edit Mode: Right now, Top chips, and Explore render floating dock 
   launcher._evaluateAndRender(true);
 
   // Light-mode safety & zero dark-only #1c1c1c fallback in bento_editor.js.
-  const editorSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8");
+  const editorSource =
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor_styles.js"), "utf8");
   assert.equal(
     editorSource.includes("#1c1c1c"),
     false,
@@ -4285,7 +4314,10 @@ test("v2.0.0: mj-music-card supports radio_mode, audiobooks, library order_by + 
   assert.equal(card._libraryCache.get(card._getLibraryCacheKey())?.items?.length, 48);
   card.disconnectedCallback();
 
-  const musicSource = fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8");
+  const musicSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "music_card_browser_views.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "music_card_speakers_queue_views.js"), "utf8");
   assert.ok(musicSource.includes('id: "audiobook"'), "Library must expose audiobook category");
   assert.ok(musicSource.includes("lib-fav-badge") && musicSource.includes("item-fav-icon"), "Library & search must render favorite heart badges");
   assert.ok(musicSource.includes("data-speaker-drag-handle"), "Speakers reorder mode must use drag handles");
@@ -4388,7 +4420,9 @@ test("Music card speaker reorder drag-and-drop wiring and drop target calculatio
   assert.equal(resolveVerticalListDropTargetIndex(speakerSlots, 0, 165), 2);
   assert.equal(resolveVerticalListDropTargetIndex(speakerSlots, 2, 20), 0);
 
-  const musicSource = fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8");
+  const musicSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-music-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "music_card_speakers_queue_views.js"), "utf8");
   const musicStylesSource = fs.readFileSync(
     path.join(CARDS_DIR, "shared", "music_card_styles.js"),
     "utf8"
@@ -5317,7 +5351,10 @@ test("v2.5.0: Smooth Edit Mode floating dock, navbar suppression, persistent edi
   assert.equal(getFloatingEditDockHtml(), "");
 
   // 6. v2.5.0: Single-row desktop dock (max-content), zero-padding Top chips strip, calm WAAPI motion cadence, symmetric Persons crossfade, and preserved _wasEditMode across renders
-  const editorSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8");
+  const editorSource =
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor_styles.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_editor_flip.js"), "utf8");
   const badgesSource = fs.readFileSync(path.join(CARDS_DIR, "mj-home-badges-card.js"), "utf8");
   assert.ok(editorSource.includes("width: max-content;"));
   assert.ok(editorSource.includes("max-width: min(920px, calc(var(--mj-panel-width, 100vw) - 24px));"));
@@ -5487,7 +5524,7 @@ test("v2.6.0: auto-detected custom entity Bento widgets (sparkline, sliders, cli
     "mj-area-card.js",
     "mj-home-badges-card.js",
     "mj-nav-tile-card.js",
-    "shared/bento_widgets.js",
+    "shared/bento_widgets_styles.js",
     "shared/quick_launcher_styles.js",
   ]) {
     const cssSource = fs.readFileSync(path.join(CARDS_DIR, relPath), "utf8");
@@ -5706,7 +5743,9 @@ test("v2.7.0-beta01: To-do top-insert, drag-and-drop reorder, floating batch doc
     todoPage._mountEl.innerHTML.includes("todo-batch-wrap is-sticky-top"),
     "Page mode selection must render sticky-top batch bar"
   );
-  const todoSource = fs.readFileSync(path.join(CARDS_DIR, "mj-todo-card.js"), "utf8");
+  const todoSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-todo-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "todo_card_styles.js"), "utf8");
   assert.ok(
     todoSource.includes("overflow: clip;"),
     "To-do surface card must use overflow: clip so position: sticky works while preserving border-radius"
@@ -5974,7 +6013,9 @@ test("v2.7.0-beta02: sticky-top To-do sync, native 42px 2x2 Bento slider, reduce
 test("v2.7.0-beta03: zero-jump To-do batch bar, rich task creation, bounce-free Right now completion, native Lights cards, and per-light Dynamic Lighting override controls", async () => {
   // 1. To-do batch bar height matches add-form exactly and rich creation sends due_date + description
   const TodoCard = registeredElements.get("mj-todo-card");
-  const todoSource = fs.readFileSync(path.join(CARDS_DIR, "mj-todo-card.js"), "utf8");
+  const todoSource =
+    fs.readFileSync(path.join(CARDS_DIR, "mj-todo-card.js"), "utf8") +
+    fs.readFileSync(path.join(CARDS_DIR, "shared", "todo_card_styles.js"), "utf8");
   assert.ok(
     todoSource.includes("padding: 4px 10px;") &&
       todoSource.includes(".todo-batch-bar .todo-pill-btn") &&
@@ -6239,7 +6280,10 @@ test("v2.7.0-beta03: zero-jump To-do batch bar, rich task creation, bounce-free 
 
 test("v2.7.0-beta06: Right now 2-stage To-do check-off animation and Blok C shared primitive deduplication", async () => {
   // 1. Right now To-do tile uses the same 2-stage checkmark pop + strikethrough + WAAPI collapse animation
-  const bentoWidgetsSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_widgets.js"), "utf8");
+  const bentoWidgetsSource = fs.readFileSync(
+    path.join(CARDS_DIR, "shared", "bento_widgets_styles.js"),
+    "utf8"
+  );
   const quickLauncherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8");
   assert.ok(
     bentoWidgetsSource.includes("@keyframes bentoTodoCheckPop") &&

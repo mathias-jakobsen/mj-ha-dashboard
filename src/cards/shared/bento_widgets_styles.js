@@ -1,0 +1,1272 @@
+/**
+ * Shared Bento grid CSS rules (tile sizing, inline mini-widgets, ripple suppression,
+ * and reduced-motion guards) for Right now and Explore grids.
+ */
+
+import { getNativeSliderCss, getSoundIndicatorCss } from "./card_styles.js";
+
+/**
+ * Shared CSS rules for Bento tile sizing (`1x1`, `2x1`, `1x2`, `2x2`), inline mini-widgets,
+ * and nested button ripple isolation across both Right now and Explore grids.
+ *
+ * @param {Object} [options={}] - Selector and sizing overrides.
+ * @returns {string} CSS rules.
+ */
+export function getBentoWidgetsCss(options = {}) {
+  const tileSelector = options.tileSelector || ".launcher-tile";
+  const desktopTallMinHeight = options.desktopTallMinHeight || "120px";
+  const mobileTallMinHeight = options.mobileTallMinHeight || "104px";
+
+  return `
+    /* Bento packing mode override: sequential row flow when dense packing is turned off */
+    .is-packing-off {
+      grid-auto-flow: row !important;
+    }
+
+    /* Bento multi-size span modifiers (2-column dense grid) */
+    ${tileSelector}.bento-2x1,
+    ${tileSelector}.bento-2x2,
+    ${tileSelector}.bento-full-row {
+      grid-column: 1 / -1;
+    }
+    ${tileSelector}.bento-1x2,
+    ${tileSelector}.bento-2x2 {
+      grid-row: span 2;
+      min-height: ${desktopTallMinHeight};
+      height: 100%;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px;
+    }
+    @container (max-width: 420px) {
+      ${tileSelector}.bento-1x2,
+      ${tileSelector}.bento-2x2 {
+        min-height: ${mobileTallMinHeight};
+        padding: 10px 11px;
+        gap: 6px;
+      }
+    }
+
+    /* Suppress parent card ripple when interacting with nested inline action buttons or volume sliders */
+    ${tileSelector}:has(.bento-inline-action:hover, .mj-slider-track:hover) > ha-ripple,
+    ${tileSelector}:has(.bento-inline-action:active, .mj-slider-track:active) > ha-ripple {
+      opacity: 0 !important;
+      pointer-events: none;
+    }
+    ${tileSelector}:has(.bento-inline-action:active, .mj-slider-track:active) {
+      transform: none;
+    }
+
+    .bento-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .bento-top-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .bento-metric-block {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 2px;
+    }
+    /* Unified 3-step Native Home Assistant typography scale across all Bento sizes:
+       1. Primary title / metric: 14px (weight 500 for names/phrases, 600 + tabular-nums for numeric metrics)
+       2. Secondary / row text:   12px (weight 400 for subtitles, 500 for row labels)
+       3. Pills / badges / meta:  11px (weight 600) */
+    .bento-kpi {
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.22;
+      color: var(--primary-text-color);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bento-kpi.compact {
+      font-size: 14px;
+      line-height: 1.22;
+    }
+    .bento-title {
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.22;
+      color: var(--primary-text-color);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bento-label {
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.22;
+      color: var(--primary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bento-sub {
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.25;
+      color: var(--secondary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bento-alert-desc {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.38;
+      color: var(--primary-text-color);
+      opacity: 0.86;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .bento-pill-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 9px;
+      box-sizing: border-box;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: normal;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+      --mdc-icon-size: 14px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+      color: var(--secondary-text-color);
+    }
+    .bento-pill-tag:has(> ha-icon:first-child),
+    .bento-pill-tag:has(> .bento-live-dot:first-child) {
+      padding: 0 9px 0 7px;
+    }
+    .bento-pill-tag > ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .bento-pill-tag > span:not(.bento-live-dot):not(.mj-sound-bars) {
+      display: inline-block;
+      line-height: 1.2;
+      transform: translateY(0.5px);
+    }
+
+    /* Grouped bottom stack (e.g. Lights KPI + brightness bar aligned with adjacent 1x2 tiles) */
+    .bento-bottom-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    /* Media title paired with non-shrinking sound indicator bars */
+    .bento-title-with-bars {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .bento-title-with-bars > .mj-sound-bars {
+      flex-shrink: 0;
+    }
+    .bento-title-with-bars > span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    /* Inline action buttons inside Bento tiles (e.g. Play/Pause, Next, Turn off all) */
+    .bento-actions-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .bento-inline-action {
+      position: relative;
+      overflow: hidden;
+      box-sizing: border-box;
+      appearance: none;
+      border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.18);
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.11);
+      color: var(--primary-text-color);
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 90ms ease, background-color 140ms ease, border-color 140ms ease;
+    }
+    .bento-inline-action > ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .bento-inline-action.variant-pill {
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: normal;
+      white-space: nowrap;
+      --mdc-icon-size: 15px;
+      align-self: center;
+      flex-shrink: 0;
+    }
+    .bento-inline-action.variant-pill:has(> ha-icon) {
+      padding: 0 12px 0 9px;
+    }
+    .bento-inline-action.variant-pill > span {
+      display: inline-block;
+      line-height: 1.2;
+      transform: translateY(0.5px);
+    }
+    .bento-inline-action.variant-icon {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 50%;
+      --mdc-icon-size: 18px;
+    }
+    .bento-inline-action.variant-icon.primary {
+      background: var(--bento-accent-bg, rgba(var(--rgb-primary-color, 3, 169, 244), 0.18));
+      border-color: var(--bento-accent-border, rgba(var(--rgb-primary-color, 3, 169, 244), 0.34));
+      color: var(--bento-accent-fg, var(--primary-color, #03a9f4));
+    }
+    .bento-inline-action:active {
+      transform: scale(0.94);
+    }
+    .bento-inline-action:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
+
+    /* Media 2x2 hero artwork, multi-player deck & progress bar */
+    .bento-media-stage {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .bento-media-art {
+      width: 50px;
+      height: 50px;
+      border-radius: 10px;
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bento-accent-bg, rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1));
+      color: var(--bento-accent-fg, var(--primary-text-color));
+      --mdc-icon-size: 24px;
+    }
+    .bento-media-art.compact {
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      --mdc-icon-size: 20px;
+    }
+    .bento-media-art.mini {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      --mdc-icon-size: 17px;
+    }
+    .bento-media-art img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .bento-media-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1 1 auto;
+      gap: 2px;
+    }
+    .bento-media-hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-media-hero-identity {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .bento-media-art.hero {
+      width: 46px;
+      height: 46px;
+      border-radius: 11px;
+      --mdc-icon-size: 23px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+    }
+    .bento-media-hero-title {
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.22;
+      color: var(--primary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .bento-media-hero-bottom {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-media-volume-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-media-volume-row .bento-inline-action.variant-icon {
+      width: 32px;
+      height: 32px;
+      --mdc-icon-size: 17px;
+    }
+    .bento-media-volume-row .bento-inline-action.is-muted {
+      background: rgba(var(--rgb-error-color, 244, 67, 54), 0.18);
+      color: var(--error-color, #ef5350);
+    }
+    .bento-media-vol-static {
+      width: 24px;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--secondary-text-color);
+      --mdc-icon-size: 17px;
+      flex-shrink: 0;
+    }
+    .bento-media-vol-pct {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+      min-width: 32px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+    ${getNativeSliderCss({
+      defaultHeight: "32px",
+      compactHeight: "30px",
+      accentVar: "var(--green-color, var(--success-color, #4caf50))",
+      accentRgbVar: "var(--rgb-green-color, 76, 175, 80)",
+      borderRadius: "10px",
+    })}
+    .bento-media-step-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+    .bento-media-transport-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .bento-media-deck {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      width: 100%;
+      min-width: 0;
+      flex: 1 1 auto;
+      justify-content: center;
+    }
+    .bento-media-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .bento-media-row-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1 1 auto;
+      gap: 1px;
+    }
+    .bento-media-progress-track {
+      width: 100%;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.14);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .bento-media-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--bento-accent-fg, var(--success-color, #4caf50));
+      transition: width 300ms linear;
+    }
+
+    /* Compact 2x1 right-side inline sparkline / action layout */
+    .bento-2x1-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-2x1-spark {
+      width: 82px;
+      flex-shrink: 0;
+    }
+    .bento-2x1-spark .bento-sparkline-svg {
+      height: 24px;
+    }
+
+    /* Energy inline mini-sparkline */
+    .bento-sparkline-wrap {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .bento-sparkline-svg {
+      width: 100%;
+      height: 30px;
+      display: block;
+      overflow: visible;
+    }
+
+    /* Calendar multi-row agenda inside 2x2 tiles */
+    .bento-agenda-list {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-agenda-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+      font-size: 12px;
+      line-height: 1.25;
+    }
+    .bento-agenda-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .bento-agenda-bar {
+      width: 3px;
+      height: 12px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.25);
+    }
+    .bento-agenda-bar.is-now {
+      background: var(--primary-color, #03a9f4);
+    }
+    .bento-agenda-bar.is-today {
+      background: var(--purple-color, #ab47bc);
+    }
+    .bento-agenda-title {
+      color: var(--primary-text-color);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .bento-agenda-when {
+      color: var(--secondary-text-color);
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .bento-agenda-when.is-now {
+      color: var(--primary-color, #03a9f4);
+      font-weight: 600;
+    }
+
+    /* Vehicle battery progress bar */
+    .bento-battery-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      width: 100%;
+    }
+    .bento-battery-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .bento-battery-track {
+      position: relative;
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.16);
+      overflow: hidden;
+    }
+    .bento-battery-fill {
+      position: relative;
+      height: 100%;
+      border-radius: 999px;
+      overflow: hidden;
+      transition: width 260ms var(--mj-ease-standard, ease);
+    }
+    .bento-battery-fill.is-charging::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.36) 50%,
+        transparent 100%
+      );
+      animation: mjChargingShimmer 2s ease-in-out infinite;
+    }
+    .bento-battery-limit {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--ha-card-background, var(--card-background-color));
+      opacity: 0.85;
+      pointer-events: none;
+    }
+
+    /* Native Plus subtle state micro-animations (calm, GPU-composited, reduced-motion safe) */
+    @keyframes mjFlameBreath {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 0.92;
+      }
+      50% {
+        transform: scale(1.08);
+        opacity: 1;
+      }
+    }
+    @keyframes mjLiveDotPulse {
+      0%, 100% {
+        opacity: 0.55;
+        transform: scale(0.92);
+      }
+      50% {
+        opacity: 1;
+        transform: scale(1.16);
+      }
+    }
+    @keyframes mjRainPulse {
+      0%, 100% {
+        transform: translateY(0);
+        opacity: 0.92;
+      }
+      50% {
+        transform: translateY(1.5px);
+        opacity: 1;
+      }
+    }
+    @keyframes mjApplianceGlide {
+      0%, 100% {
+        transform: translateX(-1.5px);
+      }
+      50% {
+        transform: translateX(1.5px);
+      }
+    }
+    @keyframes mjIconSoftPulse {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 0.88;
+      }
+      50% {
+        transform: scale(1.07);
+        opacity: 1;
+      }
+    }
+    @keyframes mjBadgeSoftGlow {
+      0%, 100% {
+        opacity: 0.16;
+        transform: scale(0.96);
+      }
+      50% {
+        opacity: 0.42;
+        transform: scale(1.06);
+      }
+    }
+    ${getSoundIndicatorCss(".mj-sound-bars")}
+    .bento-icon-flame ha-icon {
+      animation: mjFlameBreath 2.8s ease-in-out infinite;
+    }
+    .bento-icon-fan {
+      font-size: 0;
+      line-height: 0;
+    }
+    .bento-icon-fan ha-icon {
+      --ha-icon-display: block;
+      display: block;
+      width: var(--mdc-icon-size, 20px);
+      height: var(--mdc-icon-size, 20px);
+      font-size: 0;
+      line-height: 0;
+      transform-origin: center center;
+      animation: mjSpin 3.4s linear infinite;
+    }
+    .bento-icon-rain ha-icon {
+      animation: mjRainPulse 2.4s ease-in-out infinite;
+    }
+    .bento-icon-glide ha-icon {
+      animation: mjApplianceGlide 2.6s ease-in-out infinite;
+    }
+    .bento-icon-pulse ha-icon {
+      animation: mjIconSoftPulse 2.4s ease-in-out infinite;
+    }
+    .bento-icon-glow {
+      position: relative;
+    }
+    .bento-icon-glow::before {
+      content: "";
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      background: var(--bento-accent-bg, rgba(var(--rgb-primary-color, 3, 169, 244), 0.18));
+      pointer-events: none;
+      animation: mjBadgeSoftGlow 3.4s ease-in-out infinite;
+    }
+    .bento-live-dot {
+      display: block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      align-self: center;
+      background: var(--primary-color, #03a9f4);
+      animation: mjLiveDotPulse 2.2s ease-in-out infinite;
+    }
+    .bento-live-dot.is-red {
+      background: var(--error-color, #f44336);
+    }
+    .bento-live-dot.is-orange {
+      background: var(--warning-color, #ff9800);
+    }
+    .bento-live-dot.is-blue {
+      background: var(--info-color, #03a9f4);
+    }
+    .bento-live-dot.is-green {
+      background: var(--success-color, #4caf50);
+    }
+    .bento-live-dot.is-muted {
+      background: rgba(var(--rgb-primary-text-color, 180, 180, 180), 0.45);
+      animation: none;
+    }
+
+    /* Subtle Native Plus semantic wash on active/tall Bento tiles */
+    ${tileSelector}.bento-tinted {
+      background:
+        linear-gradient(145deg, var(--bento-wash, var(--bento-accent-bg, rgba(3, 169, 244, 0.1))) 0%, transparent 72%),
+        var(--ha-card-background, var(--card-background-color));
+    }
+
+    /* Sparkline axis labels under 2x2 Electricity graph */
+    .bento-sparkline-axis {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1;
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+      opacity: 0.85;
+    }
+
+    /* Compact status / breakdown chips row inside 2x2 Bento tiles */
+    .bento-chip-row {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .bento-mini-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 24px;
+      padding: 0 9px;
+      box-sizing: border-box;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: normal;
+      white-space: nowrap;
+      max-width: 100%;
+      min-width: 0;
+      flex-shrink: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      --mdc-icon-size: 14px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+      color: var(--primary-text-color);
+      font-variant-numeric: tabular-nums;
+    }
+    .bento-mini-chip:has(> ha-icon:first-child),
+    .bento-mini-chip:has(> .bento-live-dot:first-child) {
+      padding: 0 9px 0 7px;
+    }
+    .bento-mini-chip > ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .bento-mini-chip.is-overflow {
+      flex-shrink: 0;
+    }
+    .bento-mini-chip > span:not(.bento-live-dot) {
+      display: block;
+      line-height: 1.2;
+      transform: translateY(0.5px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    /* Stacked scannable status rows for System & Alerts 1x2 / 2x2 tiles */
+    .bento-status-rows {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-status-rows.is-dense {
+      gap: 3px;
+    }
+    .bento-status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
+      min-width: 0;
+    }
+    .bento-status-rows.is-dense .bento-status-row {
+      padding: 2.5px 7px;
+      border-radius: 7px;
+    }
+    .bento-status-row-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 auto;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--primary-text-color);
+      --mdc-icon-size: 14px;
+    }
+    .bento-status-row-left > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .bento-status-row-left.tone-green ha-icon {
+      color: var(--success-color, #4caf50);
+    }
+    .bento-status-row-left.tone-red ha-icon {
+      color: var(--error-color, #f44336);
+    }
+    .bento-status-row-left.tone-orange ha-icon {
+      color: var(--warning-color, #ff9800);
+    }
+    .bento-status-row-left.tone-blue ha-icon {
+      color: var(--info-color, #03a9f4);
+    }
+    .bento-status-row-left.tone-amber ha-icon {
+      color: var(--state-light-active-color, #ffc107);
+    }
+    .bento-status-row-count {
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .bento-mini-chip.tone-green {
+      background: rgba(var(--rgb-success-color, 76, 175, 80), 0.16);
+      color: var(--success-color, #4caf50);
+    }
+    .bento-mini-chip.tone-amber {
+      background: rgba(var(--rgb-state-light-color, 255, 193, 7), 0.18);
+      color: var(--state-light-active-color, #ffc107);
+    }
+    .bento-mini-chip.tone-orange {
+      background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.16);
+      color: var(--warning-color, #ff9800);
+    }
+    .bento-mini-chip.tone-red {
+      background: rgba(var(--rgb-error-color, 244, 67, 54), 0.16);
+      color: var(--error-color, #f44336);
+    }
+    .bento-mini-chip.tone-blue {
+      background: rgba(var(--rgb-info-color, 3, 169, 244), 0.16);
+      color: var(--info-color, #03a9f4);
+    }
+
+    /* Live Camera snapshot thumbnails in 1x2 / 2x2 Bento tiles */
+    .bento-cam-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      width: 100%;
+      flex: 1 1 auto;
+      min-height: 62px;
+    }
+    .bento-cam-grid.is-single {
+      grid-template-columns: 1fr;
+    }
+    .bento-cam-thumb {
+      position: relative;
+      border-radius: 8px;
+      overflow: hidden;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.12);
+      min-height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--secondary-text-color);
+      --mdc-icon-size: 22px;
+    }
+    .bento-cam-thumb img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .bento-cam-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      --mdc-icon-size: 16px;
+    }
+    .bento-cam-title ha-icon {
+      color: var(--bento-accent-fg, var(--secondary-text-color));
+      flex-shrink: 0;
+    }
+    .bento-cam-overlay {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 12px 7px 5px;
+      background: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.64) 100%);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1;
+    }
+    .bento-cam-overlay .bento-live-dot {
+      margin-top: -1px;
+    }
+    .bento-cam-overlay > span:last-child {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+      line-height: 1;
+    }
+
+    /* Interactive to-do checklist rows in 1x2 / 2x2 tiles */
+    .bento-todo-list {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
+      gap: 3px;
+      width: 100%;
+      min-width: 0;
+    }
+    @keyframes bentoTodoCheckPop {
+      0% { transform: scale(0.8); }
+      55% { transform: scale(1.18); }
+      100% { transform: scale(1); }
+    }
+    @keyframes bentoTodoStrikeDraw {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+    .bento-todo-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      font-size: 12px;
+      line-height: 1.25;
+      color: var(--primary-text-color);
+      transition: opacity 180ms ease;
+    }
+    .bento-todo-row.is-completing {
+      opacity: 0.55;
+      pointer-events: none;
+    }
+    .bento-todo-check {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--secondary-text-color);
+      flex-shrink: 0;
+      --mdc-icon-size: 16px;
+      transition: color 140ms ease, background-color 140ms ease;
+    }
+    .bento-todo-check ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .bento-todo-check:hover {
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+      color: var(--primary-color, #03a9f4);
+    }
+    .bento-todo-check.is-checked {
+      color: var(--primary-color, #03a9f4);
+    }
+    .bento-todo-check.is-check-pop ha-icon {
+      animation: bentoTodoCheckPop 260ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .bento-todo-row-text {
+      position: relative;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+      flex: 0 1 auto;
+      max-width: 100%;
+    }
+    .bento-todo-row.is-completing .bento-todo-row-text {
+      color: var(--secondary-text-color);
+    }
+    .bento-todo-row.is-completing .bento-todo-row-text::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 52%;
+      height: 1.5px;
+      background: currentColor;
+      transform-origin: left center;
+      animation: bentoTodoStrikeDraw 220ms cubic-bezier(0.2, 0, 0, 1) forwards;
+    }
+
+    /* Compact 4-hour mini-forecast strip inside 2x2 Weather & Rain tiles */
+    .bento-weather-hero-line {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      min-width: 0;
+    }
+    .bento-weather-meta-line {
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.25;
+      color: var(--secondary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bento-weather-hourly {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-weather-hour {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 5px 2px;
+      border-radius: 9px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.055);
+      min-width: 0;
+      overflow: hidden;
+    }
+    .bento-weather-hour.is-wet {
+      background: rgba(var(--rgb-info-color, 3, 169, 244), 0.13);
+    }
+    .bento-weather-hour.is-skeleton {
+      min-height: 46px;
+      gap: 5px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
+    }
+    .bento-skel-bar,
+    .bento-skel-dot {
+      display: block;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.14);
+      animation: bentoLivePulse 1.8s ease-in-out infinite;
+    }
+    .bento-skel-bar {
+      width: 24px;
+      height: 7px;
+    }
+    .bento-skel-bar.short {
+      width: 30px;
+      height: 6px;
+      opacity: 0.7;
+    }
+    .bento-skel-dot {
+      width: 14px;
+      height: 14px;
+    }
+    .bento-weather-hour-time {
+      font-size: 10px;
+      font-weight: 500;
+      line-height: 1.1;
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+    }
+    .bento-weather-hour ha-icon {
+      --mdc-icon-size: 16px;
+      color: var(--primary-text-color);
+    }
+    .bento-weather-hour.is-wet ha-icon {
+      color: var(--info-color, #03a9f4);
+    }
+    .bento-weather-hour-temp {
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.1;
+      color: var(--primary-text-color);
+      font-variant-numeric: tabular-nums;
+    }
+    .bento-weather-hour-precip {
+      font-size: 9.5px;
+      font-weight: 600;
+      line-height: 1;
+      color: var(--info-color, #03a9f4);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    @container (max-width: 380px) {
+      .bento-top-left {
+        gap: 8px;
+      }
+    }
+    @container (max-width: 340px) {
+      .bento-weather-hourly {
+        gap: 3px;
+      }
+      .bento-weather-hour {
+        padding: 4px 1px;
+      }
+    }
+
+    /* Heating room rows inside 1x2 / 2x2 */
+    .bento-room-rows {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      flex: 1 1 auto;
+      gap: 4px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-room-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      line-height: 1.25;
+      min-width: 0;
+    }
+    .bento-room-name {
+      color: var(--primary-text-color);
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .bento-room-val {
+      color: var(--secondary-text-color);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Custom entity auto-detected trend sparkline, sliders, and interactive option chips */
+    .bento-trend-svg {
+      width: 100%;
+      height: 30px;
+      display: block;
+      overflow: visible;
+    }
+    .bento-2x1-spark .bento-trend-svg {
+      height: 24px;
+    }
+    .bento-custom-slider-row {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      min-width: 0;
+    }
+    .bento-custom-slider-row .mj-slider-track {
+      --mj-slider-height: var(--feature-height, 42px);
+      --mj-slider-radius: var(--control-slider-border-radius, var(--feature-border-radius, 12px));
+      --mj-slider-accent: var(--bento-accent-fg, var(--primary-color, #03a9f4));
+      --mj-slider-bg: var(--bento-accent-bg, rgba(var(--rgb-primary-color, 3, 169, 244), 0.16));
+    }
+    .bento-option-chips {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .bento-option-chip {
+      position: relative;
+      overflow: hidden;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.16);
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+      color: var(--secondary-text-color);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      min-width: 0;
+      flex: 0 1 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .bento-option-chip.is-selected {
+      background: var(--bento-accent-bg, rgba(var(--rgb-primary-color, 3, 169, 244), 0.18));
+      border-color: var(--bento-accent-border, rgba(var(--rgb-primary-color, 3, 169, 244), 0.36));
+      color: var(--bento-accent-fg, var(--primary-color, #03a9f4));
+    }
+    .bento-preheat-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+      padding: 3px 4px;
+      box-sizing: border-box;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.07);
+    }
+    .bento-preheat-controls .bento-inline-action.variant-icon {
+      width: 26px;
+      height: 26px;
+      --mdc-icon-size: 15px;
+    }
+    .bento-preheat-temp {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--primary-text-color);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .bento-battery-fill.is-charging::after,
+      .bento-icon-flame ha-icon,
+      .bento-icon-fan ha-icon,
+      .bento-icon-rain ha-icon,
+      .bento-icon-glide ha-icon,
+      .bento-icon-pulse ha-icon,
+      .bento-icon-glow::before,
+      .bento-live-dot,
+      .bento-skel-bar,
+      .bento-skel-dot {
+        animation: none !important;
+      }
+    }
+  `;
+}
+

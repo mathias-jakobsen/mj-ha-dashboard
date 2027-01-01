@@ -4449,7 +4449,10 @@ test("v2.6.0-beta04: Right now sensor naming (with & without Dynamic Areas), Edi
   assert.equal(stripRedundantMetricSuffix("Stue luftfugtighed", "humidity"), "Stue");
 
   // 3. Edit dock matches navbar height, animates width changes, and FLIP handles tile size morphing.
-  const editorSrc = fs.readFileSync(path.join(cardsDir, "shared/bento_editor.js"), "utf8");
+  const editorSrc =
+    fs.readFileSync(path.join(cardsDir, "shared/bento_editor.js"), "utf8") +
+    fs.readFileSync(path.join(cardsDir, "shared/bento_editor_styles.js"), "utf8") +
+    fs.readFileSync(path.join(cardsDir, "shared/bento_editor_flip.js"), "utf8");
   assert.ok(
     editorSrc.includes("min-height: 46px;") &&
       editorSrc.includes("border-radius: 999px;") &&
@@ -4606,7 +4609,9 @@ test("v2.6.0-beta05: Danish translations, area prefix stripping, media deduplica
       customizerSrc.includes("isShellMounted"),
     "right_now_customizer.js must keep a persistent tabbed shell with stable height across Built-in and Custom entity tabs"
   );
-  const editorSrc = fs.readFileSync(path.join(cardsDir, "shared/bento_editor.js"), "utf8");
+  const editorSrc =
+    fs.readFileSync(path.join(cardsDir, "shared/bento_editor.js"), "utf8") +
+    fs.readFileSync(path.join(cardsDir, "shared/bento_editor_styles.js"), "utf8");
   assert.ok(
     editorSrc.includes("width: var(--mdc-icon-size, 16px);") &&
       editorSrc.includes("editDockLastHtml") &&
@@ -4910,7 +4915,10 @@ test("v2.6.0-beta12: Music card favorites sync, playlist browse parsing, queue a
   assert.equal(wsCalls[5].service, "clear_sleep_timer");
 
   // 5. Music card wires inline playlist drill-in, empty-playlist filter, sleep timer, and queue remove/move.
-  const musicSrc = fs.readFileSync(path.join(cardsDir, "mj-music-card.js"), "utf8");
+  const musicSrc =
+    fs.readFileSync(path.join(cardsDir, "mj-music-card.js"), "utf8") +
+    fs.readFileSync(path.join(cardsDir, "shared/music_card_browser_views.js"), "utf8") +
+    fs.readFileSync(path.join(cardsDir, "shared/music_card_speakers_queue_views.js"), "utf8");
   assert.ok(
     musicSrc.includes("_probeEmptyPlaylists") &&
       musicSrc.includes("_openPlaylistDetail") &&
@@ -5169,7 +5177,9 @@ test("To-do user-scoping, batch move between lists, and completed item cleanup w
   const fs = await import("node:fs");
   const path = await import("node:path");
   const cardsDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../src/cards");
-  const todoCardSrc = fs.readFileSync(path.join(cardsDir, "mj-todo-card.js"), "utf8");
+  const todoCardSrc =
+    fs.readFileSync(path.join(cardsDir, "mj-todo-card.js"), "utf8") +
+    fs.readFileSync(path.join(cardsDir, "shared/todo_card_styles.js"), "utf8");
   const todoDialogsSrc = fs.readFileSync(path.join(cardsDir, "shared/todo_dialogs.js"), "utf8");
   assert.ok(
     todoCardSrc.includes("_syncSelectionDomInPlace") &&

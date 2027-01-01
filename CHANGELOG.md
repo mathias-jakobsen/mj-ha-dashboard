@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.7.0-beta07] - 2027-01-01
+
+### Improved
+- **Cohesive modularization of large dashboard modules (Blok D, zero breaking changes):**
+  - Split `bento_widgets.js` (1,972 lines -> 260 lines) behind its existing barrel export into `bento_packing.js` (2D dense placement & gap-closing balancer) and `bento_widgets_styles.js` (shared Bento CSS).
+  - Split `quick_launcher_resolvers.js` (2,802 lines -> 36-line dispatcher preserving all exports) into `ql_resolver_utils.js` and 4 domain modules (`ql_home_media_resolvers.js`, `ql_vehicles_cameras_resolvers.js`, `ql_weather_schedule_resolvers.js`, `ql_security_system_resolvers.js`).
+  - Split `bento_editor.js` (4,264 lines -> 2,743 lines) behind its existing barrel export into `bento_editor_geometry.js` (pure drag/resize math), `bento_editor_styles.js` (Edit Mode & floating dock CSS), and `bento_editor_flip.js` (WAAPI FLIP & drag ghost utilities).
+  - Split `mj-music-card.js` (5,554 lines -> 2,984 lines) into `music_card_helpers.js`, `music_card_browser_views.js` (Search, Library, Playlist detail, action menu), and `music_card_speakers_queue_views.js` (Speakers grouping/reorder & Queue tab).
+  - Extracted `navbar_helpers.js` from `mj-navbar-card.js` (preserving `computeTopBarLayout` export) and extracted dedicated shadow DOM stylesheets `todo_card_styles.js`, `tv_card_styles.js`, and `vehicle_card_styles.js` from `mj-todo-card.js`, `mj-tv-card.js`, and `mj-vehicle-card.js`.
+
 ## [v2.7.0-beta06] - 2027-01-01
 
 ### Added
