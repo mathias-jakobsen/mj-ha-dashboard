@@ -1689,6 +1689,29 @@ export function getBentoWidgetsCss(options = {}) {
       border-color: var(--bento-accent-border, rgba(var(--rgb-primary-color, 3, 169, 244), 0.36));
       color: var(--bento-accent-fg, var(--primary-color, #03a9f4));
     }
+    .bento-preheat-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+      padding: 3px 4px;
+      box-sizing: border-box;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.07);
+    }
+    .bento-preheat-controls .bento-inline-action.variant-icon {
+      width: 26px;
+      height: 26px;
+      --mdc-icon-size: 15px;
+    }
+    .bento-preheat-temp {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--primary-text-color);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
 
     @media (prefers-reduced-motion: reduce) {
       .bento-battery-fill.is-charging::after,

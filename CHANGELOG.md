@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta08] - 2027-01-01
+
+### Added
+- **Optional target temperature when preheating vehicles (`Vehicles`, `Right now`, `#vehicle-preheat`):** Dynamically detects target-temperature support from both standard `climate.*` entities and integration-level vehicle preheat services in `hass.services` (such as `renault.ac_start`), presenting an optional target temperature stepper, native slider, and quick presets inside the native preheat confirmation dialog and remembering the last chosen temperature per vehicle.
+- **Inline temperature controls on `Right now` preheat tile:** Shows the selected target temperature on `2x1` tiles (e.g. `Preheat · 21°`) and inline `−` / `+` temperature controls on `1x2` and `2x2` tiles whenever the vehicle supports target temperature, while degrading cleanly to simple confirmation for button-only vehicles.
+
 ## [v2.6.0-beta07] - 2027-01-01
 
 ### Improved

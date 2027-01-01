@@ -740,6 +740,13 @@ export function renderBentoTileInnerHtml({
     }
 
     if (widget?.type === "vehicle_preheat" && widget.preheatSlug) {
+      const compactTempTag =
+        widget.supportsTemperature && Number.isFinite(Number(widget.targetTemp))
+          ? `${Number.isInteger(Number(widget.targetTemp)) ? Number(widget.targetTemp) : Number(widget.targetTemp).toFixed(1)}°`
+          : "";
+      const pillLabel = compactTempTag
+        ? `${labels.preheat || "Preheat"} · ${compactTempTag}`
+        : labels.preheat || "Preheat";
       return `
         <div class="bento-2x1-row">
           <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
@@ -751,10 +758,10 @@ export function renderBentoTileInnerHtml({
           </span>
           ${renderBentoInlineActionHtml({
             icon: "mdi:car-defrost-front",
-            label: labels.preheat || "Preheat",
+            label: pillLabel,
             actionName: "vehicle_preheat",
             actionTarget: widget.preheatSlug,
-            ariaLabel: labels.preheat || "Preheat",
+            ariaLabel: pillLabel,
             variant: "pill",
           })}
           ${chevronHtml}
@@ -1726,20 +1733,56 @@ export function renderBentoTileInnerHtml({
   }
 
   if (isTall && widget?.type === "vehicle_preheat") {
+    const hasTempControls = Boolean(
+      widget.supportsTemperature && Number.isFinite(Number(widget.targetTemp))
+    );
+    const tempDisplay =
+      widget.targetTempText ||
+      (hasTempControls
+        ? `${Number.isInteger(Number(widget.targetTemp)) ? Number(widget.targetTemp) : Number(widget.targetTemp).toFixed(1)} ${widget.tempUnit || "°C"}`
+        : "");
+    const preheatPillLabel =
+      !isWide && hasTempControls
+        ? `${labels.preheat || "Preheat"}`
+        : labels.preheat || "Preheat";
+    const tempStepperHtml = hasTempControls
+      ? `
+        <div class="bento-preheat-controls">
+          ${renderBentoInlineActionHtml({
+            icon: "mdi:minus",
+            actionName: "vehicle_preheat_step",
+            actionTarget: "down",
+            ariaLabel: `${item.name}: -`,
+            variant: "icon",
+          })}
+          <span class="bento-preheat-temp">${escapeHtml(tempDisplay)}</span>
+          ${renderBentoInlineActionHtml({
+            icon: "mdi:plus",
+            actionName: "vehicle_preheat_step",
+            actionTarget: "up",
+            ariaLabel: `${item.name}: +`,
+            variant: "icon",
+          })}
+        </div>
+      `
+      : "";
     return `
       <div class="bento-top-row">
-        <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
-          <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
-        </span>
+        <div class="bento-top-left">
+          <span class="tile-icon-badge ${iconMotionClass}" style="background: ${iconBg}; color: ${iconFg};">
+            <ha-icon icon="${escapeHtml(item.icon)}"></ha-icon>
+          </span>
+          ${isWide ? `<span class="bento-label">${escapeHtml(item.name)}</span>` : ""}
+        </div>
         <div class="bento-actions-row">
           ${
             widget.preheatSlug
               ? renderBentoInlineActionHtml({
                   icon: "mdi:car-defrost-front",
-                  label: labels.preheat || "Preheat",
+                  label: preheatPillLabel,
                   actionName: "vehicle_preheat",
                   actionTarget: widget.preheatSlug,
-                  ariaLabel: labels.preheat || "Preheat",
+                  ariaLabel: preheatPillLabel,
                   variant: "pill",
                 })
               : ""
@@ -1747,9 +1790,12 @@ export function renderBentoTileInnerHtml({
           ${chevronHtml}
         </div>
       </div>
-      <div class="bento-metric-block">
-        <span class="bento-label">${escapeHtml(item.name)}</span>
-        <span class="bento-sub">${escapeHtml(item.subtitle)}</span>
+      <div class="bento-bottom-stack">
+        <div class="bento-metric-block">
+          ${!isWide ? `<span class="bento-label">${escapeHtml(item.name)}</span>` : ""}
+          <span class="bento-sub">${escapeHtml(item.subtitle)}</span>
+        </div>
+        ${tempStepperHtml}
       </div>
     `;
   }

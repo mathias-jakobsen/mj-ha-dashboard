@@ -4616,3 +4616,137 @@ test("v2.6.0-beta05: Danish translations, area prefix stripping, media deduplica
     "bento_editor.js must reserve explicit ha-icon dimensions and skip innerHTML rebuilds when toolbar HTML is unchanged"
   );
 });
+
+test("v2.6.0-beta08: vehicle preheat capability discovery, target temperature execution, optimistic cooldown, and Right now tile controls", async () => {
+  const {
+    executeVehiclePreheat,
+    getVehiclePreheatTriggeredMs,
+    isVehiclePreheatActive,
+    resolveVehiclePreheatCapabilities,
+  } = await import("../src/strategy/helpers/vehicles.js");
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const { buildDemoRightNowTile } = await import("../src/cards/shared/bento_demo.js");
+
+  const serviceCalls = [];
+  const vehicleHass = {
+    config: { unit_system: { temperature: "°C" } },
+    devices: {
+      dev_ev_a: { id: "dev_ev_a", identifiers: [["renault", "vf1-demo"]] },
+      dev_ev_b: { id: "dev_ev_b", identifiers: [["generic_ev", "ev-b"]] },
+    },
+    entities: {
+      "climate.ev_climate": { entity_id: "climate.ev_climate", device_id: "dev_ev_c", platform: "tesla_fleet" },
+      "button.ev_a_ac": { entity_id: "button.ev_a_ac", device_id: "dev_ev_a", platform: "renault" },
+      "binary_sensor.ev_a_hvac": { entity_id: "binary_sensor.ev_a_hvac", device_id: "dev_ev_a", platform: "renault" },
+      "button.ev_b_ac": { entity_id: "button.ev_b_ac", device_id: "dev_ev_b", platform: "generic_ev" },
+    },
+    services: {
+      renault: {
+        ac_start: {
+          fields: {
+            vehicle: { required: true, selector: { device: { integration: "renault" } } },
+            temperature: {
+              required: true,
+              selector: { number: { min: 15, max: 25, step: 0.5, unit_of_measurement: "°C" } },
+            },
+          },
+        },
+      },
+    },
+    states: {
+      "climate.ev_climate": {
+        state: "off",
+        attributes: { supported_features: 1, min_temp: 16, max_temp: 28, target_temp_step: 0.5, temperature: 21.5 },
+      },
+      "button.ev_a_ac": { state: "unknown", attributes: {} },
+      "binary_sensor.ev_a_hvac": { state: "off", last_changed: "2027-01-01T06:00:00Z", attributes: {} },
+      "button.ev_b_ac": { state: "unknown", attributes: {} },
+    },
+    callService: async (domain, service, data, target) => {
+      serviceCalls.push({ domain, service, data, target });
+    },
+  };
+
+  // 1. Standard climate.* entity supports target temperature and executes turn_on + set_temperature.
+  const climateCap = resolveVehiclePreheatCapabilities(vehicleHass, {
+    climateEntityId: "climate.ev_climate",
+  });
+  assert.equal(climateCap.mode, "climate");
+  assert.equal(climateCap.supportsTemperature, true);
+  assert.equal(climateCap.minTemp, 16);
+  assert.equal(climateCap.maxTemp, 28);
+  assert.equal(climateCap.defaultTemp, 21.5);
+
+  await executeVehiclePreheat(vehicleHass, climateCap, { temperature: 22.5, vehicleKey: "dev_ev_c" });
+  assert.equal(serviceCalls.length, 2);
+  assert.equal(serviceCalls[0].domain, "climate");
+  assert.equal(serviceCalls[0].service, "turn_on");
+  assert.equal(serviceCalls[1].service, "set_temperature");
+  assert.equal(serviceCalls[1].data.temperature, 22.5);
+
+  // 2. Platform service (e.g. renault.ac_start) discovered dynamically from hass.services with min/max bounds.
+  serviceCalls.length = 0;
+  const platformCap = resolveVehiclePreheatCapabilities(vehicleHass, {
+    preheatButtonEntityId: "button.ev_a_ac",
+    hvacEntityId: "binary_sensor.ev_a_hvac",
+  });
+  assert.equal(platformCap.mode, "platform_service");
+  assert.equal(platformCap.supportsTemperature, true);
+  assert.equal(platformCap.platformDomain, "renault");
+  assert.equal(platformCap.serviceName, "ac_start");
+  assert.equal(platformCap.minTemp, 15);
+  assert.equal(platformCap.maxTemp, 25);
+
+  await executeVehiclePreheat(vehicleHass, platformCap, { temperature: 21.5, vehicleKey: "dev_ev_a" });
+  assert.equal(serviceCalls.length, 1);
+  assert.equal(serviceCalls[0].domain, "renault");
+  assert.equal(serviceCalls[0].service, "ac_start");
+  assert.equal(serviceCalls[0].data.vehicle, "dev_ev_a");
+  assert.equal(serviceCalls[0].data.temperature, 21.5);
+
+  // Optimistic trigger timestamp makes isVehiclePreheatActive true immediately until HVAC stops after trigger.
+  const triggeredMs = getVehiclePreheatTriggeredMs("dev_ev_a");
+  assert.ok(triggeredMs > 0);
+  assert.equal(
+    isVehiclePreheatActive({
+      hvacStateObj: { state: "off", last_changed: new Date(triggeredMs - 60_000).toISOString() },
+      lastTriggeredMs: triggeredMs,
+      nowMs: triggeredMs + 5_000,
+    }),
+    true
+  );
+  assert.equal(
+    isVehiclePreheatActive({
+      hvacStateObj: { state: "off", last_changed: new Date(triggeredMs + 10_000).toISOString() },
+      lastTriggeredMs: triggeredMs,
+      nowMs: triggeredMs + 15_000,
+    }),
+    false
+  );
+
+  // 3. Plain button vehicle without platform temperature service falls back cleanly to supportsTemperature = false.
+  const buttonCap = resolveVehiclePreheatCapabilities(vehicleHass, {
+    preheatButtonEntityId: "button.ev_b_ac",
+  });
+  assert.equal(buttonCap.mode, "button");
+  assert.equal(buttonCap.supportsTemperature, false);
+
+  // 4. Right now vehicle_preheat Bento tiles render compact temp on 2x1 and inline stepper on 1x2/2x2.
+  const demoPreheat = buildDemoRightNowTile("vehicle_preheat", "da");
+  const html2x1 = renderBentoTileInnerHtml({
+    item: { ...demoPreheat, bentoSize: "2x1" },
+    accent: { iconBg: "rgba(3,169,244,0.16)", fg: "#03a9f4" },
+    labels: { preheat: "Forvarm" },
+  });
+  assert.ok(html2x1.includes("Forvarm · 21°"), "2x1 vehicle_preheat tile must surface target temperature in pill");
+
+  const html1x2 = renderBentoTileInnerHtml({
+    item: { ...demoPreheat, bentoSize: "1x2" },
+    accent: { iconBg: "rgba(3,169,244,0.16)", fg: "#03a9f4" },
+    labels: { preheat: "Forvarm" },
+  });
+  assert.ok(
+    html1x2.includes('data-bento-action="vehicle_preheat_step"') && html1x2.includes("21 °C"),
+    "Tall vehicle_preheat Bento tile must render inline temperature stepper when supported"
+  );
+});

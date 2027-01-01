@@ -49,6 +49,8 @@ import {
   getCachedEntityHistorySparkline,
 } from "../strategy/helpers/entity_history.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
+import { openVehiclePreheatDialog } from "./shared/vehicle_preheat_dialog.js";
+import { writeSavedVehiclePreheatTemp } from "../strategy/helpers/vehicles.js";
 import { smartPlayOrPauseSpeaker } from "./shared/music_playback.js";
 import {
   isQuickLauncherEntityVisible as isEntityVisible,
@@ -1573,7 +1575,7 @@ class MjQuickLauncherCard extends HTMLElement {
       return `V:${widget.batteryPercent ?? ""}:${widget.targetPercent || ""}:${widget.isCharging ? 1 : 0}:${widget.lockEntityId || ""}:${widget.rightText || ""}`;
     }
     if (widget.type === "vehicle_preheat") {
-      return `VP:${widget.preheatSlug || ""}`;
+      return `VP:${widget.preheatSlug || ""}:${widget.targetTemp ?? ""}`;
     }
     if (widget.type === "cameras") {
       return `CAM:${widget.hasActivity ? 1 : 0}:${(widget.cameras || []).map((c) => `${c.entityId}:${c.isOnline ? 1 : 0}:${c.pictureUrl}:${c.hasActivity ? 1 : 0}`).join(";")}`;
@@ -1697,6 +1699,23 @@ class MjQuickLauncherCard extends HTMLElement {
       return;
     }
 
+    if (actionSpec.type === "vehicle_preheat" && actionSpec.capabilities?.canPreheat) {
+      const language = resolveLanguage(this._config, this._hass);
+      openVehiclePreheatDialog({
+        hostElement: this,
+        hass: this._hass,
+        vehicleName: actionSpec.vehicleName || "",
+        vehicleKey: actionSpec.vehicleKey || "",
+        capabilities: actionSpec.capabilities,
+        initialTemperature: actionSpec.temperature,
+        language,
+        onStarted: () => {
+          this._render();
+        },
+      });
+      return;
+    }
+
     if (actionSpec.type === "pause_all_media") {
       this._pulseActionButton(buttonElement);
       const entityIds = actionSpec.entityIds || [];
@@ -1780,6 +1799,29 @@ class MjQuickLauncherCard extends HTMLElement {
       const targetItem = items.find((item) => item.kind === "vehicle_preheat");
       if (targetItem?.bentoWidget?.preheatAction) {
         this._runAction(targetItem.bentoWidget.preheatAction, "light", actionElement);
+      }
+      return;
+    }
+
+    if (actionName === "vehicle_preheat_step") {
+      const targetItem = items.find((item) => item.kind === "vehicle_preheat");
+      const widget = targetItem?.bentoWidget;
+      if (
+        widget?.supportsTemperature &&
+        widget.vehicleKey &&
+        Number.isFinite(Number(widget.targetTemp))
+      ) {
+        triggerHaptic("selection");
+        const step = Number(widget.step || 0.5);
+        const minTemp = Number.isFinite(Number(widget.minTemp)) ? Number(widget.minTemp) : 15;
+        const maxTemp = Number.isFinite(Number(widget.maxTemp)) ? Number(widget.maxTemp) : 26;
+        const delta = actionTarget === "up" ? step : -step;
+        const nextTemp = Math.max(
+          minTemp,
+          Math.min(maxTemp, Math.round((Number(widget.targetTemp) + delta) * 10) / 10)
+        );
+        writeSavedVehiclePreheatTemp(widget.vehicleKey, nextTemp);
+        this._render();
       }
       return;
     }

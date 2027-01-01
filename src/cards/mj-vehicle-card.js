@@ -14,9 +14,12 @@
  */
 
 import {
+  getVehiclePreheatTriggeredMs,
   isVehiclePreheatActive,
   resolveVehiclePlugAndChargeState,
+  resolveVehiclePreheatCapabilities,
 } from "../strategy/helpers/vehicles.js";
+import { openVehiclePreheatDialog } from "./shared/vehicle_preheat_dialog.js";
 import {
   TOUCH_EDGE_SWIPE_GUARD_PX,
   isTouchInViewportEdgeZone,
@@ -960,9 +963,22 @@ class MjVehicleCard extends HTMLElement {
     const preheatButtonStateObj = cfg.preheat_button_entity
       ? hass?.states?.[cfg.preheat_button_entity]
       : null;
+    const preheatCapabilities = resolveVehiclePreheatCapabilities(hass, {
+      deviceId: cfg.device_id || null,
+      climateEntityId: cfg.climate_entity || null,
+      preheatButtonEntityId: cfg.preheat_button_entity || null,
+      hvacEntityId: cfg.hvac_entity || null,
+    });
+    const vehiclePreheatKey =
+      preheatCapabilities.deviceId ||
+      cfg.climate_entity ||
+      cfg.preheat_button_entity ||
+      cfg.hvac_entity ||
+      vehicleName;
     const isPreheatCooldownActive = isVehiclePreheatActive({
       hvacStateObj,
       preheatButtonStateObj,
+      lastTriggeredMs: getVehiclePreheatTriggeredMs(vehiclePreheatKey),
       cooldownMinutes,
     });
 
@@ -1104,11 +1120,14 @@ class MjVehicleCard extends HTMLElement {
         tone: "blue",
         run: () => {
           if (!isClimateOn) {
-            dispatchNativeHassAction(this, {
-              action: "perform-action",
-              perform_action: "climate.turn_on",
-              target: { entity_id: cfg.climate_entity },
-              confirmation: { text: translate("confirm.preheat", language, { name: vehicleName }) },
+            openVehiclePreheatDialog({
+              hostElement: this,
+              hass: this._hass,
+              vehicleName,
+              vehicleKey: vehiclePreheatKey,
+              capabilities: preheatCapabilities,
+              language,
+              onStarted: () => this._evaluateAndRender(true),
             });
             return;
           }
@@ -1123,10 +1142,10 @@ class MjVehicleCard extends HTMLElement {
           });
         },
       });
-    } else if (cfg.preheat_button_entity && hass?.states?.[cfg.preheat_button_entity]) {
+    } else if (preheatCapabilities.canPreheat) {
       actions.push({
         id: "preheat",
-        entityId: cfg.hvac_entity || cfg.preheat_button_entity,
+        entityId: cfg.hvac_entity || cfg.preheat_button_entity || "",
         label: isPreheatCooldownActive
           ? translate("action.preheating", language)
           : translate("action.preheat", language),
@@ -1142,11 +1161,14 @@ class MjVehicleCard extends HTMLElement {
             );
             return;
           }
-          dispatchNativeHassAction(this, {
-            action: "perform-action",
-            perform_action: "button.press",
-            target: { entity_id: cfg.preheat_button_entity },
-            confirmation: { text: translate("confirm.preheat", language, { name: vehicleName }) },
+          openVehiclePreheatDialog({
+            hostElement: this,
+            hass: this._hass,
+            vehicleName,
+            vehicleKey: vehiclePreheatKey,
+            capabilities: preheatCapabilities,
+            language,
+            onStarted: () => this._evaluateAndRender(true),
           });
         },
       });

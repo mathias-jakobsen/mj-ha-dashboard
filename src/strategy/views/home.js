@@ -49,7 +49,7 @@ import { discoverEnergyPriceSetup } from "../helpers/energy.js";
 import { discoverDynamicAreas } from "../helpers/integrations.js";
 import { localizeFloorName } from "../helpers/localization.js";
 import { buildSystemHealthFilterConfig, canViewSystemAdmin } from "../helpers/system_health.js";
-import { discoverVehicles } from "../helpers/vehicles.js";
+import { discoverVehicles, resolveVehiclePreheatCapabilities } from "../helpers/vehicles.js";
 import { orCondition, screenCondition, stateCondition } from "../helpers/visibility.js";
 import {
   discoverWeatherLocations,
@@ -171,13 +171,27 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
       return {
         name: vehicleRecord.name,
         slug: vehicleRecord.slug,
+        device_id: vehicleRecord.deviceId || null,
         location: slots.location || null,
         climate: slots.climate || null,
         hvac_binary: slots.hvacBinary || null,
         preheat_button: preheatButton || null,
       };
     });
-    if (weatherEntityId && preheatSpecs.some((spec) => spec.climate || spec.preheat_button)) {
+    if (
+      weatherEntityId &&
+      preheatSpecs.some(
+        (spec) =>
+          spec.climate ||
+          spec.preheat_button ||
+          resolveVehiclePreheatCapabilities(hass, {
+            deviceId: spec.device_id,
+            climateEntityId: spec.climate,
+            preheatButtonEntityId: spec.preheat_button,
+            hvacEntityId: spec.hvac_binary,
+          }).canPreheat
+      )
+    ) {
       items.push({
         kind: "vehicle_preheat",
         weather_entity: weatherEntityId,

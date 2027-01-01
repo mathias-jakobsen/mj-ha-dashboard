@@ -35,9 +35,13 @@ import { ensureTodoItemsCached, resolveTodoPreview } from "../../strategy/helper
 import { resolveTvAppPresentation } from "../../strategy/helpers/tv_apps.js";
 import {
   evaluateVehicleClimateZoneEligibility,
+  formatVehicleTemperature,
+  getVehiclePreheatTriggeredMs,
   isAnyResidentHomeOrNearVehicle,
   isVehiclePreheatActive,
+  readSavedVehiclePreheatTemp,
   resolveVehiclePlugAndChargeState,
+  resolveVehiclePreheatCapabilities,
 } from "../../strategy/helpers/vehicles.js";
 import {
   collectHomeRelevantWeatherAlerts,
@@ -1329,39 +1333,66 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
 
     const cooldownMinutes = Number(rawItem.preheat_cooldown_minutes ?? 15);
     const vehicleSpecs = Array.isArray(rawItem.vehicles) ? rawItem.vehicles : [];
-    const eligibleVehicles = vehicleSpecs.filter((vehicleSpec) => {
-      const hasClimateAction = Boolean(
-        (vehicleSpec.climate && isEntityVisible(hass, vehicleSpec.climate, excludedSet)) ||
-          (vehicleSpec.preheat_button &&
-            isEntityVisible(hass, vehicleSpec.preheat_button, excludedSet))
-      );
-      if (!hasClimateAction) {
-        return false;
+    const eligibleVehicleEntries = [];
+    for (const vehicleSpec of vehicleSpecs) {
+      const visibleClimate =
+        vehicleSpec.climate && isEntityVisible(hass, vehicleSpec.climate, excludedSet)
+          ? vehicleSpec.climate
+          : null;
+      const visibleButton =
+        vehicleSpec.preheat_button && isEntityVisible(hass, vehicleSpec.preheat_button, excludedSet)
+          ? vehicleSpec.preheat_button
+          : null;
+      const visibleHvac =
+        vehicleSpec.hvac_binary && isEntityVisible(hass, vehicleSpec.hvac_binary, excludedSet)
+          ? vehicleSpec.hvac_binary
+          : null;
+      const capabilities = resolveVehiclePreheatCapabilities(hass, {
+        deviceId: vehicleSpec.device_id || null,
+        climateEntityId: visibleClimate,
+        preheatButtonEntityId: visibleButton,
+        hvacEntityId: visibleHvac,
+      });
+      if (!capabilities.canPreheat) {
+        continue;
       }
-      // Skip vehicles that are already preheating (active climate, active HVAC, or active button cooldown).
+      const vehicleKey =
+        capabilities.deviceId ||
+        visibleClimate ||
+        visibleButton ||
+        visibleHvac ||
+        vehicleSpec.slug ||
+        vehicleSpec.name;
+      // Skip vehicles that are already preheating (active climate, active HVAC, or active button/service cooldown).
       if (
         isVehiclePreheatActive({
-          climateStateObj: vehicleSpec.climate ? hass.states[vehicleSpec.climate] : null,
-          hvacStateObj: vehicleSpec.hvac_binary ? hass.states[vehicleSpec.hvac_binary] : null,
-          preheatButtonStateObj: vehicleSpec.preheat_button
-            ? hass.states[vehicleSpec.preheat_button]
-            : null,
+          climateStateObj: visibleClimate ? hass.states[visibleClimate] : null,
+          hvacStateObj: visibleHvac ? hass.states[visibleHvac] : null,
+          preheatButtonStateObj: visibleButton ? hass.states[visibleButton] : null,
+          lastTriggeredMs: getVehiclePreheatTriggeredMs(vehicleKey),
           cooldownMinutes,
         })
       ) {
-        return false;
+        continue;
       }
       const locationState =
         vehicleSpec.location && hass.states[vehicleSpec.location]
           ? String(hass.states[vehicleSpec.location].state || "").trim().toLowerCase()
           : "home";
       if (vehicleSpec.location && hass.states[vehicleSpec.location] && locationState !== "home") {
-        return false;
+        continue;
       }
-      return isAnyResidentHomeOrNearVehicle(hass, locationState, excludedSet);
-    });
+      if (!isAnyResidentHomeOrNearVehicle(hass, locationState, excludedSet)) {
+        continue;
+      }
+      eligibleVehicleEntries.push({
+        spec: vehicleSpec,
+        capabilities,
+        vehicleKey,
+      });
+    }
 
-    if (eligibleVehicles.length === 0) {
+    if (eligibleVehicleEntries.length === 0) {
       return null;
     }
 
@@ -1369,28 +1400,39 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
     const tempText = `${Number(outdoorTemp.toFixed(1))} ${tempUnit}`;
 
     let tapAction;
-    if (eligibleVehicles.length === 1) {
-      const onlyVehicle = eligibleVehicles[0];
-      const confirmText = translate("confirm.preheat_vehicle", language, {
-        name: onlyVehicle.name,
-      });
-      if (onlyVehicle.preheat_button && hass.states[onlyVehicle.preheat_button]) {
-        tapAction = {
-          type: "service",
-          performAction: "button.press",
-          target: { entity_id: onlyVehicle.preheat_button },
-          confirmationText: confirmText,
-          toastMessage: translate("toast.preheat_sent", language, { name: onlyVehicle.name }),
-        };
-      } else {
-        tapAction = {
-          type: "service",
-          performAction: "climate.turn_on",
-          target: { entity_id: onlyVehicle.climate },
-          confirmationText: confirmText,
-          toastMessage: translate("toast.preheat_sent", language, { name: onlyVehicle.name }),
-        };
-      }
+    let singleTempWidgetFields = {};
+    if (eligibleVehicleEntries.length === 1) {
+      const onlyEntry = eligibleVehicleEntries[0];
+      const { spec: onlyVehicle, capabilities, vehicleKey } = onlyEntry;
+      const savedTemp = capabilities.supportsTemperature
+        ? readSavedVehiclePreheatTemp(
+            vehicleKey,
+            capabilities.minTemp,
+            capabilities.maxTemp,
+            capabilities.step
+          )
+        : null;
+      const targetTemp = capabilities.supportsTemperature
+        ? savedTemp ?? capabilities.defaultTemp
+        : null;
+      tapAction = {
+        type: "vehicle_preheat",
+        vehicleName: onlyVehicle.name,
+        vehicleKey,
+        capabilities,
+        temperature: targetTemp,
+      };
+      singleTempWidgetFields = {
+        supportsTemperature: capabilities.supportsTemperature,
+        targetTemp,
+        targetTempText:
+          targetTemp !== null ? formatVehicleTemperature(targetTemp, capabilities.unit) : "",
+        tempUnit: capabilities.unit,
+        minTemp: capabilities.minTemp,
+        maxTemp: capabilities.maxTemp,
+        step: capabilities.step,
+        vehicleKey,
+      };
     } else {
       tapAction = {
         type: "navigate",
@@ -1400,8 +1442,8 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
 
     return {
       name:
-        eligibleVehicles.length === 1
-          ? `${translate("live.preheat_vehicle", language)} · ${eligibleVehicles[0].name}`
+        eligibleVehicleEntries.length === 1
+          ? `${translate("live.preheat_vehicle", language)} · ${eligibleVehicleEntries[0].spec.name}`
           : translate("live.preheat_vehicle", language),
       subtitle: upcomingEventTimeLabel
         ? translate("live.preheat_before_event", language, {
@@ -1412,11 +1454,15 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
       icon: "mdi:car-defrost-front",
       color: "blue",
       isActive: true,
-      defaultBentoSize: eligibleVehicles.length === 1 ? "2x1" : "1x1",
+      defaultBentoSize: eligibleVehicleEntries.length === 1 ? "2x1" : "1x1",
       bentoWidget: {
         type: "vehicle_preheat",
-        preheatSlug: eligibleVehicles.length === 1 ? eligibleVehicles[0].slug || "single" : "",
-        preheatAction: eligibleVehicles.length === 1 ? tapAction : null,
+        preheatSlug:
+          eligibleVehicleEntries.length === 1
+            ? eligibleVehicleEntries[0].spec.slug || "single"
+            : "",
+        preheatAction: eligibleVehicleEntries.length === 1 ? tapAction : null,
+        ...singleTempWidgetFields,
       },
       tapAction,
       holdAction: {

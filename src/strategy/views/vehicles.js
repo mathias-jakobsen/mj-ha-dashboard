@@ -146,6 +146,7 @@ function buildVehicleCardConfig(hass, vehicleRecord, cardOptions = {}) {
   };
 
   if (navigationPath) cardConfig.navigation_path = navigationPath;
+  if (vehicleRecord.deviceId) cardConfig.device_id = vehicleRecord.deviceId;
   if (slots.battery) cardConfig.battery_entity = slots.battery;
   if (slots.range) cardConfig.range_entity = slots.range;
   if (chargeLimitEntity) cardConfig.charge_limit_entity = chargeLimitEntity;

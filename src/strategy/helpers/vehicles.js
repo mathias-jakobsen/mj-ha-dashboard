@@ -751,10 +751,421 @@ export function evaluateVehicleClimateZoneEligibility(
  * @param {Object} params - Vehicle preheat state inputs.
  * @returns {boolean} True while preheating is active or awaiting initial telemetry.
  */
+const VEHICLE_PREHEAT_TEMP_STORAGE_KEY = "mj_vehicle_preheat_temp_v1";
+const vehiclePreheatTriggeredMsByKey = new Map();
+
+const PLATFORM_PREHEAT_SERVICE_RE =
+  /^(?:ac_start|start_ac|start_climate|start_preheat|start_preconditioning|climate_start|preheat_start|air_conditioning_start)$/i;
+const PLATFORM_PREHEAT_LOOSE_RE = /(?:ac_start|start_ac|start_climate|preheat|precondition)/i;
+const TEMP_FIELD_PRIORITY = [
+  "temperature",
+  "target_temperature",
+  "climate_temperature",
+  "temp",
+];
+
+function clampAndSnapTemperature(value, minTemp, maxTemp, step) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return null;
+  }
+  const safeMin = Number.isFinite(minTemp) ? minTemp : 16;
+  const safeMax = Number.isFinite(maxTemp) ? maxTemp : 26;
+  const safeStep = Number.isFinite(step) && step > 0 ? step : 0.5;
+  const clamped = Math.max(safeMin, Math.min(safeMax, numeric));
+  const snapped = safeMin + Math.round((clamped - safeMin) / safeStep) * safeStep;
+  const bounded = Math.max(safeMin, Math.min(safeMax, snapped));
+  return Math.round(bounded * 10) / 10;
+}
+
+/**
+ * Formats a vehicle target temperature cleanly (e.g. `21 °C` or `21.5 °C`).
+ */
+export function formatVehicleTemperature(value, unit = "°C") {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return "";
+  }
+  const rounded = Math.round(numeric * 10) / 10;
+  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  return unit ? `${text} ${unit}` : text;
+}
+
+/**
+ * Reads the user's last selected preheat target temperature for a vehicle from localStorage.
+ */
+export function readSavedVehiclePreheatTemp(vehicleKey, minTemp = 15, maxTemp = 28, step = 0.5) {
+  if (!vehicleKey || typeof window === "undefined" || !window.localStorage) {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(VEHICLE_PREHEAT_TEMP_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") {
+      return null;
+    }
+    const stored = Number(parsed[String(vehicleKey)]);
+    if (!Number.isFinite(stored)) {
+      return null;
+    }
+    return clampAndSnapTemperature(stored, minTemp, maxTemp, step);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persists the user's chosen preheat target temperature for a vehicle in localStorage.
+ */
+export function writeSavedVehiclePreheatTemp(vehicleKey, temperature) {
+  const numeric = Number(temperature);
+  if (!vehicleKey || !Number.isFinite(numeric) || typeof window === "undefined" || !window.localStorage) {
+    return;
+  }
+  try {
+    const raw = window.localStorage.getItem(VEHICLE_PREHEAT_TEMP_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const nextMap = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    nextMap[String(vehicleKey)] = Math.round(numeric * 10) / 10;
+    window.localStorage.setItem(VEHICLE_PREHEAT_TEMP_STORAGE_KEY, JSON.stringify(nextMap));
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
+}
+
+/**
+ * Records an optimistic preheat trigger timestamp (in-memory) for service-based preheat calls
+ * (such as `renault.ac_start`) that do not update a button entity's state immediately.
+ */
+export function recordVehiclePreheatTriggered(vehicleKey, nowMs = Date.now()) {
+  if (!vehicleKey) {
+    return;
+  }
+  vehiclePreheatTriggeredMsByKey.set(String(vehicleKey), Number(nowMs) || Date.now());
+}
+
+/**
+ * Returns the last optimistic preheat trigger timestamp for a vehicle (or 0).
+ */
+export function getVehiclePreheatTriggeredMs(vehicleKey) {
+  if (!vehicleKey) {
+    return 0;
+  }
+  return vehiclePreheatTriggeredMsByKey.get(String(vehicleKey)) || 0;
+}
+
+/**
+ * Discovers how a vehicle supports preheating and whether target temperature selection is supported
+ * via either a standard `climate.*` entity or a platform-level integration service (e.g. `renault.ac_start`)
+ * discovered dynamically from `hass.services`. Zero hardcoded brand names or entity IDs.
+ */
+export function resolveVehiclePreheatCapabilities(
+  hass,
+  {
+    deviceId = null,
+    climateEntityId = null,
+    preheatButtonEntityId = null,
+    hvacEntityId = null,
+  } = {}
+) {
+  const tempUnit = hass?.config?.unit_system?.temperature || "°C";
+  const resolvedDeviceId =
+    deviceId ||
+    hass?.entities?.[climateEntityId]?.device_id ||
+    hass?.entities?.[preheatButtonEntityId]?.device_id ||
+    hass?.entities?.[hvacEntityId]?.device_id ||
+    null;
+
+  // 1. Standard Home Assistant `climate.*` entity.
+  if (climateEntityId && hass?.states?.[climateEntityId]) {
+    const attrs = hass.states[climateEntityId].attributes || {};
+    const features = Number(attrs.supported_features || 0);
+    const hasTempFeature =
+      (features & 1) !== 0 ||
+      Number.isFinite(Number(attrs.temperature)) ||
+      (Number.isFinite(Number(attrs.min_temp)) && Number.isFinite(Number(attrs.max_temp)));
+    const minTemp = Number.isFinite(Number(attrs.min_temp)) ? Number(attrs.min_temp) : 16;
+    const maxTemp = Number.isFinite(Number(attrs.max_temp)) ? Number(attrs.max_temp) : 28;
+    const step =
+      Number.isFinite(Number(attrs.target_temp_step)) && Number(attrs.target_temp_step) > 0
+        ? Number(attrs.target_temp_step)
+        : 0.5;
+    const rawCurrentTemp = Number(attrs.temperature);
+    const fallbackDefault = tempUnit === "°F" ? 70 : 21;
+    const defaultTemp =
+      clampAndSnapTemperature(
+        Number.isFinite(rawCurrentTemp) ? rawCurrentTemp : fallbackDefault,
+        minTemp,
+        maxTemp,
+        step
+      ) ?? fallbackDefault;
+
+    return {
+      canPreheat: true,
+      supportsTemperature: hasTempFeature,
+      mode: "climate",
+      minTemp,
+      maxTemp,
+      step,
+      defaultTemp,
+      unit: tempUnit,
+      platformDomain: hass?.entities?.[climateEntityId]?.platform || "climate",
+      serviceName: "turn_on",
+      deviceId: resolvedDeviceId,
+      targetMode: "target_entity",
+      tempFieldName: "temperature",
+      climateEntityId,
+      preheatButtonEntityId: preheatButtonEntityId || null,
+      hvacEntityId: hvacEntityId || null,
+    };
+  }
+
+  // 2. Dynamically discovered platform AC/preheat start service accepting target temperature.
+  const platformCandidates = new Set();
+  for (const entityId of [preheatButtonEntityId, hvacEntityId]) {
+    const plat = entityId ? hass?.entities?.[entityId]?.platform : null;
+    if (plat) {
+      platformCandidates.add(String(plat).trim().toLowerCase());
+    }
+  }
+  if (resolvedDeviceId && hass?.devices?.[resolvedDeviceId]) {
+    const identifiers = hass.devices[resolvedDeviceId].identifiers;
+    if (Array.isArray(identifiers)) {
+      for (const pair of identifiers) {
+        if (Array.isArray(pair) && pair[0]) {
+          platformCandidates.add(String(pair[0]).trim().toLowerCase());
+        }
+      }
+    }
+  }
+
+  for (const platformDomain of platformCandidates) {
+    const domainServices = hass?.services?.[platformDomain];
+    if (!domainServices || typeof domainServices !== "object") {
+      continue;
+    }
+    const serviceEntries = Object.entries(domainServices).sort(([nameA], [nameB]) => {
+      const aExact = PLATFORM_PREHEAT_SERVICE_RE.test(nameA) ? 0 : 1;
+      const bExact = PLATFORM_PREHEAT_SERVICE_RE.test(nameB) ? 0 : 1;
+      return aExact - bExact;
+    });
+
+    for (const [serviceName, serviceDef] of serviceEntries) {
+      if (!PLATFORM_PREHEAT_SERVICE_RE.test(serviceName) && !PLATFORM_PREHEAT_LOOSE_RE.test(serviceName)) {
+        continue;
+      }
+      const fields = serviceDef?.fields && typeof serviceDef.fields === "object" ? serviceDef.fields : {};
+      const tempFieldName =
+        TEMP_FIELD_PRIORITY.find((key) => Object.prototype.hasOwnProperty.call(fields, key)) ||
+        Object.keys(fields).find((key) => /temp/i.test(key)) ||
+        null;
+      if (!tempFieldName) {
+        continue;
+      }
+
+      let targetMode = null;
+      if (Object.prototype.hasOwnProperty.call(fields, "vehicle") && resolvedDeviceId) {
+        targetMode = "field_vehicle";
+      } else if (Object.prototype.hasOwnProperty.call(fields, "device_id") && resolvedDeviceId) {
+        targetMode = "field_device_id";
+      } else if (serviceDef?.target?.device && resolvedDeviceId) {
+        targetMode = "target_device";
+      } else if (serviceDef?.target?.entity && (preheatButtonEntityId || hvacEntityId)) {
+        targetMode = "target_entity";
+      }
+      if (!targetMode) {
+        continue;
+      }
+
+      const tempFieldDef = fields[tempFieldName] || {};
+      const numberSelector = tempFieldDef.selector?.number || {};
+      const minTemp = Number.isFinite(Number(numberSelector.min)) ? Number(numberSelector.min) : 15;
+      const maxTemp = Number.isFinite(Number(numberSelector.max)) ? Number(numberSelector.max) : 25;
+      const step =
+        Number.isFinite(Number(numberSelector.step)) && Number(numberSelector.step) > 0
+          ? Number(numberSelector.step)
+          : 0.5;
+      const unit = String(numberSelector.unit_of_measurement || tempUnit || "°C");
+      const rawDefault = Number(tempFieldDef.default);
+      const fallbackDefault = unit === "°F" ? 70 : 21;
+      const defaultTemp =
+        clampAndSnapTemperature(
+          Number.isFinite(rawDefault) ? rawDefault : fallbackDefault,
+          minTemp,
+          maxTemp,
+          step
+        ) ?? fallbackDefault;
+
+      return {
+        canPreheat: true,
+        supportsTemperature: true,
+        mode: "platform_service",
+        minTemp,
+        maxTemp,
+        step,
+        defaultTemp,
+        unit,
+        platformDomain,
+        serviceName,
+        deviceId: resolvedDeviceId,
+        targetMode,
+        tempFieldName,
+        climateEntityId: null,
+        preheatButtonEntityId: preheatButtonEntityId || null,
+        hvacEntityId: hvacEntityId || null,
+      };
+    }
+  }
+
+  // 3. Fallback plain preheat button entity (no target temperature support).
+  if (preheatButtonEntityId && hass?.states?.[preheatButtonEntityId]) {
+    return {
+      canPreheat: true,
+      supportsTemperature: false,
+      mode: "button",
+      minTemp: 16,
+      maxTemp: 26,
+      step: 0.5,
+      defaultTemp: 21,
+      unit: tempUnit,
+      platformDomain: "button",
+      serviceName: "press",
+      deviceId: resolvedDeviceId,
+      targetMode: "target_entity",
+      tempFieldName: null,
+      climateEntityId: null,
+      preheatButtonEntityId,
+      hvacEntityId: hvacEntityId || null,
+    };
+  }
+
+  return {
+    canPreheat: false,
+    supportsTemperature: false,
+    mode: "none",
+    minTemp: 16,
+    maxTemp: 26,
+    step: 0.5,
+    defaultTemp: 21,
+    unit: tempUnit,
+    platformDomain: null,
+    serviceName: null,
+    deviceId: resolvedDeviceId,
+    targetMode: null,
+    tempFieldName: null,
+    climateEntityId: null,
+    preheatButtonEntityId: null,
+    hvacEntityId: hvacEntityId || null,
+  };
+}
+
+/**
+ * Executes vehicle preheating using resolved capabilities and an optional target temperature.
+ */
+export async function executeVehiclePreheat(
+  hass,
+  capabilities,
+  { temperature = null, vehicleKey = "" } = {}
+) {
+  if (!hass || !capabilities?.canPreheat) {
+    return false;
+  }
+
+  const snappedTemp =
+    temperature !== null && temperature !== undefined && capabilities.supportsTemperature
+      ? clampAndSnapTemperature(
+          temperature,
+          capabilities.minTemp,
+          capabilities.maxTemp,
+          capabilities.step
+        )
+      : null;
+
+  if (capabilities.mode === "climate" && capabilities.climateEntityId) {
+    const currentState = String(hass.states?.[capabilities.climateEntityId]?.state || "").toLowerCase();
+    if (currentState === "off" || !currentState) {
+      await hass.callService("climate", "turn_on", {
+        entity_id: capabilities.climateEntityId,
+      });
+    }
+    if (snappedTemp !== null) {
+      await hass.callService("climate", "set_temperature", {
+        entity_id: capabilities.climateEntityId,
+        temperature: snappedTemp,
+      });
+    }
+    if (vehicleKey && snappedTemp !== null) {
+      writeSavedVehiclePreheatTemp(vehicleKey, snappedTemp);
+    }
+    return true;
+  }
+
+  if (capabilities.mode === "platform_service" && capabilities.platformDomain && capabilities.serviceName) {
+    const resolvedTemp = snappedTemp ?? capabilities.defaultTemp;
+    const tempField = capabilities.tempFieldName || "temperature";
+    if (snappedTemp === null && capabilities.preheatButtonEntityId && hass.states?.[capabilities.preheatButtonEntityId]) {
+      await hass.callService("button", "press", {
+        entity_id: capabilities.preheatButtonEntityId,
+      });
+    } else if (capabilities.targetMode === "field_vehicle" && capabilities.deviceId) {
+      await hass.callService(capabilities.platformDomain, capabilities.serviceName, {
+        vehicle: capabilities.deviceId,
+        [tempField]: resolvedTemp,
+      });
+    } else if (capabilities.targetMode === "field_device_id" && capabilities.deviceId) {
+      await hass.callService(capabilities.platformDomain, capabilities.serviceName, {
+        device_id: capabilities.deviceId,
+        [tempField]: resolvedTemp,
+      });
+    } else if (capabilities.targetMode === "target_device" && capabilities.deviceId) {
+      await hass.callService(
+        capabilities.platformDomain,
+        capabilities.serviceName,
+        { [tempField]: resolvedTemp },
+        { device_id: capabilities.deviceId }
+      );
+    } else if (capabilities.targetMode === "target_entity") {
+      const targetEntity = capabilities.preheatButtonEntityId || capabilities.hvacEntityId;
+      await hass.callService(
+        capabilities.platformDomain,
+        capabilities.serviceName,
+        { [tempField]: resolvedTemp },
+        targetEntity ? { entity_id: targetEntity } : undefined
+      );
+    } else {
+      return false;
+    }
+
+    if (vehicleKey) {
+      recordVehiclePreheatTriggered(vehicleKey);
+      if (snappedTemp !== null) {
+        writeSavedVehiclePreheatTemp(vehicleKey, snappedTemp);
+      }
+    }
+    return true;
+  }
+
+  if (capabilities.mode === "button" && capabilities.preheatButtonEntityId) {
+    await hass.callService("button", "press", {
+      entity_id: capabilities.preheatButtonEntityId,
+    });
+    if (vehicleKey) {
+      recordVehiclePreheatTriggered(vehicleKey);
+    }
+    return true;
+  }
+
+  return false;
+}
+
 export function isVehiclePreheatActive({
   climateStateObj = null,
   hvacStateObj = null,
   preheatButtonStateObj = null,
+  lastTriggeredMs = 0,
   cooldownMinutes = 15,
   nowMs = Date.now(),
 } = {}) {
@@ -769,17 +1180,20 @@ export function isVehiclePreheatActive({
   }
 
   const buttonRaw = String(preheatButtonStateObj?.state || "").trim();
-  if (!buttonRaw || buttonRaw === "unknown" || buttonRaw === "unavailable") {
-    return false;
-  }
-
-  const buttonPressMs = Date.parse(buttonRaw);
+  const parsedButtonMs =
+    buttonRaw && buttonRaw !== "unknown" && buttonRaw !== "unavailable"
+      ? Date.parse(buttonRaw)
+      : NaN;
+  const triggerMs = Math.max(
+    Number.isFinite(parsedButtonMs) ? parsedButtonMs : 0,
+    Number.isFinite(Number(lastTriggeredMs)) ? Number(lastTriggeredMs) : 0
+  );
   const cooldownMs = Math.max(0, Number(cooldownMinutes) || 0) * 60 * 1000;
-  if (!Number.isFinite(buttonPressMs) || cooldownMs <= 0) {
+  if (triggerMs <= 0 || cooldownMs <= 0) {
     return false;
   }
 
-  const elapsedMs = nowMs - buttonPressMs;
+  const elapsedMs = nowMs - triggerMs;
   if (elapsedMs < 0 || elapsedMs > cooldownMs) {
     return false;
   }
@@ -787,7 +1201,7 @@ export function isVehiclePreheatActive({
   if (hvacState === "off" || hvacState === "idle" || hvacState === "stopped") {
     const hvacChangedRaw = hvacStateObj?.last_changed || hvacStateObj?.last_updated;
     const hvacChangedMs = hvacChangedRaw ? Date.parse(hvacChangedRaw) : NaN;
-    if (Number.isFinite(hvacChangedMs) && hvacChangedMs > buttonPressMs) {
+    if (Number.isFinite(hvacChangedMs) && hvacChangedMs > triggerMs) {
       return false;
     }
   }

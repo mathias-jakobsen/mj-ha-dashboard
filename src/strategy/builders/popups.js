@@ -30,6 +30,7 @@ import {
   sortLightEntitiesByPriority,
 } from "../helpers/registries.js";
 import { buildDeviceCardUnavailableConfig } from "../helpers/system_health.js";
+import { resolveVehiclePreheatCapabilities } from "../helpers/vehicles.js";
 import { localizeAreaName, pickCardLocalizationConfig } from "../helpers/localization.js";
 import {
   anyEntityActiveVisibility,
@@ -632,7 +633,12 @@ export function buildVehiclePreheatPopup(hass, options, language, vehicles) {
     const preheatButton = (slots.climateControls || []).find(
       (entityId) => entityId.startsWith("button.") && hass?.states?.[entityId]
     );
-    return Boolean((slots.climate && hass?.states?.[slots.climate]) || preheatButton);
+    return resolveVehiclePreheatCapabilities(hass, {
+      deviceId: vehicleRecord.deviceId || null,
+      climateEntityId: slots.climate || null,
+      preheatButtonEntityId: preheatButton || null,
+      hvacEntityId: slots.hvacBinary || null,
+    }).canPreheat;
   });
 
   if (climateCapableVehicles.length < 2) {
@@ -654,14 +660,33 @@ export function buildVehiclePreheatPopup(hass, options, language, vehicles) {
         buildEntityTileCard(hass, slots.climate, {
           useEntityNameOnly: true,
           featuresPosition: "bottom",
-          gridOptions: { columns: 6 },
+          gridOptions: { columns: 12 },
         })
       );
     } else {
       const preheatButton = (slots.climateControls || []).find(
         (entityId) => entityId.startsWith("button.") && hass?.states?.[entityId]
       );
-      if (preheatButton) {
+      const capabilities = resolveVehiclePreheatCapabilities(hass, {
+        deviceId: vehicleRecord.deviceId || null,
+        preheatButtonEntityId: preheatButton || null,
+        hvacEntityId: slots.hvacBinary || null,
+      });
+      if (capabilities.supportsTemperature) {
+        contentCards.push({
+          type: "custom:mj-vehicle-card",
+          name: vehicleRecord.name,
+          icon: vehicleRecord.icon || "mdi:car-electric",
+          show_details: false,
+          ...(vehicleRecord.deviceId ? { device_id: vehicleRecord.deviceId } : {}),
+          ...(slots.battery ? { battery_entity: slots.battery } : {}),
+          ...(slots.range ? { range_entity: slots.range } : {}),
+          ...(slots.location ? { location_entity: slots.location } : {}),
+          ...(slots.hvacBinary ? { hvac_entity: slots.hvacBinary } : {}),
+          ...(preheatButton ? { preheat_button_entity: preheatButton } : {}),
+          grid_options: { columns: "full" },
+        });
+      } else if (preheatButton) {
         const preheatConfirmText = t("confirm.preheat_vehicle", language, {
           name: vehicleRecord.name,
         });

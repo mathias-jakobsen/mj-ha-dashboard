@@ -297,6 +297,10 @@ export function buildDemoRightNowTile(kind, language = "en") {
       bentoWidget: {
         type: "vehicle_preheat",
         preheatSlug: "demo",
+        supportsTemperature: true,
+        targetTemp: 21,
+        targetTempText: "21 °C",
+        tempUnit: "°C",
       },
     };
   }
