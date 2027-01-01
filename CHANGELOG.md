@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta18] - 2027-01-01
+
+### Improved
+- **Smooth Completed expand inside `#todo` popup (`mj-todo-card`):** Capped initial completed items in compact/popup mode to 6 (with **Show all** right below), added composed scroll-container reveal so newly expanded completed tasks glide into view inside scrollable popups, and added cancel/zero-height guards to `animateHeightReveal()`.
+
 ## [v2.6.0-beta17] - 2027-01-01
 
 ### Fixed

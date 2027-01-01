@@ -56,6 +56,7 @@ import {
 
 const SELECTED_LIST_STORAGE_KEY = "mj_todo_selected_list_v1";
 const COMPLETED_INITIAL_PAGE_SIZE = 15;
+const COMPLETED_POPUP_PAGE_SIZE = 6;
 const SKELETON_DELAY_MS = 180;
 const COMPLETE_STRIKE_HOLD_MS = 320;
 const COMPLETE_COLLAPSE_MS = 220;
@@ -211,11 +212,31 @@ function prefersReducedMotion() {
   return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
 }
 
+function findComposedScrollContainer(startEl) {
+  let cursor = startEl?.parentElement || startEl?.getRootNode?.()?.host || null;
+  let steps = 0;
+  while (cursor && steps < 14) {
+    steps += 1;
+    if (cursor instanceof HTMLElement) {
+      const style = window.getComputedStyle?.(cursor);
+      const overflowY = style?.overflowY || "";
+      if (
+        (overflowY === "auto" || overflowY === "scroll") &&
+        cursor.scrollHeight > cursor.clientHeight + 4
+      ) {
+        return cursor;
+      }
+    }
+    cursor = cursor.parentElement || cursor.getRootNode?.()?.host || null;
+  }
+  return null;
+}
+
 function animateHeightReveal(
   wrapEl,
   innerEl,
   shouldExpand,
-  { activeMap = null, animKey = "", wasCollapsed = false, onFinished = null } = {}
+  { activeMap = null, animKey = "", wasCollapsed = false, durationMs = null, onFinished = null } = {}
 ) {
   if (!wrapEl) {
     onFinished?.();
@@ -243,8 +264,15 @@ function animateHeightReveal(
 
   wrapEl.style.height = "auto";
   const measuredFullHeight = wrapEl.scrollHeight;
+  if (shouldExpand && measuredFullHeight <= 0) {
+    wrapEl.style.height = "";
+    wrapEl.style.overflow = "";
+    onFinished?.();
+    return;
+  }
   const startHeight = shouldExpand ? currentRectHeight : currentRectHeight || measuredFullHeight;
   const endHeight = shouldExpand ? measuredFullHeight : 0;
+  const resolvedDuration = durationMs ?? (shouldExpand ? 240 : 185);
 
   wrapEl.style.overflow = "hidden";
   wrapEl.style.height = `${startHeight}px`;
@@ -253,7 +281,7 @@ function animateHeightReveal(
   const heightAnim = wrapEl.animate(
     [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
     {
-      duration: shouldExpand ? 230 : 185,
+      duration: resolvedDuration,
       easing: "cubic-bezier(0.2, 0, 0, 1)",
     }
   );
@@ -270,7 +298,7 @@ function animateHeightReveal(
             { opacity: 0, transform: "translateY(-3px)" },
           ],
       {
-        duration: shouldExpand ? 190 : 140,
+        duration: Math.max(120, resolvedDuration - 40),
         easing: "cubic-bezier(0.2, 0, 0, 1)",
       }
     );
@@ -280,7 +308,10 @@ function animateHeightReveal(
     activeMap.set(animKey, running);
   }
   const done = () => {
-    if (activeMap && animKey && activeMap.get(animKey) === running) {
+    if (activeMap && animKey) {
+      if (activeMap.get(animKey) !== running) {
+        return;
+      }
       activeMap.delete(animKey);
     }
     wrapEl.style.height = "";
@@ -288,6 +319,7 @@ function animateHeightReveal(
     onFinished?.();
   };
   heightAnim.addEventListener("finish", done, { once: true });
+  heightAnim.addEventListener("cancel", done, { once: true });
 }
 
 function formatDueBadge(rawDue, language) {
@@ -778,12 +810,17 @@ class MjTodoCard extends HTMLElement {
     });
   }
 
+  _getCompletedPageSize() {
+    return this._config.mode === "compact" ? COMPLETED_POPUP_PAGE_SIZE : COMPLETED_INITIAL_PAGE_SIZE;
+  }
+
   _buildCompletedRowsHtml(completedItems, { canUpdate, canDelete, language }) {
+    const pageSize = this._getCompletedPageSize();
     const visibleCompletedItems = this._showAllCompleted
       ? completedItems
-      : completedItems.slice(0, COMPLETED_INITIAL_PAGE_SIZE);
+      : completedItems.slice(0, pageSize);
     const hasMoreCompleted =
-      !this._showAllCompleted && completedItems.length > COMPLETED_INITIAL_PAGE_SIZE;
+      !this._showAllCompleted && completedItems.length > pageSize;
 
     return `
       ${visibleCompletedItems
@@ -846,9 +883,10 @@ class MjTodoCard extends HTMLElement {
   }
 
   _bindCompletedRowEvents(completedItems, language) {
+    const pageSize = this._getCompletedPageSize();
     const visibleCompletedItems = this._showAllCompleted
       ? completedItems
-      : completedItems.slice(0, COMPLETED_INITIAL_PAGE_SIZE);
+      : completedItems.slice(0, pageSize);
 
     this.shadowRoot?.getElementById("todo-show-more-completed")?.addEventListener("click", () => {
       triggerHaptic("selection");
@@ -935,10 +973,31 @@ class MjTodoCard extends HTMLElement {
         this._bindCompletedRowEvents(completedItems, language);
       }
       wrapEl.hidden = false;
+      const isCompactPopup = this._config.mode === "compact";
       animateHeightReveal(wrapEl, innerEl, true, {
         activeMap: this._activeAnimations,
         animKey: "completed_section",
         wasCollapsed: wasHidden,
+        durationMs: isCompactPopup ? 260 : 240,
+        onFinished: () => {
+          if (!isCompactPopup || !this._isCompletedExpanded) {
+            return;
+          }
+          // If Completed expanded below a scrollable popup viewport, gently scroll it into view.
+          const scrollContainer = findComposedScrollContainer(wrapEl);
+          if (scrollContainer) {
+            const containerRect = scrollContainer.getBoundingClientRect();
+            const wrapRect = wrapEl.getBoundingClientRect();
+            const hiddenBelow = wrapRect.bottom - containerRect.bottom;
+            if (hiddenBelow > 24) {
+              const targetDelta = Math.min(hiddenBelow + 16, Math.max(160, containerRect.height * 0.45));
+              scrollContainer.scrollBy({
+                top: targetDelta,
+                behavior: prefersReducedMotion() ? "auto" : "smooth",
+              });
+            }
+          }
+        },
       });
     } else {
       animateHeightReveal(wrapEl, innerEl, false, {
