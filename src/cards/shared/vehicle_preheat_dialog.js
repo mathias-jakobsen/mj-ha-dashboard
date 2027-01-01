@@ -12,6 +12,7 @@ import {
   getNativeRippleSurfaceCss,
   getNativeSliderCss,
   getReducedMotionCss,
+  renderNativeSliderHtml,
 } from "./card_styles.js";
 import { createAdaptiveDialogSession } from "./dialog_host.js";
 import {
@@ -130,7 +131,7 @@ export function openVehiclePreheatDialog({
   const session = createAdaptiveDialogSession({
     mountTarget: document.body,
     historyStateKey: "__mjVehiclePreheatDialog",
-    width: "small",
+    width: "medium",
     flexcontent: false,
     headerTitle: translateDialog("dialog.title", language),
     headerSubtitle: vehicleName,
@@ -143,11 +144,11 @@ export function openVehiclePreheatDialog({
     },
   });
 
-  const percentFromTemp = (temp) => {
+  const ratioFromTemp = (temp) => {
     if (maxTemp <= minTemp) {
-      return 50;
+      return 0.5;
     }
-    return Math.max(0, Math.min(100, ((temp - minTemp) / (maxTemp - minTemp)) * 100));
+    return Math.max(0, Math.min(1, (temp - minTemp) / (maxTemp - minTemp)));
   };
 
   shadow.innerHTML = `
@@ -162,7 +163,7 @@ export function openVehiclePreheatDialog({
         display: flex;
         flex-direction: column;
         gap: 16px;
-        padding: 8px 18px 20px;
+        padding: 8px 20px 22px;
         box-sizing: border-box;
       }
       .vp-prompt {
@@ -236,24 +237,27 @@ export function openVehiclePreheatDialog({
         color: var(--primary-text-color);
       }
       ${getNativeSliderCss({
-        defaultHeight: "36px",
+        defaultHeight: "38px",
         accentVar: "var(--info-color, #03a9f4)",
         accentRgbVar: "var(--rgb-info-color, 3, 169, 244)",
         borderRadius: "12px",
       })}
+      .vp-temp-panel .mj-slider-track {
+        flex: 0 0 auto;
+        width: 100%;
+      }
       .vp-presets {
-        display: flex;
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         gap: 6px;
       }
       .vp-preset-chip {
         position: relative;
         overflow: hidden;
         appearance: none;
-        flex: 1 1 auto;
-        min-width: 48px;
-        height: 32px;
-        padding: 0 10px;
+        min-width: 0;
+        height: 34px;
+        padding: 0 6px;
         border-radius: 999px;
         border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
         background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.04);
@@ -274,7 +278,7 @@ export function openVehiclePreheatDialog({
         display: flex;
         align-items: center;
         justify-content: flex-end;
-        gap: 8px;
+        gap: 10px;
         padding-top: 2px;
       }
       .vp-btn {
@@ -287,12 +291,14 @@ export function openVehiclePreheatDialog({
         font-family: inherit;
         font-size: 13.5px;
         font-weight: 600;
+        white-space: nowrap;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         gap: 7px;
         cursor: pointer;
         --mdc-icon-size: 18px;
+        flex-shrink: 0;
       }
       .vp-btn.is-secondary {
         border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.26)));
@@ -364,20 +370,13 @@ export function openVehiclePreheatDialog({
                   <ha-icon icon="mdi:plus"></ha-icon>
                 </button>
               </div>
-              <div
-                class="mj-slider-track"
-                data-vp-slider
-                role="slider"
-                tabindex="0"
-                aria-label="${escapeHtml(translateDialog("dialog.target_temp", language))}"
-                aria-valuemin="${minTemp}"
-                aria-valuemax="${maxTemp}"
-                aria-valuenow="${selectedTemp}"
-              >
-                <div class="mj-slider-fill" data-vp-slider-fill style="width: ${percentFromTemp(selectedTemp)}%;">
-                  <div class="mj-slider-thumb"></div>
-                </div>
-              </div>
+              ${renderNativeSliderHtml({
+                value: selectedTemp,
+                min: minTemp,
+                max: maxTemp,
+                ariaLabel: translateDialog("dialog.target_temp", language),
+                dataAttrs: "data-vp-slider",
+              })}
               ${
                 presets.length > 0
                   ? `
@@ -427,13 +426,12 @@ export function openVehiclePreheatDialog({
       valueEl.textContent = formatVehicleTemperature(selectedTemp, unit);
     }
     const sliderEl = shadow.querySelector("[data-vp-slider]");
-    const fillEl = shadow.querySelector("[data-vp-slider-fill]");
-    const pct = percentFromTemp(selectedTemp);
+    const ratio = ratioFromTemp(selectedTemp);
     if (sliderEl) {
+      sliderEl.style.setProperty("--slider-ratio", ratio.toFixed(4));
+      sliderEl.style.setProperty("--slider-pct", `${(ratio * 100).toFixed(1)}%`);
       sliderEl.setAttribute("aria-valuenow", String(selectedTemp));
-    }
-    if (fillEl) {
-      fillEl.style.width = `${pct}%`;
+      sliderEl.setAttribute("data-value", String(selectedTemp));
     }
     const downBtn = shadow.querySelector('[data-vp-step="down"]');
     const upBtn = shadow.querySelector('[data-vp-step="up"]');
@@ -470,16 +468,18 @@ export function openVehiclePreheatDialog({
 
     const sliderEl = shadow.querySelector("[data-vp-slider]");
     if (sliderEl) {
-      const applyPercent = (pct) => {
-        const raw = minTemp + (pct / 100) * (maxTemp - minTemp);
-        selectedTemp = snapTemp(raw, minTemp, maxTemp, step);
-        syncTempUi();
-      };
       bindAxisLockedSlider(sliderEl, {
-        onDrag: (pct) => applyPercent(pct),
-        onCommit: (pct) => {
+        min: minTemp,
+        max: maxTemp,
+        step,
+        onInput: (val) => {
+          selectedTemp = snapTemp(val, minTemp, maxTemp, step);
+          syncTempUi();
+        },
+        onCommit: (val) => {
           triggerHaptic("selection");
-          applyPercent(pct);
+          selectedTemp = snapTemp(val, minTemp, maxTemp, step);
+          syncTempUi();
         },
       });
       sliderEl.addEventListener("keydown", (keyEvent) => {
@@ -548,5 +548,9 @@ export function openVehiclePreheatDialog({
     hass,
     contentNode: bodyHost,
   });
+  const dialogEl = session.getDialogElement?.();
+  if (dialogEl?.style) {
+    dialogEl.style.setProperty("--ha-dialog-max-width", "440px");
+  }
   return session;
 }

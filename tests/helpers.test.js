@@ -4760,7 +4760,11 @@ test("v2.6.0-beta08: vehicle preheat capability discovery, target temperature ex
     "utf8"
   );
   assert.ok(
-    dialogSrc.includes("contentNode: bodyHost") && !dialogSrc.includes("contentNodes"),
-    "vehicle_preheat_dialog.js must pass singular contentNode to createAdaptiveDialogSession.open()"
+    dialogSrc.includes("contentNode: bodyHost") &&
+      !dialogSrc.includes("contentNodes") &&
+      dialogSrc.includes("renderNativeSliderHtml({") &&
+      dialogSrc.includes("grid-template-columns: repeat(5") &&
+      dialogSrc.includes('width: "medium"'),
+    "vehicle_preheat_dialog.js must pass singular contentNode, render canonical native slider markup, and use comfortable medium dialog proportions"
   );
 });

@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta10] - 2027-01-01
+
+### Fixed
+- **Vehicle preheat dialog native slider and spacing:** Switched the temperature slider to the canonical `renderNativeSliderHtml()` markup (with `.mj-slider-rail`, `--slider-ratio`, and `min`/`max`/`step` bindings for `bindAxisLockedSlider`) so the full blue track and handle render cleanly instead of a standalone vertical handle, widened the dialog to comfortable `medium` (`440 px`) proportions, placed all 5 temperature presets on a single balanced row, and kept footer buttons on one line.
+
 ## [v2.6.0-beta09] - 2027-01-01
 
 ### Fixed
