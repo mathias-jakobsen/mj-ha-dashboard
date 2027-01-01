@@ -17,6 +17,7 @@ import { resolveTvAppPresentation } from "../strategy/helpers/tv_apps.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
   buildTrackFavoriteKey,
+  ensureFavoriteTracksSynced,
   findFavoriteCurrentSongButton,
   findSameAreaActiveTvForPassthrough,
   findSameAreaPassthroughVolumeTarget,
@@ -501,6 +502,17 @@ class MjMediaPlayerCard extends HTMLElement {
       isActive && !isExternalSource && rawFavButtonId && Boolean(mediaTitle || isPlaying || isPaused)
         ? rawFavButtonId
         : null;
+    if (favoriteButtonId && isActive && !this._didTriggerFavSync) {
+      this._didTriggerFavSync = true;
+      void ensureFavoriteTracksSynced(hass, {
+        onUpdate: () => {
+          if (this.isConnected) {
+            this._lastSignature = "";
+            this._render();
+          }
+        },
+      });
+    }
     const isCurrentFavorited = Boolean(favoriteButtonId && isTrackLocallyFavorited(trackFavKey));
 
     return {

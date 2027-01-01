@@ -4768,3 +4768,158 @@ test("v2.6.0-beta08: vehicle preheat capability discovery, target temperature ex
     "vehicle_preheat_dialog.js must pass singular contentNode, render canonical native slider markup, and use comfortable medium dialog proportions"
   );
 });
+
+test("v2.6.0-beta12: Music card favorites sync, playlist browse parsing, queue actions, and sleep timer helpers", async () => {
+  const {
+    buildTrackFavoriteKey,
+    clearSpeakerSleepTimer,
+    ensureFavoriteTracksSynced,
+    findSpeakerQueueControlSwitches,
+    isTrackLocallyFavorited,
+    moveQueueItem,
+    parsePlaylistTrackTitle,
+    playQueueTrack,
+    registerFavoritedTracksFromItems,
+    removeQueueItem,
+    setSpeakerSleepTimer,
+  } = await import("../src/cards/shared/music_playback.js");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const cardsDir = path.resolve(__dirname, "../src/cards");
+
+  // 1. Favorite track sync registers multi-artist tracks and matches Hero card title/artist & URI.
+  registerFavoritedTracksFromItems([
+    {
+      media_type: "track",
+      uri: "library://track/777",
+      name: "Northern Lights",
+      favorite: true,
+      artists: [{ name: "Aurora Band" }, { name: "Guest Vocalist" }],
+    },
+  ]);
+  assert.equal(
+    isTrackLocallyFavorited(buildTrackFavoriteKey("Northern Lights", "Aurora Band")),
+    true,
+    "Favorited track must match primary artist on Hero card"
+  );
+  assert.equal(
+    isTrackLocallyFavorited(buildTrackFavoriteKey("Northern Lights", "Aurora Band, Guest Vocalist")),
+    true,
+    "Favorited track must match full artist list"
+  );
+  assert.equal(isTrackLocallyFavorited("", "library://track/777"), true, "Favorited track must match by URI");
+
+  const wsCalls = [];
+  const mockHass = {
+    entities: {
+      "media_player.kitchen_ma": { entity_id: "media_player.kitchen_ma", device_id: "dev_k", platform: "music_assistant", config_entry_id: "entry_ma_1" },
+      "switch.kitchen_autoplay": { entity_id: "switch.kitchen_autoplay", device_id: "dev_k", platform: "music_assistant" },
+      "switch.kitchen_crossfade": { entity_id: "switch.kitchen_crossfade", device_id: "dev_k", platform: "music_assistant" },
+      "switch.kitchen_tv_autoplay": { entity_id: "switch.kitchen_tv_autoplay", device_id: "dev_k", platform: "sonos" },
+    },
+    states: {
+      "switch.kitchen_autoplay": { state: "on" },
+      "switch.kitchen_crossfade": { state: "off" },
+      "switch.kitchen_tv_autoplay": { state: "off" },
+    },
+    services: {
+      music_assistant: {
+        get_library: { fields: { favorite: {} } },
+        play_queue_item: { fields: { queue_item_id: {} } },
+        remove_queue_item: { fields: { queue_item_id: {} } },
+        move_queue_item: { fields: { queue_item_id: {}, shift: {}, play_next: {} } },
+        set_sleep_timer: { fields: { mode: {}, duration: {} } },
+        clear_sleep_timer: { fields: {} },
+      },
+    },
+    callWS: async (payload) => {
+      wsCalls.push(payload);
+      if (payload.service === "get_library") {
+        return {
+          response: {
+            items: [
+              {
+                media_type: "track",
+                uri: "library://track/888",
+                name: "Synced Favorite Track",
+                favorite: true,
+                artists: [{ name: "Studio Collective" }],
+              },
+            ],
+          },
+        };
+      }
+      return { response: {} };
+    },
+  };
+
+  let favSyncedNotified = false;
+  await ensureFavoriteTracksSynced(mockHass, {
+    configEntryId: "entry_ma_1",
+    force: true,
+    onUpdate: () => {
+      favSyncedNotified = true;
+    },
+  });
+  assert.equal(favSyncedNotified, true);
+  assert.equal(
+    isTrackLocallyFavorited(buildTrackFavoriteKey("Synced Favorite Track", "Studio Collective")),
+    true
+  );
+
+  // 2. Playlist track title parsing.
+  assert.deepEqual(parsePlaylistTrackTitle("Hans Zimmer - Time"), {
+    title: "Time",
+    artist: "Hans Zimmer",
+  });
+  assert.deepEqual(parsePlaylistTrackTitle("Untitled Instrumental"), {
+    title: "Untitled Instrumental",
+    artist: "",
+  });
+
+  // 3. Queue switches discovery ignores non-MA TV autoplay switches.
+  const switches = findSpeakerQueueControlSwitches(mockHass, "media_player.kitchen_ma");
+  assert.equal(switches.autoplay, "switch.kitchen_autoplay");
+  assert.equal(switches.crossfade, "switch.kitchen_crossfade");
+
+  // 4. Queue actions use official play_queue_item, remove_queue_item, move_queue_item, and sleep timer.
+  wsCalls.length = 0;
+  const playRes = await playQueueTrack(mockHass, "media_player.kitchen_ma", {
+    queue_item_id: "qi_42",
+    media_item: { uri: "library://track/42", name: "Track 42", media_type: "track" },
+  });
+  assert.equal(playRes.ok, true);
+  assert.equal(wsCalls[0].service, "play_queue_item");
+  assert.equal(wsCalls[0].service_data.queue_item_id, "qi_42");
+
+  assert.equal(await removeQueueItem(mockHass, "media_player.kitchen_ma", "qi_42"), true);
+  assert.equal(wsCalls[1].service, "remove_queue_item");
+
+  assert.equal(await moveQueueItem(mockHass, "media_player.kitchen_ma", "qi_43", { playNext: true }), true);
+  assert.equal(wsCalls[2].service, "move_queue_item");
+  assert.equal(wsCalls[2].service_data.play_next, true);
+
+  assert.equal(await moveQueueItem(mockHass, "media_player.kitchen_ma", "qi_43", { shift: -1 }), true);
+  assert.equal(wsCalls[3].service_data.shift, -1);
+
+  assert.equal(await setSpeakerSleepTimer(mockHass, "media_player.kitchen_ma", { mode: "duration", minutes: 30 }), true);
+  assert.equal(wsCalls[4].service, "set_sleep_timer");
+  assert.deepEqual(wsCalls[4].service_data, { mode: "duration", duration: { minutes: 30 } });
+
+  assert.equal(await clearSpeakerSleepTimer(mockHass, "media_player.kitchen_ma"), true);
+  assert.equal(wsCalls[5].service, "clear_sleep_timer");
+
+  // 5. Music card wires inline playlist drill-in, empty-playlist filter, sleep timer, and queue remove/move.
+  const musicSrc = fs.readFileSync(path.join(cardsDir, "mj-music-card.js"), "utf8");
+  assert.ok(
+    musicSrc.includes("_probeEmptyPlaylists") &&
+      musicSrc.includes("_openPlaylistDetail") &&
+      musicSrc.includes("_renderPlaylistDetailView") &&
+      musicSrc.includes("hero-sleep-timer-btn") &&
+      musicSrc.includes("data-queue-remove-id") &&
+      musicSrc.includes("ensureFavoriteTracksSynced"),
+    "mj-music-card.js must wire empty playlist filtering, inline playlist drill-in, sleep timer, queue removal, and favorite sync"
+  );
+});

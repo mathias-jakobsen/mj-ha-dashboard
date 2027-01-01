@@ -14,6 +14,11 @@ import { getDeviceHierarchy } from "./ui_helpers.js";
 const LAST_PLAYED_STORAGE_KEY = "mj_music_last_played_v1";
 const MAX_STORED_SPEAKERS = 24;
 const FAVORITED_TRACK_KEYS = new Set();
+const FAVORITED_TRACK_URIS = new Set();
+const FAVORITES_SYNC_TTL_MS = 120_000;
+let favoriteSyncTimestampMs = 0;
+let favoriteSyncPromise = null;
+let favoriteSyncEntryId = "";
 
 export const MEDIA_FEATURES = {
   PAUSE: 1,
@@ -427,8 +432,275 @@ export function buildTrackFavoriteKey(title, artist = "") {
   return `${cleanTitle}|${cleanArtist}`;
 }
 
-export function isTrackLocallyFavorited(trackKey) {
-  return Boolean(trackKey && FAVORITED_TRACK_KEYS.has(trackKey));
+export function registerFavoritedTrack(title, artist = "", uri = "") {
+  const cleanTitle = String(title || "").trim();
+  const cleanUri = String(uri || "").trim();
+  if (FAVORITED_TRACK_KEYS.size > 1500) {
+    FAVORITED_TRACK_KEYS.clear();
+  }
+  if (FAVORITED_TRACK_URIS.size > 1500) {
+    FAVORITED_TRACK_URIS.clear();
+  }
+  if (cleanUri) {
+    FAVORITED_TRACK_URIS.add(cleanUri);
+  }
+  if (!cleanTitle) {
+    return;
+  }
+  const artistList = Array.isArray(artist)
+    ? artist.map((entry) => (typeof entry === "string" ? entry : entry?.name || "")).filter(Boolean)
+    : String(artist || "")
+        .split(/\s*[,&]\s*/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+  const fullArtist = Array.isArray(artist)
+    ? artistList.join(", ")
+    : String(artist || "").trim();
+  const primaryKey = buildTrackFavoriteKey(cleanTitle, fullArtist);
+  if (primaryKey) {
+    FAVORITED_TRACK_KEYS.add(primaryKey);
+  }
+  for (const singleArtist of artistList) {
+    const singleKey = buildTrackFavoriteKey(cleanTitle, singleArtist);
+    if (singleKey) {
+      FAVORITED_TRACK_KEYS.add(singleKey);
+    }
+  }
+  // Store title-only key when no artist metadata was supplied.
+  if (!fullArtist) {
+    const titleOnly = buildTrackFavoriteKey(cleanTitle, "");
+    if (titleOnly) {
+      FAVORITED_TRACK_KEYS.add(titleOnly);
+    }
+  }
+}
+
+export function unregisterFavoritedTrack(title, artist = "", uri = "") {
+  const cleanUri = String(uri || "").trim();
+  if (cleanUri) {
+    FAVORITED_TRACK_URIS.delete(cleanUri);
+  }
+  const key = buildTrackFavoriteKey(title, artist);
+  if (key) {
+    FAVORITED_TRACK_KEYS.delete(key);
+  }
+}
+
+export function registerFavoritedTracksFromItems(items) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return 0;
+  }
+  let added = 0;
+  for (const rawItem of items) {
+    if (!rawItem || typeof rawItem !== "object") {
+      continue;
+    }
+    const source =
+      rawItem.media_item && typeof rawItem.media_item === "object" ? rawItem.media_item : rawItem;
+    if (source.favorite !== true && rawItem.favorite !== true) {
+      continue;
+    }
+    const mediaType = String(source.media_type || rawItem.media_type || "track").toLowerCase();
+    if (mediaType && mediaType !== "track") {
+      continue;
+    }
+    const title = String(source.name || rawItem.name || "").trim();
+    const uri = String(source.uri || rawItem.uri || "").trim();
+    const artists = Array.isArray(source.artists)
+      ? source.artists
+      : source.artist || rawItem.artist || "";
+    const beforeSize = FAVORITED_TRACK_KEYS.size + FAVORITED_TRACK_URIS.size;
+    registerFavoritedTrack(title, artists, uri);
+    if (FAVORITED_TRACK_KEYS.size + FAVORITED_TRACK_URIS.size > beforeSize) {
+      added += 1;
+    }
+  }
+  return added;
+}
+
+export function isTrackLocallyFavorited(trackKey, uri = "") {
+  const cleanUri = String(uri || "").trim();
+  if (cleanUri && FAVORITED_TRACK_URIS.has(cleanUri)) {
+    return true;
+  }
+  if (!trackKey) {
+    return false;
+  }
+  if (FAVORITED_TRACK_KEYS.has(trackKey)) {
+    return true;
+  }
+  const sepIdx = trackKey.indexOf("|");
+  if (sepIdx > 0) {
+    const titlePart = trackKey.slice(0, sepIdx);
+    const artistPart = trackKey.slice(sepIdx + 1);
+    if (artistPart) {
+      const firstArtist = artistPart.split(/\s*[,&]\s*/)[0]?.trim();
+      if (firstArtist && FAVORITED_TRACK_KEYS.has(`${titlePart}|${firstArtist}`)) {
+        return true;
+      }
+      if (FAVORITED_TRACK_KEYS.has(`${titlePart}|`)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Background-syncs favorited tracks from Music Assistant (`music_assistant.get_library` with
+ * `media_type: "track", favorite: true`) into the shared favorites lookup cache so Hero cards
+ * and media popups accurately show favorite hearts for playing tracks without visiting Queue.
+ */
+export async function ensureFavoriteTracksSynced(
+  hass,
+  { configEntryId = null, force = false, onUpdate = null } = {}
+) {
+  if (!hass?.callWS || !hass?.services?.music_assistant?.get_library) {
+    return false;
+  }
+  const resolvedEntryId =
+    configEntryId || (await resolveMusicAssistantConfigEntryId(hass));
+  if (!resolvedEntryId) {
+    return false;
+  }
+  const nowMs = Date.now();
+  if (
+    !force &&
+    favoriteSyncEntryId === resolvedEntryId &&
+    favoriteSyncTimestampMs > 0 &&
+    nowMs - favoriteSyncTimestampMs < FAVORITES_SYNC_TTL_MS
+  ) {
+    return true;
+  }
+  if (favoriteSyncPromise) {
+    const ok = await favoriteSyncPromise;
+    if (ok && typeof onUpdate === "function") {
+      onUpdate();
+    }
+    return ok;
+  }
+
+  favoriteSyncPromise = (async () => {
+    try {
+      const fields = hass.services.music_assistant.get_library?.fields || {};
+      const params = {
+        config_entry_id: resolvedEntryId,
+        media_type: "track",
+        limit: 250,
+      };
+      if ("favorite" in fields || !("favorites_only" in fields)) {
+        params.favorite = true;
+      } else {
+        params.favorites_only = true;
+      }
+      const response = await callServiceViaWs(
+        hass,
+        "music_assistant",
+        "get_library",
+        params,
+        null,
+        true
+      );
+      const items = Array.isArray(response?.items)
+        ? response.items
+        : Array.isArray(response)
+          ? response
+          : [];
+      const addedCount = registerFavoritedTracksFromItems(items);
+      favoriteSyncEntryId = resolvedEntryId;
+      favoriteSyncTimestampMs = Date.now();
+      if (addedCount > 0 && typeof onUpdate === "function") {
+        onUpdate();
+      }
+      return true;
+    } catch {
+      return false;
+    } finally {
+      favoriteSyncPromise = null;
+    }
+  })();
+
+  return favoriteSyncPromise;
+}
+
+/**
+ * Splits a `media_player/browse_media` playlist track title (`"Artist - Track"`) into
+ * `{ title, artist }` while preserving titles that contain no artist prefix.
+ */
+export function parsePlaylistTrackTitle(rawTitle) {
+  const clean = String(rawTitle || "").trim();
+  if (!clean) {
+    return { title: "", artist: "" };
+  }
+  const sepIdx = clean.indexOf(" - ");
+  if (sepIdx > 0 && sepIdx < clean.length - 3) {
+    const artist = clean.slice(0, sepIdx).trim();
+    const title = clean.slice(sepIdx + 3).trim();
+    if (artist && title) {
+      return { title, artist };
+    }
+  }
+  return { title: clean, artist: "" };
+}
+
+/**
+ * Discovers Music Assistant queue behavior switches (`autoplay` and `crossfade`) attached
+ * to the active speaker's device.
+ */
+export function findSpeakerQueueControlSwitches(hass, mediaPlayerEntityId, fallbackEntityId = null) {
+  const result = { autoplay: null, crossfade: null };
+  if (!hass?.entities || !hass?.states) {
+    return result;
+  }
+  const targetDeviceIds = new Set();
+  for (const candidateId of [mediaPlayerEntityId, fallbackEntityId]) {
+    const deviceId = candidateId ? hass.entities[candidateId]?.device_id : null;
+    if (deviceId) {
+      targetDeviceIds.add(deviceId);
+    }
+  }
+  if (targetDeviceIds.size === 0) {
+    return result;
+  }
+  for (const [entityId, entityEntry] of Object.entries(hass.entities)) {
+    if (!entityId.startsWith("switch.") || !entityEntry || entityEntry.disabled_by != null) {
+      continue;
+    }
+    if (!entityEntry.device_id || !targetDeviceIds.has(entityEntry.device_id)) {
+      continue;
+    }
+    if (entityEntry.platform !== "music_assistant") {
+      continue;
+    }
+    const stateObj = hass.states[entityId];
+    if (!stateObj || stateObj.state === "unavailable") {
+      continue;
+    }
+    const lowerKey = `${entityId} ${entityEntry.translation_key || ""}`.toLowerCase();
+    if (!result.autoplay && lowerKey.includes("autoplay") && !lowerKey.includes("tv_autoplay")) {
+      result.autoplay = entityId;
+    } else if (!result.crossfade && lowerKey.includes("crossfade")) {
+      result.crossfade = entityId;
+    }
+  }
+  return result;
+}
+
+/**
+ * Checks whether the running Home Assistant Music Assistant integration exposes a
+ * favorite mutation service (such as `remove_favorite` / `set_favorite`).
+ */
+export function findRemoveFavoriteService(hass) {
+  const maServices = hass?.services?.music_assistant;
+  if (!maServices || typeof maServices !== "object") {
+    return null;
+  }
+  for (const candidate of ["remove_favorite", "set_favorite", "toggle_favorite", "remove_from_favorites"]) {
+    if (maServices[candidate]) {
+      return { service: candidate, def: maServices[candidate] };
+    }
+  }
+  return null;
 }
 
 export function findFavoriteCurrentSongButton(hass, mediaPlayerEntityId, fallbackEntityId = null) {
@@ -731,10 +1003,28 @@ export async function fetchLastPlayedFromLibrary(hass, preferredEntityId = null,
 
 export async function playQueueTrack(hass, entityId, rawQueueItem) {
   const playable = extractPlayableQueueItem(rawQueueItem);
-  if (!hass || !entityId || !playable) {
+  const queueItemId = String(rawQueueItem?.queue_item_id || "").trim();
+  if (!hass || !entityId || (!playable && !queueItemId)) {
     return { ok: false, title: "" };
   }
   try {
+    if (queueItemId && hass.services?.music_assistant?.play_queue_item) {
+      await callServiceViaWs(
+        hass,
+        "music_assistant",
+        "play_queue_item",
+        { queue_item_id: queueItemId },
+        { entity_id: entityId },
+        false
+      );
+      if (playable) {
+        recordLastPlayedMusic(entityId, playable);
+      }
+      return { ok: true, title: playable?.title || "" };
+    }
+    if (!playable) {
+      return { ok: false, title: "" };
+    }
     await callServiceViaWs(
       hass,
       "music_assistant",
@@ -750,7 +1040,98 @@ export async function playQueueTrack(hass, entityId, rawQueueItem) {
     recordLastPlayedMusic(entityId, playable);
     return { ok: true, title: playable.title };
   } catch {
-    return { ok: false, title: playable.title };
+    return { ok: false, title: playable?.title || "" };
+  }
+}
+
+export async function removeQueueItem(hass, entityId, queueItemId) {
+  const cleanId = String(queueItemId || "").trim();
+  if (!hass || !entityId || !cleanId || !hass.services?.music_assistant?.remove_queue_item) {
+    return false;
+  }
+  try {
+    await callServiceViaWs(
+      hass,
+      "music_assistant",
+      "remove_queue_item",
+      { queue_item_id: cleanId },
+      { entity_id: entityId },
+      false
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function moveQueueItem(hass, entityId, queueItemId, { shift = null, playNext = false } = {}) {
+  const cleanId = String(queueItemId || "").trim();
+  if (!hass || !entityId || !cleanId || !hass.services?.music_assistant?.move_queue_item) {
+    return false;
+  }
+  const data = { queue_item_id: cleanId };
+  if (playNext) {
+    data.play_next = true;
+  } else if (Number.isFinite(Number(shift)) && Number(shift) !== 0) {
+    data.shift = Number(shift);
+  } else {
+    return false;
+  }
+  try {
+    await callServiceViaWs(
+      hass,
+      "music_assistant",
+      "move_queue_item",
+      data,
+      { entity_id: entityId },
+      false
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function setSpeakerSleepTimer(hass, entityId, { mode = "duration", minutes = 30 } = {}) {
+  if (!hass || !entityId || !hass.services?.music_assistant?.set_sleep_timer) {
+    return false;
+  }
+  const data = { mode };
+  if (mode === "duration") {
+    const safeMinutes = Math.max(1, Math.round(Number(minutes) || 30));
+    data.duration = { minutes: safeMinutes };
+  }
+  try {
+    await callServiceViaWs(
+      hass,
+      "music_assistant",
+      "set_sleep_timer",
+      data,
+      { entity_id: entityId },
+      false
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearSpeakerSleepTimer(hass, entityId) {
+  if (!hass || !entityId || !hass.services?.music_assistant?.clear_sleep_timer) {
+    return false;
+  }
+  try {
+    await callServiceViaWs(
+      hass,
+      "music_assistant",
+      "clear_sleep_timer",
+      {},
+      { entity_id: entityId },
+      false
+    );
+    return true;
+  } catch {
+    return false;
   }
 }
 

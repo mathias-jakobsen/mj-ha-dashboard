@@ -891,6 +891,163 @@ export function getMusicCardStylesCss() {
         .lib-queue-btn:active {
           transform: scale(0.9);
         }
+        .lib-play-btn {
+          position: absolute;
+          bottom: 6px;
+          right: 6px;
+          appearance: none;
+          border: 1px solid rgba(255, 255, 255, 0.16);
+          width: 30px;
+          height: 30px;
+          padding: 0;
+          border-radius: 50%;
+          background: rgba(76, 175, 80, 0.92);
+          color: #ffffff;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+          -webkit-tap-highlight-color: transparent;
+          transition: transform 110ms ease, background-color 120ms ease;
+        }
+        .lib-play-btn ha-icon {
+          color: #ffffff;
+          --mdc-icon-size: 17px;
+        }
+        .lib-play-btn:hover {
+          transform: scale(1.06);
+        }
+        .lib-play-btn:active {
+          transform: scale(0.92);
+        }
+        .playlist-detail-wrap {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          padding-top: 2px;
+        }
+        .playlist-detail-topbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .playlist-back-btn {
+          position: relative;
+          overflow: hidden;
+          appearance: none;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: rgba(127, 127, 127, 0.08);
+          color: var(--primary-text-color);
+          height: 32px;
+          padding: 0 12px 0 8px;
+          border-radius: 999px;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          font-family: inherit;
+          font-size: 12.5px;
+          font-weight: 600;
+          cursor: pointer;
+          --mdc-icon-size: 18px;
+        }
+        ${getNativeRippleSurfaceCss(".playlist-back-btn, .playlist-hero-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16", includePosition: false })}
+        .playlist-detail-hero {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 10px;
+          border-radius: 14px;
+          background: rgba(127, 127, 127, 0.07);
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+        }
+        .playlist-detail-art,
+        .playlist-detail-art-fallback {
+          width: 64px;
+          height: 64px;
+          border-radius: 12px;
+          flex-shrink: 0;
+        }
+        .playlist-detail-art {
+          object-fit: cover;
+          display: block;
+          background: rgba(76, 175, 80, 0.14);
+        }
+        .playlist-detail-art-fallback {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(76, 175, 80, 0.16);
+          color: var(--green-color, #4caf50);
+          --mdc-icon-size: 28px;
+        }
+        .playlist-detail-meta {
+          flex: 1 1 auto;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+        .playlist-detail-title {
+          font-size: 15px;
+          font-weight: 600;
+          line-height: 1.25;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .playlist-detail-sub {
+          font-size: 12px;
+          color: var(--secondary-text-color);
+        }
+        .playlist-detail-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          margin-top: 2px;
+        }
+        .playlist-hero-btn {
+          position: relative;
+          overflow: hidden;
+          appearance: none;
+          height: 30px;
+          padding: 0 11px 0 9px;
+          border-radius: 999px;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: rgba(127, 127, 127, 0.1);
+          color: var(--primary-text-color);
+          font-family: inherit;
+          font-size: 12px;
+          font-weight: 600;
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          cursor: pointer;
+          --mdc-icon-size: 15px;
+        }
+        .playlist-hero-btn.is-primary {
+          background: var(--green-color, #4caf50);
+          border-color: var(--green-color, #4caf50);
+          color: #ffffff;
+          --ha-ripple-color: #ffffff;
+        }
+        .queue-header-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+        }
+        .mini-action-btn.danger:hover {
+          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.18);
+          color: var(--error-color, #f44336);
+        }
+        .ctrl-btn.timer-active {
+          color: var(--green-color, #4caf50);
+          background: rgba(var(--rgb-green-color, 76, 175, 80), 0.16);
+        }
         .lib-fav-badge {
           position: absolute;
           bottom: 6px;

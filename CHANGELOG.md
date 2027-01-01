@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta12] - 2027-01-01
+
+### Added
+- **Inline playlist drill-in and empty-playlist hiding (`mj-music-card`):** Tapping any playlist in **Library** (or choosing **View tracks** from the item menu) now opens its tracks inline inside the Music card with a **Playlists** back button, track count, **Play now**, **Shuffle play**, and **Add to queue** actions, and starts playlists directly from tapped tracks (`start_item` when supported). Empty playlists (`0` tracks via `browse_media`) are automatically hidden, and non-empty playlists display their track count.
+- **Expanded Music Assistant queue and playback actions (`mj-music-card`):** Added direct **Remove from queue** (`music_assistant.remove_queue_item`), **Play next** / **Move up** / **Move down** (`music_assistant.move_queue_item`), direct non-duplicating queue jumps (`music_assistant.play_queue_item`), **Clear** queue (`media_player.clear_playlist`), **Autoplay** / **Crossfade** quick toggles, **Shuffle play** / **Replace up next**, and a **Sleep timer** dropdown (`music_assistant.set_sleep_timer` / `clear_sleep_timer`) on the Hero card.
+
+### Fixed
+- **Favorited library tracks missing the heart icon on Hero card during playback (`mj-music-card`, `mj-media-player-card`):** Added background favorite-track syncing (`music_assistant.get_library` with `favorite: true`) and ingested favorite metadata from Library, Search, and Queue responses into the shared favorites cache so favorited tracks always display as favorited on the Hero card without needing to open the Queue tab first.
+
 ## [v2.6.0-beta11] - 2027-01-01
 
 ### Improved
