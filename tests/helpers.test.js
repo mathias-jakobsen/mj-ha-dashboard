@@ -4580,14 +4580,16 @@ test("v2.6.0-beta05: Danish translations, area prefix stripping, media deduplica
   assert.ok(!mediaHtml.includes("Living room · Living room"), "Duplicate room subtitle must be deduplicated");
   assert.ok(!mediaHtml.includes("Kitchen · Kitchen"), "Duplicate kitchen subtitle must be deduplicated");
 
-  // 5. Custom entity picker mounts native <ha-textfield>, styles 56px dropdown, and animates preview size.
+  // 5. Custom entity picker mounts native <ha-textfield>, styles 56px dropdown, locks centered 2x2 preview stage, and animates preview size.
   const pickerSrc = fs.readFileSync(path.join(cardsDir, "shared/custom_entity_picker.js"), "utf8");
   assert.ok(
     pickerSrc.includes('customElements.get("ha-textfield")') &&
       pickerSrc.includes("animateSize = false") &&
+      pickerSrc.includes("height: 136px;") &&
+      pickerSrc.includes('transformOrigin: "center center"') &&
       pickerSrc.includes("syncSegmentedTabIndicator(previewSwitcherEl") &&
       pickerSrc.includes("triggerEl.blur()"),
-    "custom_entity_picker.js must mount native ha-textfield, animate Bento preview size changes, and blur dropdown on close"
+    "custom_entity_picker.js must mount native ha-textfield, lock centered 2x2 preview stage, animate Bento preview size changes, and blur dropdown on close"
   );
 
   // 6. Energy price Danish breakdown uses natural Danish label.

@@ -567,11 +567,18 @@ export function getCustomEntityPickerCss() {
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
     }
     .cep-preview-bento-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      grid-auto-rows: minmax(56px, auto);
-      gap: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 136px;
+      box-sizing: border-box;
       container-type: inline-size;
+    }
+    @media (max-width: 599px) {
+      .cep-preview-bento-grid {
+        height: 118px;
+      }
     }
     .cep-preview-bento-tile {
       position: relative;
@@ -590,6 +597,7 @@ export function getCustomEntityPickerCss() {
       text-align: left;
       pointer-events: none;
       user-select: none;
+      flex: 0 0 auto;
     }
     .cep-preview-bento-tile .tile-icon-badge {
       width: 36px;
@@ -642,6 +650,22 @@ export function getCustomEntityPickerCss() {
       desktopTallMinHeight: "120px",
       mobileTallMinHeight: "104px",
     })}
+    .cep-preview-bento-tile.bento-1x1,
+    .cep-preview-bento-tile.bento-1x2 {
+      width: calc((100% - 8px) / 2);
+    }
+    .cep-preview-bento-tile.bento-2x1,
+    .cep-preview-bento-tile.bento-2x2 {
+      width: 100%;
+    }
+    .cep-preview-bento-tile.bento-1x1,
+    .cep-preview-bento-tile.bento-2x1 {
+      height: 56px;
+    }
+    .cep-preview-bento-tile.bento-1x2,
+    .cep-preview-bento-tile.bento-2x2 {
+      height: 100%;
+    }
     .cep-preview-chip {
       display: inline-flex;
       align-items: center;
@@ -996,11 +1020,6 @@ export function mountCustomEntityPicker({
     if (!previewSlot || !state.editingDraft) {
       return;
     }
-    const previewBox = container.querySelector(".cep-preview-box");
-    const prevBoxHeight =
-      animateSize && previewBox && typeof previewBox.getBoundingClientRect === "function"
-        ? previewBox.getBoundingClientRect().height
-        : 0;
     const prevTileEl = animateSize ? previewSlot.querySelector(".cep-preview-bento-tile") : null;
     const prevTileRect =
       prevTileEl && typeof prevTileEl.getBoundingClientRect === "function"
@@ -1132,18 +1151,6 @@ export function mountCustomEntityPicker({
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (animateSize && !prefersReducedMotion) {
-      if (previewBox && prevBoxHeight > 0 && typeof previewBox.animate === "function") {
-        const nextBoxHeight = previewBox.getBoundingClientRect().height;
-        if (nextBoxHeight > 0 && Math.abs(nextBoxHeight - prevBoxHeight) > 2) {
-          previewBox.animate(
-            [
-              { height: `${prevBoxHeight}px`, overflow: "hidden" },
-              { height: `${nextBoxHeight}px`, overflow: "hidden" },
-            ],
-            { duration: 220, easing: "cubic-bezier(0.2, 0.85, 0.25, 1)" }
-          );
-        }
-      }
       const nextTileEl = previewSlot.querySelector(".cep-preview-bento-tile");
       if (
         nextTileEl &&
@@ -1159,12 +1166,24 @@ export function mountCustomEntityPicker({
           (Math.abs(nextTileRect.width - prevTileRect.width) > 2 ||
             Math.abs(nextTileRect.height - prevTileRect.height) > 2)
         ) {
+          const prevCenterX = prevTileRect.left + prevTileRect.width / 2;
+          const prevCenterY = prevTileRect.top + prevTileRect.height / 2;
+          const nextCenterX = nextTileRect.left + nextTileRect.width / 2;
+          const nextCenterY = nextTileRect.top + nextTileRect.height / 2;
+          const deltaX = prevCenterX - nextCenterX;
+          const deltaY = prevCenterY - nextCenterY;
           const scaleX = Math.max(0.45, Math.min(2.2, prevTileRect.width / nextTileRect.width));
           const scaleY = Math.max(0.45, Math.min(2.2, prevTileRect.height / nextTileRect.height));
           nextTileEl.animate(
             [
-              { transformOrigin: "top left", transform: `scale(${scaleX}, ${scaleY})` },
-              { transformOrigin: "top left", transform: "scale(1, 1)" },
+              {
+                transformOrigin: "center center",
+                transform: `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${scaleX}, ${scaleY})`,
+              },
+              {
+                transformOrigin: "center center",
+                transform: "translate3d(0, 0, 0) scale(1, 1)",
+              },
             ],
             { duration: 220, easing: "cubic-bezier(0.2, 0.85, 0.25, 1)" }
           );

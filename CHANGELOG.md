@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta06] - 2027-01-01
+
+### Improved
+- **Locked, centered 2x2 Bento preview stage (`Right now` custom entity dialog):** Locked the preview stage height to full `2x2` proportions (`136 px` desktop, `118 px` mobile) and centered smaller `1x1`, `2x1`, and `1x2` tiles inside it with center-origin WAAPI FLIP morphing so switching preview or tile sizes never shifts the dialog controls underneath.
+
 ## [v2.6.0-beta05] - 2027-01-01
 
 ### Improved
