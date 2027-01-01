@@ -4,6 +4,25 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta02] - 2027-01-01
+
+### Added
+- **Live Bento preview and initial tile size in custom entity dialog:** Adding or editing a custom entity for **Right now** now renders an authentic live Bento preview (including auto-detected 24-hour trend sparklines, sliders, toggles, climate step buttons, cover/lock actions, select chips, and live updates across all fields including **Tap action**), paired with a compact `1x1` / `2x1` / `1x2` / `2x2` preview switcher and a savable **Tile size** selector (`Auto`, `1x1`, `2x1`, `1x2`, `2x2`).
+
+### Improved
+- **Lights view admin boundaries and interactive polish:** **Dynamic Lighting** and **Zones** strips on **Lights** are now hidden for non-admin users, and all buttons on both strips now display crisp hover states and responsive native ripple feedback.
+- **Standby custom entity previews in Edit Mode:** Inactive **Only when active** custom tiles shown in **Right now** Edit Mode now retain their real inline controls, toggles, and sparklines instead of reverting to plain info tiles.
+
+### Fixed
+- **Bottom-row `1x2` custom tile jumping to `2x2`:** Extended the Auto-only Bento packing pass to adapt adjacent Auto tiles above a bottom-row gap before touching user-locked tiles, and separated the saved user size from the packed layout size so the Edit Mode size pill and menu always show the user's chosen size.
+- **Lights view non-responsive buttons on Dynamic Lighting and Zones:** Fixed a CSS selector expansion bug in shared native ripple styles where comma-separated selectors accidentally applied `pointer-events: none` to preceding buttons.
+- **Android edge back-swipe triggering tile taps or holds:** Added touch viewport edge-zone protection across **Right now**, **Top chips**, **Scene**, **Vehicle**, and **Music** cards so Android's edge back gesture never triggers accidental presses or long-press holds on tiles underneath.
+- **Energy card disabled Tomorrow button hover artifact:** Omitted the ripple surface on the disabled **Tomorrow** button and preserved overflow clipping so hovering or tapping before tomorrow's prices publish never produces an oversized circular hover halo.
+- **Vehicle preheat status stuck active after stopping:** Cleared preheat button cooldown immediately when the vehicle's HVAC sensor transitions back to `off` after the button press so preheating can be started again right away.
+- **Preheat vehicle tile appearing when nobody is home:** Required at least one resident to be home (or in the vehicle's zone) before surfacing the **Preheat vehicle** shortcut in **Right now**.
+- **Customize navigation popup briefly reappearing on outside tap:** Prevented the `#customize-navbar` hash sync from reopening the dialog on the intermediate render frame while `history.back()` completes.
+- **Cold-reload unavailable device attention:** Invalidated the system attention cache when Home Assistant's entity, device, and area registries finish hydrating on cold load, added per-device offline identities to the attention fingerprint so a new offline device at the same count still triggers attention, and added an unavailable cooldown expiry timer to **Top chips**.
+
 ## [v2.6.0-beta01] - 2026-12-30
 
 ### Added

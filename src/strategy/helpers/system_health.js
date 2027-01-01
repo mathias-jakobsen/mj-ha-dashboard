@@ -673,15 +673,29 @@ export function evaluateSystemAttentionSnapshot(hass, config = {}, nowMs = Date.
     };
   }
 
+  const entities = hass.entities || {};
+  const devices = hass.devices || {};
+  const areas = hass.areas || {};
+  const entitiesCount = Object.keys(entities).length;
+  const devicesCount = Object.keys(devices).length;
+  const areasCount = Object.keys(areas).length;
+
   const cacheKey = buildSystemAttentionCacheKey(config);
   let statesCache = SYSTEM_ATTENTION_SNAPSHOT_CACHE.get(states);
   if (statesCache) {
-    const cached = statesCache.get(cacheKey);
+    const cachedRecord = statesCache.get(cacheKey);
     if (
-      cached &&
-      (cached.soonestUnavailableExpiryMs === 0 || nowMs < cached.soonestUnavailableExpiryMs)
+      cachedRecord &&
+      cachedRecord.entitiesRef === hass.entities &&
+      cachedRecord.devicesRef === hass.devices &&
+      cachedRecord.areasRef === hass.areas &&
+      cachedRecord.entitiesCount === entitiesCount &&
+      cachedRecord.devicesCount === devicesCount &&
+      cachedRecord.areasCount === areasCount &&
+      (cachedRecord.snapshot.soonestUnavailableExpiryMs === 0 ||
+        nowMs < cachedRecord.snapshot.soonestUnavailableExpiryMs)
     ) {
-      return cached;
+      return cachedRecord.snapshot;
     }
   } else {
     statesCache = new Map();
@@ -699,10 +713,6 @@ export function evaluateSystemAttentionSnapshot(hass, config = {}, nowMs = Date.
   const excludedDevices = new Set(config?.excluded_devices || []);
   const excludedAreas = new Set(config?.excluded_areas || []);
   const excludedLabels = new Set(config?.excluded_labels || []);
-
-  const entities = hass.entities || {};
-  const devices = hass.devices || {};
-  const areas = hass.areas || {};
 
   const updateEntries = [];
   const lowBatteryEntries = [];
@@ -924,6 +934,46 @@ export function evaluateSystemAttentionSnapshot(hass, config = {}, nowMs = Date.
   if (statesCache.size >= MAX_CACHED_CONFIGS_PER_STATES) {
     statesCache.clear();
   }
-  statesCache.set(cacheKey, snapshot);
+  statesCache.set(cacheKey, {
+    snapshot,
+    entitiesRef: hass.entities,
+    devicesRef: hass.devices,
+    areasRef: hass.areas,
+    entitiesCount,
+    devicesCount,
+    areasCount,
+  });
   return snapshot;
+}
+
+/**
+ * Builds a deterministic fingerprint for urgent system attention (low battery, unavailable
+ * devices/entities, or backup errors) including individual offline device/entity identities
+ * so a different device going offline at the same count still triggers attention cleanly.
+ *
+ * @param {Object|null} snapshot - Result from `evaluateSystemAttentionSnapshot()`.
+ * @returns {string} Fingerprint string or `""` when no urgent system issue is active.
+ */
+export function buildSystemAttentionFingerprint(snapshot) {
+  if (!snapshot) {
+    return "";
+  }
+  const lowBatteryCount = Number(snapshot.lowBatteryCount || 0);
+  const unavailableCount = Number(snapshot.unavailableCount || 0);
+  const hasBackupError = Boolean(snapshot.hasBackupError);
+  if (lowBatteryCount <= 0 && unavailableCount <= 0 && !hasBackupError) {
+    return "";
+  }
+  const unavailableKeys = Array.from(
+    new Set(
+      (Array.isArray(snapshot.unavailableEntries) ? snapshot.unavailableEntries : []).map(
+        (entry) => entry.entityEntry?.device_id || entry.entityId
+      )
+    )
+  )
+    .filter(Boolean)
+    .sort();
+  const unavailableToken =
+    unavailableKeys.length > 0 ? unavailableKeys.join(",") : String(unavailableCount);
+  return `bat:${lowBatteryCount}|unavail:${unavailableToken}|bak:${hasBackupError ? 1 : 0}`;
 }

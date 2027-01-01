@@ -11,18 +11,41 @@ import {
   getDropdownTriggerCss,
   getNativeRippleSurfaceCss,
 } from "./card_styles.js";
+import { renderBentoTileInnerHtml } from "./bento_renderers.js";
+import { getBentoWidgetsCss, normalizeBentoSize } from "./bento_widgets.js";
 import {
   CUSTOM_ENTITY_COLORS,
   CUSTOM_ENTITY_COLOR_TOKENS,
+  evaluateCustomEntityActive,
   formatCustomEntityState,
   getEntityDomain,
   isRunnableDomain,
   isToggleableDomain,
   queryCustomEntityCandidates,
+  resolveCustomEntityAction,
+  resolveCustomEntityAreaId,
+  resolveCustomEntityCapabilities,
   resolveCustomEntityDefaults,
   resolveCustomEntityIcon,
 } from "./custom_entities.js";
+import {
+  ensureEntityHistorySparklinesCached,
+  getCachedEntityHistorySparkline,
+} from "../../strategy/helpers/entity_history.js";
 import { escapeHtml, openTopLayerDropdownMenu, triggerHaptic } from "./ui_helpers.js";
+
+const PREVIEW_BENTO_SIZES = ["1x1", "2x1", "1x2", "2x2"];
+const SAVABLE_TILE_SIZES = ["auto", "1x1", "2x1", "1x2", "2x2"];
+
+function buildCalmFallbackPreviewTrend(hass, entityId) {
+  const numericValue = Number(hass?.states?.[entityId]?.state);
+  if (Number.isFinite(numericValue)) {
+    const span = Math.max(Math.abs(numericValue) * 0.04, 0.5);
+    const offsets = [-0.45, -0.3, -0.35, -0.1, 0.05, 0.2, 0.12, 0];
+    return offsets.map((ratio) => Number((numericValue + span * ratio).toFixed(2)));
+  }
+  return [48, 50, 49, 52, 51, 53, 52, 54];
+}
 
 const PAGE_SIZE = 50;
 
@@ -90,6 +113,8 @@ const PICKER_TRANSLATIONS = {
     "config.action_more_info": "More info",
     "config.action_toggle": "Toggle",
     "config.action_run": "Run",
+    "config.tile_size": "Tile size",
+    "config.size_auto": "Auto",
     "config.save_add": "Add entity",
     "config.save_update": "Save changes",
     "config.remove": "Remove",
@@ -142,6 +167,8 @@ const PICKER_TRANSLATIONS = {
     "config.action_more_info": "Mere info",
     "config.action_toggle": "Skift tilstand",
     "config.action_run": "Kør",
+    "config.tile_size": "Flisestørrelse",
+    "config.size_auto": "Auto",
     "config.save_add": "Tilføj entitet",
     "config.save_update": "Gem ændringer",
     "config.remove": "Fjern",
@@ -453,17 +480,129 @@ export function getCustomEntityPickerCss() {
     .cep-preview-box {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
       padding: 12px;
       border-radius: 14px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
       border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+    }
+    .cep-preview-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
     }
     .cep-preview-label {
       font-size: 11.5px;
       font-weight: 600;
       color: var(--secondary-text-color);
     }
+    .cep-preview-size-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 999px;
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
+    }
+    .cep-preview-size-btn {
+      appearance: none;
+      border: none;
+      height: 24px;
+      min-width: 34px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--secondary-text-color);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .cep-preview-size-btn.is-active {
+      background: var(--ha-card-background, var(--card-background-color, #fff));
+      color: var(--primary-color, #03a9f4);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    }
+    .cep-preview-bento-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-auto-rows: minmax(56px, auto);
+      gap: 8px;
+      container-type: inline-size;
+    }
+    .cep-preview-bento-tile {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      min-height: 56px;
+      padding: 10px 12px;
+      box-sizing: border-box;
+      border-radius: var(--ha-card-border-radius, 12px);
+      background: var(--ha-card-background, var(--card-background-color));
+      border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.18)));
+      color: var(--primary-text-color);
+      text-align: left;
+      pointer-events: none;
+      user-select: none;
+    }
+    .cep-preview-bento-tile .tile-icon-badge {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      --mdc-icon-size: 20px;
+      --ha-icon-display: block;
+      font-size: 0;
+      line-height: 0;
+    }
+    .cep-preview-bento-tile .tile-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1 1 auto;
+      gap: 2px;
+    }
+    .cep-preview-bento-tile .grid-title {
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.22;
+      color: var(--primary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cep-preview-bento-tile .grid-subtitle {
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.25;
+      color: var(--secondary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cep-preview-bento-tile.bento-tinted {
+      background: linear-gradient(
+          180deg,
+          color-mix(in srgb, var(--bento-accent-bg, transparent) 55%, transparent) 0%,
+          transparent 70%
+        ),
+        var(--ha-card-background, var(--card-background-color));
+    }
+    ${getBentoWidgetsCss({
+      tileSelector: ".cep-preview-bento-tile",
+      desktopTallMinHeight: "120px",
+      mobileTallMinHeight: "104px",
+    })}
     .cep-preview-chip {
       display: inline-flex;
       align-items: center;
@@ -656,6 +795,7 @@ export function mountCustomEntityPicker({
   language = "en",
   mode = "right_now",
   getExistingRecords,
+  getInitialTileSize,
   initialEditEntityId = "",
   onSaveRecord,
   onRemoveRecord,
@@ -664,12 +804,25 @@ export function mountCustomEntityPicker({
     return () => {};
   }
 
+  let isDisposed = false;
   let activeDropdownCleanup = null;
   const closeActiveDropdown = () => {
     if (typeof activeDropdownCleanup === "function") {
       activeDropdownCleanup();
       activeDropdownCleanup = null;
     }
+  };
+  const cleanupAll = () => {
+    isDisposed = true;
+    closeActiveDropdown();
+  };
+
+  const resolveSavedTileSize = (entityId) => {
+    if (mode === "badges" || typeof getInitialTileSize !== "function" || !entityId) {
+      return "auto";
+    }
+    const raw = String(getInitialTileSize(entityId) || "auto").trim().toLowerCase();
+    return SAVABLE_TILE_SIZES.includes(raw) ? raw : "auto";
   };
 
   const state = {
@@ -682,11 +835,19 @@ export function mountCustomEntityPicker({
     editingDraft: null,
     isEditingExisting: false,
     openedDirectlyForEdit: false,
+    selectedTileSize: "auto",
+    previewSize: "1x1",
   };
 
   const getExistingMap = () => {
     const list = typeof getExistingRecords === "function" ? getExistingRecords() : [];
     return new Map((Array.isArray(list) ? list : []).map((rec) => [rec.entity_id, rec]));
+  };
+
+  const syncInitialSizesForEntity = (entityId) => {
+    const savedSize = resolveSavedTileSize(entityId);
+    state.selectedTileSize = savedSize;
+    state.previewSize = savedSize !== "auto" ? normalizeBentoSize(savedSize) : "1x1";
   };
 
   if (initialEditEntityId) {
@@ -695,6 +856,7 @@ export function mountCustomEntityPicker({
       state.editingDraft = { ...existing };
       state.isEditingExisting = true;
       state.openedDirectlyForEdit = true;
+      syncInitialSizesForEntity(existing.entity_id);
     }
   }
 
@@ -721,19 +883,107 @@ export function mountCustomEntityPicker({
           </span>
         </span>
       `;
-    } else {
-      previewSlot.innerHTML = `
-        <div class="cep-preview-tile">
-          <span class="cep-preview-badge" style="background:${tokens.bg};color:${tokens.fg};">
-            <ha-icon icon="${escapeHtml(resolvedIcon)}"></ha-icon>
-          </span>
-          <span class="cep-entity-text">
-            <span class="cep-entity-name">${escapeHtml(displayName)}</span>
-            <span class="cep-entity-sub">${escapeHtml(liveState)}</span>
-          </span>
-        </div>
-      `;
+      return;
     }
+
+    const previewSize = normalizeBentoSize(state.previewSize || "1x1");
+    const isTallTile = previewSize === "1x2" || previewSize === "2x2";
+    const stateObject = hass?.states?.[draft.entity_id];
+    const isMissing = !stateObject;
+    const isEntityActive = !isMissing && evaluateCustomEntityActive(hass, draft);
+    const areaId = resolveCustomEntityAreaId(hass, draft.entity_id);
+    const areaName = areaId && hass?.areas?.[areaId]?.name ? String(hass.areas[areaId].name) : "";
+    const capabilities = !isMissing
+      ? resolveCustomEntityCapabilities(hass, draft, language)
+      : { kind: "standard", wantsHistory: false };
+    const resolvedAction = !isMissing
+      ? resolveCustomEntityAction(hass, draft)
+      : { kind: "more_info" };
+
+    let actionLabel = "";
+    let actionIcon = "";
+    if (resolvedAction.kind === "toggle") {
+      actionLabel = isEntityActive
+        ? language === "da"
+          ? "Sluk"
+          : "Off"
+        : language === "da"
+          ? "Tænd"
+          : "On";
+      actionIcon = "mdi:power";
+    } else if (resolvedAction.kind === "run") {
+      actionLabel = language === "da" ? "Kør" : "Run";
+      actionIcon = "mdi:play";
+    }
+
+    let trendSeries = null;
+    if (capabilities.wantsHistory && !isMissing) {
+      const cachedSeries = getCachedEntityHistorySparkline(draft.entity_id);
+      if (Array.isArray(cachedSeries) && cachedSeries.length >= 2) {
+        trendSeries = cachedSeries;
+      } else {
+        trendSeries = buildCalmFallbackPreviewTrend(hass, draft.entity_id);
+        ensureEntityHistorySparklinesCached(hass, [draft.entity_id], {
+          onUpdate: () => {
+            if (!isDisposed && state.editingDraft?.entity_id === draft.entity_id) {
+              updatePreviewOnly();
+            }
+          },
+        });
+      }
+    }
+
+    const subtitleText = areaName ? `${liveState} · ${areaName}` : liveState;
+    const accent = {
+      iconBg: tokens.bg,
+      fg: tokens.fg,
+      activeBg: tokens.bg,
+      activeBorder: `color-mix(in srgb, ${tokens.fg} 36%, transparent)`,
+    };
+    const previewItem = {
+      entityId: draft.entity_id,
+      name: displayName,
+      subtitle: subtitleText,
+      icon: resolvedIcon,
+      color: draft.color || "primary",
+      isActive: isEntityActive,
+      bentoSize: previewSize,
+      bentoWidget: {
+        type: "custom_entity",
+        entityId: draft.entity_id,
+        stateText: liveState,
+        areaName,
+        isActive: isEntityActive,
+        isMissing,
+        actionKind: resolvedAction.kind,
+        actionLabel,
+        actionIcon,
+        capabilities,
+        trendSeries,
+      },
+    };
+    const innerHtml = renderBentoTileInnerHtml({
+      item: previewItem,
+      accent,
+      showChevron: resolvedAction.kind === "more_info",
+    });
+    const bentoAccentVars = `--bento-accent-bg: ${accent.iconBg}; --bento-accent-border: ${accent.activeBorder}; --bento-accent-fg: ${accent.fg};`;
+    const activeStyle = isEntityActive
+      ? `background: linear-gradient(0deg, ${accent.activeBg}, ${accent.activeBg}), var(--ha-card-background, var(--card-background-color)); border-color: ${accent.activeBorder};`
+      : "";
+    const tintedClass =
+      isTallTile && !isEntityActive && draft.color !== "neutral" ? "bento-tinted" : "";
+
+    previewSlot.innerHTML = `
+      <div class="cep-preview-bento-grid">
+        <div
+          class="cep-preview-bento-tile ${isEntityActive ? "active" : ""} bento-${previewSize} ${tintedClass}"
+          style="${bentoAccentVars}${activeStyle}"
+        >
+          ${innerHtml}
+        </div>
+      </div>
+    `;
   };
 
   const renderConfigView = () => {
@@ -777,9 +1027,55 @@ export function mountCustomEntityPicker({
         </div>
 
         <div class="cep-preview-box">
-          <span class="cep-preview-label">${escapeHtml(translatePicker("config.preview", language))}</span>
+          <div class="cep-preview-header">
+            <span class="cep-preview-label">${escapeHtml(translatePicker("config.preview", language))}</span>
+            ${
+              mode !== "badges"
+                ? `
+                  <div class="cep-preview-size-switcher" role="group" aria-label="${escapeHtml(translatePicker("config.tile_size", language))}">
+                    ${PREVIEW_BENTO_SIZES.map(
+                      (sizeOpt) => `
+                        <button
+                          type="button"
+                          class="cep-preview-size-btn ${state.previewSize === sizeOpt ? "is-active" : ""}"
+                          data-cep-preview-size="${sizeOpt}"
+                          aria-pressed="${state.previewSize === sizeOpt ? "true" : "false"}"
+                        >
+                          ${sizeOpt}
+                        </button>
+                      `
+                    ).join("")}
+                  </div>
+                `
+                : ""
+            }
+          </div>
           <div data-cep-preview></div>
         </div>
+
+        ${
+          mode !== "badges"
+            ? `
+              <div class="cep-field">
+                <span class="cep-field-label">${escapeHtml(translatePicker("config.tile_size", language))}</span>
+                <div class="cep-seg-row">
+                  ${SAVABLE_TILE_SIZES.map(
+                    (sizeOpt) => `
+                      <button
+                        type="button"
+                        class="cep-seg-btn ${state.selectedTileSize === sizeOpt ? "is-active" : ""}"
+                        data-cep-tile-size="${sizeOpt}"
+                        aria-pressed="${state.selectedTileSize === sizeOpt ? "true" : "false"}"
+                      >
+                        ${escapeHtml(sizeOpt === "auto" ? translatePicker("config.size_auto", language) : sizeOpt)}
+                      </button>
+                    `
+                  ).join("")}
+                </div>
+              </div>
+            `
+            : ""
+        }
 
         <div class="cep-field">
           <label class="cep-field-label" for="cep-name-input">${escapeHtml(translatePicker("config.name", language))}</label>
@@ -953,11 +1249,60 @@ export function mountCustomEntityPicker({
       updatePreviewOnly();
     });
 
+    container.querySelectorAll("[data-cep-preview-size]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextPreviewSize = normalizeBentoSize(btn.getAttribute("data-cep-preview-size") || "1x1");
+        if (nextPreviewSize === state.previewSize) {
+          return;
+        }
+        triggerHaptic("selection");
+        state.previewSize = nextPreviewSize;
+        container.querySelectorAll("[data-cep-preview-size]").forEach((b) => {
+          const isMatch = b.getAttribute("data-cep-preview-size") === state.previewSize;
+          b.classList.toggle("is-active", isMatch);
+          b.setAttribute("aria-pressed", isMatch ? "true" : "false");
+        });
+        updatePreviewOnly();
+      });
+    });
+
+    container.querySelectorAll("[data-cep-tile-size]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextTileSize = String(btn.getAttribute("data-cep-tile-size") || "auto");
+        triggerHaptic("selection");
+        state.selectedTileSize = SAVABLE_TILE_SIZES.includes(nextTileSize) ? nextTileSize : "auto";
+        container.querySelectorAll("[data-cep-tile-size]").forEach((b) => {
+          const isMatch = b.getAttribute("data-cep-tile-size") === state.selectedTileSize;
+          b.classList.toggle("is-active", isMatch);
+          b.setAttribute("aria-pressed", isMatch ? "true" : "false");
+        });
+        if (state.selectedTileSize !== "auto") {
+          state.previewSize = normalizeBentoSize(state.selectedTileSize);
+          container.querySelectorAll("[data-cep-preview-size]").forEach((b) => {
+            const isMatch = b.getAttribute("data-cep-preview-size") === state.previewSize;
+            b.classList.toggle("is-active", isMatch);
+            b.setAttribute("aria-pressed", isMatch ? "true" : "false");
+          });
+        }
+        updatePreviewOnly();
+      });
+    });
+
     container.querySelectorAll("[data-cep-color]").forEach((btn) => {
       btn.addEventListener("click", () => {
         triggerHaptic("selection");
         draft.color = btn.getAttribute("data-cep-color") || "primary";
-        renderConfigView();
+        container.querySelectorAll("[data-cep-color]").forEach((swatchBtn) => {
+          const colorId = swatchBtn.getAttribute("data-cep-color") || "primary";
+          const token = CUSTOM_ENTITY_COLOR_TOKENS[colorId] || CUSTOM_ENTITY_COLOR_TOKENS.primary;
+          const isMatch = colorId === draft.color;
+          swatchBtn.classList.toggle("is-active", isMatch);
+          swatchBtn.setAttribute("aria-pressed", isMatch ? "true" : "false");
+          swatchBtn.innerHTML = isMatch
+            ? `<ha-icon icon="mdi:check"></ha-icon>`
+            : `<span style="width:10px;height:10px;border-radius:50%;background:${token.fg};"></span>`;
+        });
+        updatePreviewOnly();
       });
     });
 
@@ -988,6 +1333,7 @@ export function mountCustomEntityPicker({
         container.querySelectorAll("[data-cep-action]").forEach((b) => {
           b.classList.toggle("is-active", b.getAttribute("data-cep-action") === draft.tap_action);
         });
+        updatePreviewOnly();
       });
     });
 
@@ -1004,7 +1350,7 @@ export function mountCustomEntityPicker({
 
     container.querySelector("[data-cep-save]")?.addEventListener("click", () => {
       triggerHaptic("selection");
-      onSaveRecord?.({ ...draft });
+      onSaveRecord?.({ ...draft }, mode !== "badges" ? state.selectedTileSize : "auto");
       if (state.openedDirectlyForEdit) {
         return;
       }
@@ -1288,6 +1634,7 @@ export function mountCustomEntityPicker({
           state.editingDraft = resolveCustomEntityDefaults(hass, pickedId);
           state.isEditingExisting = false;
         }
+        syncInitialSizesForEntity(pickedId);
         state.openedDirectlyForEdit = false;
         renderConfigView();
       });
@@ -1357,5 +1704,5 @@ export function mountCustomEntityPicker({
     renderBrowseShell();
   }
 
-  return closeActiveDropdown;
+  return cleanupAll;
 }

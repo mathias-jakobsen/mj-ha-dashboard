@@ -13,6 +13,10 @@
  */
 
 import {
+  TOUCH_EDGE_SWIPE_GUARD_PX,
+  isTouchInViewportEdgeZone,
+} from "./shared/bento_editor.js";
+import {
   getCardEnterCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
@@ -935,6 +939,7 @@ class MjSceneCard extends HTMLElement {
     }
 
     let holdFired = false;
+    let edgeSwipeIgnored = false;
     let startX = 0;
     let startY = 0;
 
@@ -949,6 +954,19 @@ class MjSceneCard extends HTMLElement {
       if (event.button !== 0) {
         return;
       }
+      if (
+        event.pointerType === "touch" &&
+        isTouchInViewportEdgeZone(
+          event.clientX,
+          window.innerWidth || 0,
+          TOUCH_EDGE_SWIPE_GUARD_PX
+        )
+      ) {
+        edgeSwipeIgnored = true;
+        cancelHold();
+        return;
+      }
+      edgeSwipeIgnored = false;
       holdFired = false;
       startX = event.clientX;
       startY = event.clientY;
@@ -981,6 +999,12 @@ class MjSceneCard extends HTMLElement {
     });
 
     surfaceEl.addEventListener("click", (event) => {
+      if (edgeSwipeIgnored) {
+        edgeSwipeIgnored = false;
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       if (holdFired) {
         event.preventDefault();
         event.stopPropagation();

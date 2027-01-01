@@ -177,6 +177,8 @@ export function getEnergyPriceCardStylesCss() {
         ${getNativeRippleSurfaceCss(".dur-btn", { hoverOpacity: "0.06", pressedOpacity: "0.12" })}
         .pill-btn,
         .dur-btn {
+          position: relative;
+          overflow: hidden;
           appearance: none;
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
           background: var(--ha-card-background, var(--card-background-color, transparent));

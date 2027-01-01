@@ -1235,7 +1235,14 @@ export function openAddItemsDialog(options = {}) {
         mode,
         initialEditEntityId: editCustomEntityId,
         getExistingRecords: () => normalizeCustomEntityList(readBentoPrefs()[customListKey]),
-        onSaveRecord: (draftRecord) => {
+        getInitialTileSize: (entityId) => {
+          if (isBadgesMode) {
+            return "auto";
+          }
+          const customKey = buildCustomEntityKey(entityId);
+          return (customKey && readBentoPrefs().right_now_tile_sizes?.[customKey]) || "auto";
+        },
+        onSaveRecord: (draftRecord, selectedTileSize = "auto") => {
           const clean = normalizeCustomEntityRecord(draftRecord);
           if (!clean) return;
           const current = readBentoPrefs();
@@ -1251,6 +1258,15 @@ export function openAddItemsDialog(options = {}) {
           const customKey = buildCustomEntityKey(clean.entity_id);
           if (Array.isArray(current[orderKey]) && !current[orderKey].includes(customKey)) {
             nextPrefs[orderKey] = [...current[orderKey], customKey];
+          }
+          if (!isBadgesMode && customKey) {
+            const nextSizes = { ...(current.right_now_tile_sizes || {}) };
+            if (["1x1", "2x1", "1x2", "2x2"].includes(selectedTileSize)) {
+              nextSizes[customKey] = selectedTileSize;
+            } else {
+              delete nextSizes[customKey];
+            }
+            nextPrefs.right_now_tile_sizes = nextSizes;
           }
           writeBentoPrefs(nextPrefs);
           if (editCustomEntityId) {

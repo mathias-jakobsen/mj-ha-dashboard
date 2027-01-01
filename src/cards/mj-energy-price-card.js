@@ -2692,7 +2692,7 @@ class MjEnergyPriceCard extends HTMLElement {
             <span>${translate("status.today", language)}</span>
           </button>
           <button type="button" class="pill-btn ${effectiveRange === "tomorrow" ? "active" : ""} ${!hasTomorrow ? "disabled" : ""}" data-range="tomorrow" ${!hasTomorrow ? "disabled" : ""}>
-            <ha-ripple></ha-ripple>
+            ${hasTomorrow ? "<ha-ripple></ha-ripple>" : ""}
             <span>${translate("status.tomorrow", language)}</span>
           </button>
           <button type="button" class="pill-btn ${effectiveRange === "both" ? "active" : ""}" data-range="both">

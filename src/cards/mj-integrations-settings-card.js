@@ -34,6 +34,7 @@ import {
   isIntegrationEnabled,
   setIntegrationUiOverride,
 } from "../strategy/helpers/integrations.js";
+import { isHassAdminUser } from "../strategy/helpers/system_health.js";
 
 const TRANSLATIONS = {
   en: {
@@ -424,6 +425,11 @@ class MjIntegrationsSettingsCard extends HTMLElement {
 
   _renderZonesBar() {
     const hass = this._hass;
+    if (!isHassAdminUser(hass)) {
+      this.style.display = "none";
+      this.shadowRoot.innerHTML = "";
+      return;
+    }
     const lang = resolveCardLanguage(this._config, hass);
     const opts = this._buildOptionsForHelpers();
     const eco = discoverEcosystemIntegrations(hass, opts);
@@ -490,13 +496,17 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; ${getMotionTokensCss()} }
-        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn")}
+        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         ${getIconButtonCss(".icon-btn", { size: "32px", iconSize: "16px" })}
         ${getReducedMotionCss()}
         .icon-btn {
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
           color: var(--primary-text-color);
+          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
+        }
+        .icon-btn:hover {
+          border-color: var(--primary-color);
         }
         .tile-strip-grid {
           display: grid;
@@ -516,8 +526,12 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           border: none; background: rgba(127, 127, 127, 0.14); color: var(--secondary-text-color);
           display: inline-flex; align-items: center; justify-content: center;
           cursor: pointer; flex-shrink: 0; padding: 0;
+          transition: background-color 140ms ease, transform 90ms ease;
         }
+        .tile-icon-btn:hover { background: rgba(127, 127, 127, 0.22); }
         .tile-icon-btn.is-on { background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.22); color: var(--amber-color, #e6a800); }
+        .tile-icon-btn.is-on:hover { background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.3); }
+        .tile-icon-btn:active, .pill-btn:active, .icon-btn:active { transform: scale(0.95); }
         .tile-icon-btn ha-icon { --mdc-icon-size: 20px; }
         .tile-info { min-width: 0; flex: 1; }
         .tile-primary { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -529,7 +543,9 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
           color: var(--primary-text-color); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
         }
+        .pill-btn:hover { border-color: var(--primary-color); }
         .pill-btn.hold-active { background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.2); border-color: var(--amber-color, #e6a800); }
         .pill-btn ha-icon { --mdc-icon-size: 15px; }
       </style>
@@ -550,6 +566,11 @@ class MjIntegrationsSettingsCard extends HTMLElement {
 
   _renderDynamicLightingBar() {
     const hass = this._hass;
+    if (!isHassAdminUser(hass)) {
+      this.style.display = "none";
+      this.shadowRoot.innerHTML = "";
+      return;
+    }
     const lang = resolveCardLanguage(this._config, hass);
     const opts = this._buildOptionsForHelpers();
     const eco = discoverEcosystemIntegrations(hass, opts);
@@ -645,13 +666,17 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; ${getMotionTokensCss()} }
-        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn")}
+        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn, .chip.scene-chip", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         ${getIconButtonCss(".icon-btn", { size: "32px", iconSize: "16px" })}
         ${getReducedMotionCss()}
         .icon-btn {
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
           color: var(--primary-text-color);
+          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
+        }
+        .icon-btn:hover {
+          border-color: var(--primary-color);
         }
         .tile-strip-grid {
           display: grid;
@@ -672,7 +697,10 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           border: none; background: rgba(127, 127, 127, 0.14);
           display: inline-flex; align-items: center; justify-content: center;
           cursor: pointer; flex-shrink: 0; padding: 0;
+          transition: background-color 140ms ease, transform 90ms ease;
         }
+        .tile-icon-btn:hover { background: rgba(127, 127, 127, 0.22); }
+        .tile-icon-btn:active, .pill-btn:active, .icon-btn:active, .chip.scene-chip:active { transform: scale(0.95); }
         .kelvin-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 8px rgba(255, 193, 7, 0.4); }
         .tile-info { min-width: 0; flex: 1; }
         .tile-primary { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -687,6 +715,10 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           background: rgba(var(--rgb-purple-color, 156, 39, 176), 0.16);
           color: var(--purple-color, var(--primary-color));
           --mdc-icon-size: 13px;
+          transition: background-color 140ms ease, transform 90ms ease;
+        }
+        .chip.scene-chip:hover {
+          background: rgba(var(--rgb-purple-color, 156, 39, 176), 0.24);
         }
         .tile-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
         .pill-btn {
@@ -695,7 +727,9 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
           color: var(--primary-text-color); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
         }
+        .pill-btn:hover { border-color: var(--primary-color); }
         .pill-btn.active { background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.18); border-color: var(--indigo-color, var(--primary-color)); color: var(--indigo-color, var(--primary-color)); }
         .pill-btn ha-icon { --mdc-icon-size: 15px; }
       </style>

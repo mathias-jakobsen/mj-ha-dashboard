@@ -360,6 +360,13 @@ export function getNativeRippleSurfaceCss(
     includePosition = true,
   } = {}
 ) {
+  const rippleChildSelector = String(selector || "ha-card")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => `${part} > ha-ripple`)
+    .join(", ");
+
   return `
     ${selector} {
       ${includePosition ? "position: relative; overflow: hidden;" : ""}
@@ -369,7 +376,7 @@ export function getNativeRippleSurfaceCss(
       --ha-ripple-hover-opacity: ${hoverOpacity};
       --ha-ripple-pressed-opacity: ${pressedOpacity};
     }
-    ${selector} > ha-ripple {
+    ${rippleChildSelector} {
       pointer-events: none;
     }
   `;

@@ -57,6 +57,7 @@ import {
 import { buildDemoRightNowTile } from "./shared/bento_demo.js";
 import {
   EDIT_MODE_EVENT_NAME,
+  TOUCH_EDGE_SWIPE_GUARD_PX,
   animateEditModeTransition,
   attachBentoGridEditor,
   canUndoEditSession,
@@ -65,6 +66,7 @@ import {
   getActiveEditScope,
   getShowStandbyPreviews,
   hideFloatingEditDock,
+  isTouchInViewportEdgeZone,
   mergeVisibleOrderPreservingUnlisted,
   renderEditToolbarHtml,
   renderTileEditOverlaysHtml,
@@ -1301,47 +1303,9 @@ class MjQuickLauncherCard extends HTMLElement {
         : null;
       const isHiddenByRule = isMissing || (record.visibility === "when_active" && !isEntityActive);
 
-      if (isHiddenByRule) {
-        if (isEditMode) {
-          if (!isMissing) {
-            standbyEligibleCount += 1;
-            if (!shouldShowStandby) {
-              continue;
-            }
-          }
-          resolvedItems.push({
-            index: resolvedItems.length,
-            kind: customKey,
-            itemKey: `${customKey}:${isMissing ? "missing" : "standby"}`,
-            isCustomEntity: true,
-            customRecord: record,
-            entityId: record.entity_id,
-            name: displayName,
-            subtitle: isMissing ? stateText : translateEditor("tile.when_active", language),
-            icon: isMissing ? "mdi:alert-circle-outline" : resolvedIcon,
-            color: isMissing ? "orange" : record.color || "primary",
-            isActive: false,
-            isStandbyPreview: true,
-            defaultBentoSize: "1x1",
-            bentoWidget: {
-              type: "custom_entity",
-              entityId: record.entity_id,
-              stateText,
-              areaName,
-              isActive: false,
-              isMissing,
-              actionKind: "more_info",
-              capabilities,
-              trendSeries,
-            },
-            tapAction: null,
-            holdAction: null,
-          });
-        }
-        continue;
-      }
-
-      const resolvedAction = resolveCustomEntityAction(hass, record);
+      const resolvedAction = !isMissing
+        ? resolveCustomEntityAction(hass, record)
+        : { kind: "more_info" };
       let tapAction = { type: "more-info", entityId: record.entity_id };
       let holdAction = null;
       let actionLabel = "";
@@ -1371,6 +1335,48 @@ class MjQuickLauncherCard extends HTMLElement {
         holdAction = { type: "more-info", entityId: record.entity_id };
         actionLabel = language === "da" ? "Kør" : "Run";
         actionIcon = "mdi:play";
+      }
+
+      if (isHiddenByRule) {
+        if (isEditMode) {
+          if (!isMissing) {
+            standbyEligibleCount += 1;
+            if (!shouldShowStandby) {
+              continue;
+            }
+          }
+          resolvedItems.push({
+            index: resolvedItems.length,
+            kind: customKey,
+            itemKey: `${customKey}:${isMissing ? "missing" : "standby"}`,
+            isCustomEntity: true,
+            customRecord: record,
+            entityId: record.entity_id,
+            name: displayName,
+            subtitle: isMissing ? stateText : translateEditor("tile.when_active", language),
+            icon: isMissing ? "mdi:alert-circle-outline" : resolvedIcon,
+            color: isMissing ? "orange" : record.color || "primary",
+            isActive: false,
+            isStandbyPreview: true,
+            defaultBentoSize: "1x1",
+            bentoWidget: {
+              type: "custom_entity",
+              entityId: record.entity_id,
+              stateText,
+              areaName,
+              isActive: false,
+              isMissing,
+              actionKind: isMissing ? "more_info" : resolvedAction.kind,
+              actionLabel: isMissing ? "" : actionLabel,
+              actionIcon: isMissing ? "" : actionIcon,
+              capabilities,
+              trendSeries,
+            },
+            tapAction: null,
+            holdAction: null,
+          });
+        }
+        continue;
       }
 
       const subtitleText = areaName ? `${stateText} · ${areaName}` : stateText;
@@ -1444,9 +1450,11 @@ class MjQuickLauncherCard extends HTMLElement {
       if (isBentoActive) {
         if (userOverride && userOverride !== "auto") {
           item.bentoSize = normalizeBentoSize(userOverride);
+          item.userBentoSize = item.bentoSize;
           item.isUserSized = true;
         } else if (item.defaultBentoSize) {
           item.bentoSize = normalizeBentoSize(item.defaultBentoSize);
+          item.userBentoSize = "auto";
           item.isUserSized = false;
         } else if (
           item.kind
@@ -1454,9 +1462,11 @@ class MjQuickLauncherCard extends HTMLElement {
             : String(item.name || "").length > 13 || String(item.subtitle || "").length > 15
         ) {
           item.bentoSize = "2x1";
+          item.userBentoSize = "auto";
           item.isUserSized = false;
         } else {
           item.bentoSize = "1x1";
+          item.userBentoSize = "auto";
           item.isUserSized = false;
         }
       } else {
@@ -1466,6 +1476,7 @@ class MjQuickLauncherCard extends HTMLElement {
             ? wideFallbackKinds.has(item.kind)
             : String(item.name || "").length > 13 || String(item.subtitle || "").length > 15);
         item.bentoSize = isCompactWide ? "2x1" : "1x1";
+        item.userBentoSize = "auto";
         item.isUserSized = false;
       }
     });
@@ -2179,6 +2190,7 @@ class MjQuickLauncherCard extends HTMLElement {
       }
 
       let holdTriggered = false;
+      let edgeSwipeIgnored = false;
       let startX = 0;
       let startY = 0;
 
@@ -2192,9 +2204,24 @@ class MjQuickLauncherCard extends HTMLElement {
       buttonElement.addEventListener("pointerdown", (pointerEvent) => {
         if (
           pointerEvent.button !== 0 ||
-          !targetItem.holdAction ||
           pointerEvent.target?.closest?.(".bento-inline-action")
         ) {
+          return;
+        }
+        if (
+          pointerEvent.pointerType === "touch" &&
+          isTouchInViewportEdgeZone(
+            pointerEvent.clientX,
+            window.innerWidth || 0,
+            TOUCH_EDGE_SWIPE_GUARD_PX
+          )
+        ) {
+          edgeSwipeIgnored = true;
+          cancelHold();
+          return;
+        }
+        edgeSwipeIgnored = false;
+        if (!targetItem.holdAction) {
           return;
         }
         holdTriggered = false;
@@ -2234,6 +2261,12 @@ class MjQuickLauncherCard extends HTMLElement {
 
       buttonElement.addEventListener("click", (clickEvent) => {
         if (clickEvent.target?.closest?.(".bento-inline-action")) {
+          return;
+        }
+        if (edgeSwipeIgnored) {
+          edgeSwipeIgnored = false;
+          clickEvent.preventDefault();
+          clickEvent.stopPropagation();
           return;
         }
         if (holdTriggered) {
@@ -2418,11 +2451,13 @@ class MjQuickLauncherCard extends HTMLElement {
               ${compactChevronHtml}
             `;
           const editKey = item.kind || item.itemKey;
+          const userSizeToken = item.isUserSized ? item.userBentoSize || sizeToken : "auto";
           const editOverlaysHtml = isEditMode
             ? renderTileEditOverlaysHtml({
                 key: editKey,
                 label: item.name,
                 sizeToken,
+                userSizeToken,
                 isUserSized: Boolean(item.isUserSized),
                 isStandbyPreview: Boolean(item.isStandbyPreview),
                 isCustomEntity: Boolean(item.isCustomEntity),
@@ -2441,6 +2476,7 @@ class MjQuickLauncherCard extends HTMLElement {
                 class="launcher-tile ${item.isActive ? "active" : ""} ${bentoSizeClass} ${tintedClass} ${editClasses}"
                 data-item-index="${item.index}"
                 data-bento-size="${sizeToken}"
+                data-user-size="${escapeHtml(userSizeToken)}"
                 data-edit-key="${escapeHtml(editKey)}"
                 style="${bentoAccentVars}${activeStyle}"
                 aria-label="${escapeHtml(item.name)}"

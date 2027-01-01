@@ -739,3 +739,112 @@ export function evaluateVehicleClimateZoneEligibility(
 
   return { isEligible: false, expiresAtMs: lastChangedMs + requiredDwellMs };
 }
+
+/**
+ * Resolves whether a vehicle is currently preheating/preconditioning:
+ * - Active `climate.*` entity state (`!= off / unavailable / unknown`).
+ * - Active HVAC binary sensor (`state === "on"`).
+ * - Recent `preheat_button` press within `cooldownMinutes`, EXCEPT when `hvacStateObj` is
+ *   explicitly `"off"` / `"idle"` / `"stopped"` with a `last_changed` timestamp strictly
+ *   newer than the button press (confirming the preheat cycle has already stopped).
+ *
+ * @param {Object} params - Vehicle preheat state inputs.
+ * @returns {boolean} True while preheating is active or awaiting initial telemetry.
+ */
+export function isVehiclePreheatActive({
+  climateStateObj = null,
+  hvacStateObj = null,
+  preheatButtonStateObj = null,
+  cooldownMinutes = 15,
+  nowMs = Date.now(),
+} = {}) {
+  const climateState = String(climateStateObj?.state || "").trim().toLowerCase();
+  if (climateState && !["off", "unavailable", "unknown"].includes(climateState)) {
+    return true;
+  }
+
+  const hvacState = String(hvacStateObj?.state || "").trim().toLowerCase();
+  if (hvacState === "on" || hvacState === "active" || hvacState === "running") {
+    return true;
+  }
+
+  const buttonRaw = String(preheatButtonStateObj?.state || "").trim();
+  if (!buttonRaw || buttonRaw === "unknown" || buttonRaw === "unavailable") {
+    return false;
+  }
+
+  const buttonPressMs = Date.parse(buttonRaw);
+  const cooldownMs = Math.max(0, Number(cooldownMinutes) || 0) * 60 * 1000;
+  if (!Number.isFinite(buttonPressMs) || cooldownMs <= 0) {
+    return false;
+  }
+
+  const elapsedMs = nowMs - buttonPressMs;
+  if (elapsedMs < 0 || elapsedMs > cooldownMs) {
+    return false;
+  }
+
+  if (hvacState === "off" || hvacState === "idle" || hvacState === "stopped") {
+    const hvacChangedRaw = hvacStateObj?.last_changed || hvacStateObj?.last_updated;
+    const hvacChangedMs = hvacChangedRaw ? Date.parse(hvacChangedRaw) : NaN;
+    if (Number.isFinite(hvacChangedMs) && hvacChangedMs > buttonPressMs) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Returns true when at least one visible resident (`person.*`) is at home or in the same
+ * defined zone as the vehicle. When no visible `person.*` entities exist in the installation,
+ * returns `true` so generic installations without person tracking remain unaffected.
+ *
+ * @param {Object|null} hass - Home Assistant state object.
+ * @param {string} [vehicleLocationState="home"] - Vehicle tracker state (e.g. `"home"`).
+ * @param {Set<string>} [excludedSet] - Optional excluded entity IDs.
+ * @returns {boolean} True when a resident is home or near the vehicle.
+ */
+export function isAnyResidentHomeOrNearVehicle(
+  hass,
+  vehicleLocationState = "home",
+  excludedSet = null
+) {
+  const states = hass?.states;
+  if (!states || typeof states !== "object") {
+    return true;
+  }
+
+  const normalizedVehicleZone = String(vehicleLocationState || "").trim().toLowerCase();
+  const isVehicleInNamedZone =
+    Boolean(normalizedVehicleZone) && !NON_ZONE_TRACKER_STATES.has(normalizedVehicleZone);
+
+  let visiblePersonCount = 0;
+  for (const [entityId, stateObject] of Object.entries(states)) {
+    if (!entityId.startsWith("person.") || !stateObject) {
+      continue;
+    }
+    if (excludedSet && excludedSet.has(entityId)) {
+      continue;
+    }
+    const entityEntry = hass.entities?.[entityId];
+    if (
+      entityEntry &&
+      (entityEntry.hidden === true ||
+        entityEntry.hidden_by != null ||
+        entityEntry.disabled_by != null)
+    ) {
+      continue;
+    }
+    const personState = String(stateObject.state || "").trim().toLowerCase();
+    if (!personState || personState === "unknown" || personState === "unavailable") {
+      continue;
+    }
+    visiblePersonCount += 1;
+    if (personState === "home" || (isVehicleInNamedZone && personState === normalizedVehicleZone)) {
+      return true;
+    }
+  }
+
+  return visiblePersonCount === 0;
+}

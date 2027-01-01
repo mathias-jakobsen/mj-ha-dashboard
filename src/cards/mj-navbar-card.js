@@ -583,6 +583,7 @@ const NavbarPortalManager = {
   isSyntheticRouteHistory: false,
   lastLayoutClearanceArgs: null,
   customizerOpen: false,
+  suppressCustomizerHashReopen: false,
   customizerHistoryMode: null,
   customizerDialogEl: null,
   customizerBodyEl: null,
@@ -1122,7 +1123,14 @@ const NavbarPortalManager = {
             return;
           }
         }
-        if (window.location.hash === CUSTOMIZE_NAVBAR_HASH && !this.customizerOpen) {
+        if (window.location.hash !== CUSTOMIZE_NAVBAR_HASH && this.suppressCustomizerHashReopen) {
+          this.suppressCustomizerHashReopen = false;
+        }
+        if (
+          window.location.hash === CUSTOMIZE_NAVBAR_HASH &&
+          !this.customizerOpen &&
+          !this.suppressCustomizerHashReopen
+        ) {
           this.openCustomizerDialog({ fromHash: true });
           return;
         }
@@ -2005,7 +2013,15 @@ const NavbarPortalManager = {
       routeUrls: routes.map((route) => route.url),
     });
     const pathname = window.location.pathname || "/";
-    if (window.location.hash === CUSTOMIZE_NAVBAR_HASH && effective.canCustomize && !this.customizerOpen) {
+    if (window.location.hash !== CUSTOMIZE_NAVBAR_HASH && this.suppressCustomizerHashReopen) {
+      this.suppressCustomizerHashReopen = false;
+    }
+    if (
+      window.location.hash === CUSTOMIZE_NAVBAR_HASH &&
+      effective.canCustomize &&
+      !this.customizerOpen &&
+      !this.suppressCustomizerHashReopen
+    ) {
       this.customizerOpen = true;
       this.customizerHistoryMode =
         window.history.state?.__mjPopupHash === CUSTOMIZE_NAVBAR_HASH ? "hash" : null;

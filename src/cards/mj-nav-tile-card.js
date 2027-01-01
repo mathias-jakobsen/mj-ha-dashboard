@@ -73,6 +73,7 @@ import {
   summarizeSparklineSlots,
 } from "../strategy/helpers/energy.js";
 import {
+  buildSystemAttentionFingerprint,
   evaluateSystemAttentionSnapshot,
   isHassAdminUser,
 } from "../strategy/helpers/system_health.js";
@@ -338,6 +339,7 @@ function computeLiveSystemMetrics(hass, config) {
     lowBatteryCount: snapshot.lowBatteryCount,
     pendingUpdatesCount: snapshot.pendingUpdatesCount,
     unavailableCount: snapshot.unavailableCount,
+    systemAttentionFingerprint: buildSystemAttentionFingerprint(snapshot),
     soonestUnavailableExpiryMs: snapshot.soonestUnavailableExpiryMs,
     hasBackupSensor: snapshot.hasBackupSensor,
     hasBackupError: snapshot.hasBackupError,
@@ -667,7 +669,9 @@ class MjNavTileCard extends HTMLElement {
           badgeCount = totalIssues;
           if (metrics.lowBatteryCount > 0 || metrics.hasBackupError || metrics.unavailableCount > 0) {
             attentionKey = "system_attention";
-            attentionFingerprint = `bat:${metrics.lowBatteryCount}|unavail:${metrics.unavailableCount}|bak:${metrics.hasBackupError ? 1 : 0}`;
+            attentionFingerprint =
+              metrics.systemAttentionFingerprint ||
+              `bat:${metrics.lowBatteryCount}|unavail:${metrics.unavailableCount}|bak:${metrics.hasBackupError ? 1 : 0}`;
             registerActiveAttention(attentionKey, attentionFingerprint, this._attentionSourceId);
           } else {
             registerActiveAttention("system_attention", "", this._attentionSourceId);
@@ -1735,6 +1739,7 @@ class MjNavTileCard extends HTMLElement {
         ...entry,
         resolvedSize,
         bentoSize: resolvedSize,
+        userBentoSize: isUserSized ? resolvedSize : "auto",
         isUserSized,
         canPromoteTo2x2: Boolean(entry.can_promote_to_2x2),
         subtitle,
@@ -2072,12 +2077,16 @@ class MjNavTileCard extends HTMLElement {
                   }
 
                   const editKey = entry.id || entry.navigation_path || "";
+                  const userSizeToken = entry.isUserSized
+                    ? entry.userBentoSize || sizeToken
+                    : "auto";
                   const editOverlaysHtml =
                     isEditMode && editKey
                       ? renderTileEditOverlaysHtml({
                           key: editKey,
                           label: entry.title || editKey,
                           sizeToken,
+                          userSizeToken,
                           isUserSized: Boolean(entry.isUserSized),
                           isStandbyPreview: false,
                           showSizeControls: isBentoMode,
@@ -2091,6 +2100,7 @@ class MjNavTileCard extends HTMLElement {
                       style="${inlineStyle}"
                       data-nav-path="${escapeHtml(entry.navigation_path || "")}"
                       data-bento-size="${sizeToken}"
+                      data-user-size="${escapeHtml(userSizeToken)}"
                       ${editKey ? `data-edit-key="${escapeHtml(editKey)}"` : ""}
                       role="${isEditMode ? "group" : "button"}"
                       tabindex="0"

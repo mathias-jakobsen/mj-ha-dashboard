@@ -5453,3 +5453,118 @@ test("v2.6.0: auto-detected custom entity Bento widgets (sparkline, sliders, cli
     );
   }
 });
+
+test("v2.6.0-beta02: userSizeToken overlay, Lights admin-only strips, disabled Tomorrow ripple omission, and custom entity Bento preview", async () => {
+  const { renderTileEditOverlaysHtml } = await import("../src/cards/shared/bento_editor.js");
+  const { generateLightsView } = await import("../src/strategy/views/secondary.js");
+
+  // 1. Edit Mode size pill shows the saved user size even if strict packing temporarily expanded sizeToken.
+  const overlayHtml = renderTileEditOverlaysHtml({
+    key: "custom_entity:sensor.temp",
+    label: "Temp",
+    sizeToken: "2x2",
+    userSizeToken: "1x2",
+    isUserSized: true,
+    showSizeControls: true,
+    language: "en",
+  });
+  assert.ok(
+    overlayHtml.includes("1×2") || overlayHtml.includes("1x2"),
+    "Edit overlay pill must display saved userSizeToken (1×2)"
+  );
+  assert.ok(
+    !overlayHtml.includes("2×2") && !overlayHtml.includes(">2x2<"),
+    "Edit overlay pill must not show temporarily packed sizeToken"
+  );
+
+  // 2. Lights view hides Dynamic Lighting and Zones sections completely for non-admin users.
+  const baseLightsHass = {
+    language: "en",
+    locale: { language: "en" },
+    floors: { ground: { floor_id: "ground", name: "Ground" } },
+    areas: { living: { area_id: "living", name: "Living room", floor_id: "ground" } },
+    devices: {
+      dl_dev: {
+        id: "dl_dev",
+        name: "Living circadian",
+        identifiers: [["dynamic_lighting", "entry_dl_1"]],
+      },
+      zone_dev: {
+        id: "zone_dev",
+        name: "Open plan",
+        model: "zone",
+        identifiers: [["dynamic_areas", "zone_open_plan"]],
+      },
+    },
+    entities: {
+      "light.living_main": { entity_id: "light.living_main", area_id: "living" },
+      "switch.living_circadian_enabled": {
+        entity_id: "switch.living_circadian_enabled",
+        device_id: "dl_dev",
+        platform: "dynamic_lighting",
+        translation_key: "enabled",
+      },
+      "light.open_plan_all_lights": {
+        entity_id: "light.open_plan_all_lights",
+        device_id: "zone_dev",
+        platform: "dynamic_areas",
+        translation_key: "all_lights",
+      },
+    },
+    states: {
+      "light.living_main": { state: "on", attributes: { friendly_name: "Living main" } },
+      "switch.living_circadian_enabled": { state: "on", attributes: {} },
+      "light.open_plan_all_lights": {
+        state: "on",
+        attributes: { group_role: "all", scope_type: "zone", active_lights_count: 1, total_lights_count: 1 },
+      },
+    },
+  };
+  const adminLights = generateLightsView({}, { ...baseLightsHass, user: { is_admin: true } });
+  const nonAdminLights = generateLightsView({}, { ...baseLightsHass, user: { is_admin: false } });
+  const adminJson = JSON.stringify(adminLights);
+  const nonAdminJson = JSON.stringify(nonAdminLights);
+  assert.ok(adminJson.includes("dynamic_lighting_bar"), "Admin Lights view must include Dynamic Lighting strip");
+  assert.ok(adminJson.includes("zones_bar"), "Admin Lights view must include Zones strip");
+  assert.ok(
+    !nonAdminJson.includes("dynamic_lighting_bar"),
+    "Non-admin Lights view must hide Dynamic Lighting strip"
+  );
+  assert.ok(!nonAdminJson.includes("zones_bar"), "Non-admin Lights view must hide Zones strip");
+
+  // 3. mj-integrations-settings-card hides zones_bar & dynamic_lighting_bar for non-admins and renders hover styles for admins.
+  const IntegrCtor = customElements.get("mj-integrations-settings-card");
+  assert.ok(IntegrCtor);
+  const nonAdminStrip = new IntegrCtor();
+  nonAdminStrip.isConnected = true;
+  nonAdminStrip.setConfig({ mode: "dynamic_lighting_bar" });
+  nonAdminStrip.hass = { ...baseLightsHass, user: { is_admin: false } };
+  assert.equal(nonAdminStrip.style.display, "none", "Non-admin dynamic_lighting_bar must hide itself");
+
+  const adminStrip = new IntegrCtor();
+  adminStrip.isConnected = true;
+  adminStrip.setConfig({ mode: "dynamic_lighting_bar" });
+  adminStrip.hass = { ...baseLightsHass, user: { is_admin: true } };
+  assert.ok(
+    adminStrip.shadowRoot.innerHTML.includes(".pill-btn:hover") &&
+      adminStrip.shadowRoot.innerHTML.includes(".tile-icon-btn > ha-ripple, .pill-btn > ha-ripple"),
+    "Admin dynamic_lighting_bar must include hover styles and properly scoped > ha-ripple rules"
+  );
+
+  // 4. Energy card disabled Tomorrow button omits <ha-ripple> to prevent unclipped circular hover artifact.
+  const energySource = fs.readFileSync(path.join(CARDS_DIR, "mj-energy-price-card.js"), "utf8");
+  assert.ok(
+    energySource.includes('${hasTomorrow ? "<ha-ripple></ha-ripple>" : ""}'),
+    "Energy card must omit <ha-ripple> when Tomorrow button is disabled"
+  );
+
+  // 5. Custom entity picker exposes live Bento preview + savable tile size controls and updates preview on tap_action.
+  const pickerSource = fs.readFileSync(path.join(CARDS_DIR, "shared/custom_entity_picker.js"), "utf8");
+  assert.ok(
+    pickerSource.includes("renderBentoTileInnerHtml(") &&
+      pickerSource.includes("data-cep-preview-size") &&
+      pickerSource.includes("data-cep-tile-size") &&
+      pickerSource.includes("ensureEntityHistorySparklinesCached("),
+    "custom_entity_picker.js must use shared Bento renderer, sparkline cache, preview size switcher, and savable tile size"
+  );
+});

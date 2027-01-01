@@ -2755,6 +2755,7 @@ export function renderTileEditOverlaysHtml({
   key,
   label,
   sizeToken = "1x1",
+  userSizeToken = "",
   isUserSized = false,
   isStandbyPreview = false,
   isCustomEntity = false,
@@ -2763,7 +2764,11 @@ export function renderTileEditOverlaysHtml({
 }) {
   const safeKey = escapeHtml(key);
   const safeLabel = escapeHtml(label || key);
-  const displaySizeKey = isUserSized ? `size.${normalizeBentoSize(sizeToken)}` : "size.auto";
+  const resolvedUserSize =
+    isUserSized && userSizeToken && userSizeToken !== "auto"
+      ? normalizeBentoSize(userSizeToken)
+      : normalizeBentoSize(sizeToken);
+  const displaySizeKey = isUserSized ? `size.${resolvedUserSize}` : "size.auto";
   const sizeBadgeText = translateEditor(displaySizeKey, language);
 
   return `
@@ -3337,8 +3342,13 @@ export function attachBentoGridEditor({
         closeActiveDropdown();
         const tileElement = sizeTrigger.closest(itemSelector);
         const isUserSized = sizeTrigger.classList.contains("is-custom-size");
+        const rawUserSize = tileElement?.getAttribute("data-user-size");
         const currentSize = isUserSized
-          ? normalizeBentoSize(tileElement?.getAttribute("data-bento-size"))
+          ? normalizeBentoSize(
+              rawUserSize && rawUserSize !== "auto"
+                ? rawUserSize
+                : tileElement?.getAttribute("data-bento-size")
+            )
           : "auto";
         onGestureStateChange?.(true);
         activeDropdownClose = openTopLayerDropdownMenu({

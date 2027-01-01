@@ -48,6 +48,7 @@ import {
 } from "../helpers/integrations.js";
 import { groupLightsByBrightnessSupport } from "../helpers/capabilities.js";
 import { localizeAreaName, localizeFloorName, localizeTerm } from "../helpers/localization.js";
+import { isHassAdminUser } from "../helpers/system_health.js";
 import { isTvMediaPlayer } from "../helpers/tv_remote.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
 import { OUTDOOR_FLOOR_ICONS, isWeatherRadarCameraEntity } from "../helpers/weather.js";
@@ -157,6 +158,7 @@ export function generateLightsView(options, hass) {
   const masterLightEntity = resolveMasterLightEntity(hass, options);
   const dynamicAreasBundle = discoverDynamicAreas(hass, options);
   const dynamicLightingBundle = discoverDynamicLighting(hass, options);
+  const isAdminUser = isHassAdminUser(hass);
   const canConfigSettings = canViewIntegrationSettings(hass, options);
   const houseScope = dynamicAreasBundle.enabled
     ? dynamicAreasBundle.scopesByKey.get("house") || null
@@ -242,8 +244,8 @@ export function generateLightsView(options, hass) {
 
   let placedHouseDefaultsBadge = false;
 
-  // 1b. Optional Dynamic Lighting live circadian profiles strip (auto-discovered, opt-outable).
-  if (dynamicLightingBundle.enabled && dynamicLightingBundle.profiles.length > 0) {
+  // 1b. Optional Dynamic Lighting live circadian profiles strip (admins only, opt-outable).
+  if (isAdminUser && dynamicLightingBundle.enabled && dynamicLightingBundle.profiles.length > 0) {
     const dlHeadingBadges =
       houseDefaultsBadge && customZoneScopes.length === 0 ? [houseDefaultsBadge] : undefined;
     if (dlHeadingBadges) {
@@ -267,8 +269,8 @@ export function generateLightsView(options, hass) {
     });
   }
 
-  // 1c. Optional Dynamic Areas custom Zones strip (shared open-plan room controllers).
-  if (customZoneScopes.length > 0) {
+  // 1c. Optional Dynamic Areas custom Zones strip (admins only, shared open-plan room controllers).
+  if (isAdminUser && customZoneScopes.length > 0) {
     const zoneHeadingBadges = houseDefaultsBadge ? [houseDefaultsBadge] : undefined;
     if (zoneHeadingBadges) {
       placedHouseDefaultsBadge = true;

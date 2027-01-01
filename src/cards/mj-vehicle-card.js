@@ -13,7 +13,14 @@
  * 100% generic across any vehicle integration (Tesla, Renault, VW, Volvo, BMW, Kia, Polestar, etc.).
  */
 
-import { resolveVehiclePlugAndChargeState } from "../strategy/helpers/vehicles.js";
+import {
+  isVehiclePreheatActive,
+  resolveVehiclePlugAndChargeState,
+} from "../strategy/helpers/vehicles.js";
+import {
+  TOUCH_EDGE_SWIPE_GUARD_PX,
+  isTouchInViewportEdgeZone,
+} from "./shared/bento_editor.js";
 import {
   HA_FONT_FAMILY,
   getCardEnterCss,
@@ -944,16 +951,20 @@ class MjVehicleCard extends HTMLElement {
     const isUnlocked = lockState === "unlocked";
     const isLocked = lockState === "locked";
 
-    const climateState = cfg.climate_entity ? hass?.states?.[cfg.climate_entity]?.state : null;
+    const climateStateObj = cfg.climate_entity ? hass?.states?.[cfg.climate_entity] : null;
+    const climateState = climateStateObj?.state || null;
     const isClimateOn = Boolean(
       climateState && !["off", "unavailable", "unknown"].includes(climateState)
     );
-    const isHvacBinaryOn = Boolean(cfg.hvac_entity && hass?.states?.[cfg.hvac_entity]?.state === "on");
-    const preheatButtonState = cfg.preheat_button_entity
-      ? hass?.states?.[cfg.preheat_button_entity]?.state
+    const hvacStateObj = cfg.hvac_entity ? hass?.states?.[cfg.hvac_entity] : null;
+    const preheatButtonStateObj = cfg.preheat_button_entity
+      ? hass?.states?.[cfg.preheat_button_entity]
       : null;
-    const isPreheatCooldownActive =
-      isHvacBinaryOn || isTimestampWithinMinutes(preheatButtonState, cooldownMinutes);
+    const isPreheatCooldownActive = isVehiclePreheatActive({
+      hvacStateObj,
+      preheatButtonStateObj,
+      cooldownMinutes,
+    });
 
     const statusBinaryState = cfg.status_entity ? hass?.states?.[cfg.status_entity]?.state : null;
     const isVehicleAsleep = statusBinaryState === "off";
@@ -2239,6 +2250,7 @@ class MjVehicleCard extends HTMLElement {
       }
 
       let holdTriggered = false;
+      let edgeSwipeIgnored = false;
       let startX = 0;
       let startY = 0;
       const cancelHold = () => {
@@ -2252,6 +2264,19 @@ class MjVehicleCard extends HTMLElement {
         if (event.button !== 0 || !actionItem.entityId) {
           return;
         }
+        if (
+          event.pointerType === "touch" &&
+          isTouchInViewportEdgeZone(
+            event.clientX,
+            window.innerWidth || 0,
+            TOUCH_EDGE_SWIPE_GUARD_PX
+          )
+        ) {
+          edgeSwipeIgnored = true;
+          cancelHold();
+          return;
+        }
+        edgeSwipeIgnored = false;
         holdTriggered = false;
         startX = event.clientX;
         startY = event.clientY;
@@ -2277,6 +2302,11 @@ class MjVehicleCard extends HTMLElement {
 
       btnElement.addEventListener("click", (clickEvent) => {
         clickEvent.stopPropagation();
+        if (edgeSwipeIgnored) {
+          edgeSwipeIgnored = false;
+          clickEvent.preventDefault();
+          return;
+        }
         if (holdTriggered) {
           holdTriggered = false;
           return;

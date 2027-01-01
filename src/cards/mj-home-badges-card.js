@@ -19,6 +19,7 @@ import {
 } from "./shared/card_styles.js";
 import {
   EDIT_MODE_EVENT_NAME,
+  TOUCH_EDGE_SWIPE_GUARD_PX,
   animateEditModeTransition,
   attachChipStripEditor,
   canUndoEditSession,
@@ -29,6 +30,7 @@ import {
   getChipEditTriggerCss,
   getShowStandbyPreviews,
   hideFloatingEditDock,
+  isTouchInViewportEdgeZone,
   mergeVisibleOrderPreservingUnlisted,
   renderChipEditControlsHtml,
   renderChipEditOverlaysHtml,
@@ -356,12 +358,20 @@ class MjHomeBadgesCard extends HTMLElement {
     this._lastSignature = "";
     this._throttleTimer = null;
     this._holdTimerId = null;
+    this._unavailableExpiryTimerId = null;
+    this._unavailableExpiryTargetAt = 0;
+    this._pendingUnavailableExpiryMs = 0;
     this._isEditGestureActive = false;
     this._hasPendingRender = false;
     this._wasEditMode = false;
     this._wasHiddenEmpty = false;
     this._wasSiblingEditRelevant = false;
     this._editControllerCleanup = null;
+    this._onAppForeground = () => {
+      if (!document.hidden && this.isConnected && this._hass) {
+        this._render(false);
+      }
+    };
     this._onBentoPrefsChanged = () => {
       if (this.isConnected && this._hass) {
         this._lastSignature = "";
@@ -433,6 +443,8 @@ class MjHomeBadgesCard extends HTMLElement {
   connectedCallback() {
     triggerCardMountFade(this);
     installRightNowCustomizerHashListener();
+    window.addEventListener("focus", this._onAppForeground);
+    document.addEventListener("visibilitychange", this._onAppForeground);
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
@@ -445,6 +457,8 @@ class MjHomeBadgesCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    window.removeEventListener("focus", this._onAppForeground);
+    document.removeEventListener("visibilitychange", this._onAppForeground);
     window.removeEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
@@ -467,6 +481,41 @@ class MjHomeBadgesCard extends HTMLElement {
       window.clearTimeout(this._holdTimerId);
       this._holdTimerId = null;
     }
+    if (this._unavailableExpiryTimerId !== null) {
+      window.clearTimeout(this._unavailableExpiryTimerId);
+      this._unavailableExpiryTimerId = null;
+    }
+    this._unavailableExpiryTargetAt = 0;
+  }
+
+  _syncUnavailableExpiryTimer(soonestExpiryMs) {
+    if (!soonestExpiryMs || soonestExpiryMs <= 0) {
+      if (this._unavailableExpiryTimerId !== null) {
+        window.clearTimeout(this._unavailableExpiryTimerId);
+        this._unavailableExpiryTimerId = null;
+      }
+      this._unavailableExpiryTargetAt = 0;
+      return;
+    }
+    if (
+      this._unavailableExpiryTimerId !== null &&
+      this._unavailableExpiryTargetAt === soonestExpiryMs
+    ) {
+      return;
+    }
+    if (this._unavailableExpiryTimerId !== null) {
+      window.clearTimeout(this._unavailableExpiryTimerId);
+      this._unavailableExpiryTimerId = null;
+    }
+    this._unavailableExpiryTargetAt = soonestExpiryMs;
+    const delayMs = Math.min(2147483000, Math.max(250, soonestExpiryMs - Date.now() + 150));
+    this._unavailableExpiryTimerId = window.setTimeout(() => {
+      this._unavailableExpiryTimerId = null;
+      this._unavailableExpiryTargetAt = 0;
+      if (this.isConnected && this._hass) {
+        this._render(false);
+      }
+    }, delayMs);
   }
 
   _teardownEditViewportObserver() {
@@ -1325,6 +1374,13 @@ class MjHomeBadgesCard extends HTMLElement {
 
     if (entry.id === "system") {
       const snapshot = evaluateSystemAttentionSnapshot(hass, entry);
+      if (
+        snapshot.soonestUnavailableExpiryMs > 0 &&
+        (this._pendingUnavailableExpiryMs === 0 ||
+          snapshot.soonestUnavailableExpiryMs < this._pendingUnavailableExpiryMs)
+      ) {
+        this._pendingUnavailableExpiryMs = snapshot.soonestUnavailableExpiryMs;
+      }
       const lowBatteryCount = snapshot.lowBatteryCount;
       const updatesCount = snapshot.pendingUpdatesCount;
       const offlineCount = snapshot.unavailableCount;
@@ -1455,6 +1511,7 @@ class MjHomeBadgesCard extends HTMLElement {
 
     this._primeAsyncCaches(orderedEntries);
 
+    this._pendingUnavailableExpiryMs = 0;
     const shouldShowStandby = getShowStandbyPreviews();
     let standbyEligibleCount = 0;
     const chips = [];
@@ -1595,6 +1652,8 @@ class MjHomeBadgesCard extends HTMLElement {
         });
       }
     }
+
+    this._syncUnavailableExpiryTimer(this._pendingUnavailableExpiryMs);
 
     const enabledEntryCount = orderedEntries.length;
     const allChipsExplicitlyHidden = prefs.hasDeviceOverrides && enabledEntryCount === 0;
@@ -2117,6 +2176,9 @@ class MjHomeBadgesCard extends HTMLElement {
       const chip = chips[idx];
       if (!chip) return;
       let holdTriggered = false;
+      let edgeSwipeIgnored = false;
+      let startX = 0;
+      let startY = 0;
       const cancelHold = () => {
         if (this._holdTimerId !== null) {
           window.clearTimeout(this._holdTimerId);
@@ -2124,8 +2186,24 @@ class MjHomeBadgesCard extends HTMLElement {
         }
       };
       btnEl.addEventListener("pointerdown", (ev) => {
-        if (ev.button !== 0 || !chip.holdAction) return;
+        if (ev.button !== 0) return;
+        if (
+          ev.pointerType === "touch" &&
+          isTouchInViewportEdgeZone(
+            ev.clientX,
+            window.innerWidth || 0,
+            TOUCH_EDGE_SWIPE_GUARD_PX
+          )
+        ) {
+          edgeSwipeIgnored = true;
+          cancelHold();
+          return;
+        }
+        edgeSwipeIgnored = false;
+        if (!chip.holdAction) return;
         holdTriggered = false;
+        startX = ev.clientX;
+        startY = ev.clientY;
         cancelHold();
         this._holdTimerId = window.setTimeout(() => {
           this._holdTimerId = null;
@@ -2133,10 +2211,22 @@ class MjHomeBadgesCard extends HTMLElement {
           this._runChipAction(chip.holdAction);
         }, 520);
       });
+      btnEl.addEventListener("pointermove", (ev) => {
+        if (this._holdTimerId === null) return;
+        if (Math.abs(ev.clientX - startX) > 10 || Math.abs(ev.clientY - startY) > 10) {
+          cancelHold();
+        }
+      });
       btnEl.addEventListener("pointerup", cancelHold);
       btnEl.addEventListener("pointercancel", cancelHold);
       btnEl.addEventListener("pointerleave", cancelHold);
       btnEl.addEventListener("click", (ev) => {
+        if (edgeSwipeIgnored) {
+          edgeSwipeIgnored = false;
+          ev.preventDefault();
+          ev.stopPropagation();
+          return;
+        }
         if (holdTriggered) {
           ev.preventDefault();
           ev.stopPropagation();

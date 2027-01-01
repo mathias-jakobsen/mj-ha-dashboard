@@ -4137,3 +4137,162 @@ test("v2.6.0: cold-start >3 min paused media suppression, bidirectional gap-free
   assert.equal(series.points[0], 0);
   assert.equal(series.points[series.points.length - 1], 0.75);
 });
+
+test("v2.6.0-beta02: bottom-row locked 1x2 packing, Renault preheat stop, resident preheat guard, ripple selector safety, and cold-reload unavailable cache", async () => {
+  const { balanceBentoGridSizes, simulateDenseBentoPlacement } = await import(
+    "../src/cards/shared/bento_widgets.js"
+  );
+  const { getNativeRippleSurfaceCss } = await import("../src/cards/shared/card_styles.js");
+  const { isAnyResidentHomeOrNearVehicle, isVehiclePreheatActive } = await import(
+    "../src/strategy/helpers/vehicles.js"
+  );
+  const { buildSystemAttentionFingerprint, evaluateSystemAttentionSnapshot } = await import(
+    "../src/strategy/helpers/system_health.js"
+  );
+
+  // 1. Bottom-row user-locked 1x2 must stay 1x2 in strict (Gap-free) mode by adapting the closest Auto tile above it.
+  const bottomLockedItems = [
+    { kind: "calendar", bentoSize: "2x1", isUserSized: false },
+    { kind: "weather_now", bentoSize: "2x1", isUserSized: false },
+    { kind: "custom_entity:sensor.power", bentoSize: "1x2", isUserSized: true },
+  ];
+  balanceBentoGridSizes(bottomLockedItems, { columns: 2, packingMode: "strict" });
+  assert.equal(
+    bottomLockedItems[2].bentoSize,
+    "1x2",
+    "Bottom-row user-locked 1x2 must not be overwritten to 2x2 when an Auto tile above can pair with it"
+  );
+  assert.equal(
+    bottomLockedItems[1].bentoSize,
+    "1x2",
+    "The Auto 2x1 closest to the bottom hole should adapt to 1x2"
+  );
+  assert.equal(
+    bottomLockedItems[0].bentoSize,
+    "2x1",
+    "Upper unrelated Auto 2x1 should remain untouched"
+  );
+  assert.equal(
+    simulateDenseBentoPlacement(bottomLockedItems, 2).holes.length,
+    0,
+    "Resulting grid must remain strictly gap-free"
+  );
+
+  // 2. Renault preheat button cooldown clears immediately once hvac_entity transitions back to off after the press.
+  const nowMs = Date.parse("2027-01-01T12:10:00Z");
+  const pressed5MinAgo = "2027-01-01T12:05:00Z";
+  assert.equal(
+    isVehiclePreheatActive({
+      hvacStateObj: { state: "off", last_changed: "2027-01-01T10:00:00Z" },
+      preheatButtonStateObj: { state: pressed5MinAgo },
+      cooldownMinutes: 15,
+      nowMs,
+    }),
+    true,
+    "Within cooldown before HVAC updates, preheat should still appear active"
+  );
+  assert.equal(
+    isVehiclePreheatActive({
+      hvacStateObj: { state: "off", last_changed: "2027-01-01T12:09:00Z" },
+      preheatButtonStateObj: { state: pressed5MinAgo },
+      cooldownMinutes: 15,
+      nowMs,
+    }),
+    false,
+    "Once HVAC transitions back to off after the button press, preheat must clear immediately"
+  );
+  assert.equal(
+    isVehiclePreheatActive({
+      hvacStateObj: { state: "on", last_changed: "2027-01-01T12:06:00Z" },
+      preheatButtonStateObj: { state: pressed5MinAgo },
+      cooldownMinutes: 15,
+      nowMs,
+    }),
+    true,
+    "Active HVAC binary sensor must always report preheating"
+  );
+
+  // 3. Preheat vehicle tile requires at least one resident home or near the vehicle when person.* entities exist.
+  const awayHass = {
+    states: {
+      "person.alex": { state: "not_home" },
+      "person.sam": { state: "work" },
+    },
+    entities: {},
+  };
+  assert.equal(
+    isAnyResidentHomeOrNearVehicle(awayHass, "home"),
+    false,
+    "Must not surface preheat vehicle tile when all residents are away from home"
+  );
+  const oneHomeHass = {
+    states: {
+      "person.alex": { state: "home" },
+      "person.sam": { state: "work" },
+    },
+    entities: {},
+  };
+  assert.equal(isAnyResidentHomeOrNearVehicle(oneHomeHass, "home"), true);
+  assert.equal(
+    isAnyResidentHomeOrNearVehicle({ states: {}, entities: {} }, "home"),
+    true,
+    "Generic fallback must allow preheat when no person.* entities are configured"
+  );
+
+  // 4. getNativeRippleSurfaceCss must scope `> ha-ripple` onto EVERY comma-separated selector.
+  const multiSelectorCss = getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn");
+  assert.ok(
+    multiSelectorCss.includes(
+      ".tile-icon-btn > ha-ripple, .pill-btn > ha-ripple, .icon-btn > ha-ripple"
+    ),
+    "Every comma-separated selector must target its own > ha-ripple child instead of setting pointer-events: none on sibling buttons"
+  );
+
+  // 5. SYSTEM_ATTENTION_SNAPSHOT_CACHE invalidates cleanly when hass.entities / hass.devices hydrate on cold reload.
+  const sharedStates = {
+    "sensor.offline_a": { state: "unavailable", last_changed: "2027-01-01T10:00:00Z", attributes: {} },
+    "sensor.offline_b": { state: "unavailable", last_changed: "2027-01-01T10:00:00Z", attributes: {} },
+  };
+  const coldPreHydrateHass = { states: sharedStates, entities: {}, devices: {}, areas: {} };
+  const snapBefore = evaluateSystemAttentionSnapshot(
+    coldPreHydrateHass,
+    { unavailable_min_minutes: 15 },
+    nowMs
+  );
+  assert.equal(snapBefore.unavailableCount, 2, "Before entity registry hydrates, standalone entities count separately");
+
+  const coldPostHydrateHass = {
+    states: sharedStates,
+    entities: {
+      "sensor.offline_a": { entity_id: "sensor.offline_a", device_id: "dev_cam_1" },
+      "sensor.offline_b": { entity_id: "sensor.offline_b", device_id: "dev_cam_1" },
+    },
+    devices: { dev_cam_1: { id: "dev_cam_1", name: "Driveway camera" } },
+    areas: {},
+  };
+  const snapAfter = evaluateSystemAttentionSnapshot(
+    coldPostHydrateHass,
+    { unavailable_min_minutes: 15 },
+    nowMs
+  );
+  assert.equal(
+    snapAfter.unavailableCount,
+    1,
+    "After hass.entities/devices hydrate on the same states ref, cache must invalidate and group by device_id"
+  );
+
+  // 6. System attention fingerprint distinguishes different offline devices at the same count.
+  const fpA = buildSystemAttentionFingerprint({
+    lowBatteryCount: 0,
+    unavailableCount: 1,
+    hasBackupError: false,
+    unavailableEntries: [{ entityId: "sensor.a", entityEntry: { device_id: "dev_a" } }],
+  });
+  const fpB = buildSystemAttentionFingerprint({
+    lowBatteryCount: 0,
+    unavailableCount: 1,
+    hasBackupError: false,
+    unavailableEntries: [{ entityId: "sensor.b", entityEntry: { device_id: "dev_b" } }],
+  });
+  assert.notEqual(fpA, fpB, "Different offline devices at count=1 must yield distinct attention fingerprints");
+});

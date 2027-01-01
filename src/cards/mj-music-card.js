@@ -3911,7 +3911,14 @@ class MjMusicCard extends HTMLElement {
             return;
           }
           const isTouch = downEvent.pointerType === "touch";
-          if (isTouch && isTouchInViewportEdgeZone(downEvent.clientX, TOUCH_EDGE_SWIPE_GUARD_PX)) {
+          if (
+            isTouch &&
+            isTouchInViewportEdgeZone(
+              downEvent.clientX,
+              window.innerWidth || 0,
+              TOUCH_EDGE_SWIPE_GUARD_PX
+            )
+          ) {
             return;
           }
           const fromHandle = Boolean(downEvent.target?.closest?.("[data-speaker-drag-handle]"));

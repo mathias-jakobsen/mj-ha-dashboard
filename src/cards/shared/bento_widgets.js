@@ -243,23 +243,32 @@ function collectGapClosingCandidates(items, simulation, columns, allowUserSized)
   //    - Convert Auto 2x2 -> 1x2 (keeps tall layout while pairing beside a locked 1x2)
   //    - Compact Auto 2x1 -> 1x1 (slides into a 1-column gap beside a locked 1x1 or 1x2)
   //    - Compact Auto 1x2 -> 1x1 (removes an unpaired Auto 1x2 overhang when nothing can pair it)
+  //    In Pass 1 (`!allowUserSized`), also consider Auto tiles in rows above `earliestHoleRow`
+  //    (prioritized closest to the hole first) so an Auto tile above a bottom-row user-locked
+  //    `1x2` can adapt to pair with it instead of falling through to Pass 2 and overriding the lock.
   for (const placement of placements) {
-    if (placement.row < earliestHoleRow) {
-      continue;
-    }
     const item = items[placement.index];
     if (!item || (item.isUserSized && !allowUserSized)) {
       continue;
     }
+    const isAboveEarliestHole = placement.row < earliestHoleRow;
+    if (isAboveEarliestHole && allowUserSized) {
+      continue;
+    }
+    const aboveHolePenalty = isAboveEarliestHole
+      ? 10 + Math.min(8, earliestHoleRow - placement.row)
+      : 0;
     const size = normalizeBentoSize(item.bentoSize);
     if (size === "2x1") {
-      registerCandidate(placement.index, "1x2", false, 6);
-      registerCandidate(placement.index, "1x1", false, 7);
+      registerCandidate(placement.index, "1x2", false, 6 + aboveHolePenalty);
+      registerCandidate(placement.index, "1x1", false, 7 + aboveHolePenalty);
     } else if (size === "2x2") {
-      registerCandidate(placement.index, "1x2", false, 7);
-      registerCandidate(placement.index, "2x1", false, 8);
+      registerCandidate(placement.index, "1x2", false, 7 + aboveHolePenalty);
+      registerCandidate(placement.index, "2x1", false, 8 + aboveHolePenalty);
     } else if (size === "1x2") {
-      registerCandidate(placement.index, "1x1", false, 9);
+      registerCandidate(placement.index, "1x1", false, 9 + aboveHolePenalty);
+    } else if (size === "1x1" && isAboveEarliestHole) {
+      registerCandidate(placement.index, "1x2", false, 8 + aboveHolePenalty);
     }
   }
 

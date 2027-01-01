@@ -31,6 +31,7 @@ export function openNavbarCustomizerDialog(portal, { fromHash = false, customize
   if (portal.customizerOpen) {
     return;
   }
+  portal.suppressCustomizerHashReopen = false;
   portal.customizerOpen = true;
   if (fromHash || window.location.hash === customizerHash) {
     portal.customizerHistoryMode =
@@ -60,6 +61,7 @@ export function consumeNavbarCustomizerHistoryEntry(portal, customizerHash = "#c
   if (mode === "hash") {
     if (window.location.hash === customizerHash) {
       if (window.history.state?.__mjPopupHash === customizerHash) {
+        portal.suppressCustomizerHashReopen = true;
         consumeHistoryEntryWithBack({ suppressHashchange: true });
       } else {
         window.history.replaceState(

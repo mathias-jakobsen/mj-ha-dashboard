@@ -25,6 +25,7 @@ import {
   suppressTransferredIdlePlayers,
 } from "../../strategy/helpers/media_activity.js";
 import {
+  buildSystemAttentionFingerprint,
   evaluateSystemAttentionSnapshot,
   isHassAdminUser,
 } from "../../strategy/helpers/system_health.js";
@@ -32,6 +33,8 @@ import { ensureTodoItemsCached, resolveTodoPreview } from "../../strategy/helper
 import { resolveTvAppPresentation } from "../../strategy/helpers/tv_apps.js";
 import {
   evaluateVehicleClimateZoneEligibility,
+  isAnyResidentHomeOrNearVehicle,
+  isVehiclePreheatActive,
   resolveVehiclePlugAndChargeState,
 } from "../../strategy/helpers/vehicles.js";
 import {
@@ -1264,24 +1267,27 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
       if (!hasClimateAction) {
         return false;
       }
-      // Skip vehicles that are already preheating (active climate, active HVAC, or button pressed recently).
-      const climateState = vehicleSpec.climate ? hass.states[vehicleSpec.climate]?.state : null;
-      if (climateState && !["off", "unavailable", "unknown"].includes(climateState)) {
-        return false;
-      }
-      if (vehicleSpec.hvac_binary && hass.states[vehicleSpec.hvac_binary]?.state === "on") {
-        return false;
-      }
+      // Skip vehicles that are already preheating (active climate, active HVAC, or active button cooldown).
       if (
-        vehicleSpec.preheat_button &&
-        isTimestampWithinMinutes(hass.states[vehicleSpec.preheat_button]?.state, cooldownMinutes)
+        isVehiclePreheatActive({
+          climateStateObj: vehicleSpec.climate ? hass.states[vehicleSpec.climate] : null,
+          hvacStateObj: vehicleSpec.hvac_binary ? hass.states[vehicleSpec.hvac_binary] : null,
+          preheatButtonStateObj: vehicleSpec.preheat_button
+            ? hass.states[vehicleSpec.preheat_button]
+            : null,
+          cooldownMinutes,
+        })
       ) {
         return false;
       }
-      if (vehicleSpec.location && hass.states[vehicleSpec.location]) {
-        return hass.states[vehicleSpec.location].state === "home";
+      const locationState =
+        vehicleSpec.location && hass.states[vehicleSpec.location]
+          ? String(hass.states[vehicleSpec.location].state || "").trim().toLowerCase()
+          : "home";
+      if (vehicleSpec.location && hass.states[vehicleSpec.location] && locationState !== "home") {
+        return false;
       }
-      return true;
+      return isAnyResidentHomeOrNearVehicle(hass, locationState, excludedSet);
     });
 
     if (eligibleVehicles.length === 0) {
@@ -2205,9 +2211,7 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
 
     const hasUrgentSystemIssue =
       lowBatteryCount > 0 || hasBackupError || unavailableCount > 0;
-    const systemAttentionFingerprint = hasUrgentSystemIssue
-      ? `bat:${lowBatteryCount}|unavail:${unavailableCount}|bak:${hasBackupError ? 1 : 0}`
-      : "";
+    const systemAttentionFingerprint = buildSystemAttentionFingerprint(snapshot);
     registerActiveAttention(
       "system_attention",
       systemAttentionFingerprint,
