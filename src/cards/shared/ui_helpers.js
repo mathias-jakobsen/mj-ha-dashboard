@@ -710,11 +710,12 @@ export function openTopLayerDropdownMenu({
         overflow-y: auto;
         padding: ${isNativeMenu ? "6px 0" : "6px"};
         border-radius: ${isNativeMenu ? "12px" : "16px"};
-        background: ${
+        background-color: ${
           isNativeMenu
             ? "var(--card-background-color, var(--ha-card-background))"
-            : "color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 96%, transparent)"
+            : "color-mix(in srgb, var(--card-background-color, var(--ha-card-background)) 96%, transparent)"
         };
+        background-image: linear-gradient(rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.055));
         ${isNativeMenu ? "" : "-webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);"}
         border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.24)));
         box-shadow: ${

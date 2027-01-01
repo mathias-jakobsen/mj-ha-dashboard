@@ -297,9 +297,10 @@ function openMaterialDatePickerPopover({
           pointer-events: auto;
           border-radius: 18px;
           padding: 14px;
-          background: var(--ha-card-background, var(--card-background-color, #1e1e1e));
-          border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.22));
-          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+          background-color: var(--card-background-color, var(--ha-card-background, #1e1e1e));
+          background-image: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06));
+          border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
         }
         .cal-panel.is-entering {
           animation: calPopIn 150ms cubic-bezier(0.2, 0, 0, 1);
@@ -666,6 +667,7 @@ function getSharedDialogStyles() {
       padding: 0 14px;
       border-radius: 12px;
       font-size: 14px;
+      background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
     }
     .todo-move-trigger .mj-dropdown-label {
       flex: 1;
@@ -813,6 +815,7 @@ function getSharedDialogStyles() {
       padding: 0 12px;
       font-size: 13px;
       max-width: 168px;
+      background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
     }
     .todo-scope-pill.is-private {
       border-color: rgba(var(--rgb-purple-color, 156, 39, 176), 0.38);
@@ -1211,6 +1214,7 @@ export function openTodoItemDialog({
     ];
     closeDropdownFn = openTopLayerDropdownMenu({
       hostElement: contentHost,
+      mountContainer: session.getPopoverHost(),
       triggerElement: moveTrigger,
       items: menuItems,
       selectedValue: selectedTargetEntityId,
@@ -1531,6 +1535,7 @@ export function openTodoManageListsDialog({
 
         closeDropdownFn = openTopLayerDropdownMenu({
           hostElement: contentHost,
+          mountContainer: session.getPopoverHost(),
           triggerElement: triggerEl,
           items: menuItems,
           selectedValue,

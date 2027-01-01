@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta17] - 2027-01-01
+
+### Fixed
+- **Completed items not rendering on first expand (`mj-todo-card`):** Checked `innerEl.childElementCount === 0` instead of `!innerEl.hasChildNodes()` (which treated template whitespace as a populated child node) so expanding **Completed** populates and animates completed tasks immediately on the first tap.
+- **Elevated dropdown and pill button surfaces in dark mode (`ui_helpers`, `mj-todo-card`, `todo_dialogs`):** Added a subtle Material 3 dark-theme elevation tint to Top-Layer dropdown menus and the calendar popover (keeping light mode crisp white) and switched in-card/in-dialog pill buttons and dropdown triggers to a softly lifted surface so they no longer appear darker than the card or dialog behind them.
+
 ## [v2.6.0-beta16] - 2027-01-01
 
 ### Improved

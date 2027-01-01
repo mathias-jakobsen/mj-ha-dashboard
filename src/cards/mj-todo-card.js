@@ -926,7 +926,7 @@ class MjTodoCard extends HTMLElement {
 
     if (nextExpanded) {
       const wasHidden = wrapEl.hidden;
-      if (!innerEl.hasChildNodes()) {
+      if (innerEl.childElementCount === 0) {
         innerEl.innerHTML = this._buildCompletedRowsHtml(completedItems, {
           canUpdate,
           canDelete,
@@ -1613,8 +1613,8 @@ class MjTodoCard extends HTMLElement {
           height: 38px;
           padding: 0 16px;
           border-radius: 999px;
-          border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
-          background: var(--ha-card-background, var(--card-background-color));
+          border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.22));
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
           color: var(--primary-text-color);
           font-family: ${HA_FONT_FAMILY};
           font-size: 13.5px;
@@ -1625,6 +1625,9 @@ class MjTodoCard extends HTMLElement {
           -webkit-tap-highlight-color: transparent;
           transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
           --mdc-icon-size: 18px;
+        }
+        .todo-pill-btn:hover:not(:disabled) {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.13);
         }
         .todo-pill-btn.is-icon-only {
           width: 38px;
