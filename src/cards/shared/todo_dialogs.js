@@ -26,6 +26,7 @@ import {
   triggerHaptic,
 } from "./ui_helpers.js";
 import {
+  TODO_FEATURE_CREATE,
   TODO_FEATURE_DELETE,
   TODO_FEATURE_SET_DESCRIPTION,
   TODO_FEATURE_SET_DUE_DATE,
@@ -40,8 +41,12 @@ import {
 
 const DIALOG_TRANSLATIONS = {
   en: {
+    "item.create_title": "Add task",
+    "item.create_action": "Add task",
+    "item.list_label": "List",
     "item.edit_title": "Edit task",
     "item.summary": "Task",
+    "item.summary_placeholder": "What needs to be done?",
     "item.due_date": "Due date",
     "item.due_datetime": "Due date & time",
     "item.pick_date": "Select due date",
@@ -83,8 +88,12 @@ const DIALOG_TRANSLATIONS = {
     "manage.private_badge": "Private",
   },
   da: {
+    "item.create_title": "Tilføj opgave",
+    "item.create_action": "Tilføj opgave",
+    "item.list_label": "Liste",
     "item.edit_title": "Redigér opgave",
     "item.summary": "Opgave",
+    "item.summary_placeholder": "Hvad skal gøres?",
     "item.due_date": "Forfaldsdato",
     "item.due_datetime": "Forfaldsdato & tidspunkt",
     "item.pick_date": "Vælg forfaldsdato",
@@ -851,6 +860,7 @@ export function openTodoItemDialog({
   hostElement,
   hass,
   language = "en",
+  mode = "edit",
   sourceEntityId,
   item,
   targetLists = [],
@@ -862,9 +872,12 @@ export function openTodoItemDialog({
     return null;
   }
 
+  const isCreateMode = mode === "create";
   const features = getTodoSupportedFeatures(hass, sourceEntityId);
+  const canCreate = (features & TODO_FEATURE_CREATE) !== 0;
   const canUpdate = (features & TODO_FEATURE_UPDATE) !== 0;
-  const canDelete = (features & TODO_FEATURE_DELETE) !== 0;
+  const canEditFields = isCreateMode ? canCreate : canUpdate;
+  const canDelete = !isCreateMode && (features & TODO_FEATURE_DELETE) !== 0;
   const canSetDueDate = (features & TODO_FEATURE_SET_DUE_DATE) !== 0;
   const canSetDueDatetime = (features & TODO_FEATURE_SET_DUE_DATETIME) !== 0;
   const canSetDescription = (features & TODO_FEATURE_SET_DESCRIPTION) !== 0;
@@ -938,8 +951,9 @@ export function openTodoItemDialog({
     });
   };
 
-  const targetName =
-    selectedTargetEntityId === sourceEntityId
+  const targetName = isCreateMode
+    ? getListFriendlyName(hass, selectedTargetEntityId)
+    : selectedTargetEntityId === sourceEntityId
       ? translateDialog("item.stay_in_list", language, { list: sourceListName })
       : getListFriendlyName(hass, selectedTargetEntityId);
 
@@ -962,7 +976,7 @@ export function openTodoItemDialog({
                   type="button"
                   class="todo-date-trigger ${draftDatePart ? "" : "is-empty"}"
                   id="todo-date-trigger"
-                  ${canUpdate ? "" : "disabled"}
+                  ${canEditFields ? "" : "disabled"}
                 >
                   <ha-ripple></ha-ripple>
                   <span class="todo-date-trigger-left">
@@ -988,7 +1002,7 @@ export function openTodoItemDialog({
                         value="${escapeHtml(draftTimePart)}"
                         aria-label="${escapeHtml(translateDialog("item.time_label", language))}"
                         ${draftDatePart ? "" : "hidden"}
-                        ${canUpdate ? "" : "disabled"}
+                        ${canEditFields ? "" : "disabled"}
                       />
                     `
                     : ""
@@ -999,14 +1013,14 @@ export function openTodoItemDialog({
                   id="todo-date-clear-btn"
                   aria-label="${escapeHtml(translateDialog("item.clear_date", language))}"
                   title="${escapeHtml(translateDialog("item.clear_date", language))}"
-                  ${draftDatePart && canUpdate ? "" : "hidden"}
+                  ${draftDatePart && canEditFields ? "" : "hidden"}
                 >
                   <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:close"></ha-icon>
                 </button>
               </div>
               ${
-                canUpdate
+                canEditFields
                   ? `
                     <div class="todo-quick-dates">
                       <button type="button" class="todo-quick-chip ${draftDatePart === todayIso ? "is-selected" : ""}" data-quick-date="${todayIso}">
@@ -1040,10 +1054,12 @@ export function openTodoItemDialog({
           : ""
       }
       ${
-        otherLists.length > 0 && canDelete
+        otherLists.length > 0 && (isCreateMode || canDelete)
           ? `
             <div class="todo-field">
-              <span class="todo-field-label">${escapeHtml(translateDialog("item.move_to", language))}</span>
+              <span class="todo-field-label">${escapeHtml(
+                translateDialog(isCreateMode ? "item.list_label" : "item.move_to", language)
+              )}</span>
               <button
                 type="button"
                 class="todo-move-trigger"
@@ -1052,7 +1068,7 @@ export function openTodoItemDialog({
                 aria-expanded="false"
               >
                 <ha-ripple></ha-ripple>
-                <ha-icon icon="mdi:folder-move-outline"></ha-icon>
+                <ha-icon icon="${isCreateMode ? "mdi:format-list-checks" : "mdi:folder-move-outline"}"></ha-icon>
                 <span class="mj-dropdown-label" id="todo-move-label">${escapeHtml(targetName)}</span>
                 <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
               </button>
@@ -1079,7 +1095,9 @@ export function openTodoItemDialog({
           </button>
           <button type="button" class="todo-btn is-primary" id="todo-save-btn">
             <ha-ripple></ha-ripple>
-            <span>${escapeHtml(translateDialog("item.save", language))}</span>
+            <span>${escapeHtml(
+              translateDialog(isCreateMode ? "item.create_action" : "item.save", language)
+            )}</span>
           </button>
         </div>
       </div>
@@ -1095,7 +1113,10 @@ export function openTodoItemDialog({
     if (hasNativeTextField) {
       summaryEl = document.createElement("ha-textfield");
       summaryEl.value = draftSummary;
-      summaryEl.disabled = !canUpdate;
+      if (isCreateMode) {
+        summaryEl.placeholder = translateDialog("item.summary_placeholder", language);
+      }
+      summaryEl.disabled = !canEditFields;
       summaryEl.addEventListener("input", (ev) => {
         draftSummary = String(ev.target?.value || "");
       });
@@ -1107,7 +1128,8 @@ export function openTodoItemDialog({
           class="todo-fallback-input"
           id="todo-summary-fallback"
           value="${escapeHtml(draftSummary)}"
-          ${canUpdate ? "" : "disabled"}
+          ${isCreateMode ? `placeholder="${escapeHtml(translateDialog("item.summary_placeholder", language))}"` : ""}
+          ${canEditFields ? "" : "disabled"}
         />
       `;
       summaryEl = summarySlot.querySelector("#todo-summary-fallback");
@@ -1128,7 +1150,7 @@ export function openTodoItemDialog({
       textAreaEl.placeholder = translateDialog("item.description_placeholder", language);
       textAreaEl.rows = 4;
       textAreaEl.autogrow = true;
-      textAreaEl.disabled = !canUpdate;
+      textAreaEl.disabled = !canEditFields;
       textAreaEl.addEventListener("input", (ev) => {
         draftDescription = String(ev.target?.value || "");
       });
@@ -1139,7 +1161,7 @@ export function openTodoItemDialog({
           class="todo-fallback-textarea"
           id="todo-desc-fallback"
           placeholder="${escapeHtml(translateDialog("item.description_placeholder", language))}"
-          ${canUpdate ? "" : "disabled"}
+          ${canEditFields ? "" : "disabled"}
         >${escapeHtml(draftDescription)}</textarea>
       `;
       descSlot.querySelector("#todo-desc-fallback")?.addEventListener("input", (ev) => {
@@ -1205,13 +1227,15 @@ export function openTodoItemDialog({
     const menuItems = [
       {
         value: sourceEntityId,
-        label: translateDialog("item.stay_in_list", language, { list: sourceListName }),
+        label: isCreateMode
+          ? sourceListName
+          : translateDialog("item.stay_in_list", language, { list: sourceListName }),
         icon: "mdi:format-list-checks",
       },
       ...otherLists.map((listEntityId) => ({
         value: listEntityId,
         label: getListFriendlyName(hass, listEntityId),
-        icon: "mdi:folder-move-outline",
+        icon: isCreateMode ? "mdi:format-list-checks" : "mdi:folder-move-outline",
       })),
     ];
     closeDropdownFn = openTopLayerDropdownMenu({
@@ -1221,7 +1245,7 @@ export function openTodoItemDialog({
       items: menuItems,
       selectedValue: selectedTargetEntityId,
       align: "left",
-      ariaLabel: translateDialog("item.move_to", language),
+      ariaLabel: translateDialog(isCreateMode ? "item.list_label" : "item.move_to", language),
       onSelect: (chosenEntityId) => {
         closeDropdownFn = null;
         if (!chosenEntityId) {
@@ -1229,8 +1253,9 @@ export function openTodoItemDialog({
         }
         selectedTargetEntityId = chosenEntityId;
         if (moveLabel) {
-          moveLabel.textContent =
-            chosenEntityId === sourceEntityId
+          moveLabel.textContent = isCreateMode
+            ? getListFriendlyName(hass, chosenEntityId)
+            : chosenEntityId === sourceEntityId
               ? translateDialog("item.stay_in_list", language, { list: sourceListName })
               : getListFriendlyName(hass, chosenEntityId);
         }
@@ -1286,7 +1311,7 @@ export function openTodoItemDialog({
     // Optimistic close immediately so the UI feels instant; backend call runs asynchronously.
     session.close();
 
-    if (selectedTargetEntityId !== sourceEntityId && typeof onMove === "function") {
+    if (!isCreateMode && selectedTargetEntityId !== sourceEntityId && typeof onMove === "function") {
       showHassToast(
         hostElement,
         translateDialog("item.moved_toast", language, {
@@ -1298,9 +1323,12 @@ export function openTodoItemDialog({
         showHassToast(hostElement, translateDialog("item.save_error", language), 3000);
       });
     } else if (typeof onSave === "function") {
-      showHassToast(hostElement, translateDialog("item.saved_toast", language), 2200);
+      if (!isCreateMode) {
+        showHassToast(hostElement, translateDialog("item.saved_toast", language), 2200);
+      }
       Promise.resolve(
         onSave(updatedItem, {
+          targetEntityId: selectedTargetEntityId,
           useDatetimeInput: Boolean(supportsTime && draftTimePart),
           hadDue: Boolean(item.due),
           hadDescription: Boolean(item.description),
@@ -1321,12 +1349,17 @@ export function openTodoItemDialog({
 
   session.open({
     hass,
-    title: translateDialog("item.edit_title", language),
+    title: translateDialog(isCreateMode ? "item.create_title" : "item.edit_title", language),
     subtitle: sourceListName,
     dialogWidth: "medium",
     contentNode: contentHost,
   });
   session.getDialogElement()?.style?.setProperty("--dialog-content-padding", "0");
+  if (isCreateMode && !draftSummary && !window.matchMedia?.("(pointer: coarse)")?.matches) {
+    window.requestAnimationFrame?.(() => {
+      summaryEl?.focus?.();
+    });
+  }
   return session;
 }
 

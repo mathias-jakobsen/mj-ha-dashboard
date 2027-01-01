@@ -12,11 +12,19 @@
  */
 
 import {
-  getIconButtonCss,
+  HA_FONT_FAMILY,
+  getChevronHoverCss,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
 } from "./shared/card_styles.js";
+import { openAnchoredTopLayerPopover } from "./shared/dialog_host.js";
+import {
+  buildManualOverridesSignature,
+  resetDynamicLightingManualOverride,
+  resolveDynamicLightingManualOverrides,
+} from "./shared/dynamic_lighting_math.js";
 import {
   CARD_PREFS_EVENT_NAME,
   ensureDashboardPrefsSynced,
@@ -25,9 +33,11 @@ import {
   escapeHtml,
   kelvinToRgb,
   navigateToDashboardPath,
+  openMoreInfo,
   renderWithPersistentStyle,
   resolveCardLanguage,
   safeCallService,
+  showHassToast,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 import {
@@ -50,11 +60,20 @@ const TRANSLATIONS = {
     "tab.tesla_public_key": "Tesla Public Key",
     "dl.sleep": "Sleep",
     "dl.paused": "Paused",
-    "dl.overrides": "{count} overrides",
+    "dl.overrides_one": "1 manual",
+    "dl.overrides": "{count} manual",
+    "dl.overrides_title": "Manual overrides",
+    "dl.overrides_empty": "All lights are following Dynamic Lighting.",
+    "dl.override_brightness": "Brightness",
+    "dl.override_color": "Color",
+    "dl.override_both": "Brightness & color",
     "dl.reset": "Reset",
+    "dl.reset_all": "Reset all",
+    "dl.reset_toast_one": "Resumed Dynamic Lighting for {name}",
+    "dl.reset_toast_all": "Reset all manual overrides",
     "dl.apply": "Apply now",
     "dl.settings": "Profile settings",
-    "area.keep_on": "Keep lights on",
+    "area.keep_on": "Keep on",
     "area.settings": "Zone settings",
     "zone.lights_on": "{active}/{total} on",
     "zone.lights_off": "All off",
@@ -78,11 +97,20 @@ const TRANSLATIONS = {
     "tab.tesla_public_key": "Tesla Public Key",
     "dl.sleep": "Nat",
     "dl.paused": "Pauset",
-    "dl.overrides": "{count} overstyringer",
+    "dl.overrides_one": "1 manuel",
+    "dl.overrides": "{count} manuelle",
+    "dl.overrides_title": "Manuelle overstyringer",
+    "dl.overrides_empty": "Alle lys følger Dynamic Lighting.",
+    "dl.override_brightness": "Lysstyrke",
+    "dl.override_color": "Farve",
+    "dl.override_both": "Lysstyrke & farve",
     "dl.reset": "Nulstil",
+    "dl.reset_all": "Nulstil alle",
+    "dl.reset_toast_one": "Genoptog Dynamic Lighting for {name}",
+    "dl.reset_toast_all": "Nulstillede alle manuelle overstyringer",
     "dl.apply": "Anvend nu",
     "dl.settings": "Profilindstillinger",
-    "area.keep_on": "Hold lys tændt",
+    "area.keep_on": "Hold tændt",
     "area.settings": "Zoneindstillinger",
     "zone.lights_on": "{active}/{total} tændt",
     "zone.lights_off": "Slukket",
@@ -163,6 +191,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     this._hass = null;
     this._lastSignature = "";
     this._hassThrottleTimerId = null;
+    this._activeOverridesPopover = null;
     this._onPrefsChanged = () => {
       this._lastSignature = "";
       this._render();
@@ -181,6 +210,10 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     if (this._hassThrottleTimerId !== null) {
       window.clearTimeout(this._hassThrottleTimerId);
       this._hassThrottleTimerId = null;
+    }
+    if (this._activeOverridesPopover) {
+      this._activeOverridesPopover.close({ immediate: true });
+      this._activeOverridesPopover = null;
     }
   }
 
@@ -270,10 +303,11 @@ class MjIntegrationsSettingsCard extends HTMLElement {
             p.sleepModeSwitch,
             p.colorTempSensor,
             p.brightnessSensor,
-            p.manualOverridesSensor,
             p.pausedBinarySensor,
+            ...(p.dynamicScenes || []).map((s) => s.activeBinarySensor),
           ].filter(Boolean);
-          return `${p.deviceId}:${ids.map((id) => hass?.states?.[id]?.state || "").join(",")}`;
+          const overridesSig = buildManualOverridesSignature(hass, p);
+          return `${p.deviceId}:${ids.map((id) => hass?.states?.[id]?.state || "").join(",")}:${overridesSig}`;
         })
         .join("|");
       return `${mode}|${lang}|${isAdmin}|${sig}`;
@@ -498,8 +532,17 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           ? hass.states?.[zone.presenceHoldSwitch]?.state === "on"
           : false;
 
+        const hasSettingsPopup = Boolean(
+          canConfig && (zone.configEntities.length > 0 || zone.autoLightingSwitch)
+        );
+        const cardHashAttr = hasSettingsPopup ? `data-open-hash="#zone-settings-${idx}"` : "";
+
         return `
-          <div class="tile-strip-card ${isOn ? "is-on" : ""}">
+          <ha-card
+            class="tile-strip-card ${isOn ? "is-on" : ""} ${hasSettingsPopup ? "is-interactive" : ""}"
+            ${hasSettingsPopup ? `role="button" tabindex="0" ${cardHashAttr} aria-label="${escapeHtml(`${zone.name} — ${translate("area.settings", lang)}`)}"` : ""}
+          >
+            ${hasSettingsPopup ? "<ha-ripple></ha-ripple>" : ""}
             <div class="tile-main">
               <button type="button" class="tile-icon-btn ${isOn ? "is-on" : ""}" data-toggle-light="${escapeHtml(lightEntity)}" aria-label="${escapeHtml(zone.name)}">
                 <ha-ripple></ha-ripple>
@@ -516,13 +559,9 @@ class MjIntegrationsSettingsCard extends HTMLElement {
                   ? `<button type="button" class="pill-btn ${isHoldOn ? "hold-active" : ""}" data-toggle-switch="${escapeHtml(zone.presenceHoldSwitch)}"><ha-ripple></ha-ripple><ha-icon icon="mdi:hand-back-right"></ha-icon><span>${escapeHtml(translate("area.keep_on", lang))}</span></button>`
                   : ""
               }
-              ${
-                canConfig && (zone.configEntities.length > 0 || zone.autoLightingSwitch)
-                  ? `<button type="button" class="icon-btn" data-open-hash="#zone-settings-${idx}" title="${escapeHtml(translate("area.settings", lang))}" aria-label="${escapeHtml(translate("area.settings", lang))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:cog-outline"></ha-icon></button>`
-                  : ""
-              }
+              ${hasSettingsPopup ? `<ha-icon class="tile-chevron" icon="mdi:chevron-right"></ha-icon>` : ""}
             </div>
-          </div>
+          </ha-card>
         `;
       })
       .join("");
@@ -530,12 +569,13 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     renderWithPersistentStyle(
       this.shadowRoot,
       "mj-integrations-zones-root",
-      this._getStripBarStylesCss(310),
+      this._getStripBarStylesCss(),
       `<div class="tile-strip-grid">${rowsHtml}</div>`
     );
 
     this.shadowRoot.querySelectorAll("[data-toggle-light]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
         const entityId = btn.getAttribute("data-toggle-light");
         if (!entityId) return;
         triggerHaptic("light");
@@ -546,79 +586,565 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     this._bindStripActions();
   }
 
-  _getStripBarStylesCss(minColumnWidthPx = 310) {
+  _getStripBarStylesCss() {
     return `
       <style>
-        :host { display: block; ${getMotionTokensCss()} }
-        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn, .chip.scene-chip", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
-        ${getIconButtonCss(".icon-btn", { size: "32px", iconSize: "16px" })}
-        ${getReducedMotionCss()}
-        .icon-btn {
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-          color: var(--primary-text-color);
-          transition: background-color 140ms ease, transform 90ms ease;
+        :host {
+          display: block;
+          container-type: inline-size;
+          font-family: ${HA_FONT_FAMILY};
+          ${getMotionTokensCss()}
         }
+        ${getNativeRippleSurfaceCss(".tile-strip-card.is-interactive", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .chip-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getChevronHoverCss(".tile-strip-card.is-interactive", ".tile-chevron")}
+        ${getReducedMotionCss()}
         .tile-strip-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(min(100%, ${minColumnWidthPx}px), 1fr));
-          gap: 8px;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 10px;
           align-items: start;
         }
+        @container (min-width: 560px) {
+          .tile-strip-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
         .tile-strip-card {
-          display: flex; align-items: center; justify-content: space-between;
-          gap: 10px; flex-wrap: wrap; min-height: 56px; padding: 10px; box-sizing: border-box;
+          position: relative;
+          overflow: hidden;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          flex-wrap: wrap;
+          min-height: 62px;
+          padding: 11px 12px;
+          box-sizing: border-box;
           border-radius: var(--ha-card-border-radius, 12px);
           background: var(--ha-card-background, var(--card-background-color));
           border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+          transition: background-color 180ms ease, border-color 180ms ease, opacity 180ms ease;
+          -webkit-tap-highlight-color: transparent;
         }
-        .tile-strip-card.is-off { opacity: 0.68; }
-        .tile-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 160px; }
-        .tile-icon-btn {
-          position: relative; overflow: hidden; width: 36px; height: 36px; border-radius: 50%;
-          border: none; background: rgba(127, 127, 127, 0.14); color: var(--secondary-text-color);
-          display: inline-flex; align-items: center; justify-content: center;
-          cursor: pointer; flex-shrink: 0; padding: 0;
-          transition: background-color 140ms ease, transform 90ms ease;
+        .tile-strip-card.is-interactive {
+          cursor: pointer;
         }
-        .tile-icon-btn.is-on { background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.22); color: var(--amber-color, #e6a800); }
-        .tile-icon-btn:active, .pill-btn:active, .icon-btn:active, .chip.scene-chip:active { transform: scale(0.95); }
-        .tile-icon-btn:focus-visible, .pill-btn:focus-visible, .icon-btn:focus-visible, .chip.scene-chip:focus-visible {
+        .tile-strip-card.is-interactive:focus-visible {
           outline: none;
           box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
         }
-        .tile-icon-btn ha-icon { --mdc-icon-size: 20px; }
-        .kelvin-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 8px rgba(var(--rgb-amber-color, 255, 193, 7), 0.4); }
-        .tile-info { min-width: 0; flex: 1; }
-        .tile-primary { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .tile-secondary { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .tile-secondary-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); margin-top: 1px; }
-        .chip { padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-        .chip.warn { background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.16); color: var(--orange-color, #e65100); }
-        .chip.info { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15); color: var(--primary-color); }
-        .chip.scene-chip {
-          position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 4px;
-          border: none; cursor: pointer; font: inherit; font-size: 11px; font-weight: 600;
-          padding: 2px 8px; border-radius: 999px;
-          background: rgba(var(--rgb-purple-color, 156, 39, 176), 0.16);
-          color: var(--purple-color, var(--primary-color));
+        .tile-strip-card.is-interactive:has(button:hover) > ha-ripple,
+        .tile-strip-card.is-interactive:has(button:active) > ha-ripple {
+          opacity: 0 !important;
+          pointer-events: none;
+        }
+        .tile-strip-card.is-on {
+          --mj-ripple-color: var(--amber-color, #ffc107);
+          background:
+            linear-gradient(
+              135deg,
+              rgba(var(--rgb-amber-color, 255, 193, 7), 0.11) 0%,
+              rgba(var(--rgb-amber-color, 255, 193, 7), 0.02) 55%,
+              transparent 100%
+            ),
+            var(--ha-card-background, var(--card-background-color));
+          border-color: rgba(var(--rgb-amber-color, 255, 193, 7), 0.24);
+        }
+        .tile-strip-card.is-dl-active {
+          --mj-ripple-color: rgb(var(--dl-accent-rgb, 255, 200, 130));
+          background:
+            linear-gradient(
+              135deg,
+              rgba(var(--dl-accent-rgb, 255, 200, 130), 0.1) 0%,
+              rgba(var(--dl-accent-rgb, 255, 200, 130), 0.02) 55%,
+              transparent 100%
+            ),
+            var(--ha-card-background, var(--card-background-color));
+          border-color: rgba(var(--dl-accent-rgb, 255, 200, 130), 0.22);
+        }
+        .tile-strip-card.is-off {
+          opacity: 0.7;
+        }
+        .tile-main {
+          display: flex;
+          align-items: center;
+          gap: 11px;
+          min-width: 0;
+          flex: 1 1 170px;
+          position: relative;
+          z-index: 1;
+        }
+        .tile-icon-btn {
+          position: relative;
+          overflow: hidden;
+          width: 38px;
+          height: 38px;
+          border-radius: 50%;
+          border: none;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1);
+          color: var(--secondary-text-color);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          flex-shrink: 0;
+          padding: 0;
+          transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+        }
+        @media (hover: hover) {
+          .tile-strip-card.is-interactive:hover .tile-icon-btn {
+            transform: scale(1.04);
+          }
+        }
+        .tile-icon-btn.is-on {
+          background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.22);
+          color: var(--amber-color, #e6a800);
+        }
+        .tile-icon-btn.is-dl {
+          background: rgba(var(--dl-accent-rgb, 255, 200, 130), 0.22);
+          color: rgb(var(--dl-accent-rgb, 255, 200, 130));
+        }
+        .tile-icon-btn.is-sleep {
+          background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.2);
+          color: var(--indigo-color, var(--primary-color));
+        }
+        .tile-icon-btn:active,
+        .pill-btn:active,
+        .chip-btn:active {
+          transform: scale(0.95);
+        }
+        .tile-icon-btn:focus-visible,
+        .pill-btn:focus-visible,
+        .chip-btn:focus-visible {
+          outline: none;
+          box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
+        }
+        .tile-icon-btn ha-icon {
+          --mdc-icon-size: 20px;
+        }
+        .tile-info {
+          min-width: 0;
+          flex: 1;
+        }
+        .tile-primary {
+          font-size: 14px;
+          font-weight: 500;
+          line-height: 20px;
+          color: var(--primary-text-color);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .tile-secondary {
+          font-size: 12px;
+          line-height: 16px;
+          color: var(--secondary-text-color);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          margin-top: 1px;
+        }
+        .tile-secondary-row {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 6px;
+          font-size: 12px;
+          line-height: 16px;
+          color: var(--secondary-text-color);
+          margin-top: 2px;
+        }
+        .chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          padding: 2px 8px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 600;
+          line-height: 1.3;
+        }
+        .chip.warn {
+          background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.16);
+          color: var(--orange-color, #e65100);
+        }
+        .chip-btn {
+          position: relative;
+          overflow: hidden;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          border: none;
+          cursor: pointer;
+          font: inherit;
+          font-size: 11px;
+          font-weight: 600;
+          line-height: 1.3;
+          padding: 2px 8px;
+          border-radius: 999px;
           --mdc-icon-size: 13px;
           transition: background-color 140ms ease, transform 90ms ease;
         }
-        .tile-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
-        .pill-btn {
-          position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 5px;
-          height: 32px; padding: 0 10px; border-radius: 999px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-          color: var(--primary-text-color); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
-          transition: background-color 140ms ease, transform 90ms ease;
+        .chip-btn.is-override {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          color: var(--primary-color, #03a9f4);
         }
-        .pill-btn.hold-active { background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.2); border-color: var(--amber-color, #e6a800); }
-        .pill-btn.active { background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.18); border-color: var(--indigo-color, var(--primary-color)); color: var(--indigo-color, var(--primary-color)); }
-        .pill-btn ha-icon { --mdc-icon-size: 15px; }
+        .chip-btn.is-scene {
+          background: rgba(var(--rgb-purple-color, 156, 39, 176), 0.16);
+          color: var(--purple-color, var(--primary-color));
+        }
+        .tile-actions {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-wrap: wrap;
+          margin-left: auto;
+          position: relative;
+          z-index: 1;
+        }
+        .pill-btn {
+          position: relative;
+          overflow: hidden;
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          height: 34px;
+          padding: 0 11px;
+          border-radius: 999px;
+          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
+          color: var(--primary-text-color);
+          font: inherit;
+          font-size: 12px;
+          font-weight: 500;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
+        }
+        .pill-btn.hold-active {
+          background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.2);
+          border-color: rgba(var(--rgb-amber-color, 255, 193, 7), 0.45);
+          color: var(--amber-color, #e6a800);
+        }
+        .pill-btn.active {
+          background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.18);
+          border-color: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.42);
+          color: var(--indigo-color, var(--primary-color));
+        }
+        .pill-btn ha-icon {
+          --mdc-icon-size: 15px;
+        }
+        .tile-chevron {
+          --mdc-icon-size: 18px;
+          color: var(--secondary-text-color);
+          opacity: 0.72;
+          flex-shrink: 0;
+        }
       </style>
     `;
+  }
+
+  _openManualOverridesPopover(triggerEl, profile, lang) {
+    const hass = this._hass;
+    if (!hass || !triggerEl || !profile) {
+      return;
+    }
+    if (this._activeOverridesPopover) {
+      const sameTrigger = this._activeOverridesPopover._triggerEl === triggerEl;
+      this._activeOverridesPopover.close();
+      this._activeOverridesPopover = null;
+      if (sameTrigger) {
+        return;
+      }
+    }
+
+    const popover = openAnchoredTopLayerPopover({
+      hostElement: this,
+      triggerElement: triggerEl,
+      zIndex: 10050,
+      onClose: () => {
+        if (this._activeOverridesPopover === popover) {
+          this._activeOverridesPopover = null;
+        }
+      },
+    });
+    if (!popover) {
+      return;
+    }
+    popover._triggerEl = triggerEl;
+    this._activeOverridesPopover = popover;
+
+    const removedIds = new Set();
+
+    const renderPopover = () => {
+      const overrides = resolveDynamicLightingManualOverrides(this._hass || hass, profile).filter(
+        (entry) => !removedIds.has(entry.entityId)
+      );
+      const listHtml =
+        overrides.length > 0
+          ? overrides
+              .map((entry) => {
+                const reasonLabel = translate(`dl.override_${entry.reasonKey}`, lang);
+                const metaText = entry.areaName ? `${entry.areaName} · ${reasonLabel}` : reasonLabel;
+                return `
+                  <div class="ov-row">
+                    <button type="button" class="ov-light-btn" data-ov-more-info="${escapeHtml(entry.entityId)}">
+                      <ha-ripple></ha-ripple>
+                      <span class="ov-icon ${entry.isOn ? "is-on" : ""}">
+                        <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                      </span>
+                      <span class="ov-text">
+                        <span class="ov-name">${escapeHtml(entry.name)}</span>
+                        <span class="ov-meta">${escapeHtml(metaText)}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="ov-reset-btn"
+                      data-ov-reset-entity="${escapeHtml(entry.entityId)}"
+                      data-ov-reset-name="${escapeHtml(entry.name)}"
+                      aria-label="${escapeHtml(`${translate("dl.reset", lang)}: ${entry.name}`)}"
+                    >
+                      <ha-ripple></ha-ripple>
+                      <ha-icon icon="mdi:restore"></ha-icon>
+                      <span>${escapeHtml(translate("dl.reset", lang))}</span>
+                    </button>
+                  </div>
+                `;
+              })
+              .join("")
+          : `<div class="ov-empty">${escapeHtml(translate("dl.overrides_empty", lang))}</div>`;
+
+      popover.shadowRoot.innerHTML = `
+        <style>
+          :host {
+            font-family: ${HA_FONT_FAMILY};
+            color: var(--primary-text-color);
+            ${getMotionTokensCss()}
+          }
+          * { box-sizing: border-box; }
+          ${getSharedKeyframesCss()}
+          ${getNativeRippleSurfaceCss(".ov-light-btn, .ov-reset-btn, .ov-reset-all-btn")}
+          ${getReducedMotionCss()}
+          .ov-panel {
+            position: fixed;
+            width: min(360px, calc(100vw - 24px));
+            max-height: min(380px, calc(100vh - 32px));
+            overflow-y: auto;
+            border-radius: 16px;
+            background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, var(--primary-text-color) 6%);
+            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), 0 2px 8px rgba(0, 0, 0, 0.14);
+            padding: 12px;
+            animation: mjPopoverIn 150ms var(--mj-ease-decelerate, cubic-bezier(0.2, 0, 0, 1));
+          }
+          .ov-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 2px 4px 10px;
+            border-bottom: 1px solid var(--divider-color, rgba(150, 150, 150, 0.16));
+            margin-bottom: 8px;
+          }
+          .ov-title-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+          }
+          .ov-title-group ha-icon {
+            --mdc-icon-size: 18px;
+            color: var(--primary-color, #03a9f4);
+            flex-shrink: 0;
+          }
+          .ov-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--primary-text-color);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+          .ov-reset-all-btn {
+            position: relative;
+            overflow: hidden;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            height: 30px;
+            padding: 0 10px;
+            border-radius: 999px;
+            border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.35);
+            background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+            color: var(--primary-color, #03a9f4);
+            font: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            flex-shrink: 0;
+            --mdc-icon-size: 15px;
+          }
+          .ov-list {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+          }
+          .ov-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+          }
+          .ov-light-btn {
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 1;
+            min-width: 0;
+            padding: 7px 8px;
+            border-radius: 10px;
+            border: none;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+          }
+          .ov-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1);
+            color: var(--secondary-text-color);
+            flex-shrink: 0;
+            --mdc-icon-size: 17px;
+          }
+          .ov-icon.is-on {
+            background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.2);
+            color: var(--amber-color, #e6a800);
+          }
+          .ov-text {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            flex: 1;
+          }
+          .ov-name {
+            font-size: 13.5px;
+            font-weight: 500;
+            color: var(--primary-text-color);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+          .ov-meta {
+            font-size: 11.5px;
+            color: var(--secondary-text-color);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+          .ov-reset-btn {
+            position: relative;
+            overflow: hidden;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            height: 30px;
+            padding: 0 10px;
+            border-radius: 999px;
+            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
+            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
+            color: var(--primary-text-color);
+            font: inherit;
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            flex-shrink: 0;
+            --mdc-icon-size: 14px;
+          }
+          .ov-light-btn:focus-visible,
+          .ov-reset-btn:focus-visible,
+          .ov-reset-all-btn:focus-visible {
+            outline: none;
+            box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
+          }
+          .ov-empty {
+            padding: 12px 6px;
+            font-size: 13px;
+            color: var(--secondary-text-color);
+            text-align: center;
+          }
+        </style>
+        <div class="ov-panel" id="ov-panel" role="dialog" aria-label="${escapeHtml(translate("dl.overrides_title", lang))}">
+          <div class="ov-header">
+            <div class="ov-title-group">
+              <ha-icon icon="mdi:hand-back-right-outline"></ha-icon>
+              <span class="ov-title">${escapeHtml(translate("dl.overrides_title", lang))}</span>
+            </div>
+            ${
+              overrides.length > 0
+                ? `<button type="button" class="ov-reset-all-btn" id="ov-reset-all"><ha-ripple></ha-ripple><ha-icon icon="mdi:restore"></ha-icon><span>${escapeHtml(translate("dl.reset_all", lang))}</span></button>`
+                : ""
+            }
+          </div>
+          <div class="ov-list">${listHtml}</div>
+        </div>
+      `;
+
+      const panelEl = popover.shadowRoot.getElementById("ov-panel");
+      popover.positionPanel(panelEl, { align: "left", gap: 6 });
+
+      popover.shadowRoot.querySelectorAll("[data-ov-more-info]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const eid = btn.getAttribute("data-ov-more-info");
+          if (!eid) return;
+          triggerHaptic("light");
+          popover.close();
+          openMoreInfo(this, eid);
+        });
+      });
+
+      popover.shadowRoot.querySelectorAll("[data-ov-reset-entity]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const eid = btn.getAttribute("data-ov-reset-entity");
+          const lightName = btn.getAttribute("data-ov-reset-name") || eid;
+          if (!eid) return;
+          triggerHaptic("light");
+          removedIds.add(eid);
+          void resetDynamicLightingManualOverride(this._hass || hass, { entityIds: [eid] });
+          showHassToast(this, translate("dl.reset_toast_one", lang, { name: lightName }), 2400);
+          if (
+            resolveDynamicLightingManualOverrides(this._hass || hass, profile).every((e) =>
+              removedIds.has(e.entityId)
+            )
+          ) {
+            popover.close();
+          } else {
+            renderPopover();
+          }
+        });
+      });
+
+      popover.shadowRoot.getElementById("ov-reset-all")?.addEventListener("click", () => {
+        triggerHaptic("medium");
+        const remainingIds = overrides.map((entry) => entry.entityId);
+        void resetDynamicLightingManualOverride(this._hass || hass, {
+          entityIds: profile.resetOverridesButton ? null : remainingIds,
+          resetButtonEntityId: profile.resetOverridesButton || "",
+        });
+        showHassToast(this, translate("dl.reset_toast_all", lang), 2400);
+        popover.close();
+      });
+    };
+
+    renderPopover();
   }
 
   _renderDynamicLightingBar() {
@@ -658,36 +1184,64 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         const brightnessRaw = profile.brightnessSensor
           ? Number(hass.states?.[profile.brightnessSensor]?.state)
           : NaN;
-        const overridesCount = profile.manualOverridesSensor
-          ? Number(hass.states?.[profile.manualOverridesSensor]?.state || 0)
-          : 0;
+        const overrideEntries = resolveDynamicLightingManualOverrides(hass, profile);
+        const overridesCount =
+          overrideEntries.length > 0
+            ? overrideEntries.length
+            : profile.manualOverridesSensor
+              ? Number(hass.states?.[profile.manualOverridesSensor]?.state || 0)
+              : 0;
         const activeScenes = (profile.dynamicScenes || []).filter(
           (scene) => scene.activeBinarySensor && hass.states?.[scene.activeBinarySensor]?.state === "on"
         );
         const rgb = Number.isFinite(kelvinRaw) ? kelvinToRgb(kelvinRaw) : [255, 200, 130];
-        const dotColor = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+        const accentRgb = `${rgb[0]}, ${rgb[1]}, ${rgb[2]}`;
         const metaParts = [
           Number.isFinite(kelvinRaw) ? `${Math.round(kelvinRaw)} K` : "",
           Number.isFinite(brightnessRaw) ? `${Math.round(brightnessRaw)}%` : "",
         ].filter(Boolean);
+        const hasSettingsPopup = Boolean(
+          canConfig && (profile.configEntities.length > 0 || profile.enabledSwitch)
+        );
+        const overrideChipLabel = translate(
+          overridesCount === 1 ? "dl.overrides_one" : "dl.overrides",
+          lang,
+          { count: overridesCount }
+        );
 
         return `
-          <div class="tile-strip-card ${isEnabled ? "" : "is-off"}" data-dl-profile="${escapeHtml(profile.deviceId)}">
+          <ha-card
+            class="tile-strip-card ${isEnabled ? "is-dl-active" : "is-off"} ${hasSettingsPopup ? "is-interactive" : ""}"
+            style="--dl-accent-rgb: ${accentRgb};"
+            data-dl-profile="${escapeHtml(profile.deviceId)}"
+            ${hasSettingsPopup ? `role="button" tabindex="0" data-open-hash="#dl-profile-${idx}" aria-label="${escapeHtml(`${profile.name} — ${translate("dl.settings", lang)}`)}"` : ""}
+          >
+            ${hasSettingsPopup ? "<ha-ripple></ha-ripple>" : ""}
             <div class="tile-main">
-              <button type="button" class="tile-icon-btn" data-toggle-switch="${escapeHtml(profile.enabledSwitch || "")}" title="${escapeHtml(profile.name)}" aria-label="${escapeHtml(profile.name)}">
+              <button
+                type="button"
+                class="tile-icon-btn ${isEnabled ? (isSleep ? "is-sleep" : "is-dl") : ""}"
+                data-toggle-switch="${escapeHtml(profile.enabledSwitch || "")}"
+                title="${escapeHtml(profile.name)}"
+                aria-label="${escapeHtml(profile.name)}"
+              >
                 <ha-ripple></ha-ripple>
-                <span class="kelvin-dot" style="background:${dotColor};"></span>
+                <ha-icon icon="${isSleep ? "mdi:weather-night" : "mdi:sun-clock-outline"}"></ha-icon>
               </button>
               <div class="tile-info">
                 <div class="tile-primary">${escapeHtml(profile.name)}</div>
                 <div class="tile-secondary-row">
                   ${metaParts.length > 0 ? `<span>${escapeHtml(metaParts.join(" · "))}</span>` : ""}
                   ${isPaused ? `<span class="chip warn">${escapeHtml(translate("dl.paused", lang))}</span>` : ""}
-                  ${overridesCount > 0 ? `<span class="chip info">${escapeHtml(translate("dl.overrides", lang, { count: overridesCount }))}</span>` : ""}
+                  ${
+                    overridesCount > 0
+                      ? `<button type="button" class="chip-btn is-override" data-open-overrides="${idx}" aria-haspopup="dialog"><ha-ripple></ha-ripple><ha-icon icon="mdi:hand-back-right-outline"></ha-icon><span>${escapeHtml(overrideChipLabel)}</span></button>`
+                      : ""
+                  }
                   ${activeScenes
                     .map(
                       (scene) =>
-                        `<button type="button" class="chip scene-chip" data-open-hash="#dl-profile-${idx}"><ha-ripple></ha-ripple><ha-icon icon="mdi:auto-fix"></ha-icon><span>${escapeHtml(scene.name)}</span></button>`
+                        `<button type="button" class="chip-btn is-scene" data-open-hash="#dl-profile-${idx}"><ha-ripple></ha-ripple><ha-icon icon="mdi:auto-fix"></ha-icon><span>${escapeHtml(scene.name)}</span></button>`
                     )
                     .join("")}
                 </div>
@@ -700,22 +1254,13 @@ class MjIntegrationsSettingsCard extends HTMLElement {
                   : ""
               }
               ${
-                overridesCount > 0 && profile.resetOverridesButton
-                  ? `<button type="button" class="pill-btn" data-press-button="${escapeHtml(profile.resetOverridesButton)}"><ha-ripple></ha-ripple><ha-icon icon="mdi:restore"></ha-icon><span>${escapeHtml(translate("dl.reset", lang))}</span></button>`
-                  : ""
-              }
-              ${
                 profile.applyNowButton
                   ? `<button type="button" class="pill-btn" data-press-button="${escapeHtml(profile.applyNowButton)}" title="${escapeHtml(translate("dl.apply", lang))}" aria-label="${escapeHtml(translate("dl.apply", lang))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:auto-fix"></ha-icon><span>${escapeHtml(translate("dl.apply", lang))}</span></button>`
                   : ""
               }
-              ${
-                canConfig && (profile.configEntities.length > 0 || profile.enabledSwitch)
-                  ? `<button type="button" class="icon-btn" data-open-hash="#dl-profile-${idx}" title="${escapeHtml(translate("dl.settings", lang))}" aria-label="${escapeHtml(translate("dl.settings", lang))}"><ha-ripple></ha-ripple><ha-icon icon="mdi:cog-outline"></ha-icon></button>`
-                  : ""
-              }
+              ${hasSettingsPopup ? `<ha-icon class="tile-chevron" icon="mdi:chevron-right"></ha-icon>` : ""}
             </div>
-          </div>
+          </ha-card>
         `;
       })
       .join("");
@@ -723,9 +1268,20 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     renderWithPersistentStyle(
       this.shadowRoot,
       "mj-integrations-dl-root",
-      this._getStripBarStylesCss(340),
+      this._getStripBarStylesCss(),
       `<div class="tile-strip-grid">${rowsHtml}</div>`
     );
+
+    this.shadowRoot.querySelectorAll("[data-open-overrides]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const profileIdx = Number(btn.getAttribute("data-open-overrides"));
+        const targetProfile = Number.isInteger(profileIdx) ? profiles[profileIdx] : null;
+        if (!targetProfile) return;
+        triggerHaptic("selection");
+        this._openManualOverridesPopover(btn, targetProfile, lang);
+      });
+    });
 
     this._bindStripActions();
   }
@@ -749,17 +1305,34 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         const entityId = btn.getAttribute("data-press-button");
         if (!entityId) return;
         triggerHaptic("light");
-        hass.callService?.("button", "press", { entity_id: entityId });
+        void safeCallService(hass, "button", "press", { entity_id: entityId });
       });
     });
 
-    this.shadowRoot.querySelectorAll("[data-open-hash]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const hash = btn.getAttribute("data-open-hash");
+    this.shadowRoot.querySelectorAll("[data-open-hash]").forEach((el) => {
+      const openHash = () => {
+        const hash = el.getAttribute("data-open-hash");
         if (!hash) return;
         triggerHaptic("light");
         navigateToDashboardPath(hash);
+      };
+      el.addEventListener("click", (ev) => {
+        if (el.tagName !== "BUTTON" && ev.target?.closest?.("button")) {
+          return;
+        }
+        if (el.tagName === "BUTTON") {
+          ev.stopPropagation();
+        }
+        openHash();
       });
+      if (el.tagName !== "BUTTON") {
+        el.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            openHash();
+          }
+        });
+      }
     });
   }
 }

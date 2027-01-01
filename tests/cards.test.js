@@ -5970,3 +5970,242 @@ test("v2.7.0-beta02: sticky-top To-do sync, native 42px 2x2 Bento slider, reduce
     );
   }
 });
+
+test("v2.7.0-beta03: zero-jump To-do batch bar, rich task creation, bounce-free Right now completion, native Lights cards, and per-light Dynamic Lighting override controls", async () => {
+  // 1. To-do batch bar height matches add-form exactly and rich creation sends due_date + description
+  const TodoCard = registeredElements.get("mj-todo-card");
+  const todoSource = fs.readFileSync(path.join(CARDS_DIR, "mj-todo-card.js"), "utf8");
+  assert.ok(
+    todoSource.includes("padding: 4px 10px;") &&
+      todoSource.includes(".todo-batch-bar .todo-pill-btn") &&
+      todoSource.includes("height: 34px;"),
+    "To-do batch bar must match add-form 44px height (34px pills + 8px padding + 2px border) for zero vertical shift"
+  );
+
+  const serviceCalls = [];
+  const wsCalls = [];
+  let itemsStore = [{ uid: "u1", summary: "Existing", status: "needs_action" }];
+  const richTodoHass = {
+    language: "en",
+    locale: { language: "en" },
+    user: { id: "u", name: "Alex", is_admin: true },
+    entities: { "todo.tasks": { entity_id: "todo.tasks", labels: [] } },
+    states: {
+      "todo.tasks": {
+        state: "1",
+        last_updated: "2027-01-01T12:00:00Z",
+        attributes: { friendly_name: "Tasks", supported_features: 1 | 2 | 4 | 8 | 16 | 64 },
+      },
+    },
+    callService: async (domain, service, data) => {
+      serviceCalls.push({ domain, service, data });
+      if (domain === "todo" && service === "add_item") {
+        itemsStore = [
+          ...itemsStore,
+          {
+            uid: "u2",
+            summary: data.item,
+            due: data.due_date || "",
+            description: data.description || "",
+            status: "needs_action",
+          },
+        ];
+      }
+    },
+    callWS: async (msg) => {
+      wsCalls.push(msg);
+      if (msg.type === "call_service" && msg.domain === "todo" && msg.service === "get_items") {
+        return { response: { "todo.tasks": { items: itemsStore } } };
+      }
+      if (msg.type === "todo/item/move") {
+        return {};
+      }
+      return {};
+    },
+  };
+  const richCard = new TodoCard();
+  richCard.isConnected = true;
+  richCard.setConfig({ entities: ["todo.tasks"], mode: "page" });
+  richCard.hass = richTodoHass;
+  await richCard._ensureSelectedItemsFresh(true);
+  assert.ok(
+    richCard._mountEl.innerHTML.includes('id="todo-add-details-btn"'),
+    "To-do add form must render details button when list supports due dates or notes"
+  );
+  await richCard._handleAddItem({
+    summary: "Pay invoice",
+    due: "2027-01-05",
+    description: "Reference #42",
+  });
+  const richAddCall = serviceCalls.find((c) => c.domain === "todo" && c.service === "add_item");
+  assert.equal(richAddCall?.data?.item, "Pay invoice");
+  assert.equal(richAddCall?.data?.due_date, "2027-01-05");
+  assert.equal(richAddCall?.data?.description, "Reference #42");
+  richCard.disconnectedCallback();
+
+  // 2. Right now optimistic To-do completion tombstones the item and never bounces back on stale refetch
+  const {
+    clearTodoItemsCache,
+    ensureTodoItemsCached,
+    markTodoItemCompletedLocally,
+    resolveTodoPreview,
+    unmarkTodoItemCompletedLocally,
+  } = await import("../src/strategy/helpers/todo.js");
+  clearTodoItemsCache();
+  let staleGetItemsCount = 0;
+  const staleHass = {
+    states: {
+      "todo.tasks": {
+        state: "2",
+        last_updated: "2027-01-01T12:00:00Z",
+        attributes: { friendly_name: "Tasks" },
+      },
+    },
+    callWS: async () => {
+      staleGetItemsCount += 1;
+      return {
+        response: {
+          "todo.tasks": {
+            items: [
+              { uid: "u1", summary: "Buy milk", status: "needs_action" },
+              { uid: "u2", summary: "Walk dog", status: "needs_action" },
+            ],
+          },
+        },
+      };
+    },
+  };
+  await new Promise((resolve) => {
+    ensureTodoItemsCached(staleHass, ["todo.tasks"], { onUpdate: resolve });
+  });
+  assert.equal(staleGetItemsCount, 1);
+  markTodoItemCompletedLocally(["todo.tasks"], "todo.tasks", "u1");
+  // Subsequent ensureTodoItemsCached during the optimistic window must NOT trigger a stale bounce refetch
+  ensureTodoItemsCached(staleHass, ["todo.tasks"]);
+  assert.equal(staleGetItemsCount, 1, "markTodoItemCompletedLocally must not zero fetchedAtMs and trigger immediate stale bounce");
+  const afterOptimistic = resolveTodoPreview(staleHass, ["todo.tasks"], { maxItems: 3 });
+  assert.deepEqual(
+    afterOptimistic.items.map((t) => t.uid),
+    ["u2"]
+  );
+  unmarkTodoItemCompletedLocally("todo.tasks", "u1");
+  unmarkTodoItemCompletedLocally("todo.tasks", "Buy milk");
+  clearTodoItemsCache();
+
+  // 3. Dynamic Lighting manual overrides resolution, per-light reset service, and redesigned Lights cards
+  const {
+    buildManualOverridesSignature,
+    resetDynamicLightingManualOverride,
+    resolveDynamicLightingManualOverrides,
+  } = await import("../src/cards/shared/dynamic_lighting_math.js");
+  const dlCalls = [];
+  const dlHass = {
+    language: "en",
+    locale: { language: "en" },
+    user: { is_admin: true },
+    areas: { kitchen: { area_id: "kitchen", name: "Kitchen" } },
+    devices: {
+      dl_main: {
+        id: "dl_main",
+        name: "Living circadian",
+        identifiers: [["dynamic_lighting", "entry_dl_main"]],
+      },
+    },
+    entities: {
+      "switch.living_enabled": {
+        entity_id: "switch.living_enabled",
+        device_id: "dl_main",
+        platform: "dynamic_lighting",
+        translation_key: "enabled",
+      },
+      "sensor.living_manual_overrides": {
+        entity_id: "sensor.living_manual_overrides",
+        device_id: "dl_main",
+        platform: "dynamic_lighting",
+        translation_key: "manual_overrides",
+      },
+      "sensor.living_color_temp": {
+        entity_id: "sensor.living_color_temp",
+        device_id: "dl_main",
+        platform: "dynamic_lighting",
+        translation_key: "color_temperature",
+      },
+      "sensor.living_brightness": {
+        entity_id: "sensor.living_brightness",
+        device_id: "dl_main",
+        platform: "dynamic_lighting",
+        translation_key: "brightness",
+      },
+      "light.kitchen_spot": { entity_id: "light.kitchen_spot", area_id: "kitchen" },
+      "light.kitchen_pendant": { entity_id: "light.kitchen_pendant", area_id: "kitchen" },
+    },
+    states: {
+      "switch.living_enabled": { state: "on", attributes: {} },
+      "sensor.living_color_temp": { state: "3600", attributes: {} },
+      "sensor.living_brightness": { state: "78", attributes: {} },
+      "sensor.living_manual_overrides": {
+        state: "2",
+        attributes: {
+          overrides: {
+            "light.kitchen_spot": { brightness: true, color: false },
+            "light.kitchen_pendant": { brightness: true, color: true },
+          },
+        },
+      },
+      "light.kitchen_spot": { state: "on", attributes: { friendly_name: "Kitchen spot" } },
+      "light.kitchen_pendant": { state: "on", attributes: { friendly_name: "Kitchen pendant" } },
+    },
+    callService: async (domain, service, data) => {
+      dlCalls.push({ domain, service, data });
+    },
+  };
+
+  const mockProfile = {
+    deviceId: "dl_main",
+    name: "Living circadian",
+    manualOverridesSensor: "sensor.living_manual_overrides",
+  };
+  const resolvedOverrides = resolveDynamicLightingManualOverrides(dlHass, mockProfile);
+  assert.equal(resolvedOverrides.length, 2);
+  assert.equal(resolvedOverrides[0].entityId, "light.kitchen_pendant");
+  assert.equal(resolvedOverrides[0].reasonKey, "both");
+  assert.equal(resolvedOverrides[0].areaName, "Kitchen");
+  assert.equal(resolvedOverrides[1].entityId, "light.kitchen_spot");
+  assert.equal(resolvedOverrides[1].reasonKey, "brightness");
+  assert.ok(buildManualOverridesSignature(dlHass, mockProfile).includes("light.kitchen_spot:b:on"));
+
+  await resetDynamicLightingManualOverride(dlHass, { entityIds: ["light.kitchen_spot"] });
+  assert.deepEqual(dlCalls[0], {
+    domain: "dynamic_lighting",
+    service: "reset_manual_control",
+    data: { entity_id: ["light.kitchen_spot"], apply_after_reset: true },
+  });
+
+  // Dynamic Lighting strip uses interactive <ha-card> with full-card ripple + clickable overrides chip
+  const IntegrCtor = registeredElements.get("mj-integrations-settings-card");
+  const dlStrip = new IntegrCtor();
+  dlStrip.isConnected = true;
+  dlStrip.setConfig({ mode: "dynamic_lighting_bar" });
+  dlStrip.hass = dlHass;
+  assert.ok(
+    dlStrip.shadowRoot.innerHTML.includes('<ha-card') &&
+      dlStrip.shadowRoot.innerHTML.includes('data-open-overrides="0"') &&
+      dlStrip.shadowRoot.innerHTML.includes("tile-chevron"),
+    "Dynamic Lighting bar must use native interactive <ha-card>, clickable manual overrides chip, and trailing chevron"
+  );
+  dlStrip.disconnectedCallback();
+
+  // Dynamic Lighting Visualizer card renders inline Manual overrides section with per-light Reset + Reset all
+  const DlVizCtor = registeredElements.get("mj-dynamic-lighting-card");
+  const dlViz = new DlVizCtor();
+  dlViz.isConnected = true;
+  dlViz.setConfig({ device_id: "dl_main" });
+  dlViz.hass = dlHass;
+  assert.ok(
+    dlViz.shadowRoot.innerHTML.includes("dl-overrides-section") &&
+      dlViz.shadowRoot.innerHTML.includes('data-dl-override-reset="light.kitchen_spot"') &&
+      dlViz.shadowRoot.innerHTML.includes('id="dl-override-reset-all"'),
+    "mj-dynamic-lighting-card must list manually overridden lights with per-light Reset and Reset all"
+  );
+  dlViz.disconnectedCallback();
+});

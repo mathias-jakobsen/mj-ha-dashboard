@@ -21,11 +21,14 @@ import {
 import {
   CURVE_SHAPES,
   SEASON_DAY_OF_YEAR,
+  buildManualOverridesSignature,
   evaluateCircadianAtMinute,
   extractProfileParamsFromHass,
   formatMinuteOfDay,
   getDayOfYear,
   parseTimeToMinutes,
+  resetDynamicLightingManualOverride,
+  resolveDynamicLightingManualOverrides,
   sampleCircadianDay,
 } from "./shared/dynamic_lighting_math.js";
 import {
@@ -33,8 +36,10 @@ import {
   escapeHtml,
   installBottomSheetHorizontalGuard,
   kelvinToRgb,
+  openMoreInfo,
   renderWithPersistentStyle,
   resolveCardLanguage,
+  showHassToast,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 import { discoverDynamicLighting } from "../strategy/helpers/integrations.js";
@@ -64,6 +69,14 @@ const TRANSLATIONS = {
     "legend.kelvin": "Color temperature",
     "legend.brightness": "Brightness",
     "legend.sleep": "Sleep",
+    "overrides.title": "Manual overrides",
+    "overrides.brightness": "Brightness",
+    "overrides.color": "Color",
+    "overrides.both": "Brightness & color",
+    "overrides.reset": "Reset",
+    "overrides.reset_all": "Reset all",
+    "overrides.reset_toast_one": "Resumed Dynamic Lighting for {name}",
+    "overrides.reset_toast_all": "Reset all manual overrides",
     "aria.chart": "Interactive 24-hour Dynamic Lighting curve chart",
     "aria.slider": "Preview time of day",
     "editor.title": "Title (optional)",
@@ -99,6 +112,14 @@ const TRANSLATIONS = {
     "legend.kelvin": "Farvetemperatur",
     "legend.brightness": "Lysstyrke",
     "legend.sleep": "Søvn",
+    "overrides.title": "Manuelle overstyringer",
+    "overrides.brightness": "Lysstyrke",
+    "overrides.color": "Farve",
+    "overrides.both": "Lysstyrke & farve",
+    "overrides.reset": "Nulstil",
+    "overrides.reset_all": "Nulstil alle",
+    "overrides.reset_toast_one": "Genoptog Dynamic Lighting for {name}",
+    "overrides.reset_toast_all": "Nulstillede alle manuelle overstyringer",
     "aria.chart": "Interaktiv 24-timers Dynamic Lighting-kurve",
     "aria.slider": "Forhåndsvis tidspunkt på døgnet",
     "editor.title": "Titel (valgfrit)",
@@ -129,9 +150,13 @@ const PLOT_BOTTOM = 172;
 const PLOT_WIDTH = PLOT_RIGHT - PLOT_LEFT;
 const PLOT_HEIGHT = PLOT_BOTTOM - PLOT_TOP;
 
-function translate(key, language = "en") {
+function translate(key, language = "en", params = {}) {
   const dict = TRANSLATIONS[language] || TRANSLATIONS.en;
-  return dict[key] ?? TRANSLATIONS.en[key] ?? key;
+  let value = dict[key] ?? TRANSLATIONS.en[key] ?? key;
+  for (const [k, v] of Object.entries(params)) {
+    value = value.replaceAll(`{${k}}`, String(v));
+  }
+  return value;
 }
 
 function minuteToX(minute) {
@@ -355,7 +380,7 @@ class MjDynamicLightingCard extends HTMLElement {
     };
   }
 
-  _buildSignature(params, language, seasonCtx) {
+  _buildSignature(params, language, seasonCtx, profile = null) {
     return [
       language,
       params ? params.name : "none",
@@ -377,6 +402,7 @@ class MjDynamicLightingCard extends HTMLElement {
       params ? params.isPaused : "",
       params ? params.liveKelvin : "",
       params ? params.liveBrightnessPct : "",
+      profile ? buildManualOverridesSignature(this._hass, profile) : "",
       this._seasonPreset,
       seasonCtx.nowMinute,
       Array.from(this._compareCurves).sort().join(","),
@@ -548,6 +574,47 @@ class MjDynamicLightingCard extends HTMLElement {
         this._lastSignature = "";
         this._render();
       });
+    });
+
+    const profile = this._resolveProfile();
+    const language = resolveCardLanguage(this._config, this._hass);
+
+    this.shadowRoot?.querySelectorAll("[data-dl-override-more-info]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const eid = btn.getAttribute("data-dl-override-more-info");
+        if (!eid) return;
+        triggerHaptic("light");
+        openMoreInfo(this, eid);
+      });
+    });
+
+    this.shadowRoot?.querySelectorAll("[data-dl-override-reset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const eid = btn.getAttribute("data-dl-override-reset");
+        const lightName = btn.getAttribute("data-dl-override-name") || eid;
+        if (!eid || !this._hass) return;
+        triggerHaptic("light");
+        const rowEl = btn.closest(".dl-override-row");
+        if (rowEl) {
+          rowEl.style.opacity = "0.45";
+          rowEl.style.pointerEvents = "none";
+        }
+        void resetDynamicLightingManualOverride(this._hass, { entityIds: [eid] });
+        showHassToast(this, translate("overrides.reset_toast_one", language, { name: lightName }), 2400);
+      });
+    });
+
+    this.shadowRoot?.getElementById("dl-override-reset-all")?.addEventListener("click", () => {
+      if (!this._hass || !profile) return;
+      triggerHaptic("medium");
+      const allIds = resolveDynamicLightingManualOverrides(this._hass, profile).map(
+        (entry) => entry.entityId
+      );
+      void resetDynamicLightingManualOverride(this._hass, {
+        entityIds: profile.resetOverridesButton ? null : allIds,
+        resetButtonEntityId: profile.resetOverridesButton || "",
+      });
+      showHassToast(this, translate("overrides.reset_toast_all", language), 2400);
     });
   }
 
@@ -738,7 +805,7 @@ class MjDynamicLightingCard extends HTMLElement {
       ? this._resolveSeasonContext(params)
       : { nowMinute: 720, dayOfYear: 80, winterHoldActive: false };
 
-    const sig = this._buildSignature(params, language, seasonCtx);
+    const sig = this._buildSignature(params, language, seasonCtx, profile);
     if (sig === this._lastSignature) {
       return;
     }
@@ -1170,8 +1237,214 @@ class MjDynamicLightingCard extends HTMLElement {
           opacity: 1;
           border-color: var(--dl-dot-color, var(--primary-color));
         }
+
+        .dl-overrides-section {
+          margin-top: 12px;
+          padding-top: 12px;
+          border-top: 1px solid var(--divider-color, rgba(150, 150, 150, 0.18));
+        }
+
+        .dl-overrides-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          margin-bottom: 8px;
+        }
+
+        .dl-overrides-title {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          --mdc-icon-size: 16px;
+        }
+
+        .dl-overrides-title ha-icon {
+          color: var(--primary-color, #03a9f4);
+        }
+
+        .dl-overrides-count {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 20px;
+          height: 20px;
+          padding: 0 6px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 600;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);
+          color: var(--primary-color, #03a9f4);
+        }
+
+        .dl-override-reset-all,
+        .dl-override-reset-btn {
+          position: relative;
+          overflow: hidden;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          height: 28px;
+          padding: 0 10px;
+          border-radius: 999px;
+          font: inherit;
+          font-size: 11.5px;
+          font-weight: 600;
+          cursor: pointer;
+          flex-shrink: 0;
+          --mdc-icon-size: 14px;
+        }
+
+        .dl-override-reset-all {
+          border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.35);
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+          color: var(--primary-color, #03a9f4);
+        }
+
+        .dl-override-reset-btn {
+          border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
+          color: var(--primary-text-color);
+        }
+
+        .dl-overrides-list {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+
+        .dl-override-row {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          transition: opacity 160ms ease;
+        }
+
+        .dl-override-light-btn {
+          position: relative;
+          overflow: hidden;
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          flex: 1;
+          min-width: 0;
+          padding: 6px 8px;
+          border-radius: 10px;
+          border: none;
+          background: transparent;
+          color: inherit;
+          font: inherit;
+          text-align: left;
+          cursor: pointer;
+        }
+
+        .dl-override-icon {
+          width: 30px;
+          height: 30px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1);
+          color: var(--secondary-text-color);
+          flex-shrink: 0;
+          --mdc-icon-size: 16px;
+        }
+
+        .dl-override-icon.is-on {
+          background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.2);
+          color: var(--amber-color, #e6a800);
+        }
+
+        .dl-override-text {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+          flex: 1;
+        }
+
+        .dl-override-name {
+          font-size: 13px;
+          font-weight: 500;
+          color: var(--primary-text-color);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .dl-override-meta {
+          font-size: 11.5px;
+          color: var(--secondary-text-color);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .dl-override-light-btn:focus-visible,
+        .dl-override-reset-btn:focus-visible,
+        .dl-override-reset-all:focus-visible {
+          outline: none;
+          box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
+        }
       </style>
     `;
+
+    const manualOverrides = resolveDynamicLightingManualOverrides(this._hass, profile);
+    const manualOverridesHtml =
+      manualOverrides.length > 0
+        ? `
+          <div class="dl-overrides-section">
+            <div class="dl-overrides-header">
+              <span class="dl-overrides-title">
+                <ha-icon icon="mdi:hand-back-right-outline"></ha-icon>
+                <span>${escapeHtml(translate("overrides.title", language))}</span>
+                <span class="dl-overrides-count">${manualOverrides.length}</span>
+              </span>
+              ${
+                manualOverrides.length > 1
+                  ? `<button type="button" class="dl-override-reset-all" id="dl-override-reset-all"><ha-ripple></ha-ripple><ha-icon icon="mdi:restore"></ha-icon><span>${escapeHtml(translate("overrides.reset_all", language))}</span></button>`
+                  : ""
+              }
+            </div>
+            <div class="dl-overrides-list">
+              ${manualOverrides
+                .map((entry) => {
+                  const reasonLabel = translate(`overrides.${entry.reasonKey}`, language);
+                  const metaText = entry.areaName ? `${entry.areaName} · ${reasonLabel}` : reasonLabel;
+                  return `
+                    <div class="dl-override-row">
+                      <button type="button" class="dl-override-light-btn" data-dl-override-more-info="${escapeHtml(entry.entityId)}">
+                        <ha-ripple></ha-ripple>
+                        <span class="dl-override-icon ${entry.isOn ? "is-on" : ""}">
+                          <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
+                        </span>
+                        <span class="dl-override-text">
+                          <span class="dl-override-name">${escapeHtml(entry.name)}</span>
+                          <span class="dl-override-meta">${escapeHtml(metaText)}</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        class="dl-override-reset-btn"
+                        data-dl-override-reset="${escapeHtml(entry.entityId)}"
+                        data-dl-override-name="${escapeHtml(entry.name)}"
+                        aria-label="${escapeHtml(`${translate("overrides.reset", language)}: ${entry.name}`)}"
+                      >
+                        <ha-ripple></ha-ripple>
+                        <ha-icon icon="mdi:restore"></ha-icon>
+                        <span>${escapeHtml(translate("overrides.reset", language))}</span>
+                      </button>
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>
+          </div>
+        `
+        : "";
 
     const bodyMarkup = `
       <ha-card>
@@ -1262,6 +1535,7 @@ class MjDynamicLightingCard extends HTMLElement {
 
         ${seasonBarHtml}
         ${compareChipsHtml}
+        ${manualOverridesHtml}
       </ha-card>
     `;
 

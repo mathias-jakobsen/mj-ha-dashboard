@@ -105,7 +105,13 @@ import {
   markAttentionSeen,
 } from "../strategy/helpers/attention_seen.js";
 import { ensureCalendarEventsCached } from "../strategy/helpers/calendar.js";
-import { TODO_MUTATED_EVENT_NAME, markTodoItemCompletedLocally } from "../strategy/helpers/todo.js";
+import {
+  TODO_MUTATED_EVENT_NAME,
+  clearTodoItemsCache,
+  markTodoItemCompletedLocally,
+  notifyTodoItemsMutated,
+  unmarkTodoItemCompletedLocally,
+} from "../strategy/helpers/todo.js";
 import {
   clearPlayerActivityHistory,
   setPausedMediaRecord,
@@ -1999,11 +2005,6 @@ class MjQuickLauncherCard extends HTMLElement {
         );
         const todoIds = todoItem?.bentoWidget?.todoIds || [todoId];
         markTodoItemCompletedLocally(todoIds, todoId, itemKey);
-        void safeCallService(this._hass, "todo", "update_item", {
-          entity_id: todoId,
-          item: itemKey,
-          status: "completed",
-        });
         const language = resolveLanguage(this._config, this._hass);
         showHassToast(
           this,
@@ -2013,6 +2014,23 @@ class MjQuickLauncherCard extends HTMLElement {
           3000
         );
         this._evaluateAndRender(true);
+        void safeCallService(this._hass, "todo", "update_item", {
+          entity_id: todoId,
+          item: itemKey,
+          status: "completed",
+        }).then((didSucceed) => {
+          if (!didSucceed) {
+            unmarkTodoItemCompletedLocally(todoId, itemKey);
+            if (matchedTask?.summary) {
+              unmarkTodoItemCompletedLocally(todoId, matchedTask.summary);
+            }
+          }
+          clearTodoItemsCache();
+          notifyTodoItemsMutated(todoId);
+          if (this.isConnected && this._hass) {
+            this._evaluateAndRender(true);
+          }
+        });
       }
       return;
     }

@@ -4,6 +4,19 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.7.0-beta03] - 2027-01-01
+
+### Added
+- **Create task with due date and notes in one step (`mj-todo-card`, `todo_dialogs`):** Added an inline **Add with date or notes** button (`mdi:calendar-plus`) beside the `+` button on lists supporting due dates or descriptions, opening the native task dialog in **Add task** mode (pre-filled with any typed draft and supporting target list selection) and inserting the rich task directly at the top of the list.
+- **Per-light Dynamic Lighting manual override inspection and reset (`mj-integrations-settings-card`, `mj-dynamic-lighting-card`, `dynamic_lighting_math`):** Clicking the **Manual overrides** chip on a Dynamic Lighting card now opens an anchored Top-Layer popover listing every manually overridden light (with area and whether brightness, color, or both are overridden), offering one-tap per-light **Reset** (`dynamic_lighting.reset_manual_control` with `apply_after_reset: true`), **Reset all**, and direct `more-info` navigation; the same live per-light **Manual overrides** list is also displayed inside `#dl-profile-*` popups below the circadian curve.
+
+### Improved
+- **Lights view Dynamic Lighting and Zones cards (`mj-integrations-settings-card`):** Redesigned both strips to match the native light tiles underneath — interactive `<ha-card>` surfaces in a responsive 2-column grid with full-card `<ha-ripple>` hover highlights (with inner-control ripple suppression), warm live Kelvin / active amber surface washes, `38px` circular icon badges, and trailing chevrons that open profile or zone settings on card tap.
+
+### Fixed
+- **Zero-jump To-do selection bar (`mj-todo-card`):** Matched `.todo-batch-bar` and `.todo-batch-wrap.is-sticky-top` height and padding (`44px` bar + `14px` bottom padding = `58px`) identically to the add-task row to eliminate the 8 px vertical shift when toggling **Select**.
+- **Bounce-free To-do check-off in Right now (`todo.js`, `mj-quick-launcher-card`):** Kept the shared cache fresh and tombstoned newly completed tasks while `todo.update_item` commits in Home Assistant, preventing stale background refetches from bouncing completed tasks back into the tile before synchronizing cleanly to `#todo` and `/todo`.
+
 ## [v2.7.0-beta02] - 2027-01-01
 
 ### Improved

@@ -18,7 +18,28 @@ export const TODO_MUTATED_EVENT_NAME = "mj-todo-items-mutated";
 
 const TODO_CACHE = new Map();
 const TODO_IN_FLIGHT = new Map();
+const RECENTLY_COMPLETED_TODO_KEYS = new Map();
 const DEFAULT_TODO_TTL_MS = 3 * 60 * 1000;
+const OPTIMISTIC_COMPLETION_HOLD_MS = 4500;
+
+function isRecentlyCompletedTodoItem(todoId, item, nowMs = Date.now()) {
+  if (!todoId || !item) {
+    return false;
+  }
+  const uidKey = item.uid ? `${todoId}::${item.uid}` : "";
+  const summaryKey = item.summary ? `${todoId}::${item.summary}` : "";
+  for (const key of [uidKey, summaryKey]) {
+    if (!key) continue;
+    const expiry = RECENTLY_COMPLETED_TODO_KEYS.get(key);
+    if (expiry && expiry > nowMs) {
+      return true;
+    }
+    if (expiry && expiry <= nowMs) {
+      RECENTLY_COMPLETED_TODO_KEYS.delete(key);
+    }
+  }
+  return false;
+}
 
 /**
  * Broadcasts an in-app notification that a `todo.*` list was mutated (reordered, added,
@@ -852,6 +873,7 @@ export function ensureTodoItemsCached(hass, todoIds, options = {}) {
     .then((result) => {
       const responseMap = result?.response || result || {};
       const itemsByEntity = {};
+      const filterNowMs = Date.now();
       for (const todoId of todoIds) {
         const rawItems = Array.isArray(responseMap?.[todoId]?.items)
           ? responseMap[todoId].items
@@ -864,7 +886,7 @@ export function ensureTodoItemsCached(hass, todoIds, options = {}) {
             due: item?.due ? String(item.due) : "",
             todoId,
           }))
-          .filter((item) => Boolean(item.summary));
+          .filter((item) => Boolean(item.summary) && !isRecentlyCompletedTodoItem(todoId, item, filterNowMs));
       }
       TODO_CACHE.set(cacheKey, {
         fetchedAtMs: Date.now(),
@@ -904,7 +926,8 @@ export function clearTodoItemsCache() {
 
 /**
  * Optimistically removes a completed task from the shared cache so the Right now tile
- * reflects the check-off immediately while Home Assistant updates entity state.
+ * reflects the check-off immediately without bouncing back while Home Assistant
+ * processes `todo.update_item`.
  *
  * @param {Array<string>} todoIds - Visible `todo.*` entity IDs.
  * @param {string} todoId - Target `todo.*` entity ID.
@@ -914,16 +937,41 @@ export function markTodoItemCompletedLocally(todoIds, todoId, itemKey) {
   if (!Array.isArray(todoIds) || todoIds.length === 0 || !todoId || !itemKey) {
     return;
   }
-  const cacheKey = buildTodoCacheKey(todoIds);
-  const entry = TODO_CACHE.get(cacheKey);
-  if (!entry?.itemsByEntity || !Array.isArray(entry.itemsByEntity[todoId])) {
+  const expiryMs = Date.now() + OPTIMISTIC_COMPLETION_HOLD_MS;
+  RECENTLY_COMPLETED_TODO_KEYS.set(`${todoId}::${itemKey}`, expiryMs);
+  for (const [, entry] of TODO_CACHE.entries()) {
+    if (!entry?.itemsByEntity || !Array.isArray(entry.itemsByEntity[todoId])) {
+      continue;
+    }
+    const matched = entry.itemsByEntity[todoId].find(
+      (item) => item.uid === itemKey || item.summary === itemKey
+    );
+    if (matched?.uid) {
+      RECENTLY_COMPLETED_TODO_KEYS.set(`${todoId}::${matched.uid}`, expiryMs);
+    }
+    if (matched?.summary) {
+      RECENTLY_COMPLETED_TODO_KEYS.set(`${todoId}::${matched.summary}`, expiryMs);
+    }
+    entry.itemsByEntity[todoId] = entry.itemsByEntity[todoId].filter(
+      (item) => item.uid !== itemKey && item.summary !== itemKey
+    );
+    // Keep fetchedAtMs fresh so the optimistic render does NOT immediately trigger a
+    // stale refetch before Home Assistant finishes committing `todo.update_item`.
+    entry.fetchedAtMs = Date.now();
+  }
+}
+
+/**
+ * Releases optimistic tombstone entries for a task (e.g. if `todo.update_item` fails).
+ *
+ * @param {string} todoId - Target `todo.*` entity ID.
+ * @param {string} itemKey - Task `uid` or `summary`.
+ */
+export function unmarkTodoItemCompletedLocally(todoId, itemKey) {
+  if (!todoId || !itemKey) {
     return;
   }
-  entry.itemsByEntity[todoId] = entry.itemsByEntity[todoId].filter(
-    (item) => item.uid !== itemKey && item.summary !== itemKey
-  );
-  // Expire TTL quickly so the next Home Assistant state update refreshes cleanly.
-  entry.fetchedAtMs = 0;
+  RECENTLY_COMPLETED_TODO_KEYS.delete(`${todoId}::${itemKey}`);
 }
 
 /**

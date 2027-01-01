@@ -4,7 +4,7 @@
  * `time` / `sun` / `hybrid_winter` modes, winter afternoon hold, and sleep mode.
  */
 
-import { kelvinToRgb } from "./ui_helpers.js";
+import { kelvinToRgb, safeCallService } from "./ui_helpers.js";
 
 export const CURVE_SHAPES = ["sinusoidal", "sigmoid", "linear", "logarithmic", "quintic"];
 export const CALCULATION_MODES = ["time", "hybrid_winter", "sun"];
@@ -364,4 +364,133 @@ export function extractProfileParamsFromHass(hass, profile) {
     liveBrightnessPct: Number.isFinite(liveBriRaw) ? Math.round(liveBriRaw) : null,
     liveProgressPct: Number.isFinite(liveProgressRaw) ? Math.round(liveProgressRaw) : null,
   };
+}
+
+/**
+ * Resolves the list of lights currently locked by manual overrides on a Dynamic Lighting profile
+ * from `manual_overrides` sensor's `attributes.overrides` (`{ [entity_id]: { brightness, color } }`).
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {Object|null} profile - Discovered Dynamic Lighting profile descriptor.
+ * @returns {Array<{
+ *   entityId: string,
+ *   name: string,
+ *   areaName: string,
+ *   icon: string,
+ *   isOn: boolean,
+ *   brightness: boolean,
+ *   color: boolean,
+ *   reasonKey: "both" | "brightness" | "color"
+ * }>}
+ */
+export function resolveDynamicLightingManualOverrides(hass, profile) {
+  const sensorId = profile?.manualOverridesSensor;
+  const sensorState = sensorId ? hass?.states?.[sensorId] : null;
+  const rawOverrides = sensorState?.attributes?.overrides;
+  if (!rawOverrides || typeof rawOverrides !== "object") {
+    return [];
+  }
+
+  const entries = [];
+  for (const [entityId, rawFlags] of Object.entries(rawOverrides)) {
+    if (!entityId || typeof entityId !== "string") {
+      continue;
+    }
+    const flags = rawFlags && typeof rawFlags === "object" ? rawFlags : {};
+    const brightness = Boolean(flags.brightness);
+    const color = Boolean(flags.color);
+    const reasonKey =
+      brightness && color ? "both" : color && !brightness ? "color" : "brightness";
+    const stateObj = hass?.states?.[entityId];
+    const entityReg = hass?.entities?.[entityId];
+    const deviceReg = entityReg?.device_id ? hass?.devices?.[entityReg.device_id] : null;
+    const areaId = entityReg?.area_id || deviceReg?.area_id || "";
+    const areaName = areaId ? String(hass?.areas?.[areaId]?.name || "").trim() : "";
+    const fallbackName = entityId.replace(/^light\./, "").replace(/_/g, " ");
+    const name = String(
+      stateObj?.attributes?.friendly_name ||
+        entityReg?.name ||
+        entityReg?.original_name ||
+        fallbackName
+    ).trim();
+    const icon = String(stateObj?.attributes?.icon || "mdi:lightbulb").trim();
+
+    entries.push({
+      entityId,
+      name,
+      areaName,
+      icon,
+      isOn: stateObj?.state === "on",
+      brightness,
+      color,
+      reasonKey,
+    });
+  }
+
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  return entries;
+}
+
+/**
+ * Builds a deterministic render-cache signature for a profile's manual overrides map
+ * so UI surfaces re-render whenever any individual light's override status changes.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {Object|null} profile - Discovered Dynamic Lighting profile descriptor.
+ * @returns {string}
+ */
+export function buildManualOverridesSignature(hass, profile) {
+  const sensorId = profile?.manualOverridesSensor;
+  const sensorState = sensorId ? hass?.states?.[sensorId] : null;
+  if (!sensorState) {
+    return "";
+  }
+  const rawOverrides = sensorState.attributes?.overrides;
+  if (!rawOverrides || typeof rawOverrides !== "object") {
+    return String(sensorState.state ?? "");
+  }
+  const details = Object.keys(rawOverrides)
+    .sort()
+    .map((eid) => {
+      const f = rawOverrides[eid] || {};
+      const st = hass?.states?.[eid]?.state || "";
+      return `${eid}:${f.brightness ? "b" : ""}${f.color ? "c" : ""}:${st}`;
+    })
+    .join(",");
+  return `${sensorState.state ?? ""}|${details}`;
+}
+
+/**
+ * Resets manual control for one or more specific lights (via `dynamic_lighting.reset_manual_control`),
+ * or resets all manual overrides on a profile (via `resetOverridesButton` or service fallback).
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {Object} options - Target specification.
+ * @param {Array<string>} [options.entityIds] - Specific `light.*` entity IDs to reset.
+ * @param {string} [options.resetButtonEntityId] - Profile `button.*` entity for resetting all overrides.
+ * @param {boolean} [options.applyAfterReset=true] - Immediately re-apply circadian targets after reset.
+ * @returns {Promise<boolean>}
+ */
+export async function resetDynamicLightingManualOverride(
+  hass,
+  { entityIds = null, resetButtonEntityId = "", applyAfterReset = true } = {}
+) {
+  if (!hass) {
+    return false;
+  }
+  const cleanIds = Array.isArray(entityIds)
+    ? entityIds.map((id) => String(id || "").trim()).filter(Boolean)
+    : [];
+  if (cleanIds.length > 0) {
+    return safeCallService(hass, "dynamic_lighting", "reset_manual_control", {
+      entity_id: cleanIds,
+      apply_after_reset: Boolean(applyAfterReset),
+    });
+  }
+  if (resetButtonEntityId) {
+    return safeCallService(hass, "button", "press", {
+      entity_id: resetButtonEntityId,
+    });
+  }
+  return false;
 }

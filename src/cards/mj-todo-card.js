@@ -43,8 +43,12 @@ import {
   TODO_FEATURE_CREATE,
   TODO_FEATURE_DELETE,
   TODO_FEATURE_MOVE,
+  TODO_FEATURE_SET_DESCRIPTION,
+  TODO_FEATURE_SET_DUE_DATE,
+  TODO_FEATURE_SET_DUE_DATETIME,
   TODO_FEATURE_UPDATE,
   TODO_MUTATED_EVENT_NAME,
+  buildTodoItemServicePayload,
   clearCompletedTodoItems,
   clearTodoItemsCache,
   fetchMultipleTodoListsItems,
@@ -84,6 +88,7 @@ const TRANSLATIONS = {
     "todo.delete_selected": "Delete",
     "todo.add_placeholder": "Add a task...",
     "todo.add_aria": "Add task",
+    "todo.add_details": "Add with date or notes",
     "todo.empty_list": "No active tasks",
     "todo.completed_heading": "Completed ({count})",
     "todo.show_more_completed": "Show all {count} completed",
@@ -129,6 +134,7 @@ const TRANSLATIONS = {
     "todo.delete_selected": "Slet",
     "todo.add_placeholder": "Tilføj en opgave...",
     "todo.add_aria": "Tilføj opgave",
+    "todo.add_details": "Tilføj med dato eller noter",
     "todo.empty_list": "Ingen aktive opgaver",
     "todo.completed_heading": "Fuldførte ({count})",
     "todo.show_more_completed": "Vis alle {count} fuldførte",
@@ -1060,9 +1066,17 @@ class MjTodoCard extends HTMLElement {
     }
   }
 
-  async _handleAddItem(rawSummary) {
-    const summary = String(rawSummary || "").trim();
-    const entityId = this._selectedEntityId;
+  async _handleAddItem(rawSummaryOrPayload, targetEntityIdOverride = null) {
+    const isRichPayload =
+      Boolean(rawSummaryOrPayload) && typeof rawSummaryOrPayload === "object";
+    const summary = String(
+      isRichPayload ? rawSummaryOrPayload.summary || "" : rawSummaryOrPayload || ""
+    ).trim();
+    const due = isRichPayload ? String(rawSummaryOrPayload.due || "").trim() : "";
+    const description = isRichPayload
+      ? String(rawSummaryOrPayload.description || "").trim()
+      : "";
+    const entityId = targetEntityIdOverride || this._selectedEntityId;
     if (!summary || !entityId || !this._hass || this._isBusyAction) {
       return;
     }
@@ -1082,8 +1096,8 @@ class MjTodoCard extends HTMLElement {
       uid: "",
       summary,
       status: "needs_action",
-      due: "",
-      description: "",
+      due,
+      description,
       todoId: entityId,
     };
     this._itemsByEntity.set(entityId, {
@@ -1092,13 +1106,27 @@ class MjTodoCard extends HTMLElement {
         : [...existing.active, optimisticItem],
       completed: existing.completed,
     });
-    this._render();
+    if (entityId === this._selectedEntityId) {
+      this._render();
+    }
 
     try {
-      await this._hass.callService("todo", "add_item", {
-        entity_id: entityId,
-        item: summary,
-      });
+      const richPayload = buildTodoItemServicePayload({ summary, due, description }, features);
+      try {
+        await this._hass.callService("todo", "add_item", {
+          entity_id: entityId,
+          ...richPayload,
+        });
+      } catch (richError) {
+        if (Object.keys(richPayload).length > 1) {
+          await this._hass.callService("todo", "add_item", {
+            entity_id: entityId,
+            item: summary,
+          });
+        } else {
+          throw richError;
+        }
+      }
       clearTodoItemsCache();
       const fresh = await fetchTodoListItems(this._hass, entityId, { includeCompleted: true });
       if (canMove && Array.isArray(fresh.active) && fresh.active.length > 1) {
@@ -1601,6 +1629,28 @@ class MjTodoCard extends HTMLElement {
     });
   }
 
+  _openCreateItemDialog(visibleLists) {
+    if (!this._hass || !this._selectedEntityId) {
+      return;
+    }
+    const language = resolveLanguage(this._config, this._hass);
+    this._activeDialogSession = openTodoItemDialog({
+      hostElement: this,
+      hass: this._hass,
+      language,
+      mode: "create",
+      sourceEntityId: this._selectedEntityId,
+      item: {
+        summary: this._draftNewTask || "",
+        due: "",
+        description: "",
+      },
+      targetLists: visibleLists,
+      onSave: (createdItem, meta) =>
+        this._handleAddItem(createdItem, meta?.targetEntityId || this._selectedEntityId),
+    });
+  }
+
   _openEditItemDialog(item, visibleLists) {
     if (!this._hass || !this._selectedEntityId || !item) {
       return;
@@ -1826,7 +1876,7 @@ class MjTodoCard extends HTMLElement {
           position: sticky;
           top: 6px;
           z-index: 25;
-          padding: 0 14px 12px;
+          padding: 0 18px 14px;
         }
         .todo-layout.is-page-mode .todo-batch-wrap.is-sticky-top {
           top: calc(var(--mj-top-bar-offset, 8px));
@@ -1838,8 +1888,8 @@ class MjTodoCard extends HTMLElement {
           flex-wrap: wrap;
           gap: 8px;
           min-height: 44px;
-          padding: 7px 12px;
-          border-radius: 16px;
+          padding: 4px 10px;
+          border-radius: 22px;
           background: var(--ha-card-background, var(--card-background-color));
           background-image: linear-gradient(
             rgba(var(--rgb-primary-color, 3, 169, 244), 0.11),
@@ -1847,6 +1897,12 @@ class MjTodoCard extends HTMLElement {
           );
           border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.3);
           box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18), 0 1px 4px rgba(0, 0, 0, 0.08);
+        }
+        .todo-batch-bar .todo-pill-btn {
+          height: 34px;
+          padding: 0 13px;
+          font-size: 13px;
+          --mdc-icon-size: 16px;
         }
         .todo-batch-left,
         .todo-batch-right {
@@ -1864,8 +1920,33 @@ class MjTodoCard extends HTMLElement {
         .todo-add-form {
           display: flex;
           align-items: center;
-          gap: 10px;
+          gap: 8px;
           padding: 0 18px 14px;
+        }
+        .todo-add-details-btn {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 44px;
+          height: 44px;
+          border-radius: 999px;
+          border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
+          background: var(--secondary-background-color, rgba(150, 150, 150, 0.08));
+          color: var(--secondary-text-color);
+          cursor: pointer;
+          flex-shrink: 0;
+          overflow: hidden;
+          --mdc-icon-size: 20px;
+          transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+        }
+        .todo-add-details-btn:hover {
+          color: var(--primary-text-color);
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.35);
+        }
+        .todo-add-details-btn:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: -2px;
         }
         .todo-add-input {
           flex: 1;
@@ -2591,6 +2672,13 @@ class MjTodoCard extends HTMLElement {
       `
       : "";
 
+    const canAddRichDetails =
+      (features &
+        (TODO_FEATURE_SET_DUE_DATE |
+          TODO_FEATURE_SET_DUE_DATETIME |
+          TODO_FEATURE_SET_DESCRIPTION)) !==
+      0;
+
     const addFormHtml =
       canCreate && !this._isSelectionMode
         ? `
@@ -2603,6 +2691,22 @@ class MjTodoCard extends HTMLElement {
               value="${escapeHtml(this._draftNewTask)}"
               autocomplete="off"
             />
+            ${
+              canAddRichDetails
+                ? `
+                  <button
+                    type="button"
+                    class="todo-add-details-btn"
+                    id="todo-add-details-btn"
+                    aria-label="${escapeHtml(translate("todo.add_details", language))}"
+                    title="${escapeHtml(translate("todo.add_details", language))}"
+                  >
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:calendar-plus"></ha-icon>
+                  </button>
+                `
+                : ""
+            }
             <button
               type="submit"
               class="todo-add-btn"
@@ -2984,6 +3088,10 @@ class MjTodoCard extends HTMLElement {
     addForm?.addEventListener("submit", (submitEvent) => {
       submitEvent.preventDefault();
       void this._handleAddItem(addInput?.value || "");
+    });
+    this.shadowRoot.getElementById("todo-add-details-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._openCreateItemDialog(visibleLists);
     });
 
     const toggleItemSelectionInPlace = (item) => {
