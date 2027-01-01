@@ -8,6 +8,7 @@
  */
 
 import {
+  DIALOG_CONTENT_PADDING,
   HA_FONT_FAMILY,
   getDropdownTriggerCss,
   getMotionTokensCss,
@@ -521,7 +522,7 @@ function getSharedDialogStyles() {
       display: flex;
       flex-direction: column;
       gap: 16px;
-      padding: 4px 20px 18px;
+      padding: ${DIALOG_CONTENT_PADDING};
       font-family: ${HA_FONT_FAMILY};
       color: var(--primary-text-color);
     }

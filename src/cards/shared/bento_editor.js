@@ -13,6 +13,7 @@
  */
 
 import {
+  DIALOG_CONTENT_PADDING,
   HA_FONT_FAMILY,
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
@@ -432,7 +433,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
         display: flex;
         flex-direction: column;
         gap: 18px;
-        padding: 4px 16px 20px;
+        padding: ${DIALOG_CONTENT_PADDING};
         box-sizing: border-box;
       }
       .unsaved-message {

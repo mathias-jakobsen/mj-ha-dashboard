@@ -13,6 +13,7 @@
  */
 
 import {
+  DIALOG_CONTENT_PADDING,
   HA_FONT_FAMILY,
   getDialogHeaderActionCss,
   getMotionTokensCss,
@@ -1046,7 +1047,7 @@ export function openAddItemsDialog(options = {}) {
             display: flex;
             flex-direction: column;
             gap: 14px;
-            padding: 4px 16px 20px;
+            padding: ${DIALOG_CONTENT_PADDING};
             box-sizing: border-box;
           }
           .sheet-body.is-tabbed {

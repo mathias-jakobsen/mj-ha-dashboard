@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.7.0-beta08] - 2027-01-01
+
+### Improved
+- **Unified popup and dialog edge padding (`card_styles`, `mj-popup-card`, `mj-integrations-settings-card`, `todo_dialogs`, `vehicle_preheat_dialog`, `bento_editor`, `right_now_customizer`):** Standardized all adaptive dialogs and popups onto a shared `DIALOG_CONTENT_PADDING` token (`20px` side and bottom padding with mobile safe-area inset support), removing inconsistent bottom margins between popups such as Vehicles and Manual overrides.
+- **Cleaner Manual overrides dialog footer (`mj-integrations-settings-card`):** Removed the unnecessary horizontal divider line above the **Reset all** and **Done** action buttons.
+
 ## [v2.7.0-beta07] - 2027-01-01
 
 ### Improved

@@ -7,6 +7,13 @@
 export const HA_FONT_FAMILY =
   "var(--ha-font-family-body, var(--paper-font-body1_-_font-family, Roboto, system-ui, -apple-system, sans-serif))";
 
+/**
+ * Unified Native Plus padding for `<ha-adaptive-dialog>` content containers
+ * (20px left/right aligned with native dialog header + balanced 20px bottom with safe-area support).
+ */
+export const DIALOG_CONTENT_PADDING =
+  "4px 20px max(20px, calc(16px + env(safe-area-inset-bottom, 0px)))";
+
 function escapeAttrText(rawText) {
   return String(rawText ?? "")
     .replace(/&/g, "&amp;")

@@ -454,7 +454,7 @@ class MjPopupCard extends HTMLElement {
         ha-dialog {
           --ha-dialog-max-width: ${escapeHtml(this._config?.width_desktop || "580px")};
           --ha-bottom-sheet-height: calc(100dvh - var(--safe-area-inset-top, 0px));
-          --dialog-content-padding: 8px 16px max(28px, calc(18px + env(safe-area-inset-bottom, 0px)));
+          --dialog-content-padding: 8px 20px max(20px, calc(16px + env(safe-area-inset-bottom, 0px)));
         }
         .dialog-header-actions {
           display: inline-flex;

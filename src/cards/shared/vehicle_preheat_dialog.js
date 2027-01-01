@@ -6,6 +6,7 @@
  */
 
 import {
+  DIALOG_CONTENT_PADDING,
   HA_FONT_FAMILY,
   getIconButtonCss,
   getMotionTokensCss,
@@ -163,7 +164,7 @@ export function openVehiclePreheatDialog({
         display: flex;
         flex-direction: column;
         gap: 16px;
-        padding: 8px 20px 22px;
+        padding: ${DIALOG_CONTENT_PADDING};
         box-sizing: border-box;
       }
       .vp-prompt {

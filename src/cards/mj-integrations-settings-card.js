@@ -12,6 +12,7 @@
  */
 
 import {
+  DIALOG_CONTENT_PADDING,
   HA_FONT_FAMILY,
   getChevronHoverCss,
   getMotionTokensCss,
@@ -932,7 +933,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
             display: flex;
             flex-direction: column;
             gap: 14px;
-            padding: 4px 20px 18px;
+            padding: ${DIALOG_CONTENT_PADDING};
           }
           .ov-list {
             display: flex;
@@ -1036,8 +1037,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
             align-items: center;
             justify-content: flex-end;
             gap: 8px;
-            padding-top: 6px;
-            border-top: 1px solid var(--divider-color, rgba(150, 150, 150, 0.16));
+            padding-top: 2px;
           }
           .ov-footer-btn {
             position: relative;
