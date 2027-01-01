@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.7.0-beta04] - 2027-01-01
+
+### Improved
+- **Native Manual overrides dialog on Lights (`mj-integrations-settings-card`):** Upgraded the Dynamic Lighting **Manual overrides** chip from a narrow dropdown popover to a spacious native Home Assistant adaptive dialog (`createAdaptiveDialogSession`) showing full light names, room + override reason (`Brightness`, `Color`, `Brightness & color`), working one-tap per-light **Reset** and **Reset all**, direct `more-info` navigation, and native mobile bottom-sheet support.
+
+### Fixed
+- **Zero sibling flicker on Right now live updates (`mj-quick-launcher-card`):** Replaced full container `innerHTML` rebuilds with per-tile in-place patching (keyed by tile snapshot) so checking off a To-do task or updating a single entity only updates that specific tile and never flashes or remounts sibling Bento tiles.
+- **To-do Select all pill height jitter (`mj-todo-card`):** Locked explicit `<ha-icon>` dimensions on `.todo-pill-btn` and removed the `scale(0.99)` entrance transform on `.todo-batch-bar` so **Select all** renders at its final height from frame 0 without brief sub-pixel snapping.
+- **Top-Layer popover click-through guard (`dialog_host`):** Ensured `openAnchoredTopLayerPopover`'s `positionPanel()` explicitly sets `pointer-events: auto` on positioned panels so clicks never fall through to background cards.
+
 ## [v2.7.0-beta03] - 2027-01-01
 
 ### Added

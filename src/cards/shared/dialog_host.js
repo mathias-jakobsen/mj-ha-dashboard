@@ -463,6 +463,7 @@ export function openAnchoredTopLayerPopover({
       return;
     }
     panelElementRef = panelEl;
+    panelEl.style.pointerEvents = "auto";
     const viewportWidth = window.innerWidth || 390;
     const viewportHeight = window.innerHeight || 720;
     const safeMargin = 12;

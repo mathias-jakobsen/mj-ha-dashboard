@@ -784,10 +784,10 @@ class MjTodoCard extends HTMLElement {
       if (batchBar && !prefersReducedMotion() && typeof batchBar.animate === "function") {
         batchBar.animate(
           [
-            { opacity: 0, transform: "translateY(-4px) scale(0.99)" },
-            { opacity: 1, transform: "translateY(0) scale(1)" },
+            { opacity: 0, transform: "translateY(-2px)" },
+            { opacity: 1, transform: "translateY(0)" },
           ],
-          { duration: 180, easing: "cubic-bezier(0.05, 0.7, 0.1, 1)" }
+          { duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)" }
         );
       }
     } else {
@@ -1829,6 +1829,14 @@ class MjTodoCard extends HTMLElement {
           transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
           --mdc-icon-size: 18px;
         }
+        .todo-pill-btn ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: var(--mdc-icon-size, 18px);
+          height: var(--mdc-icon-size, 18px);
+          flex-shrink: 0;
+        }
         .todo-pill-btn:hover:not(:disabled) {
           background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.13);
         }
@@ -1902,6 +1910,7 @@ class MjTodoCard extends HTMLElement {
           height: 34px;
           padding: 0 13px;
           font-size: 13px;
+          line-height: 1;
           --mdc-icon-size: 16px;
         }
         .todo-batch-left,

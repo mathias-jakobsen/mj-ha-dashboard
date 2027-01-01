@@ -6193,7 +6193,30 @@ test("v2.7.0-beta03: zero-jump To-do batch bar, rich task creation, bounce-free 
       dlStrip.shadowRoot.innerHTML.includes("tile-chevron"),
     "Dynamic Lighting bar must use native interactive <ha-card>, clickable manual overrides chip, and trailing chevron"
   );
+  // Manual overrides trigger opens native adaptive dialog (not cramped popover)
+  const intSettingsSource = fs.readFileSync(path.join(CARDS_DIR, "mj-integrations-settings-card.js"), "utf8");
+  assert.ok(
+    intSettingsSource.includes("_openManualOverridesDialog(") &&
+      intSettingsSource.includes("createAdaptiveDialogSession("),
+    "Manual overrides must open a native adaptive dialog for full readability and reliable clicks"
+  );
   dlStrip.disconnectedCallback();
+
+  // Right now card patches unchanged sibling tiles in-place without rebuilding innerHTML
+  const quickLauncherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8");
+  assert.ok(
+    quickLauncherSource.includes("this._renderedTileSnapshots.get(desc.key) === desc.html") &&
+      quickLauncherSource.includes("this._bindInnerTileControls(tileEl)"),
+    "mj-quick-launcher-card must patch individual changed tiles in-place so sibling tiles never flicker"
+  );
+
+  // To-do batch bar locks pill ha-icon dimensions and avoids scale sub-pixel height snapping
+  assert.ok(
+    todoSource.includes(".todo-pill-btn ha-icon") &&
+      todoSource.includes("width: var(--mdc-icon-size, 18px);") &&
+      !todoSource.includes("scale(0.99)"),
+    "To-do batch pill buttons must lock icon dimensions and avoid scale(0.99) sub-pixel height snapping"
+  );
 
   // Dynamic Lighting Visualizer card renders inline Manual overrides section with per-light Reset + Reset all
   const DlVizCtor = registeredElements.get("mj-dynamic-lighting-card");

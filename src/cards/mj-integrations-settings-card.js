@@ -17,9 +17,8 @@ import {
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
-  getSharedKeyframesCss,
 } from "./shared/card_styles.js";
-import { openAnchoredTopLayerPopover } from "./shared/dialog_host.js";
+import { createAdaptiveDialogSession } from "./shared/dialog_host.js";
 import {
   buildManualOverridesSignature,
   resetDynamicLightingManualOverride,
@@ -69,6 +68,7 @@ const TRANSLATIONS = {
     "dl.override_both": "Brightness & color",
     "dl.reset": "Reset",
     "dl.reset_all": "Reset all",
+    "dl.done": "Done",
     "dl.reset_toast_one": "Resumed Dynamic Lighting for {name}",
     "dl.reset_toast_all": "Reset all manual overrides",
     "dl.apply": "Apply now",
@@ -106,6 +106,7 @@ const TRANSLATIONS = {
     "dl.override_both": "Lysstyrke & farve",
     "dl.reset": "Nulstil",
     "dl.reset_all": "Nulstil alle",
+    "dl.done": "Færdig",
     "dl.reset_toast_one": "Genoptog Dynamic Lighting for {name}",
     "dl.reset_toast_all": "Nulstillede alle manuelle overstyringer",
     "dl.apply": "Anvend nu",
@@ -191,7 +192,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     this._hass = null;
     this._lastSignature = "";
     this._hassThrottleTimerId = null;
-    this._activeOverridesPopover = null;
+    this._activeOverridesDialog = null;
     this._onPrefsChanged = () => {
       this._lastSignature = "";
       this._render();
@@ -211,9 +212,9 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       window.clearTimeout(this._hassThrottleTimerId);
       this._hassThrottleTimerId = null;
     }
-    if (this._activeOverridesPopover) {
-      this._activeOverridesPopover.close({ immediate: true });
-      this._activeOverridesPopover = null;
+    if (this._activeOverridesDialog) {
+      this._activeOverridesDialog.close({ animate: false, popHistory: false });
+      this._activeOverridesDialog = null;
     }
   }
 
@@ -845,39 +846,33 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     `;
   }
 
-  _openManualOverridesPopover(triggerEl, profile, lang) {
+  _openManualOverridesDialog(profile, lang) {
     const hass = this._hass;
-    if (!hass || !triggerEl || !profile) {
+    if (!hass || !profile) {
       return;
     }
-    if (this._activeOverridesPopover) {
-      const sameTrigger = this._activeOverridesPopover._triggerEl === triggerEl;
-      this._activeOverridesPopover.close();
-      this._activeOverridesPopover = null;
-      if (sameTrigger) {
-        return;
-      }
+    if (this._activeOverridesDialog) {
+      this._activeOverridesDialog.close({ animate: false, popHistory: false });
+      this._activeOverridesDialog = null;
     }
 
-    const popover = openAnchoredTopLayerPopover({
-      hostElement: this,
-      triggerElement: triggerEl,
-      zIndex: 10050,
-      onClose: () => {
-        if (this._activeOverridesPopover === popover) {
-          this._activeOverridesPopover = null;
+    const contentHost = document.createElement("div");
+    const shadow = contentHost.attachShadow({ mode: "open" });
+    const removedIds = new Set();
+
+    const session = createAdaptiveDialogSession({
+      historyStateKey: "__mjDlManualOverridesDialog",
+      hostElementForTheme: this,
+      width: "small",
+      onClosed: () => {
+        if (this._activeOverridesDialog === session) {
+          this._activeOverridesDialog = null;
         }
       },
     });
-    if (!popover) {
-      return;
-    }
-    popover._triggerEl = triggerEl;
-    this._activeOverridesPopover = popover;
+    this._activeOverridesDialog = session;
 
-    const removedIds = new Set();
-
-    const renderPopover = () => {
+    const renderDialogBody = () => {
       const overrides = resolveDynamicLightingManualOverrides(this._hass || hass, profile).filter(
         (entry) => !removedIds.has(entry.entityId)
       );
@@ -916,95 +911,46 @@ class MjIntegrationsSettingsCard extends HTMLElement {
               .join("")
           : `<div class="ov-empty">${escapeHtml(translate("dl.overrides_empty", lang))}</div>`;
 
-      popover.shadowRoot.innerHTML = `
+      shadow.innerHTML = `
         <style>
           :host {
+            display: block;
             font-family: ${HA_FONT_FAMILY};
             color: var(--primary-text-color);
             ${getMotionTokensCss()}
           }
           * { box-sizing: border-box; }
-          ${getSharedKeyframesCss()}
-          ${getNativeRippleSurfaceCss(".ov-light-btn, .ov-reset-btn, .ov-reset-all-btn")}
+          ${getNativeRippleSurfaceCss(".ov-light-btn, .ov-reset-btn, .ov-footer-btn")}
           ${getReducedMotionCss()}
-          .ov-panel {
-            position: fixed;
-            width: min(360px, calc(100vw - 24px));
-            max-height: min(380px, calc(100vh - 32px));
-            overflow-y: auto;
-            border-radius: 16px;
-            background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, var(--primary-text-color) 6%);
-            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
-            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32), 0 2px 8px rgba(0, 0, 0, 0.14);
-            padding: 12px;
-            animation: mjPopoverIn 150ms var(--mj-ease-decelerate, cubic-bezier(0.2, 0, 0, 1));
-          }
-          .ov-header {
+          .ov-dialog-root {
             display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding: 2px 4px 10px;
-            border-bottom: 1px solid var(--divider-color, rgba(150, 150, 150, 0.16));
-            margin-bottom: 8px;
-          }
-          .ov-title-group {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            min-width: 0;
-          }
-          .ov-title-group ha-icon {
-            --mdc-icon-size: 18px;
-            color: var(--primary-color, #03a9f4);
-            flex-shrink: 0;
-          }
-          .ov-title {
-            font-size: 14px;
-            font-weight: 600;
-            color: var(--primary-text-color);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-          }
-          .ov-reset-all-btn {
-            position: relative;
-            overflow: hidden;
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            height: 30px;
-            padding: 0 10px;
-            border-radius: 999px;
-            border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.35);
-            background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
-            color: var(--primary-color, #03a9f4);
-            font: inherit;
-            font-size: 12px;
-            font-weight: 600;
-            cursor: pointer;
-            flex-shrink: 0;
-            --mdc-icon-size: 15px;
+            flex-direction: column;
+            gap: 14px;
+            padding: 4px 20px 18px;
           }
           .ov-list {
             display: flex;
             flex-direction: column;
-            gap: 4px;
+            gap: 6px;
           }
           .ov-row {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 10px;
+            padding: 4px;
+            border-radius: 12px;
+            background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
+            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.14));
           }
           .ov-light-btn {
             position: relative;
             overflow: hidden;
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 12px;
             flex: 1;
             min-width: 0;
-            padding: 7px 8px;
+            padding: 8px 10px;
             border-radius: 10px;
             border: none;
             background: transparent;
@@ -1014,19 +960,19 @@ class MjIntegrationsSettingsCard extends HTMLElement {
             cursor: pointer;
           }
           .ov-icon {
-            width: 32px;
-            height: 32px;
+            width: 36px;
+            height: 36px;
             border-radius: 50%;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1);
+            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.12);
             color: var(--secondary-text-color);
             flex-shrink: 0;
-            --mdc-icon-size: 17px;
+            --mdc-icon-size: 19px;
           }
           .ov-icon.is-on {
-            background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.2);
+            background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.22);
             color: var(--amber-color, #e6a800);
           }
           .ov-text {
@@ -1034,17 +980,20 @@ class MjIntegrationsSettingsCard extends HTMLElement {
             flex-direction: column;
             min-width: 0;
             flex: 1;
+            gap: 2px;
           }
           .ov-name {
-            font-size: 13.5px;
+            font-size: 14px;
             font-weight: 500;
+            line-height: 1.3;
             color: var(--primary-text-color);
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
           }
           .ov-meta {
-            font-size: 11.5px;
+            font-size: 12.5px;
+            line-height: 1.3;
             color: var(--secondary-text-color);
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1055,63 +1004,94 @@ class MjIntegrationsSettingsCard extends HTMLElement {
             overflow: hidden;
             display: inline-flex;
             align-items: center;
-            gap: 4px;
-            height: 30px;
-            padding: 0 10px;
+            gap: 5px;
+            height: 34px;
+            padding: 0 12px;
+            margin-right: 4px;
             border-radius: 999px;
-            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
-            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
+            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.26));
+            background: var(--ha-card-background, var(--card-background-color));
             color: var(--primary-text-color);
             font: inherit;
-            font-size: 12px;
+            font-size: 12.5px;
             font-weight: 500;
             cursor: pointer;
             flex-shrink: 0;
-            --mdc-icon-size: 14px;
+            --mdc-icon-size: 15px;
+          }
+          .ov-footer {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 8px;
+            padding-top: 6px;
+            border-top: 1px solid var(--divider-color, rgba(150, 150, 150, 0.16));
+          }
+          .ov-footer-btn {
+            position: relative;
+            overflow: hidden;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            height: 38px;
+            padding: 0 16px;
+            border-radius: 999px;
+            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
+            background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+            color: var(--primary-text-color);
+            font: inherit;
+            font-size: 13.5px;
+            font-weight: 500;
+            cursor: pointer;
+            --mdc-icon-size: 17px;
+          }
+          .ov-footer-btn.is-primary {
+            border-color: transparent;
+            background: var(--primary-color, #03a9f4);
+            color: var(--text-primary-color, #ffffff);
+            font-weight: 600;
           }
           .ov-light-btn:focus-visible,
           .ov-reset-btn:focus-visible,
-          .ov-reset-all-btn:focus-visible {
+          .ov-footer-btn:focus-visible {
             outline: none;
             box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
           }
           .ov-empty {
-            padding: 12px 6px;
-            font-size: 13px;
+            padding: 20px 8px;
+            font-size: 13.5px;
             color: var(--secondary-text-color);
             text-align: center;
           }
         </style>
-        <div class="ov-panel" id="ov-panel" role="dialog" aria-label="${escapeHtml(translate("dl.overrides_title", lang))}">
-          <div class="ov-header">
-            <div class="ov-title-group">
-              <ha-icon icon="mdi:hand-back-right-outline"></ha-icon>
-              <span class="ov-title">${escapeHtml(translate("dl.overrides_title", lang))}</span>
-            </div>
+        <div class="ov-dialog-root">
+          <div class="ov-list">${listHtml}</div>
+          <div class="ov-footer">
             ${
               overrides.length > 0
-                ? `<button type="button" class="ov-reset-all-btn" id="ov-reset-all"><ha-ripple></ha-ripple><ha-icon icon="mdi:restore"></ha-icon><span>${escapeHtml(translate("dl.reset_all", lang))}</span></button>`
+                ? `<button type="button" class="ov-footer-btn is-primary" id="ov-reset-all"><ha-ripple></ha-ripple><ha-icon icon="mdi:restore"></ha-icon><span>${escapeHtml(translate("dl.reset_all", lang))}</span></button>`
                 : ""
             }
+            <button type="button" class="ov-footer-btn" id="ov-done-btn">
+              <ha-ripple></ha-ripple>
+              <span>${escapeHtml(translate("dl.done", lang))}</span>
+            </button>
           </div>
-          <div class="ov-list">${listHtml}</div>
         </div>
       `;
 
-      const panelEl = popover.shadowRoot.getElementById("ov-panel");
-      popover.positionPanel(panelEl, { align: "left", gap: 6 });
-
-      popover.shadowRoot.querySelectorAll("[data-ov-more-info]").forEach((btn) => {
+      shadow.querySelectorAll("[data-ov-more-info]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const eid = btn.getAttribute("data-ov-more-info");
           if (!eid) return;
           triggerHaptic("light");
-          popover.close();
+          session.close();
           openMoreInfo(this, eid);
         });
       });
 
-      popover.shadowRoot.querySelectorAll("[data-ov-reset-entity]").forEach((btn) => {
+      shadow.querySelectorAll("[data-ov-reset-entity]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const eid = btn.getAttribute("data-ov-reset-entity");
           const lightName = btn.getAttribute("data-ov-reset-name") || eid;
@@ -1125,14 +1105,14 @@ class MjIntegrationsSettingsCard extends HTMLElement {
               removedIds.has(e.entityId)
             )
           ) {
-            popover.close();
+            session.close();
           } else {
-            renderPopover();
+            renderDialogBody();
           }
         });
       });
 
-      popover.shadowRoot.getElementById("ov-reset-all")?.addEventListener("click", () => {
+      shadow.getElementById("ov-reset-all")?.addEventListener("click", () => {
         triggerHaptic("medium");
         const remainingIds = overrides.map((entry) => entry.entityId);
         void resetDynamicLightingManualOverride(this._hass || hass, {
@@ -1140,11 +1120,24 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           resetButtonEntityId: profile.resetOverridesButton || "",
         });
         showHassToast(this, translate("dl.reset_toast_all", lang), 2400);
-        popover.close();
+        session.close();
+      });
+
+      shadow.getElementById("ov-done-btn")?.addEventListener("click", () => {
+        triggerHaptic("selection");
+        session.close();
       });
     };
 
-    renderPopover();
+    renderDialogBody();
+    session.open({
+      hass,
+      title: translate("dl.overrides_title", lang),
+      subtitle: profile.name || "",
+      dialogWidth: "small",
+      contentNode: contentHost,
+    });
+    session.getDialogElement()?.style?.setProperty("--dialog-content-padding", "0");
   }
 
   _renderDynamicLightingBar() {
@@ -1279,7 +1272,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         const targetProfile = Number.isInteger(profileIdx) ? profiles[profileIdx] : null;
         if (!targetProfile) return;
         triggerHaptic("selection");
-        this._openManualOverridesPopover(btn, targetProfile, lang);
+        this._openManualOverridesDialog(targetProfile, lang);
       });
     });
 

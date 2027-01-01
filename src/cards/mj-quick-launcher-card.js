@@ -597,6 +597,10 @@ class MjQuickLauncherCard extends HTMLElement {
     this._isEditGestureActive = false;
     this._hasPendingRender = false;
     this._wasEditMode = false;
+    this._renderedItems = [];
+    this._renderedQuickScenes = [];
+    this._renderedTileSnapshots = new Map();
+    this._lastQuickScenesHtml = null;
     this._volumeCommitTimer = null;
     this._editControllerCleanup = null;
     this._bentoColumnCount = 2;
@@ -2076,8 +2080,11 @@ class MjQuickLauncherCard extends HTMLElement {
     }
   }
 
-  _bindInteractionHandlers(items, quickScenes = []) {
-    this.shadowRoot.querySelectorAll("[data-bento-action]").forEach((actionElement) => {
+  _bindInnerTileControls(scopeEl) {
+    if (!scopeEl) {
+      return;
+    }
+    scopeEl.querySelectorAll("[data-bento-action]").forEach((actionElement) => {
       const actionName = actionElement.getAttribute("data-bento-action");
       const actionTarget = actionElement.getAttribute("data-bento-target") || "";
       actionElement.addEventListener("pointerdown", (pointerEvent) => {
@@ -2086,21 +2093,21 @@ class MjQuickLauncherCard extends HTMLElement {
       actionElement.addEventListener("click", (clickEvent) => {
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
-        this._handleBentoInlineAction(actionName, actionTarget, actionElement, items);
+        this._handleBentoInlineAction(actionName, actionTarget, actionElement, this._renderedItems);
       });
       actionElement.addEventListener("keydown", (keyEvent) => {
         if (keyEvent.key === "Enter" || keyEvent.key === " ") {
           keyEvent.preventDefault();
           keyEvent.stopPropagation();
-          this._handleBentoInlineAction(actionName, actionTarget, actionElement, items);
+          this._handleBentoInlineAction(actionName, actionTarget, actionElement, this._renderedItems);
         }
       });
     });
 
-    this.shadowRoot.querySelectorAll("[data-bento-vol-slider]").forEach((sliderElement) => {
+    scopeEl.querySelectorAll("[data-bento-vol-slider]").forEach((sliderElement) => {
       const targetEntityId = sliderElement.getAttribute("data-bento-vol-slider");
       if (!targetEntityId) return;
-      const pctLabel = this.shadowRoot.querySelector(
+      const pctLabel = scopeEl.querySelector(
         `[data-bento-vol-pct="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(targetEntityId) : targetEntityId}"]`
       );
       sliderElement.addEventListener("pointerdown", (ev) => ev.stopPropagation());
@@ -2149,7 +2156,7 @@ class MjQuickLauncherCard extends HTMLElement {
       });
     });
 
-    this.shadowRoot.querySelectorAll("[data-bento-custom-slider]").forEach((sliderElement) => {
+    scopeEl.querySelectorAll("[data-bento-custom-slider]").forEach((sliderElement) => {
       const targetEntityId = sliderElement.getAttribute("data-bento-custom-slider");
       const serviceSpec = sliderElement.getAttribute("data-slider-service") || "";
       const attrName = sliderElement.getAttribute("data-slider-attr") || "";
@@ -2160,7 +2167,7 @@ class MjQuickLauncherCard extends HTMLElement {
       if (!targetEntityId || !serviceSpec || !attrName) return;
       const [serviceDomain, serviceName] = serviceSpec.split(".");
       if (!serviceDomain || !serviceName) return;
-      const valueLabel = this.shadowRoot.querySelector(
+      const valueLabel = scopeEl.querySelector(
         `[data-bento-custom-slider-val="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(targetEntityId) : targetEntityId}"]`
       );
       sliderElement.addEventListener("pointerdown", (ev) => ev.stopPropagation());
@@ -2224,22 +2231,37 @@ class MjQuickLauncherCard extends HTMLElement {
         },
       });
     });
+  }
 
+  _bindQuickSceneHandlers() {
     this.shadowRoot.querySelectorAll("[data-quick-scene-index]").forEach((sceneButton) => {
       const sceneIdx = Number(sceneButton.getAttribute("data-quick-scene-index"));
-      const targetScene = quickScenes[sceneIdx];
-      if (!targetScene) {
-        return;
-      }
       sceneButton.addEventListener("click", () => {
+        const targetScene = this._renderedQuickScenes[sceneIdx];
+        if (!targetScene) {
+          return;
+        }
         this._runAction(targetScene.tapAction, "light", sceneButton);
       });
     });
+  }
+
+  _bindInteractionHandlers({ bindTiles = true, bindQuickScenes = true } = {}) {
+    if (bindTiles) {
+      this._bindInnerTileControls(this.shadowRoot);
+    }
+
+    if (bindQuickScenes) {
+      this._bindQuickSceneHandlers();
+    }
+
+    if (!bindTiles) {
+      return;
+    }
 
     this.shadowRoot.querySelectorAll("[data-item-index]").forEach((buttonElement) => {
       const itemIndex = Number(buttonElement.getAttribute("data-item-index"));
-      const targetItem = items[itemIndex];
-      if (!targetItem) {
+      if (!this._renderedItems[itemIndex]) {
         return;
       }
 
@@ -2256,7 +2278,9 @@ class MjQuickLauncherCard extends HTMLElement {
       };
 
       buttonElement.addEventListener("pointerdown", (pointerEvent) => {
+        const targetItem = this._renderedItems[itemIndex];
         if (
+          !targetItem ||
           pointerEvent.button !== 0 ||
           pointerEvent.target?.closest?.(".bento-inline-action")
         ) {
@@ -2285,10 +2309,14 @@ class MjQuickLauncherCard extends HTMLElement {
         this._holdTimerId = window.setTimeout(() => {
           this._holdTimerId = null;
           holdTriggered = true;
-          if (targetItem.attentionKey && targetItem.attentionFingerprint) {
-            markAttentionSeen(targetItem.attentionKey, targetItem.attentionFingerprint);
+          const latestItem = this._renderedItems[itemIndex];
+          if (!latestItem?.holdAction) {
+            return;
           }
-          this._runAction(targetItem.holdAction, "medium", buttonElement);
+          if (latestItem.attentionKey && latestItem.attentionFingerprint) {
+            markAttentionSeen(latestItem.attentionKey, latestItem.attentionFingerprint);
+          }
+          this._runAction(latestItem.holdAction, "medium", buttonElement);
         }, 520);
       });
 
@@ -2308,7 +2336,8 @@ class MjQuickLauncherCard extends HTMLElement {
       buttonElement.addEventListener("pointercancel", cancelHold);
       buttonElement.addEventListener("pointerleave", cancelHold);
       buttonElement.addEventListener("contextmenu", (contextEvent) => {
-        if (targetItem.holdAction) {
+        const targetItem = this._renderedItems[itemIndex];
+        if (targetItem?.holdAction) {
           contextEvent.preventDefault();
         }
       });
@@ -2327,6 +2356,10 @@ class MjQuickLauncherCard extends HTMLElement {
           clickEvent.preventDefault();
           clickEvent.stopPropagation();
           holdTriggered = false;
+          return;
+        }
+        const targetItem = this._renderedItems[itemIndex];
+        if (!targetItem) {
           return;
         }
         if (targetItem.attentionKey && targetItem.attentionFingerprint) {
@@ -2452,6 +2485,10 @@ class MjQuickLauncherCard extends HTMLElement {
 
     if (!isEditMode && items.length === 0 && quickScenes.length === 0) {
       this._prevItemKeys = new Set();
+      this._renderedItems = [];
+      this._renderedQuickScenes = [];
+      this._renderedTileSnapshots.clear();
+      this._lastQuickScenesHtml = null;
       this.style.display = "none";
       const existingContainer = this.shadowRoot.querySelector("[data-launcher-items]");
       if (existingContainer) {
@@ -2463,11 +2500,12 @@ class MjQuickLauncherCard extends HTMLElement {
       return;
     }
     this.style.display = "block";
+    this._renderedItems = items;
+    this._renderedQuickScenes = quickScenes;
 
     const isPostOpenSettled =
       this._connectedAtMs > 0 && Date.now() - this._connectedAtMs > 1000;
-    const itemsHtml = items
-      .map((item) => {
+    const tileDescriptors = items.map((item) => {
         const accent = ACCENT_STYLES[item.color] || ACCENT_STYLES.primary;
         const bentoAccentVars = `--bento-accent-bg: ${accent.iconBg}; --bento-accent-border: ${accent.activeBorder}; --bento-accent-fg: ${accent.fg};`;
         const activeStyle = item.isActive
@@ -2517,6 +2555,7 @@ class MjQuickLauncherCard extends HTMLElement {
               ${compactChevronHtml}
             `;
           const editKey = item.kind || item.itemKey;
+          const renderKey = `grid:${item.itemKey || editKey || item.index}`;
           const userSizeToken = item.isUserSized ? item.userBentoSize || sizeToken : "auto";
           const editOverlaysHtml = isEditMode
             ? renderTileEditOverlaysHtml({
@@ -2535,7 +2574,7 @@ class MjQuickLauncherCard extends HTMLElement {
             ? `is-editing ${!isBentoActive ? "is-compact-edit" : ""} ${item.isStandbyPreview ? "is-standby-preview" : ""}`
             : "";
           if (isEditMode) {
-            return `
+            const html = `
               <div
                 role="group"
                 tabindex="0"
@@ -2544,6 +2583,7 @@ class MjQuickLauncherCard extends HTMLElement {
                 data-bento-size="${sizeToken}"
                 data-user-size="${escapeHtml(userSizeToken)}"
                 data-edit-key="${escapeHtml(editKey)}"
+                data-render-key="${escapeHtml(renderKey)}"
                 style="${bentoAccentVars}${activeStyle}"
                 aria-label="${escapeHtml(item.name)}"
               >
@@ -2551,38 +2591,72 @@ class MjQuickLauncherCard extends HTMLElement {
                 ${editOverlaysHtml}
               </div>
             `;
+            return { key: renderKey, html, patchable: false };
           }
-          return `
+          const className = `launcher-tile ${item.isActive ? "active" : ""} ${bentoSizeClass} ${tintedClass} ${enterClass} ${attentionClass}`.replace(/\s+/g, " ").trim();
+          const styleAttr = `${bentoAccentVars}${activeStyle}${attentionRingStyle}`;
+          const ariaPressed = item.isActive ? "true" : "false";
+          const html = `
             <button
               type="button"
-              class="launcher-tile ${item.isActive ? "active" : ""} ${bentoSizeClass} ${tintedClass} ${enterClass} ${attentionClass}"
+              class="${className}"
               data-item-index="${item.index}"
               data-bento-size="${sizeToken}"
               data-edit-key="${escapeHtml(editKey)}"
-              style="${bentoAccentVars}${activeStyle}${attentionRingStyle}"
-              aria-pressed="${item.isActive ? "true" : "false"}"
+              data-render-key="${escapeHtml(renderKey)}"
+              style="${styleAttr}"
+              aria-pressed="${ariaPressed}"
             >
               <ha-ripple></ha-ripple>
               ${innerHtml}
             </button>
           `;
+          return {
+            key: renderKey,
+            html,
+            patchable: true,
+            className,
+            styleAttr,
+            ariaPressed,
+            bentoSize: sizeToken,
+            innerHtml,
+            index: item.index,
+          };
         }
 
-        return `
-          <button
-            type="button"
-            class="launcher-pill ${item.isActive ? "active" : ""} ${enterClass}"
-            data-item-index="${item.index}"
-            style="${activeStyle}"
-            aria-pressed="${item.isActive ? "true" : "false"}"
-          >
-            <ha-ripple></ha-ripple>
+        const pillKey = `pill:${item.itemKey || item.index}`;
+        const pillClass = `launcher-pill ${item.isActive ? "active" : ""} ${enterClass}`.replace(/\s+/g, " ").trim();
+        const pillAriaPressed = item.isActive ? "true" : "false";
+        const pillInnerHtml = `
             <ha-icon icon="${escapeHtml(item.icon)}" style="${iconStyle}"></ha-icon>
             <span class="pill-label">${escapeHtml(item.name)}</span>
+        `;
+        const html = `
+          <button
+            type="button"
+            class="${pillClass}"
+            data-item-index="${item.index}"
+            data-render-key="${escapeHtml(pillKey)}"
+            style="${activeStyle}"
+            aria-pressed="${pillAriaPressed}"
+          >
+            <ha-ripple></ha-ripple>
+            ${pillInnerHtml}
           </button>
         `;
-      })
-      .join("");
+        return {
+          key: pillKey,
+          html,
+          patchable: true,
+          className: pillClass,
+          styleAttr: activeStyle,
+          ariaPressed: pillAriaPressed,
+          bentoSize: "",
+          innerHtml: pillInnerHtml,
+          index: item.index,
+        };
+      });
+    const itemsHtml = tileDescriptors.map((d) => d.html).join("");
 
     const quickScenesHtml =
       isGridLayout && quickScenes.length > 0
@@ -2642,6 +2716,8 @@ class MjQuickLauncherCard extends HTMLElement {
         : `<div class="frameless-wrapper">${shellBodyHtml}</div>`;
       renderWithPersistentStyle(this.shadowRoot, "mj-quick-launcher-root", styleMarkup, bodyMarkup);
       this._shellSignature = shellSignature;
+      this._renderedTileSnapshots.clear();
+      this._lastQuickScenesHtml = null;
     }
 
     const titleEl = this.shadowRoot.querySelector("[data-launcher-title]");
@@ -2725,31 +2801,79 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     const itemsContainer = this.shadowRoot.querySelector("[data-launcher-items]");
+    let didPatchTilesInPlace = false;
     if (itemsContainer) {
       itemsContainer.className = containerClass;
-      if (isEditMode && items.length === 0) {
-        itemsContainer.innerHTML = `<div class="mj-edit-empty-state" style="grid-column: 1 / -1;">${escapeHtml(translateEditor("empty.tiles", language))}</div>`;
+      const existingChildren = Array.from(itemsContainer.children || []);
+      const canPatchInPlace =
+        !isEditMode &&
+        !didEditModeChange &&
+        !shouldAnimateFlip &&
+        tileDescriptors.length > 0 &&
+        existingChildren.length === tileDescriptors.length &&
+        tileDescriptors.every(
+          (desc, idx) =>
+            desc.patchable &&
+            existingChildren[idx]?.getAttribute?.("data-render-key") === desc.key
+        );
+
+      if (canPatchInPlace) {
+        didPatchTilesInPlace = true;
+        for (let idx = 0; idx < tileDescriptors.length; idx += 1) {
+          const desc = tileDescriptors[idx];
+          if (this._renderedTileSnapshots.get(desc.key) === desc.html) {
+            continue;
+          }
+          const tileEl = existingChildren[idx];
+          tileEl.className = desc.className;
+          tileEl.setAttribute("data-item-index", String(desc.index));
+          if (desc.bentoSize) {
+            tileEl.setAttribute("data-bento-size", desc.bentoSize);
+          }
+          tileEl.setAttribute("aria-pressed", desc.ariaPressed);
+          tileEl.setAttribute("style", desc.styleAttr);
+          tileEl.innerHTML = `<ha-ripple></ha-ripple>${desc.innerHtml}`;
+          this._bindInnerTileControls(tileEl);
+          this._renderedTileSnapshots.set(desc.key, desc.html);
+        }
       } else {
-        itemsContainer.innerHTML = itemsHtml;
-      }
-      if (shouldAnimateFlip && preEditRects) {
-        animateEditModeTransition(itemsContainer, ".launcher-tile", preEditRects, {
-          isEnteringEdit: didEditModeChange && isEditMode,
-          durationMs: didEditLayoutChange ? 260 : 320,
-        });
+        this._renderedTileSnapshots.clear();
+        if (isEditMode && items.length === 0) {
+          itemsContainer.innerHTML = `<div class="mj-edit-empty-state" style="grid-column: 1 / -1;">${escapeHtml(translateEditor("empty.tiles", language))}</div>`;
+        } else {
+          itemsContainer.innerHTML = itemsHtml;
+          for (const desc of tileDescriptors) {
+            if (desc.patchable) {
+              this._renderedTileSnapshots.set(desc.key, desc.html);
+            }
+          }
+        }
+        if (shouldAnimateFlip && preEditRects) {
+          animateEditModeTransition(itemsContainer, ".launcher-tile", preEditRects, {
+            isEnteringEdit: didEditModeChange && isEditMode,
+            durationMs: didEditLayoutChange ? 260 : 320,
+          });
+        }
       }
     }
 
     const scenesContainer = this.shadowRoot.querySelector("[data-quick-scenes]");
+    let didUpdateQuickScenes = false;
     if (scenesContainer) {
       scenesContainer.classList?.toggle("is-editing-muted", isEditMode);
+      if (this._lastQuickScenesHtml !== quickScenesHtml) {
+        this._lastQuickScenesHtml = quickScenesHtml;
+        didUpdateQuickScenes = true;
+        if (quickScenesHtml) {
+          scenesContainer.innerHTML = quickScenesHtml;
+          scenesContainer.hidden = false;
+        } else {
+          scenesContainer.innerHTML = "";
+          scenesContainer.hidden = true;
+        }
+      }
       if (quickScenesHtml) {
-        scenesContainer.innerHTML = quickScenesHtml;
-        scenesContainer.hidden = false;
         this._scenesOverflowCleanup = attachStripOverflowFade(scenesContainer);
-      } else {
-        scenesContainer.innerHTML = "";
-        scenesContainer.hidden = true;
       }
     }
 
@@ -2868,7 +2992,10 @@ class MjQuickLauncherCard extends HTMLElement {
         },
       });
     } else {
-      this._bindInteractionHandlers(items, quickScenes);
+      this._bindInteractionHandlers({
+        bindTiles: !didPatchTilesInPlace,
+        bindQuickScenes: didUpdateQuickScenes,
+      });
     }
 
     if (
