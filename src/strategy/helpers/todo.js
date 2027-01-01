@@ -473,8 +473,25 @@ export async function setTodoListOwnerLabels(hass, entityId, ownerCandidates = [
  * @returns {Promise<{ active: Array<Object>, completed: Array<Object> }>}
  */
 export async function fetchTodoListItems(hass, entityId, options = {}) {
-  if (!hass || typeof hass.callWS !== "function" || !entityId) {
-    return { active: [], completed: [] };
+  const byEntity = await fetchMultipleTodoListsItems(hass, entityId ? [entityId] : [], options);
+  return byEntity[entityId] || { active: [], completed: [] };
+}
+
+/**
+ * Fetches active (and optionally completed) items for multiple `todo.*` lists in a single
+ * batched `todo.get_items` WebSocket call so switching lists in the UI is instantaneous.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {Array<string>} entityIds - Target `todo.*` entity IDs.
+ * @param {{ includeCompleted?: boolean }} [options={}] - Fetch options.
+ * @returns {Promise<Record<string, { active: Array<Object>, completed: Array<Object> }>>}
+ */
+export async function fetchMultipleTodoListsItems(hass, entityIds, options = {}) {
+  const cleanIds = Array.isArray(entityIds)
+    ? Array.from(new Set(entityIds.filter((id) => typeof id === "string" && id.trim().length > 0)))
+    : [];
+  if (!hass || typeof hass.callWS !== "function" || cleanIds.length === 0) {
+    return {};
   }
   const includeCompleted = options.includeCompleted !== false;
   const statusFilter = includeCompleted ? ["needs_action", "completed"] : ["needs_action"];
@@ -484,38 +501,42 @@ export async function fetchTodoListItems(hass, entityId, options = {}) {
     domain: "todo",
     service: "get_items",
     service_data: { status: statusFilter },
-    target: { entity_id: entityId },
+    target: { entity_id: cleanIds },
     return_response: true,
   });
 
   const responseMap = result?.response || result || {};
-  const rawItems = Array.isArray(responseMap?.[entityId]?.items)
-    ? responseMap[entityId].items
-    : [];
+  const parsedByEntity = {};
 
-  const active = [];
-  const completed = [];
-  for (const rawItem of rawItems) {
-    const summary = String(rawItem?.summary || "").trim();
-    if (!summary) {
-      continue;
+  for (const entityId of cleanIds) {
+    const rawItems = Array.isArray(responseMap?.[entityId]?.items)
+      ? responseMap[entityId].items
+      : [];
+    const active = [];
+    const completed = [];
+    for (const rawItem of rawItems) {
+      const summary = String(rawItem?.summary || "").trim();
+      if (!summary) {
+        continue;
+      }
+      const status = String(rawItem?.status || "needs_action").toLowerCase();
+      const normalized = {
+        uid: rawItem?.uid ? String(rawItem.uid) : "",
+        summary,
+        status: status === "completed" ? "completed" : "needs_action",
+        due: rawItem?.due ? String(rawItem.due) : "",
+        description: rawItem?.description ? String(rawItem.description) : "",
+        todoId: entityId,
+      };
+      if (normalized.status === "completed") {
+        completed.push(normalized);
+      } else {
+        active.push(normalized);
+      }
     }
-    const status = String(rawItem?.status || "needs_action").toLowerCase();
-    const normalized = {
-      uid: rawItem?.uid ? String(rawItem.uid) : "",
-      summary,
-      status: status === "completed" ? "completed" : "needs_action",
-      due: rawItem?.due ? String(rawItem.due) : "",
-      description: rawItem?.description ? String(rawItem.description) : "",
-      todoId: entityId,
-    };
-    if (normalized.status === "completed") {
-      completed.push(normalized);
-    } else {
-      active.push(normalized);
-    }
+    parsedByEntity[entityId] = { active, completed };
   }
-  return { active, completed };
+  return parsedByEntity;
 }
 
 /**

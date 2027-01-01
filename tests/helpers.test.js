@@ -5175,15 +5175,20 @@ test("To-do user-scoping, batch move between lists, and completed item cleanup w
   const todoDialogsSrc = fs.readFileSync(path.join(cardsDir, "shared/todo_dialogs.js"), "utf8");
   assert.ok(
     todoCardSrc.includes("_syncSelectionDomInPlace") &&
-      todoCardSrc.includes("animateHeightReveal") &&
+      todoCardSrc.includes("_toggleCompletedInPlace") &&
+      todoCardSrc.includes("_handleCompleteActiveItem") &&
+      todoCardSrc.includes("todoStrikeDraw") &&
+      todoCardSrc.includes("fetchMultipleTodoListsItems") &&
+      todoCardSrc.includes("todo-row-ripple") &&
       todoCardSrc.includes("COMPLETED_INITIAL_PAGE_SIZE"),
-    "mj-todo-card.js must update selection in-place (zero flicker), animate Completed/Select reveals, and paginate large completed lists"
+    "mj-todo-card.js must support full-row hover ripple, in-place Completed/Select animations, strikethrough completion collapse, and batched list pre-fetching"
   );
   assert.ok(
     todoDialogsSrc.includes("ha-textfield") &&
       todoDialogsSrc.includes("ha-switch") &&
+      todoDialogsSrc.includes("--dialog-content-padding") &&
       todoDialogsSrc.includes("openMaterialDatePickerPopover") &&
       !todoDialogsSrc.includes('type="date"'),
-    "todo_dialogs.js must use native <ha-textfield>, <ha-switch>, and Material 3 Top-Layer date picker instead of raw HTML date input"
+    "todo_dialogs.js must use native <ha-textfield>, <ha-switch>, zero double bottom padding, and Material 3 Top-Layer date picker"
   );
 });

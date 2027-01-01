@@ -509,7 +509,7 @@ function getSharedDialogStyles() {
       display: flex;
       flex-direction: column;
       gap: 16px;
-      padding: 6px 20px 20px;
+      padding: 4px 20px 18px;
       font-family: ${HA_FONT_FAMILY};
       color: var(--primary-text-color);
     }
@@ -1121,6 +1121,7 @@ export function openTodoItemDialog({
       const textAreaEl = document.createElement("ha-textarea");
       textAreaEl.value = draftDescription;
       textAreaEl.placeholder = translateDialog("item.description_placeholder", language);
+      textAreaEl.rows = 4;
       textAreaEl.autogrow = true;
       textAreaEl.disabled = !canUpdate;
       textAreaEl.addEventListener("input", (ev) => {
@@ -1319,6 +1320,7 @@ export function openTodoItemDialog({
     dialogWidth: "medium",
     contentNode: contentHost,
   });
+  session.getDialogElement()?.style?.setProperty("--dialog-content-padding", "0");
   return session;
 }
 
@@ -1578,5 +1580,6 @@ export function openTodoManageListsDialog({
     contentNode: contentHost,
     headerActionsNode,
   });
+  session.getDialogElement()?.style?.setProperty("--dialog-content-padding", "0");
   return session;
 }

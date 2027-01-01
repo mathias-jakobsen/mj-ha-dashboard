@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta16] - 2027-01-01
+
+### Improved
+- **Full-row hover ripple and unified round checkmarks (`mj-todo-card`):** Moved `<ha-ripple>` onto the full task row (edge-to-edge hover with inner checkbox ripple suppression) and standardized round check icons (`mdi:checkbox-blank-circle-outline` / `mdi:check-circle`) across normal mode, completed items, multi-select mode, `#todo` popup, and **Right now**.
+- **Animated strikethrough and smooth collapse-up on task completion (`mj-todo-card`):** Checking off an active task now animates the checkmark pop and draws a smooth strikethrough across the task title before collapsing the row height so remaining tasks glide upward smoothly.
+- **Instant first-visit list switching (`mj-todo-card`, `todo` helper):** Batched all visible `todo.*` lists into a single initial `todo.get_items` fetch and added a skeleton delay guard so switching lists for the first time is instant with zero flicker.
+
+### Fixed
+- **Smooth in-place Completed expand/collapse and chevron rotation (`mj-todo-card`):** Kept the Completed header, chevron, **Clear completed** button, and list container mounted in-place instead of rebuilding card DOM on toggle, so the chevron rotates smoothly, **Clear completed** fades in sync, and the WAAPI height reveal animates from `0 px` without latency.
+- **Balanced bottom spacing and multi-line notes in To-do dialogs (`todo_dialogs`):** Cleared duplicate `--dialog-content-padding` on `<ha-adaptive-dialog>` so footer buttons sit cleanly near the dialog edge, and expanded `<ha-textarea>` default rows so multi-line notes do not clip.
+
 ## [v2.6.0-beta15] - 2027-01-01
 
 ### Improved
