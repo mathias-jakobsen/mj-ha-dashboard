@@ -4,6 +4,12 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.7.0-beta05] - 2027-01-01
+
+### Fixed
+- **Eliminated `2x2 -> 1x1 -> 2x2` To-do tile size flash in Right now (`todo.js`, `mj-quick-launcher-card`, `mj-todo-card`):** Switched runtime To-do cache invalidation from destructive `clearTodoItemsCache()` to non-destructive `softInvalidateTodoItemsCache()` so cached preview items stay intact while background `todo.get_items` refreshes run, preventing the To-do tile from momentarily collapsing to `1x1` and triggering a Bento reflow flash across Right now.
+- **Manual overrides dialog hover and button contrast (`mj-integrations-settings-card`, `mj-dynamic-lighting-card`):** Made the entire override row interactive with full-row `<ha-ripple>` (and inner **Reset** button ripple suppression), switched **Reset** pill background from dark card surface to balanced translucent surface fill, and added crisp white `<ha-ripple>` hover/press feedback on the primary **Reset all** button.
+
 ## [v2.7.0-beta04] - 2027-01-01
 
 ### Improved

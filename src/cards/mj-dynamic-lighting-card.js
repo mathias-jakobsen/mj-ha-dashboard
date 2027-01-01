@@ -579,17 +579,28 @@ class MjDynamicLightingCard extends HTMLElement {
     const profile = this._resolveProfile();
     const language = resolveCardLanguage(this._config, this._hass);
 
-    this.shadowRoot?.querySelectorAll("[data-dl-override-more-info]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const eid = btn.getAttribute("data-dl-override-more-info");
+    this.shadowRoot?.querySelectorAll("[data-dl-override-more-info]").forEach((rowEl) => {
+      const openLight = () => {
+        const eid = rowEl.getAttribute("data-dl-override-more-info");
         if (!eid) return;
         triggerHaptic("light");
         openMoreInfo(this, eid);
+      };
+      rowEl.addEventListener("click", (ev) => {
+        if (ev.target?.closest?.("button")) return;
+        openLight();
+      });
+      rowEl.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          openLight();
+        }
       });
     });
 
     this.shadowRoot?.querySelectorAll("[data-dl-override-reset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
         const eid = btn.getAttribute("data-dl-override-reset");
         const lightName = btn.getAttribute("data-dl-override-name") || eid;
         if (!eid || !this._hass) return;
@@ -1305,40 +1316,47 @@ class MjDynamicLightingCard extends HTMLElement {
         }
 
         .dl-override-reset-btn {
+          position: relative;
+          z-index: 2;
           border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06);
+          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.1);
           color: var(--primary-text-color);
         }
 
         .dl-overrides-list {
           display: flex;
           flex-direction: column;
-          gap: 4px;
+          gap: 6px;
         }
 
         .dl-override-row {
+          position: relative;
+          overflow: hidden;
           display: flex;
           align-items: center;
-          gap: 8px;
+          gap: 10px;
+          padding: 7px 9px;
+          border-radius: 10px;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
+          border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.14));
+          cursor: pointer;
           transition: opacity 160ms ease;
         }
 
-        .dl-override-light-btn {
+        .dl-override-row:has(.dl-override-reset-btn:hover) > .dl-override-row-ripple,
+        .dl-override-row:has(.dl-override-reset-btn:active) > .dl-override-row-ripple {
+          opacity: 0 !important;
+          pointer-events: none;
+        }
+
+        .dl-override-main {
           position: relative;
-          overflow: hidden;
+          z-index: 1;
           display: flex;
           align-items: center;
           gap: 9px;
           flex: 1;
           min-width: 0;
-          padding: 6px 8px;
-          border-radius: 10px;
-          border: none;
-          background: transparent;
-          color: inherit;
-          font: inherit;
-          text-align: left;
-          cursor: pointer;
         }
 
         .dl-override-icon {
@@ -1383,7 +1401,7 @@ class MjDynamicLightingCard extends HTMLElement {
           white-space: nowrap;
         }
 
-        .dl-override-light-btn:focus-visible,
+        .dl-override-row:focus-visible,
         .dl-override-reset-btn:focus-visible,
         .dl-override-reset-all:focus-visible {
           outline: none;
@@ -1415,9 +1433,14 @@ class MjDynamicLightingCard extends HTMLElement {
                   const reasonLabel = translate(`overrides.${entry.reasonKey}`, language);
                   const metaText = entry.areaName ? `${entry.areaName} · ${reasonLabel}` : reasonLabel;
                   return `
-                    <div class="dl-override-row">
-                      <button type="button" class="dl-override-light-btn" data-dl-override-more-info="${escapeHtml(entry.entityId)}">
-                        <ha-ripple></ha-ripple>
+                    <div
+                      class="dl-override-row"
+                      role="button"
+                      tabindex="0"
+                      data-dl-override-more-info="${escapeHtml(entry.entityId)}"
+                    >
+                      <ha-ripple class="dl-override-row-ripple"></ha-ripple>
+                      <div class="dl-override-main">
                         <span class="dl-override-icon ${entry.isOn ? "is-on" : ""}">
                           <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
                         </span>
@@ -1425,7 +1448,7 @@ class MjDynamicLightingCard extends HTMLElement {
                           <span class="dl-override-name">${escapeHtml(entry.name)}</span>
                           <span class="dl-override-meta">${escapeHtml(metaText)}</span>
                         </span>
-                      </button>
+                      </div>
                       <button
                         type="button"
                         class="dl-override-reset-btn"

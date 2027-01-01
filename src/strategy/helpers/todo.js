@@ -504,7 +504,7 @@ export async function setTodoListOwnerLabels(hass, entityId, ownerCandidates = [
       // Ignore frozen hass.entities objects; HA will push the registry update shortly.
     }
   }
-  clearTodoItemsCache();
+  softInvalidateTodoItemsCache(entityId);
   return nextLabels;
 }
 
@@ -627,7 +627,7 @@ export async function moveTodoItem(hass, entityId, uid, previousUid = null) {
   }
   try {
     await hass.callWS(payload);
-    clearTodoItemsCache();
+    softInvalidateTodoItemsCache(entityId);
     notifyTodoItemsMutated(entityId);
     return true;
   } catch {
@@ -759,7 +759,8 @@ export async function moveTodoItemsBetweenLists(hass, sourceEntityId, targetEnti
     }
   }
 
-  clearTodoItemsCache();
+  softInvalidateTodoItemsCache(sourceEntityId);
+  softInvalidateTodoItemsCache(targetEntityId);
   if (movedCount > 0) {
     notifyTodoItemsMutated(sourceEntityId);
     notifyTodoItemsMutated(targetEntityId);
@@ -787,7 +788,7 @@ export async function clearCompletedTodoItems(hass, entityId, completedItems = [
       await hass.callService("todo", "remove_completed_items", {
         entity_id: entityId,
       });
-      clearTodoItemsCache();
+      softInvalidateTodoItemsCache(entityId);
       notifyTodoItemsMutated(entityId);
       return {
         clearedCount: Array.isArray(completedItems) ? completedItems.length : 0,
@@ -815,7 +816,7 @@ export async function clearCompletedTodoItems(hass, entityId, completedItems = [
     }
   }
 
-  clearTodoItemsCache();
+  softInvalidateTodoItemsCache(entityId);
   if (clearedCount > 0) {
     notifyTodoItemsMutated(entityId);
   }
@@ -917,11 +918,30 @@ export function ensureTodoItemsCached(hass, todoIds, options = {}) {
 }
 
 /**
- * Clears the shared to-do cache (used after mutations and by unit tests).
+ * Clears the shared to-do cache completely (used by unit tests and hard resets).
  */
 export function clearTodoItemsCache() {
   TODO_CACHE.clear();
   TODO_IN_FLIGHT.clear();
+}
+
+/**
+ * Marks cached to-do entries stale (`fetchedAtMs = 0`) WITHOUT wiping `itemsByEntity`
+ * so live Bento previews keep their current items and `2x2` tile size until the fresh
+ * `todo.get_items` response arrives atomically (zero `2x2 -> 1x1 -> 2x2` flash).
+ *
+ * @param {string} [entityId=""] - Optional mutated `todo.*` entity ID (empty invalidates all).
+ */
+export function softInvalidateTodoItemsCache(entityId = "") {
+  const targetId = String(entityId || "").trim();
+  for (const [cacheKey, entry] of TODO_CACHE.entries()) {
+    if (!entry) {
+      continue;
+    }
+    if (!targetId || cacheKey.split("|").includes(targetId)) {
+      entry.fetchedAtMs = 0;
+    }
+  }
 }
 
 /**

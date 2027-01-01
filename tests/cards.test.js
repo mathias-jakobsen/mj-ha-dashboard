@@ -6043,12 +6043,13 @@ test("v2.7.0-beta03: zero-jump To-do batch bar, rich task creation, bounce-free 
   assert.equal(richAddCall?.data?.description, "Reference #42");
   richCard.disconnectedCallback();
 
-  // 2. Right now optimistic To-do completion tombstones the item and never bounces back on stale refetch
+  // 2. Right now optimistic To-do completion tombstones the item and softInvalidation preserves preview items (zero 2x2->1x1->2x2 flash)
   const {
     clearTodoItemsCache,
     ensureTodoItemsCached,
     markTodoItemCompletedLocally,
     resolveTodoPreview,
+    softInvalidateTodoItemsCache,
     unmarkTodoItemCompletedLocally,
   } = await import("../src/strategy/helpers/todo.js");
   clearTodoItemsCache();
@@ -6083,10 +6084,13 @@ test("v2.7.0-beta03: zero-jump To-do batch bar, rich task creation, bounce-free 
   // Subsequent ensureTodoItemsCached during the optimistic window must NOT trigger a stale bounce refetch
   ensureTodoItemsCached(staleHass, ["todo.tasks"]);
   assert.equal(staleGetItemsCount, 1, "markTodoItemCompletedLocally must not zero fetchedAtMs and trigger immediate stale bounce");
-  const afterOptimistic = resolveTodoPreview(staleHass, ["todo.tasks"], { maxItems: 3 });
+  // Soft invalidation marks cache stale while preserving itemsByEntity so tile never shrinks 2x2 -> 1x1 -> 2x2
+  softInvalidateTodoItemsCache("todo.tasks");
+  const afterSoftInvalidate = resolveTodoPreview(staleHass, ["todo.tasks"], { maxItems: 3 });
   assert.deepEqual(
-    afterOptimistic.items.map((t) => t.uid),
-    ["u2"]
+    afterSoftInvalidate.items.map((t) => t.uid),
+    ["u2"],
+    "softInvalidateTodoItemsCache must preserve cached preview items while background refresh runs"
   );
   unmarkTodoItemCompletedLocally("todo.tasks", "u1");
   unmarkTodoItemCompletedLocally("todo.tasks", "Buy milk");

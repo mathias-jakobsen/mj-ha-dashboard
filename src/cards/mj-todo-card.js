@@ -50,7 +50,6 @@ import {
   TODO_MUTATED_EVENT_NAME,
   buildTodoItemServicePayload,
   clearCompletedTodoItems,
-  clearTodoItemsCache,
   fetchMultipleTodoListsItems,
   fetchTodoListItems,
   getTodoSupportedFeatures,
@@ -60,6 +59,7 @@ import {
   resolveTodoListAccess,
   resolveTodoListOwnerNames,
   resolveVisibleTodoEntitiesForUser,
+  softInvalidateTodoItemsCache,
 } from "../strategy/helpers/todo.js";
 
 const SELECTED_LIST_STORAGE_KEY = "mj_todo_selected_list_v1";
@@ -1127,7 +1127,7 @@ class MjTodoCard extends HTMLElement {
           throw richError;
         }
       }
-      clearTodoItemsCache();
+      softInvalidateTodoItemsCache(entityId);
       const fresh = await fetchTodoListItems(this._hass, entityId, { includeCompleted: true });
       if (canMove && Array.isArray(fresh.active) && fresh.active.length > 1) {
         let addedIndex = fresh.active.findIndex(
@@ -1193,7 +1193,7 @@ class MjTodoCard extends HTMLElement {
         status: "completed",
       })
       .then(() => {
-        clearTodoItemsCache();
+        softInvalidateTodoItemsCache(entityId);
         return true;
       })
       .catch(() => false);
@@ -1305,7 +1305,7 @@ class MjTodoCard extends HTMLElement {
         item: itemKey,
         status: "needs_action",
       });
-      clearTodoItemsCache();
+      softInvalidateTodoItemsCache(entityId);
       notifyTodoItemsMutated(entityId, this);
       showHassToast(this, translate("todo.toast_restored", language, { name: item.summary }), 2200);
       await this._ensureSelectedItemsFresh(true);
@@ -1332,7 +1332,7 @@ class MjTodoCard extends HTMLElement {
       entity_id: entityId,
       item: itemKey,
     });
-    clearTodoItemsCache();
+    softInvalidateTodoItemsCache(entityId);
     notifyTodoItemsMutated(entityId, this);
     await this._ensureSelectedItemsFresh(true);
   }
@@ -1384,7 +1384,7 @@ class MjTodoCard extends HTMLElement {
     }
     try {
       await this._hass.callService("todo", "update_item", serviceData);
-      clearTodoItemsCache();
+      softInvalidateTodoItemsCache(entityId);
       notifyTodoItemsMutated(entityId, this);
       await this._ensureSelectedItemsFresh(true);
     } catch (error) {
@@ -1509,7 +1509,7 @@ class MjTodoCard extends HTMLElement {
           // Continue deleting remaining selected items.
         }
       }
-      clearTodoItemsCache();
+      softInvalidateTodoItemsCache(sourceEntityId);
       if (deletedCount > 0) {
         notifyTodoItemsMutated(sourceEntityId, this);
         showHassToast(

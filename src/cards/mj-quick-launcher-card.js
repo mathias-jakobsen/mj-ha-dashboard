@@ -107,9 +107,9 @@ import {
 import { ensureCalendarEventsCached } from "../strategy/helpers/calendar.js";
 import {
   TODO_MUTATED_EVENT_NAME,
-  clearTodoItemsCache,
   markTodoItemCompletedLocally,
   notifyTodoItemsMutated,
+  softInvalidateTodoItemsCache,
   unmarkTodoItemCompletedLocally,
 } from "../strategy/helpers/todo.js";
 import {
@@ -632,7 +632,9 @@ class MjQuickLauncherCard extends HTMLElement {
       }
       this._evaluateAndRender(false);
     };
-    this._onTodoMutated = () => {
+    this._onTodoMutated = (event) => {
+      const mutatedId = String(event?.detail?.entityId || "");
+      softInvalidateTodoItemsCache(mutatedId);
       if (this.isConnected && this._hass) {
         this._lastRenderSignature = "";
         this._evaluateAndRender(true);
@@ -2029,7 +2031,7 @@ class MjQuickLauncherCard extends HTMLElement {
               unmarkTodoItemCompletedLocally(todoId, matchedTask.summary);
             }
           }
-          clearTodoItemsCache();
+          softInvalidateTodoItemsCache(todoId);
           notifyTodoItemsMutated(todoId);
           if (this.isConnected && this._hass) {
             this._evaluateAndRender(true);

@@ -883,9 +883,14 @@ class MjIntegrationsSettingsCard extends HTMLElement {
                 const reasonLabel = translate(`dl.override_${entry.reasonKey}`, lang);
                 const metaText = entry.areaName ? `${entry.areaName} · ${reasonLabel}` : reasonLabel;
                 return `
-                  <div class="ov-row">
-                    <button type="button" class="ov-light-btn" data-ov-more-info="${escapeHtml(entry.entityId)}">
-                      <ha-ripple></ha-ripple>
+                  <div
+                    class="ov-row"
+                    role="button"
+                    tabindex="0"
+                    data-ov-more-info="${escapeHtml(entry.entityId)}"
+                  >
+                    <ha-ripple class="ov-row-ripple"></ha-ripple>
+                    <div class="ov-row-main">
                       <span class="ov-icon ${entry.isOn ? "is-on" : ""}">
                         <ha-icon icon="${escapeHtml(entry.icon)}"></ha-icon>
                       </span>
@@ -893,7 +898,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
                         <span class="ov-name">${escapeHtml(entry.name)}</span>
                         <span class="ov-meta">${escapeHtml(metaText)}</span>
                       </span>
-                    </button>
+                    </div>
                     <button
                       type="button"
                       class="ov-reset-btn"
@@ -920,7 +925,8 @@ class MjIntegrationsSettingsCard extends HTMLElement {
             ${getMotionTokensCss()}
           }
           * { box-sizing: border-box; }
-          ${getNativeRippleSurfaceCss(".ov-light-btn, .ov-reset-btn, .ov-footer-btn")}
+          ${getNativeRippleSurfaceCss(".ov-row", { hoverOpacity: "0.06", pressedOpacity: "0.14", includePosition: false })}
+          ${getNativeRippleSurfaceCss(".ov-reset-btn, .ov-footer-btn", { hoverOpacity: "0.09", pressedOpacity: "0.18" })}
           ${getReducedMotionCss()}
           .ov-dialog-root {
             display: flex;
@@ -931,33 +937,34 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           .ov-list {
             display: flex;
             flex-direction: column;
-            gap: 6px;
+            gap: 8px;
           }
           .ov-row {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 4px;
-            border-radius: 12px;
-            background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.05);
-            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.14));
-          }
-          .ov-light-btn {
             position: relative;
             overflow: hidden;
             display: flex;
             align-items: center;
             gap: 12px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.06);
+            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.16));
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+          }
+          .ov-row:has(.ov-reset-btn:hover) > .ov-row-ripple,
+          .ov-row:has(.ov-reset-btn:active) > .ov-row-ripple {
+            opacity: 0 !important;
+            pointer-events: none;
+          }
+          .ov-row-main {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            align-items: center;
+            gap: 12px;
             flex: 1;
             min-width: 0;
-            padding: 8px 10px;
-            border-radius: 10px;
-            border: none;
-            background: transparent;
-            color: inherit;
-            font: inherit;
-            text-align: left;
-            cursor: pointer;
           }
           .ov-icon {
             width: 36px;
@@ -1001,16 +1008,16 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           }
           .ov-reset-btn {
             position: relative;
+            z-index: 2;
             overflow: hidden;
             display: inline-flex;
             align-items: center;
             gap: 5px;
             height: 34px;
             padding: 0 12px;
-            margin-right: 4px;
             border-radius: 999px;
-            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.26));
-            background: var(--ha-card-background, var(--card-background-color));
+            border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
+            background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
             color: var(--primary-text-color);
             font: inherit;
             font-size: 12.5px;
@@ -1018,6 +1025,11 @@ class MjIntegrationsSettingsCard extends HTMLElement {
             cursor: pointer;
             flex-shrink: 0;
             --mdc-icon-size: 15px;
+            transition: background-color 140ms ease, transform 90ms ease;
+          }
+          .ov-reset-btn:active,
+          .ov-footer-btn:active {
+            transform: scale(0.96);
           }
           .ov-footer {
             display: flex;
@@ -1038,21 +1050,27 @@ class MjIntegrationsSettingsCard extends HTMLElement {
             padding: 0 16px;
             border-radius: 999px;
             border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
-            background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+            background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
             color: var(--primary-text-color);
             font: inherit;
             font-size: 13.5px;
             font-weight: 500;
             cursor: pointer;
             --mdc-icon-size: 17px;
+            transition: background-color 140ms ease, transform 90ms ease;
           }
           .ov-footer-btn.is-primary {
             border-color: transparent;
             background: var(--primary-color, #03a9f4);
             color: var(--text-primary-color, #ffffff);
             font-weight: 600;
+            --mj-ripple-color: var(--text-primary-color, #ffffff);
+            --md-ripple-hover-color: var(--text-primary-color, #ffffff);
+            --md-ripple-pressed-color: var(--text-primary-color, #ffffff);
+            --md-ripple-hover-opacity: 0.14;
+            --md-ripple-pressed-opacity: 0.24;
           }
-          .ov-light-btn:focus-visible,
+          .ov-row:focus-visible,
           .ov-reset-btn:focus-visible,
           .ov-footer-btn:focus-visible {
             outline: none;
@@ -1081,18 +1099,29 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         </div>
       `;
 
-      shadow.querySelectorAll("[data-ov-more-info]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const eid = btn.getAttribute("data-ov-more-info");
+      shadow.querySelectorAll("[data-ov-more-info]").forEach((rowEl) => {
+        const openLight = () => {
+          const eid = rowEl.getAttribute("data-ov-more-info");
           if (!eid) return;
           triggerHaptic("light");
           session.close();
           openMoreInfo(this, eid);
+        };
+        rowEl.addEventListener("click", (ev) => {
+          if (ev.target?.closest?.("button")) return;
+          openLight();
+        });
+        rowEl.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            openLight();
+          }
         });
       });
 
       shadow.querySelectorAll("[data-ov-reset-entity]").forEach((btn) => {
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
           const eid = btn.getAttribute("data-ov-reset-entity");
           const lightName = btn.getAttribute("data-ov-reset-name") || eid;
           if (!eid) return;
