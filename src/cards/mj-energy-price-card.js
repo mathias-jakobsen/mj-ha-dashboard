@@ -142,7 +142,7 @@ const TRANSLATIONS = {
     "breakdown.title": "Prisopdeling nu",
     "breakdown.spot": "Spotpris",
     "breakdown.grid_tariff": "Nettarif",
-    "breakdown.system_transmission": "System & transmission",
+    "breakdown.system_transmission": "System & transport",
     "breakdown.electricity_tax": "Elafgift",
     "breakdown.surcharge": "Tillæg",
     "breakdown.vat_included": "Inkl. moms",

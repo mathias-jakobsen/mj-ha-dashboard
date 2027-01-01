@@ -1308,14 +1308,38 @@ function buildDynamicSceneTabCards(hass, dynamicScenes, language) {
             columns: 12,
           })
         : null,
-      buildSettingsEntityTile(hass, byKey.get("animation_mode"), prefix, { columns: 6 }),
-      buildSettingsEntityTile(hass, byKey.get("direction"), prefix, { columns: 6 }),
-      buildSettingsEntityTile(hass, byKey.get("step_interval_seconds"), prefix, { columns: 6 }),
-      buildSettingsEntityTile(hass, byKey.get("transition_seconds"), prefix, { columns: 6 }),
-      buildSettingsEntityTile(hass, byKey.get("brightness_variation"), prefix, { columns: 6 }),
-      buildSettingsEntityTile(hass, byKey.get("hue_variation"), prefix, { columns: 6 }),
-      buildSettingsEntityTile(hass, byKey.get("saturation_variation"), prefix, { columns: 6 }),
-      buildSettingsEntityTile(hass, byKey.get("kelvin_variation"), prefix, { columns: 6 }),
+      buildSettingsEntityTile(hass, byKey.get("animation_mode"), prefix, {
+        customName: t("integrations.setting_animation_mode", language),
+        columns: 6,
+      }),
+      buildSettingsEntityTile(hass, byKey.get("direction"), prefix, {
+        customName: t("integrations.setting_direction", language),
+        columns: 6,
+      }),
+      buildSettingsEntityTile(hass, byKey.get("step_interval_seconds"), prefix, {
+        customName: t("integrations.setting_step_interval_seconds", language),
+        columns: 6,
+      }),
+      buildSettingsEntityTile(hass, byKey.get("transition_seconds"), prefix, {
+        customName: t("integrations.setting_transition_seconds", language),
+        columns: 6,
+      }),
+      buildSettingsEntityTile(hass, byKey.get("brightness_variation"), prefix, {
+        customName: t("integrations.setting_brightness_variation", language),
+        columns: 6,
+      }),
+      buildSettingsEntityTile(hass, byKey.get("hue_variation"), prefix, {
+        customName: t("integrations.setting_hue_variation", language),
+        columns: 6,
+      }),
+      buildSettingsEntityTile(hass, byKey.get("saturation_variation"), prefix, {
+        customName: t("integrations.setting_saturation_variation", language),
+        columns: 6,
+      }),
+      buildSettingsEntityTile(hass, byKey.get("kelvin_variation"), prefix, {
+        customName: t("integrations.setting_kelvin_variation", language),
+        columns: 6,
+      }),
     ].filter(Boolean);
 
     cards.push(...sceneTiles);
@@ -1341,12 +1365,32 @@ export function buildScopeSettingsPopup(
   const isHouse = scope.scopeType === "house";
   const isZone = scope.scopeType === "zone";
   const scopePrefix = scope.name || "";
+  const allAreas = Object.values(hass?.areas || {});
+  const localizeMemberAreaName = (rawName) => {
+    const clean = String(rawName || "").trim();
+    if (!clean) {
+      return "";
+    }
+    const matchedArea = allAreas.find(
+      (entry) => String(entry?.name || "").trim().toLowerCase() === clean.toLowerCase()
+    );
+    return matchedArea ? localizeAreaName(matchedArea, options, language) : clean;
+  };
   const memberAreasList =
     Array.isArray(scope.memberAreaNames) && scope.memberAreaNames.length > 0
-      ? scope.memberAreaNames.join(", ")
+      ? scope.memberAreaNames.map(localizeMemberAreaName).filter(Boolean).join(", ")
       : "";
 
-  const title = scope.name || t("integrations.dynamic_areas", language);
+  const matchedScopeArea =
+    !isHouse && !isZone
+      ? hass?.areas?.[scope.areaId || scope.scopeId] ||
+        allAreas.find(
+          (entry) => String(entry?.name || "").trim().toLowerCase() === scopePrefix.trim().toLowerCase()
+        )
+      : null;
+  const title = matchedScopeArea
+    ? localizeAreaName(matchedScopeArea, options, language)
+    : scope.name || t("integrations.dynamic_areas", language);
   const subtitle = isHouse
     ? t("integrations.house_defaults", language)
     : isZone
@@ -1401,17 +1445,32 @@ export function buildScopeSettingsPopup(
   // Tab 1: Controls & presence
   const controlsTabCards = [];
   const mainSwitches = [
-    buildSettingsEntityTile(hass, scope.autoLightingSwitch, scopePrefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, scope.presenceHoldSwitch, scopePrefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, scope.autoLightingSwitch, scopePrefix, {
+      customName: t("integrations.setting_auto_lighting", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, scope.presenceHoldSwitch, scopePrefix, {
+      customName: t("integrations.setting_presence_hold", language),
+      columns: 6,
+    }),
   ].filter(Boolean);
   if (mainSwitches.length > 0) {
     controlsTabCards.push(...mainSwitches);
   }
 
   const presenceTiles = [
-    buildSettingsEntityTile(hass, byKey.get("clear_delay"), scopePrefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("turn_off_scope"), scopePrefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("block_if_any_light_on"), scopePrefix, { columns: 12 }),
+    buildSettingsEntityTile(hass, byKey.get("clear_delay"), scopePrefix, {
+      customName: t("integrations.setting_clear_delay", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("turn_off_scope"), scopePrefix, {
+      customName: t("integrations.setting_turn_off_scope", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("block_if_any_light_on"), scopePrefix, {
+      customName: t("integrations.setting_block_if_any_light_on", language),
+      columns: 12,
+    }),
   ].filter(Boolean);
   if (presenceTiles.length > 0) {
     controlsTabCards.push(
@@ -1424,22 +1483,32 @@ export function buildScopeSettingsPopup(
 
   // Tab 2: Darkness & schedule
   const darknessScheduleTabCards = [];
+  const hasDarknessMode = Boolean(byKey.get("darkness_mode"));
   const darknessId = byKey.get("darkness_mode") || byKey.get("no_lux_behavior");
   const luxVisibility =
     darknessId && hass?.states?.[darknessId]
       ? [stateNotCondition(darknessId, "always_dark"), stateNotCondition(darknessId, "follow_sun")]
       : undefined;
   const darknessTiles = [
-    buildSettingsEntityTile(hass, darknessId, scopePrefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, darknessId, scopePrefix, {
+      customName: t(
+        hasDarknessMode ? "integrations.setting_darkness_mode" : "integrations.setting_no_lux_behavior",
+        language
+      ),
+      columns: 6,
+    }),
     buildSettingsEntityTile(hass, byKey.get("bright_delay"), scopePrefix, {
+      customName: t("integrations.setting_bright_delay", language),
       columns: 6,
       visibility: luxVisibility,
     }),
     buildSettingsEntityTile(hass, byKey.get("dark_threshold_low"), scopePrefix, {
+      customName: t("integrations.setting_dark_threshold_low", language),
       columns: 6,
       visibility: luxVisibility,
     }),
     buildSettingsEntityTile(hass, byKey.get("dark_threshold_high"), scopePrefix, {
+      customName: t("integrations.setting_dark_threshold_high", language),
       columns: 6,
       visibility: luxVisibility,
     }),
@@ -1459,13 +1528,21 @@ export function buildScopeSettingsPopup(
       ? [stateCondition(scheduleId, "time_window")]
       : undefined;
   const scheduleTiles = [
-    buildSettingsEntityTile(hass, byKey.get("sleep_behavior"), scopePrefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, scheduleId, scopePrefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("sleep_behavior"), scopePrefix, {
+      customName: t("integrations.setting_sleep_behavior", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, scheduleId, scopePrefix, {
+      customName: t("integrations.setting_schedule_mode", language),
+      columns: 6,
+    }),
     buildSettingsEntityTile(hass, byKey.get("active_after"), scopePrefix, {
+      customName: t("integrations.setting_active_after", language),
       columns: 6,
       visibility: timeWindowVisibility,
     }),
     buildSettingsEntityTile(hass, byKey.get("active_before"), scopePrefix, {
+      customName: t("integrations.setting_active_before", language),
       columns: 6,
       visibility: timeWindowVisibility,
     }),
@@ -1608,12 +1685,30 @@ export function buildDynamicLightingProfilePopup(
   circadianCards.push(...switchTiles);
 
   const curveBoundsTiles = [
-    buildSettingsEntityTile(hass, byKey.get("calculation_mode"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("curve_shape"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("min_kelvin"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("max_kelvin"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("min_brightness_pct"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("max_brightness_pct"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("calculation_mode"), prefix, {
+      customName: t("integrations.setting_calculation_mode", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("curve_shape"), prefix, {
+      customName: t("integrations.setting_curve_shape", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("min_kelvin"), prefix, {
+      customName: t("integrations.setting_min_kelvin", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("max_kelvin"), prefix, {
+      customName: t("integrations.setting_max_kelvin", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("min_brightness_pct"), prefix, {
+      customName: t("integrations.setting_min_brightness_pct", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("max_brightness_pct"), prefix, {
+      customName: t("integrations.setting_max_brightness_pct", language),
+      columns: 6,
+    }),
   ].filter(Boolean);
   if (curveBoundsTiles.length > 0) {
     circadianCards.push(
@@ -1625,11 +1720,26 @@ export function buildDynamicLightingProfilePopup(
   }
 
   const timeTiles = [
-    buildSettingsEntityTile(hass, byKey.get("time_morning_start"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("time_peak_start"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("time_peak_end"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("time_evening_end"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("winter_hold_until"), prefix, { columns: 12 }),
+    buildSettingsEntityTile(hass, byKey.get("time_morning_start"), prefix, {
+      customName: t("integrations.setting_time_morning_start", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("time_peak_start"), prefix, {
+      customName: t("integrations.setting_time_peak_start", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("time_peak_end"), prefix, {
+      customName: t("integrations.setting_time_peak_end", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("time_evening_end"), prefix, {
+      customName: t("integrations.setting_time_evening_end", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("winter_hold_until"), prefix, {
+      customName: t("integrations.setting_winter_hold_until", language),
+      columns: 12,
+    }),
   ].filter(Boolean);
   if (timeTiles.length > 0) {
     circadianCards.push(
@@ -1643,8 +1753,14 @@ export function buildDynamicLightingProfilePopup(
   // Tab 2: Sleep & transitions
   const sleepTransitionCards = [];
   const sleepTiles = [
-    buildSettingsEntityTile(hass, byKey.get("sleep_kelvin"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("sleep_brightness_pct"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("sleep_kelvin"), prefix, {
+      customName: t("integrations.setting_sleep_kelvin", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("sleep_brightness_pct"), prefix, {
+      customName: t("integrations.setting_sleep_brightness_pct", language),
+      columns: 6,
+    }),
   ].filter(Boolean);
   if (sleepTiles.length > 0) {
     sleepTransitionCards.push(
@@ -1656,8 +1772,14 @@ export function buildDynamicLightingProfilePopup(
   }
 
   const transitionTiles = [
-    buildSettingsEntityTile(hass, byKey.get("turn_on_transition_seconds"), prefix, { columns: 6 }),
-    buildSettingsEntityTile(hass, byKey.get("adaptation_transition_seconds"), prefix, { columns: 6 }),
+    buildSettingsEntityTile(hass, byKey.get("turn_on_transition_seconds"), prefix, {
+      customName: t("integrations.setting_turn_on_transition_seconds", language),
+      columns: 6,
+    }),
+    buildSettingsEntityTile(hass, byKey.get("adaptation_transition_seconds"), prefix, {
+      customName: t("integrations.setting_adaptation_transition_seconds", language),
+      columns: 6,
+    }),
   ].filter(Boolean);
   if (transitionTiles.length > 0) {
     sleepTransitionCards.push(

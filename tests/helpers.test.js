@@ -4467,3 +4467,133 @@ test("v2.6.0-beta04: Right now sensor naming (with & without Dynamic Areas), Edi
     "Both Right now and Explore grids must run WAAPI FLIP on Bento/Compact and tile-size changes inside Edit Mode"
   );
 });
+
+test("v2.6.0-beta05: Danish translations, area prefix stripping, media deduplication, and native custom entity picker polish", async () => {
+  const { stripAreaPrefix } = await import("../src/cards/shared/ui_helpers.js");
+  const { localizeCommonSensorLabel } = await import("../src/strategy/helpers/localization.js");
+  const { buildTvCard } = await import("../src/strategy/builders/cards.js");
+  const { buildScopeSettingsPopup, buildDynamicLightingProfilePopup } = await import(
+    "../src/strategy/builders/popups.js"
+  );
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const { buildDemoRightNowTile } = await import("../src/cards/shared/bento_demo.js");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const cardsDir = path.resolve(__dirname, "../src/cards");
+
+  // 1. Dual raw + localized area prefix stripping & Danish common sensor label translation.
+  assert.equal(stripAreaPrefix("Living room Illuminance", ["Stue", "Living room"]), "Illuminance");
+  assert.equal(stripAreaPrefix("Stue-TV", ["Stue", "Living room"]), "TV");
+  assert.equal(localizeCommonSensorLabel("Illuminance", "da"), "Lysstyrke");
+  assert.equal(localizeCommonSensorLabel("Humidity", "da"), "Luftfugtighed");
+  assert.equal(localizeCommonSensorLabel("Illuminance", "en"), "Illuminance");
+
+  // 2. buildTvCard strips localized Danish area prefix cleanly ("Stue-TV" -> "TV").
+  const tvHass = {
+    areas: { living_room: { area_id: "living_room", name: "Living room" } },
+    devices: {},
+    entities: {
+      "media_player.living_room_tv": {
+        entity_id: "media_player.living_room_tv",
+        area_id: "living_room",
+      },
+    },
+    states: {
+      "media_player.living_room_tv": {
+        state: "off",
+        attributes: { friendly_name: "Stue-TV", device_class: "tv" },
+      },
+    },
+  };
+  const tvCard = buildTvCard(tvHass, "media_player.living_room_tv", {
+    useEntityNameOnly: true,
+    options: { localization: { areas: { living_room: { da: "Stue" } } } },
+    language: "da",
+  });
+  assert.equal(tvCard.name, "TV", "TV card in Living room localized to Stue must strip 'Stue-'");
+
+  // 3. Room settings & Dynamic Lighting / Dynamic Scenes popups translate tile labels and room title to Danish.
+  const settingsHass = {
+    areas: { living_room: { area_id: "living_room", name: "Living room" } },
+    states: {
+      "switch.living_room_auto_lighting": { state: "on", attributes: { friendly_name: "Living room Auto lighting" } },
+      "switch.living_room_presence_hold": { state: "off", attributes: { friendly_name: "Living room Keep lights on" } },
+      "number.living_room_clear_delay": { state: "120", attributes: { friendly_name: "Living room Clear delay", min: 0, max: 3600 } },
+      "select.living_room_darkness_mode": { state: "auto", attributes: { friendly_name: "Living room Darkness mode" } },
+      "select.living_room_sleep_behavior": { state: "dim", attributes: { friendly_name: "Living room Sleep behavior" } },
+      "select.dl_curve_shape": { state: "bell", attributes: { friendly_name: "Main Curve shape" } },
+      "number.dl_sleep_kelvin": { state: "2200", attributes: { friendly_name: "Main Sleep Kelvin", unit_of_measurement: "K", min: 2000, max: 4000 } },
+      "select.scene_anim_mode": { state: "wave", attributes: { friendly_name: "Sunset Animation mode" } },
+    },
+  };
+  const scopePopup = buildScopeSettingsPopup(
+    settingsHass,
+    { localization: { areas: { living_room: { da: "Stue" } } } },
+    "da",
+    {
+      scopeType: "area",
+      areaId: "living_room",
+      name: "Living room",
+      autoLightingSwitch: "switch.living_room_auto_lighting",
+      presenceHoldSwitch: "switch.living_room_presence_hold",
+      configEntities: [
+        { translationKey: "clear_delay", entityId: "number.living_room_clear_delay" },
+        { translationKey: "darkness_mode", entityId: "select.living_room_darkness_mode" },
+        { translationKey: "sleep_behavior", entityId: "select.living_room_sleep_behavior" },
+      ],
+    }
+  );
+  assert.equal(scopePopup.name, "Stue", "Room settings popup title must localize to Danish area name");
+  const scopeTileNames = scopePopup.cards.filter((c) => c.type === "tile").map((c) => c.name);
+  assert.ok(scopeTileNames.includes("Automatisk lys"));
+  assert.ok(scopeTileNames.includes("Slukningsforsinkelse"));
+  assert.ok(scopeTileNames.includes("Mørketilstand"));
+  assert.ok(scopeTileNames.includes("Nattilstand"));
+
+  const dlPopup = buildDynamicLightingProfilePopup(settingsHass, {}, "da", {
+    name: "Main",
+    deviceId: "dev_dl",
+    configEntities: [
+      { translationKey: "curve_shape", entityId: "select.dl_curve_shape" },
+      { translationKey: "sleep_kelvin", entityId: "number.dl_sleep_kelvin" },
+    ],
+    dynamicScenes: [
+      {
+        name: "Sunset",
+        configEntities: [{ translationKey: "animation_mode", entityId: "select.scene_anim_mode" }],
+      },
+    ],
+  });
+  const dlTileNames = dlPopup.cards.filter((c) => c.type === "tile").map((c) => c.name);
+  assert.ok(dlTileNames.includes("Kurveform"));
+  assert.ok(dlTileNames.includes("Søvn-farvetemperatur"));
+  assert.ok(dlTileNames.includes("Animationstilstand"));
+
+  // 4. Demo & live media Bento tiles deduplicate identical artist/player subtitles.
+  const mediaDemo = buildDemoRightNowTile("active_media", "en");
+  const mediaHtml = renderBentoTileInnerHtml({
+    item: { ...mediaDemo, bentoSize: "2x2" },
+    accent: { iconBg: "rgba(0,0,0,0.1)", fg: "#4caf50" },
+  });
+  assert.ok(!mediaHtml.includes("Living room · Living room"), "Duplicate room subtitle must be deduplicated");
+  assert.ok(!mediaHtml.includes("Kitchen · Kitchen"), "Duplicate kitchen subtitle must be deduplicated");
+
+  // 5. Custom entity picker mounts native <ha-textfield>, styles 56px dropdown, and animates preview size.
+  const pickerSrc = fs.readFileSync(path.join(cardsDir, "shared/custom_entity_picker.js"), "utf8");
+  assert.ok(
+    pickerSrc.includes('customElements.get("ha-textfield")') &&
+      pickerSrc.includes("animateSize = false") &&
+      pickerSrc.includes("syncSegmentedTabIndicator(previewSwitcherEl") &&
+      pickerSrc.includes("triggerEl.blur()"),
+    "custom_entity_picker.js must mount native ha-textfield, animate Bento preview size changes, and blur dropdown on close"
+  );
+
+  // 6. Energy price Danish breakdown uses natural Danish label.
+  const energySrc = fs.readFileSync(path.join(cardsDir, "mj-energy-price-card.js"), "utf8");
+  assert.ok(
+    energySrc.includes('"breakdown.system_transmission": "System & transport"'),
+    "Danish energy breakdown must translate 'System & transmission' to 'System & transport'"
+  );
+});

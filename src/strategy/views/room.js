@@ -10,7 +10,7 @@
 
 import { resolveLanguage, t } from "../config/translations.js";
 import { groupLightsByBrightnessSupport } from "../helpers/capabilities.js";
-import { localizeAreaName } from "../helpers/localization.js";
+import { localizeAreaName, pickCardLocalizationConfig } from "../helpers/localization.js";
 import { isTvMediaPlayer } from "../helpers/tv_remote.js";
 import {
   buildCoverCard,
@@ -572,6 +572,10 @@ export function generateRoomView(options, hass, areaId) {
         type: "custom:mj-room-context-card",
         area_id: areaEntry.area_id,
         area_name: displayAreaName,
+        language,
+        ...(pickCardLocalizationConfig(options)
+          ? { localization: pickCardLocalizationConfig(options) }
+          : {}),
         admin_only: options?.system?.admin_only !== false,
         default_tab: "sensors",
         sensor_entities: graphSensorEntities,

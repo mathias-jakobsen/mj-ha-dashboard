@@ -131,19 +131,28 @@ export function stripAreaPrefix(rawName, areaName) {
   if (!trimmedName || !areaName) {
     return trimmedName;
   }
-  const trimmedArea = String(areaName).trim();
-  if (!trimmedArea) {
+  const candidateList = (Array.isArray(areaName) ? areaName : [areaName])
+    .map((entry) => String(entry || "").trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  if (candidateList.length === 0) {
     return trimmedName;
   }
   const lowerName = trimmedName.toLowerCase();
-  const lowerArea = trimmedArea.toLowerCase();
-  if (lowerName.startsWith(lowerArea) && trimmedName.length > trimmedArea.length) {
-    const remainder = trimmedName
-      .slice(trimmedArea.length)
-      .replace(/^[\s\-–—·:]+/, "")
-      .trim();
-    if (remainder) {
-      return remainder.charAt(0).toUpperCase() + remainder.slice(1);
+  for (const trimmedArea of candidateList) {
+    const lowerArea = trimmedArea.toLowerCase();
+    if (lowerName.startsWith(lowerArea) && trimmedName.length > trimmedArea.length) {
+      const nextChar = trimmedName.charAt(trimmedArea.length);
+      if (!/[\s\-–—·:]/.test(nextChar)) {
+        continue;
+      }
+      const remainder = trimmedName
+        .slice(trimmedArea.length)
+        .replace(/^[\s\-–—·:]+/, "")
+        .trim();
+      if (remainder) {
+        return remainder.charAt(0).toUpperCase() + remainder.slice(1);
+      }
     }
   }
   return trimmedName;

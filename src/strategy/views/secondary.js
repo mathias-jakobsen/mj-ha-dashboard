@@ -47,7 +47,12 @@ import {
   findDynamicLightingProfilesForLights,
 } from "../helpers/integrations.js";
 import { groupLightsByBrightnessSupport } from "../helpers/capabilities.js";
-import { localizeAreaName, localizeFloorName, localizeTerm } from "../helpers/localization.js";
+import {
+  localizeAreaName,
+  localizeFloorName,
+  localizeTerm,
+  pickCardLocalizationConfig,
+} from "../helpers/localization.js";
 import { isHassAdminUser } from "../helpers/system_health.js";
 import { isTvMediaPlayer } from "../helpers/tv_remote.js";
 import { discoverVehicles } from "../helpers/vehicles.js";
@@ -1341,6 +1346,10 @@ export function generateSensorsView(options, hass) {
       cards: [
         {
           type: "custom:mj-sensors-card",
+          language,
+          ...(pickCardLocalizationConfig(options)
+            ? { localization: pickCardLocalizationConfig(options) }
+            : {}),
           show_filters: true,
           excluded_entities: excludedEntities,
           excluded_areas: options?.exclusions?.areas || [],

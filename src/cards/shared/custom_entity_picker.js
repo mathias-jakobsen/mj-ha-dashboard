@@ -32,7 +32,12 @@ import {
   ensureEntityHistorySparklinesCached,
   getCachedEntityHistorySparkline,
 } from "../../strategy/helpers/entity_history.js";
-import { escapeHtml, openTopLayerDropdownMenu, triggerHaptic } from "./ui_helpers.js";
+import {
+  escapeHtml,
+  openTopLayerDropdownMenu,
+  syncSegmentedTabIndicator,
+  triggerHaptic,
+} from "./ui_helpers.js";
 
 const PREVIEW_BENTO_SIZES = ["1x1", "2x1", "1x2", "2x2"];
 const SAVABLE_TILE_SIZES = ["auto", "1x1", "2x1", "1x2", "2x2"];
@@ -506,6 +511,7 @@ export function getCustomEntityPickerCss() {
       color: var(--secondary-text-color);
     }
     .cep-preview-size-switcher {
+      position: relative;
       display: inline-flex;
       align-items: center;
       gap: 2px;
@@ -513,7 +519,31 @@ export function getCustomEntityPickerCss() {
       border-radius: 999px;
       background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.08);
     }
+    .cep-preview-size-switcher .mj-tab-indicator {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      left: 0;
+      border-radius: 999px;
+      background: var(--ha-card-background, var(--card-background-color, #fff));
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0;
+      transition:
+        transform 200ms cubic-bezier(0.2, 0, 0, 1),
+        width 200ms cubic-bezier(0.2, 0, 0, 1),
+        opacity 120ms ease;
+    }
+    .cep-preview-size-switcher .mj-tab-indicator.is-ready {
+      opacity: 1;
+    }
+    .cep-preview-size-switcher .mj-tab-indicator.no-anim {
+      transition: none !important;
+    }
     .cep-preview-size-btn {
+      position: relative;
+      z-index: 1;
       appearance: none;
       border: none;
       height: 24px;
@@ -529,9 +559,11 @@ export function getCustomEntityPickerCss() {
       cursor: pointer;
       transition: background-color 140ms ease, color 140ms ease;
     }
-    .cep-preview-size-btn.is-active {
-      background: var(--ha-card-background, var(--card-background-color, #fff));
+    .cep-preview-size-btn.active {
       color: var(--primary-color, #03a9f4);
+    }
+    .cep-preview-size-switcher:not(.has-indicator) .cep-preview-size-btn.active {
+      background: var(--ha-card-background, var(--card-background-color, #fff));
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
     }
     .cep-preview-bento-grid {
@@ -652,35 +684,77 @@ export function getCustomEntityPickerCss() {
       font-weight: 600;
       color: var(--secondary-text-color);
     }
-    .cep-input,
-    .cep-select {
+    .cep-field ha-textfield,
+    .cep-field ha-icon-picker {
+      display: block;
       width: 100%;
-      height: 38px;
-      padding: 0 11px;
+    }
+    .cep-input {
+      width: 100%;
+      height: 56px;
+      padding: 0 16px;
       box-sizing: border-box;
-      border-radius: 10px;
-      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.26)));
-      background: var(--ha-card-background, var(--card-background-color, transparent));
+      border-radius: 4px 4px 0 0;
+      border: none;
+      border-bottom: 1px solid var(--mdc-text-field-idle-line-color, rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.38));
+      background: var(--mdc-text-field-fill-color, rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06));
       color: var(--primary-text-color);
       font-family: inherit;
-      font-size: 13.5px;
+      font-size: 14px;
       outline: none;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    .cep-input:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
     }
     .cep-input:focus-visible {
-      border-color: var(--primary-color, #03a9f4);
+      border-bottom: 2px solid var(--primary-color, #03a9f4);
       outline: none;
     }
     .cep-rule-dropdown-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
       width: 100%;
-      height: 38px;
-      padding: 0 11px;
+      height: 56px;
+      padding: 0 14px 0 16px;
+      box-sizing: border-box;
       justify-content: space-between;
-      border-radius: 10px;
-      background: var(--ha-card-background, var(--card-background-color, transparent));
-      border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.26)));
+      border-radius: 4px 4px 0 0;
+      background: var(--mdc-text-field-fill-color, rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.06));
+      border: none;
+      border-bottom: 1px solid var(--mdc-text-field-idle-line-color, rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.38));
       color: var(--primary-text-color);
-      font-size: 13px;
-      font-weight: 500;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 400;
+      box-shadow: none;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+    .cep-rule-dropdown-btn .mj-dropdown-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: left;
+    }
+    .cep-rule-dropdown-btn .mj-dropdown-chevron {
+      --mdc-icon-size: 18px;
+      color: var(--secondary-text-color);
+      flex-shrink: 0;
+      transition: transform 160ms ease;
+    }
+    .cep-rule-dropdown-btn:hover {
+      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.09);
+    }
+    .cep-rule-dropdown-btn.is-open {
+      border-bottom: 2px solid var(--primary-color, #03a9f4);
+    }
+    .cep-rule-dropdown-btn.is-open .mj-dropdown-chevron {
+      transform: rotate(180deg);
     }
     ${getNativeRippleSurfaceCss(
       ".cep-back-btn, .cep-preview-size-btn, .cep-seg-btn, .cep-color-swatch, .cep-icon-quick-btn, .cep-danger-btn, .cep-primary-btn, .cep-load-more, .cep-dropdown-btn, .cep-rule-dropdown-btn",
@@ -917,11 +991,22 @@ export function mountCustomEntityPicker({
     }
   }
 
-  const updatePreviewOnly = () => {
+  const updatePreviewOnly = ({ animateSize = false } = {}) => {
     const previewSlot = container.querySelector("[data-cep-preview]");
     if (!previewSlot || !state.editingDraft) {
       return;
     }
+    const previewBox = container.querySelector(".cep-preview-box");
+    const prevBoxHeight =
+      animateSize && previewBox && typeof previewBox.getBoundingClientRect === "function"
+        ? previewBox.getBoundingClientRect().height
+        : 0;
+    const prevTileEl = animateSize ? previewSlot.querySelector(".cep-preview-bento-tile") : null;
+    const prevTileRect =
+      prevTileEl && typeof prevTileEl.getBoundingClientRect === "function"
+        ? prevTileEl.getBoundingClientRect()
+        : null;
+
     const draft = state.editingDraft;
     const tokens = CUSTOM_ENTITY_COLOR_TOKENS[draft.color] || CUSTOM_ENTITY_COLOR_TOKENS.primary;
     const resolvedIcon = resolveCustomEntityIcon(hass, draft.entity_id, draft.icon);
@@ -1041,6 +1126,51 @@ export function mountCustomEntityPicker({
         </div>
       </div>
     `;
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (animateSize && !prefersReducedMotion) {
+      if (previewBox && prevBoxHeight > 0 && typeof previewBox.animate === "function") {
+        const nextBoxHeight = previewBox.getBoundingClientRect().height;
+        if (nextBoxHeight > 0 && Math.abs(nextBoxHeight - prevBoxHeight) > 2) {
+          previewBox.animate(
+            [
+              { height: `${prevBoxHeight}px`, overflow: "hidden" },
+              { height: `${nextBoxHeight}px`, overflow: "hidden" },
+            ],
+            { duration: 220, easing: "cubic-bezier(0.2, 0.85, 0.25, 1)" }
+          );
+        }
+      }
+      const nextTileEl = previewSlot.querySelector(".cep-preview-bento-tile");
+      if (
+        nextTileEl &&
+        prevTileRect &&
+        prevTileRect.width > 0 &&
+        prevTileRect.height > 0 &&
+        typeof nextTileEl.animate === "function"
+      ) {
+        const nextTileRect = nextTileEl.getBoundingClientRect();
+        if (
+          nextTileRect.width > 0 &&
+          nextTileRect.height > 0 &&
+          (Math.abs(nextTileRect.width - prevTileRect.width) > 2 ||
+            Math.abs(nextTileRect.height - prevTileRect.height) > 2)
+        ) {
+          const scaleX = Math.max(0.45, Math.min(2.2, prevTileRect.width / nextTileRect.width));
+          const scaleY = Math.max(0.45, Math.min(2.2, prevTileRect.height / nextTileRect.height));
+          nextTileEl.animate(
+            [
+              { transformOrigin: "top left", transform: `scale(${scaleX}, ${scaleY})` },
+              { transformOrigin: "top left", transform: "scale(1, 1)" },
+            ],
+            { duration: 220, easing: "cubic-bezier(0.2, 0.85, 0.25, 1)" }
+          );
+        }
+      }
+    }
   };
 
   const renderConfigView = () => {
@@ -1056,6 +1186,8 @@ export function mountCustomEntityPicker({
     const defaults = resolveCustomEntityDefaults(hass, draft.entity_id);
     const hasNativeIconPicker =
       typeof customElements !== "undefined" && Boolean(customElements.get("ha-icon-picker"));
+    const hasNativeTextField =
+      typeof customElements !== "undefined" && Boolean(customElements.get("ha-textfield"));
 
     const actionOptions = [
       { id: "smart", label: translatePicker("config.action_smart", language) },
@@ -1099,7 +1231,7 @@ export function mountCustomEntityPicker({
                       (sizeOpt) => `
                         <button
                           type="button"
-                          class="cep-preview-size-btn ${state.previewSize === sizeOpt ? "is-active" : ""}"
+                          class="cep-preview-size-btn ${state.previewSize === sizeOpt ? "active" : ""}"
                           data-cep-preview-size="${sizeOpt}"
                           aria-pressed="${state.previewSize === sizeOpt ? "true" : "false"}"
                         >
@@ -1143,13 +1275,7 @@ export function mountCustomEntityPicker({
 
         <div class="cep-field">
           <label class="cep-field-label" for="cep-name-input">${escapeHtml(translatePicker("config.name", language))}</label>
-          <input
-            id="cep-name-input"
-            class="cep-input"
-            type="text"
-            value="${escapeHtml(draft.name || "")}"
-            placeholder="${escapeHtml(defaults.name || translatePicker("config.name_placeholder", language))}"
-          />
+          <div data-cep-name-slot></div>
         </div>
 
         <div class="cep-field">
@@ -1213,14 +1339,7 @@ export function mountCustomEntityPicker({
                     <span class="mj-dropdown-label" data-cep-rule-op-label>${escapeHtml(translatePicker(activeRuleOption.key, language))}</span>
                     <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
                   </button>
-                  <input
-                    id="cep-rule-val"
-                    class="cep-input"
-                    type="text"
-                    value="${escapeHtml(draft.rule_value || "")}"
-                    placeholder="${escapeHtml(translatePicker("config.rule_value_placeholder", language))}"
-                    ${(draft.rule_operator || "smart") === "smart" ? "disabled" : ""}
-                  />
+                  <div data-cep-rule-val-slot></div>
                 </div>
               </div>
             `
@@ -1257,7 +1376,92 @@ export function mountCustomEntityPicker({
       </div>
     `;
 
-    updatePreviewOnly();
+    updatePreviewOnly({ animateSize: false });
+
+    const previewSwitcherEl = container.querySelector(".cep-preview-size-switcher");
+    const syncPreviewSwitcherIndicator = (animate = false) => {
+      if (!previewSwitcherEl) {
+        return;
+      }
+      const activeSizeBtn = previewSwitcherEl.querySelector(".cep-preview-size-btn.active");
+      if (!activeSizeBtn) {
+        return;
+      }
+      const didSync = syncSegmentedTabIndicator(previewSwitcherEl, activeSizeBtn, { animate });
+      if (!didSync && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(() => {
+          if (previewSwitcherEl.isConnected) {
+            const liveBtn = previewSwitcherEl.querySelector(".cep-preview-size-btn.active");
+            if (liveBtn) {
+              syncSegmentedTabIndicator(previewSwitcherEl, liveBtn, { animate: false });
+            }
+          }
+        });
+      }
+    };
+    syncPreviewSwitcherIndicator(false);
+
+    // Mount native <ha-textfield> (or Material-matched fallback input) for Display name.
+    const nameSlot = container.querySelector("[data-cep-name-slot]");
+    if (nameSlot) {
+      if (hasNativeTextField) {
+        const nameFieldEl = document.createElement("ha-textfield");
+        nameFieldEl.id = "cep-name-input";
+        nameFieldEl.value = draft.name || "";
+        nameFieldEl.placeholder = defaults.name || translatePicker("config.name_placeholder", language);
+        nameFieldEl.addEventListener("input", (ev) => {
+          draft.name = String(ev.target?.value || "");
+          updatePreviewOnly();
+        });
+        nameSlot.appendChild(nameFieldEl);
+      } else {
+        nameSlot.innerHTML = `
+          <input
+            id="cep-name-input"
+            class="cep-input"
+            type="text"
+            value="${escapeHtml(draft.name || "")}"
+            placeholder="${escapeHtml(defaults.name || translatePicker("config.name_placeholder", language))}"
+          />
+        `;
+        nameSlot.querySelector("#cep-name-input")?.addEventListener("input", (ev) => {
+          draft.name = String(ev.target?.value || "");
+          updatePreviewOnly();
+        });
+      }
+    }
+
+    // Mount native <ha-textfield> (or Material-matched fallback input) for Active condition value.
+    const ruleValSlot = container.querySelector("[data-cep-rule-val-slot]");
+    let ruleValInputEl = null;
+    if (ruleValSlot) {
+      if (hasNativeTextField) {
+        ruleValInputEl = document.createElement("ha-textfield");
+        ruleValInputEl.id = "cep-rule-val";
+        ruleValInputEl.value = draft.rule_value || "";
+        ruleValInputEl.placeholder = translatePicker("config.rule_value_placeholder", language);
+        ruleValInputEl.disabled = (draft.rule_operator || "smart") === "smart";
+        ruleValInputEl.addEventListener("input", (ev) => {
+          draft.rule_value = String(ev.target?.value || "");
+        });
+        ruleValSlot.appendChild(ruleValInputEl);
+      } else {
+        ruleValSlot.innerHTML = `
+          <input
+            id="cep-rule-val"
+            class="cep-input"
+            type="text"
+            value="${escapeHtml(draft.rule_value || "")}"
+            placeholder="${escapeHtml(translatePicker("config.rule_value_placeholder", language))}"
+            ${(draft.rule_operator || "smart") === "smart" ? "disabled" : ""}
+          />
+        `;
+        ruleValInputEl = ruleValSlot.querySelector("#cep-rule-val");
+        ruleValInputEl?.addEventListener("input", (ev) => {
+          draft.rule_value = String(ev.target?.value || "");
+        });
+      }
+    }
 
     // Mount native <ha-icon-picker> or fallback input + quick icons.
     const iconSlot = container.querySelector("[data-cep-icon-slot]");
@@ -1319,11 +1523,6 @@ export function mountCustomEntityPicker({
       renderBrowseShell();
     });
 
-    container.querySelector("#cep-name-input")?.addEventListener("input", (ev) => {
-      draft.name = String(ev.target?.value || "");
-      updatePreviewOnly();
-    });
-
     container.querySelectorAll("[data-cep-preview-size]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextPreviewSize = normalizeBentoSize(btn.getAttribute("data-cep-preview-size") || "1x1");
@@ -1334,10 +1533,11 @@ export function mountCustomEntityPicker({
         state.previewSize = nextPreviewSize;
         container.querySelectorAll("[data-cep-preview-size]").forEach((b) => {
           const isMatch = b.getAttribute("data-cep-preview-size") === state.previewSize;
-          b.classList.toggle("is-active", isMatch);
+          b.classList.toggle("active", isMatch);
           b.setAttribute("aria-pressed", isMatch ? "true" : "false");
         });
-        updatePreviewOnly();
+        syncPreviewSwitcherIndicator(true);
+        updatePreviewOnly({ animateSize: true });
       });
     });
 
@@ -1351,15 +1551,19 @@ export function mountCustomEntityPicker({
           b.classList.toggle("is-active", isMatch);
           b.setAttribute("aria-pressed", isMatch ? "true" : "false");
         });
+        let didSizeChange = false;
         if (state.selectedTileSize !== "auto") {
-          state.previewSize = normalizeBentoSize(state.selectedTileSize);
+          const targetPreview = normalizeBentoSize(state.selectedTileSize);
+          didSizeChange = targetPreview !== state.previewSize;
+          state.previewSize = targetPreview;
           container.querySelectorAll("[data-cep-preview-size]").forEach((b) => {
             const isMatch = b.getAttribute("data-cep-preview-size") === state.previewSize;
-            b.classList.toggle("is-active", isMatch);
+            b.classList.toggle("active", isMatch);
             b.setAttribute("aria-pressed", isMatch ? "true" : "false");
           });
+          syncPreviewSwitcherIndicator(didSizeChange);
         }
-        updatePreviewOnly();
+        updatePreviewOnly({ animateSize: didSizeChange });
       });
     });
 
@@ -1416,19 +1620,18 @@ export function mountCustomEntityPicker({
           if (labelEl) {
             labelEl.textContent = translatePicker(matchedOpt.key, language);
           }
-          const valInput = container.querySelector("#cep-rule-val");
+          const valInput = ruleValInputEl || container.querySelector("#cep-rule-val");
           if (valInput) {
             valInput.disabled = draft.rule_operator === "smart";
           }
         },
         onClose: () => {
           activeDropdownCleanup = null;
+          if (typeof triggerEl?.blur === "function") {
+            triggerEl.blur();
+          }
         },
       });
-    });
-
-    container.querySelector("#cep-rule-val")?.addEventListener("input", (ev) => {
-      draft.rule_value = String(ev.target?.value || "");
     });
 
     container.querySelectorAll("[data-cep-action]").forEach((btn) => {
@@ -1595,6 +1798,9 @@ export function mountCustomEntityPicker({
         },
         onClose: () => {
           activeDropdownCleanup = null;
+          if (typeof triggerEl?.blur === "function") {
+            triggerEl.blur();
+          }
         },
       });
     });
@@ -1627,6 +1833,9 @@ export function mountCustomEntityPicker({
         },
         onClose: () => {
           activeDropdownCleanup = null;
+          if (typeof triggerEl?.blur === "function") {
+            triggerEl.blur();
+          }
         },
       });
     });

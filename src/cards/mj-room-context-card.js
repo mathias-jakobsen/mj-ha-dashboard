@@ -53,6 +53,10 @@ import {
 } from "./shared/ui_helpers.js";
 import { createAdaptiveDialogSession } from "./shared/dialog_host.js";
 import {
+  localizeCommonSensorLabel,
+  localizeEntityName,
+} from "../strategy/helpers/localization.js";
+import {
   collapseAggregateSensors,
   resolveSensorEffectiveAreaId,
 } from "../strategy/helpers/integrations.js";
@@ -1320,14 +1324,19 @@ class MjRoomContextCard extends HTMLElement {
 
   _buildSensorTileSpecs(sensorCollection, language) {
     const hass = this._hass;
-    const areaName =
-      this._config.area_name || (this._config.area_id ? hass?.areas?.[this._config.area_id]?.name || "" : "");
+    const rawAreaName = this._config.area_id ? hass?.areas?.[this._config.area_id]?.name || "" : "";
+    const areaPrefixes = [this._config.area_name || "", rawAreaName].filter(Boolean);
+    const cleanSensorLabel = (entityId, fallbackName) => {
+      const stripped = stripAreaPrefix(fallbackName, areaPrefixes);
+      const localized = localizeEntityName(entityId, stripped, this._config, language);
+      return localizeCommonSensorLabel(localized, language);
+    };
     const specs = [];
 
     for (const buttonId of sensorCollection.cameraButtons) {
       const st = hass?.states?.[buttonId];
       if (!st) continue;
-      const label = stripAreaPrefix(st.attributes?.friendly_name || buttonId, areaName);
+      const label = cleanSensorLabel(buttonId, st.attributes?.friendly_name || buttonId);
       specs.push({
         category: "other",
         searchText: `${label} ${buttonId}`.toLowerCase(),
@@ -1355,7 +1364,7 @@ class MjRoomContextCard extends HTMLElement {
       const category = resolveSensorCategoryKey(st);
       const visual = resolveSensorCategoryVisual(st);
       const aggregateInfo = aggregateInfoById.get(sensorId) || null;
-      const baseLabel = stripAreaPrefix(st.attributes?.friendly_name || sensorId, areaName);
+      const baseLabel = cleanSensorLabel(sensorId, st.attributes?.friendly_name || sensorId);
       const label =
         aggregateInfo && aggregateInfo.sourceEntityIds.length > 1
           ? `${baseLabel} · ${aggregateInfo.sourceEntityIds.length}`
@@ -1393,7 +1402,7 @@ class MjRoomContextCard extends HTMLElement {
       if (!st) continue;
       const deviceClass = String(st.attributes?.device_class || "").toLowerCase();
       const aggregateInfo = binaryAggregateInfoById.get(binaryId) || null;
-      const baseLabel = stripAreaPrefix(st.attributes?.friendly_name || binaryId, areaName);
+      const baseLabel = cleanSensorLabel(binaryId, st.attributes?.friendly_name || binaryId);
       const label =
         aggregateInfo && aggregateInfo.sourceEntityIds.length > 1
           ? `${baseLabel} · ${aggregateInfo.sourceEntityIds.length}`

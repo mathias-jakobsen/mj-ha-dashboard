@@ -27,6 +27,11 @@ import {
   renderMorphSearchOverlayHtml,
 } from "./shared/card_styles.js";
 import {
+  localizeAreaName,
+  localizeCommonSensorLabel,
+  localizeEntityName,
+} from "../strategy/helpers/localization.js";
+import {
   collapseAggregateSensors,
   isRollupDynamicAreasAggregate,
   resolveSensorEffectiveAreaId,
@@ -582,8 +587,13 @@ class MjSensorsCard extends HTMLElement {
         numeric !== null &&
         Boolean(stateObj.attributes?.unit_of_measurement || stateObj.attributes?.state_class);
 
+      const cardLanguage = resolveLanguage(this._config, hass);
       const areaEntry = areaId ? hass.areas?.[areaId] : null;
-      const areaName = areaEntry?.name || "";
+      const rawAreaName = areaEntry?.name || "";
+      const areaName = areaEntry
+        ? localizeAreaName(areaEntry, this._config, cardLanguage) || rawAreaName
+        : "";
+      const areaPrefixes = [areaName, rawAreaName].filter(Boolean);
       const floorRank =
         areaEntry?.floor_id && floorOrderMap.has(areaEntry.floor_id)
           ? floorOrderMap.get(areaEntry.floor_id)
@@ -592,7 +602,14 @@ class MjSensorsCard extends HTMLElement {
 
       const friendlyName = stateObj.attributes?.friendly_name || entityId;
       const rawSensorName = entityEntry?.name || entityEntry?.original_name || friendlyName;
-      const shortName = stripAreaPrefix(rawSensorName, areaName);
+      const strippedSensorName = stripAreaPrefix(rawSensorName, areaPrefixes);
+      const localizedSensorName = localizeEntityName(
+        entityId,
+        strippedSensorName,
+        this._config,
+        cardLanguage
+      );
+      const shortName = localizeCommonSensorLabel(localizedSensorName, cardLanguage);
 
       const rawDeviceName =
         rootDeviceEntry?.name_by_user ||
@@ -600,7 +617,7 @@ class MjSensorsCard extends HTMLElement {
         deviceEntry?.name_by_user ||
         deviceEntry?.name ||
         "";
-      const shortDeviceName = stripAreaPrefix(rawDeviceName, areaName);
+      const shortDeviceName = stripAreaPrefix(rawDeviceName, areaPrefixes);
 
       const visual =
         category === "battery"

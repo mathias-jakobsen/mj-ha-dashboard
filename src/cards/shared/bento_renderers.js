@@ -212,6 +212,24 @@ function renderCustomEntityInlineControlsHtml(item, widget, sizeToken, labels) {
   return "";
 }
 
+function joinDistinctSubtitleParts(parts, separator = " · ") {
+  const seen = new Set();
+  const uniqueParts = [];
+  for (const rawPart of parts) {
+    const clean = String(rawPart || "").trim();
+    if (!clean) {
+      continue;
+    }
+    const normalized = clean.toLowerCase();
+    if (seen.has(normalized)) {
+      continue;
+    }
+    seen.add(normalized);
+    uniqueParts.push(clean);
+  }
+  return uniqueParts.join(separator);
+}
+
 function renderCustomEntityBentoTileHtml({
   item,
   widget,
@@ -257,7 +275,7 @@ function renderCustomEntityBentoTileHtml({
         : item.name;
     const rowSub =
       cap?.kind === "media_player" && cap.mediaTitle && sizeToken === "2x1"
-        ? [cap.mediaArtist, item.name].filter(Boolean).join(" · ")
+        ? joinDistinctSubtitleParts([cap.mediaArtist, item.name])
         : inlineControlHtml || (sizeToken === "2x1" && hasTrendSparkline)
           ? item.subtitle
           : widget.areaName || "";
@@ -368,7 +386,7 @@ function renderCustomEntityBentoTileHtml({
       : widget.stateText || item.subtitle || item.name;
   const subLine =
     cap?.kind === "media_player" && cap.mediaTitle
-      ? [cap.mediaArtist, widget.areaName || item.name].filter(Boolean).join(" · ")
+      ? joinDistinctSubtitleParts([cap.mediaArtist, widget.areaName || item.name])
       : isWide && widget.areaName
         ? widget.areaName
         : !isWide
@@ -585,7 +603,7 @@ export function renderBentoTileInnerHtml({
               ${soundBarsHtml}
               <span>${escapeHtml(widget.mediaTitle)}</span>
             </span>
-            <span class="grid-subtitle">${escapeHtml([widget.mediaArtist, widget.playerName].filter(Boolean).join(" · ") || item.name)}</span>
+            <span class="grid-subtitle">${escapeHtml(joinDistinctSubtitleParts([widget.mediaArtist, widget.playerName]) || item.name)}</span>
           </span>
           ${extraTagHtml}
           ${
@@ -941,7 +959,7 @@ export function renderBentoTileInnerHtml({
           const artHtml = player.pictureUrl
             ? `<img src="${escapeHtml(player.pictureUrl)}" alt="" loading="lazy" />`
             : `<ha-icon icon="${escapeHtml(player.isTv ? "mdi:television" : "mdi:music-note")}"></ha-icon>`;
-          const secondaryLine = [player.mediaArtist, player.playerName].filter(Boolean).join(" · ");
+          const secondaryLine = joinDistinctSubtitleParts([player.mediaArtist, player.playerName]);
           const soundBarsHtml = player.isPlaying
             ? renderSoundIndicatorHtml({ isPaused: false })
             : "";
@@ -980,15 +998,11 @@ export function renderBentoTileInnerHtml({
     const artHtml = widget.pictureUrl
       ? `<img src="${escapeHtml(widget.pictureUrl)}" alt="" loading="lazy" />`
       : `<ha-icon icon="${escapeHtml(widget.isTv ? "mdi:television" : "mdi:music-note")}"></ha-icon>`;
-    const secondaryLine = [
+    const secondaryLine = joinDistinctSubtitleParts([
       widget.mediaArtist,
       widget.playerName,
-      widget.isTv && widget.volumeTargetLabel && widget.volumeTargetLabel !== widget.playerName
-        ? widget.volumeTargetLabel
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
+      widget.isTv && widget.volumeTargetLabel ? widget.volumeTargetLabel : "",
+    ]);
     const soundBarsHtml = widget.isPlaying
       ? renderSoundIndicatorHtml({ isPaused: false })
       : "";

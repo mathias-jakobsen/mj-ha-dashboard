@@ -4,6 +4,16 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta05] - 2027-01-01
+
+### Improved
+- **Native Home Assistant inputs and animated Bento preview in custom entity dialog:** Upgraded **Display name** and **Active condition** value inputs in the custom entity picker (`Right now` and `Top chips`) to mount Home Assistant's native `<ha-textfield>` (with Material-matched `56 px` filled fallback) aligned with `<ha-icon-picker>` and the **Active condition** dropdown, cleared sticky dropdown focus borders on close, and added smooth WAAPI height/scale morphing plus a sliding indicator on the `1x1` / `2x1` / `1x2` / `2x2` Bento preview switcher.
+- **Complete Danish translations for Room settings, Dynamic Lighting, Dynamic Scenes, and Sensors:** Added full Danish and English translations for all **Dynamic Areas**, **Dynamic Lighting**, and **Dynamic Scenes** settings tiles inside settings popups, localized room titles and zone member area names, translated common sensor labels (such as `Illuminance` to `Lysstyrke` and `Humidity` to `Luftfugtighed`) in **Room** and **Sensors** views, and refined the Danish energy breakdown label to `System & transport`.
+
+### Fixed
+- **Localized area prefix stripping (`Room` TV & sensors, `Sensors`):** Fixed a parameter bug in `stripAreaPrefixFromEntityName()` and extended `stripAreaPrefix()` to accept both localized and raw Home Assistant area names so entities like `"Stue-TV"` and `"Living room Illuminance"` cleanly display as `"TV"` and `"Lysstyrke"` when the dashboard language is Danish.
+- **Duplicate media subtitle (`Living room · Living room`, `Kitchen · Kitchen`):** Deduplicated identical artist and speaker/area names when rendering **Playing now** and custom media Bento tiles.
+
 ## [v2.6.0-beta04] - 2027-01-01
 
 ### Improved

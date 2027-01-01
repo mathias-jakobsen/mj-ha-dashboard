@@ -20,6 +20,7 @@ import {
 } from "../helpers/capabilities.js";
 import { discoverEnergyPriceSetup } from "../helpers/energy.js";
 import {
+  hasExplicitEntityLocalizationOverride,
   localizeAreaName,
   localizeEntityName,
   pickCardLocalizationConfig,
@@ -760,10 +761,11 @@ function stripAreaPrefixFromEntityName(hass, entityId, rawName, locOptions = nul
   if (!areaId) {
     return trimmed;
   }
-  const rawAreaName = String(hass?.areas?.[areaId]?.name || "").trim();
+  const areaEntry = hass?.areas?.[areaId] || null;
+  const rawAreaName = String(areaEntry?.name || "").trim();
   const localizedAreaName =
-    rawAreaName && locOptions
-      ? String(localizeAreaName(areaId, rawAreaName, locOptions, locLanguage) || "").trim()
+    areaEntry && locOptions
+      ? String(localizeAreaName(areaEntry, locOptions, locLanguage) || "").trim()
       : "";
   const candidates = [localizedAreaName, rawAreaName]
     .filter(Boolean)
@@ -811,16 +813,21 @@ export function buildMediaPlayerCard(hass, entityId, cardOptions = {}) {
         ""
     ).trim();
     if (shortName) {
+      const hasExplicitOverride =
+        Boolean(locOptions) &&
+        hasExplicitEntityLocalizationOverride(entityId, locOptions, locLanguage);
       const localized = locOptions
         ? localizeEntityName(entityId, shortName, locOptions, locLanguage)
         : shortName;
-      cardConfig.name = stripAreaPrefixFromEntityName(
-        hass,
-        entityId,
-        localized,
-        locOptions,
-        locLanguage
-      );
+      cardConfig.name = hasExplicitOverride
+        ? localized
+        : stripAreaPrefixFromEntityName(
+            hass,
+            entityId,
+            localized,
+            locOptions,
+            locLanguage
+          );
     }
   } else if (locOptions && pickCardLocalizationConfig(locOptions)) {
     const rawName = String(hass?.states?.[entityId]?.attributes?.friendly_name || "").trim();
@@ -893,16 +900,21 @@ export function buildTvCard(hass, entityIdOrIds, cardOptions = {}) {
           ""
       ).trim();
       if (shortName) {
+        const hasExplicitOverride =
+          Boolean(locOptions) &&
+          hasExplicitEntityLocalizationOverride(primaryId, locOptions, locLanguage);
         const localized = locOptions
           ? localizeEntityName(primaryId, shortName, locOptions, locLanguage)
           : shortName;
-        cardConfig.name = stripAreaPrefixFromEntityName(
-          hass,
-          primaryId,
-          localized,
-          locOptions,
-          locLanguage
-        );
+        cardConfig.name = hasExplicitOverride
+          ? localized
+          : stripAreaPrefixFromEntityName(
+              hass,
+              primaryId,
+              localized,
+              locOptions,
+              locLanguage
+            );
       }
     } else if (locOptions && cardLoc) {
       const rawName = String(hass?.states?.[primaryId]?.attributes?.friendly_name || "").trim();

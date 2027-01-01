@@ -288,6 +288,12 @@ export function localizeAreaName(areaEntry, optionsOrConfig, language = "en") {
   return localizeTerm(areaEntry.name || areaEntry.area_id || "", loc, normalizedLang);
 }
 
+export function hasExplicitEntityLocalizationOverride(entityId, optionsOrConfig, language = "en") {
+  const loc = getLocalizationConfig(optionsOrConfig);
+  const normalizedLang = normalizeLang(language);
+  return Boolean(resolveBucketOverride(loc, "entities", entityId, normalizedLang));
+}
+
 export function localizeEntityName(entityId, rawName, optionsOrConfig, language = "en") {
   const loc = getLocalizationConfig(optionsOrConfig);
   const normalizedLang = normalizeLang(language);
@@ -296,6 +302,57 @@ export function localizeEntityName(entityId, rawName, optionsOrConfig, language 
     return override;
   }
   return localizeTerm(rawName, loc, normalizedLang);
+}
+
+const COMMON_SENSOR_LABEL_DA = {
+  temperature: "Temperatur",
+  humidity: "Luftfugtighed",
+  "relative humidity": "Luftfugtighed",
+  illuminance: "Lysstyrke",
+  brightness: "Lysstyrke",
+  "light level": "Lysniveau",
+  occupied: "Tilstedeværelse",
+  occupancy: "Tilstedeværelse",
+  presence: "Tilstedeværelse",
+  motion: "Bevægelse",
+  dark: "Mørkt",
+  darkness: "Mørke",
+  power: "Effekt",
+  energy: "Energi",
+  battery: "Batteri",
+  "battery level": "Batteriniveau",
+  "carbon dioxide": "CO2",
+  "air quality": "Luftkvalitet",
+  pressure: "Lufttryk",
+  moisture: "Fugt",
+  door: "Dør",
+  window: "Vindue",
+  contact: "Kontakt",
+  smoke: "Røg",
+  water: "Vand",
+  leak: "Lækage",
+  voltage: "Spænding",
+  current: "Strøm",
+  signal: "Signal",
+  "signal strength": "Signalstyrke",
+  "link quality": "Forbindelseskvalitet",
+};
+
+/**
+ * Translates common English Home Assistant / Dynamic Areas sensor names to natural Danish
+ * when rendering in Danish locale (leaves custom or already-localized names untouched).
+ *
+ * @param {string} rawLabel - Prefix-stripped sensor label.
+ * @param {string} [language="en"] - Active UI language.
+ * @returns {string} Localized sensor label.
+ */
+export function localizeCommonSensorLabel(rawLabel, language = "en") {
+  const trimmed = String(rawLabel || "").trim();
+  if (!trimmed || normalizeLang(language) !== "da") {
+    return trimmed;
+  }
+  const direct = COMMON_SENSOR_LABEL_DA[trimmed.toLowerCase()];
+  return direct || trimmed;
 }
 
 /**
