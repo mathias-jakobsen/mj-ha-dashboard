@@ -2367,13 +2367,25 @@ class MjQuickLauncherCard extends HTMLElement {
     const isEditMode = this._isHomeEditModeActive();
     const wasEditMode = this._wasEditMode;
     const didEditModeChange = isEditMode !== wasEditMode;
+    const effectivePrefs = this._getEffectivePrefs();
+    const editLayoutSignature = isEditMode
+      ? `${isBentoActive ? "bento" : "compact"}|${effectivePrefs.packing}|${getShowStandbyPreviews() ? 1 : 0}|${items
+          .map((item) => `${item.kind || item.itemKey}:${item.bentoSize || "1x1"}:${item.bentoFullRow ? 1 : 0}`)
+          .join(",")}`
+      : "";
+    const didEditLayoutChange =
+      isEditMode &&
+      !didEditModeChange &&
+      Boolean(this._lastEditLayoutSignature) &&
+      editLayoutSignature !== this._lastEditLayoutSignature;
+    const shouldAnimateFlip = didEditModeChange || didEditLayoutChange;
     const existingItemsEl = this.shadowRoot.querySelector("[data-launcher-items]");
     const preEditRects =
-      didEditModeChange && existingItemsEl
+      shouldAnimateFlip && existingItemsEl
         ? captureEditElementsRects(existingItemsEl, ".launcher-tile")
         : null;
     this._wasEditMode = isEditMode;
-    const effectivePrefs = this._getEffectivePrefs();
+    this._lastEditLayoutSignature = editLayoutSignature;
     const useCardSurface = this._config.card_surface === true;
 
     if (this._heightAnimTimerId !== null) {
@@ -2667,9 +2679,10 @@ class MjQuickLauncherCard extends HTMLElement {
       } else {
         itemsContainer.innerHTML = itemsHtml;
       }
-      if (didEditModeChange && preEditRects) {
+      if (shouldAnimateFlip && preEditRects) {
         animateEditModeTransition(itemsContainer, ".launcher-tile", preEditRects, {
-          isEnteringEdit: isEditMode,
+          isEnteringEdit: didEditModeChange && isEditMode,
+          durationMs: didEditLayoutChange ? 260 : 320,
         });
       }
     }

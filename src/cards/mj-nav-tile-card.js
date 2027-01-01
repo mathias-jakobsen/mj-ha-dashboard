@@ -1809,12 +1809,24 @@ class MjNavTileCard extends HTMLElement {
 
     const wasEditMode = this._wasEditMode;
     const didEditModeChange = isEditMode !== wasEditMode;
+    const editLayoutSignature = isEditMode
+      ? `${isBentoMode ? "bento" : "compact"}|${explorePrefs.explorePacking}|${visibleEntries
+          .map((e) => `${e.id || e.navigation_path}:${e.resolvedSize}:${e.bentoFullRow ? 1 : 0}`)
+          .join(",")}`
+      : "";
+    const didEditLayoutChange =
+      isEditMode &&
+      !didEditModeChange &&
+      Boolean(this._lastEditLayoutSignature) &&
+      editLayoutSignature !== this._lastEditLayoutSignature;
+    const shouldAnimateFlip = didEditModeChange || didEditLayoutChange;
     const existingGridEl = this.shadowRoot.querySelector(".hidden-nav-grid");
     const preEditRects =
-      didEditModeChange && existingGridEl
+      shouldAnimateFlip && existingGridEl
         ? captureEditElementsRects(existingGridEl, "ha-card.hidden-nav-tile")
         : null;
     this._wasEditMode = isEditMode;
+    this._lastEditLayoutSignature = editLayoutSignature;
 
     this.hidden = false;
     this.style.display = "";
@@ -2118,9 +2130,10 @@ class MjNavTileCard extends HTMLElement {
     renderWithPersistentStyle(this.shadowRoot, "mj-explore-grid-root", styleMarkup, bodyMarkup);
 
     const nextGridEl = this.shadowRoot.querySelector(".hidden-nav-grid");
-    if (didEditModeChange && preEditRects && nextGridEl) {
+    if (shouldAnimateFlip && preEditRects && nextGridEl) {
       animateEditModeTransition(nextGridEl, "ha-card.hidden-nav-tile", preEditRects, {
-        isEnteringEdit: isEditMode,
+        isEnteringEdit: didEditModeChange && isEditMode,
+        durationMs: didEditLayoutChange ? 260 : 320,
       });
     }
 

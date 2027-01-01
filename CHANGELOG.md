@@ -4,6 +4,13 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta04] - 2027-01-01
+
+### Improved
+- **Edit bar height and smooth width animation (`Right now`, `Explore`, `Top chips`):** Aligned the floating Edit Mode dock height and pill proportions with the navigation bar, and added smooth WAAPI width/height transitions whenever controls such as the **Dense** packing button appear or hide while switching between **Bento** and **Compact**.
+- **WAAPI FLIP tile animations on layout and size changes:** Extended the Edit Mode WAAPI FLIP engine with smooth position and scale morphing so tiles glide naturally when toggling between **Bento** and **Compact**, changing individual tile sizes (`1x1` / `2x1` / `1x2` / `2x2` / `Auto`), switching **Dense** packing modes, or toggling inactive previews.
+- **Non-redundant Right now sensor tile titles (with and without Dynamic Areas):** Resolved **Dynamic Areas** aggregate sensor areas via `scope_type`/`scope_id` (enabling direct room navigation and same-room fan quick-start) and stripped redundant metric suffixes (such as `Humidity`, `Luftfugtighed`, `CO2`, `PM2.5`, `AQI`) from standalone sensor titles so tiles never repeat `"Bathroom Humidity"` above `"76% humidity"`.
+
 ## [v2.6.0-beta03] - 2027-01-01
 
 ### Improved

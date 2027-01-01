@@ -1993,13 +1993,16 @@ function getFloatingEditDockCss() {
       .mj-edit-dock-shell {
         width: max-content;
         max-width: min(920px, calc(var(--mj-panel-width, 100vw) - 24px));
+        min-height: 46px;
+        border-radius: 999px;
       }
       .mj-edit-dock-content .mj-edit-toolbar {
         flex-direction: row;
         align-items: center;
         justify-content: space-between;
-        padding: 8px 12px;
-        gap: 14px;
+        min-height: 44px;
+        padding: 5px 10px;
+        gap: 12px;
       }
       .mj-edit-dock-content .mj-edit-toolbar-row {
         padding: 0;
@@ -2022,7 +2025,8 @@ function getFloatingEditDockCss() {
       }
       .mj-edit-dock-content .mj-chip-edit-controls {
         flex-wrap: nowrap;
-        padding: 8px 12px;
+        min-height: 44px;
+        padding: 5px 10px;
       }
     }
     @media (max-width: 639px) {
@@ -2035,8 +2039,12 @@ function getFloatingEditDockCss() {
         border-left: none;
         border-right: none;
         border-bottom: none;
-        padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+        padding-bottom: max(14px, calc(10px + env(safe-area-inset-bottom, 0px)));
         transform: translate3d(0, 40px, 0);
+      }
+      .mj-edit-dock-content .mj-chip-edit-controls {
+        min-height: 48px;
+        padding: 7px 10px;
       }
       .mj-edit-dock-shell.is-open {
         transform: translate3d(0, 0, 0);
@@ -2220,6 +2228,14 @@ export function syncFloatingEditDock({ scope, hostElement = null, toolbarHtml = 
     window.cancelAnimationFrame(editDockOpenRafId);
     editDockOpenRafId = null;
   }
+  const wasSameOpenDock =
+    editDockActiveScope === normalizedScope &&
+    Boolean(dock.shellEl.classList?.contains?.("is-open"));
+  const prevDockRect =
+    wasSameOpenDock && typeof dock.shellEl.getBoundingClientRect === "function"
+      ? dock.shellEl.getBoundingClientRect()
+      : null;
+
   editDockActiveScope = normalizedScope;
   syncDockThemeVars(hostElement, dock.portalEl);
   dock.shellEl.setAttribute("data-edit-dock-scope", normalizedScope);
@@ -2229,6 +2245,50 @@ export function syncFloatingEditDock({ scope, hostElement = null, toolbarHtml = 
     ...callbacks,
     hostElement: dock.portalEl,
   });
+
+  if (
+    wasSameOpenDock &&
+    prevDockRect &&
+    prevDockRect.width > 0 &&
+    !prefersReducedMotion() &&
+    typeof dock.shellEl.animate === "function"
+  ) {
+    if (dock.shellEl.__mjDockSizeAnim) {
+      try {
+        dock.shellEl.__mjDockSizeAnim.cancel();
+      } catch {
+        // Ignore already-finished animation cancel errors.
+      }
+      dock.shellEl.__mjDockSizeAnim = null;
+    }
+    const nextDockRect = dock.shellEl.getBoundingClientRect();
+    const widthDelta = Math.abs(nextDockRect.width - prevDockRect.width);
+    const heightDelta = Math.abs(nextDockRect.height - prevDockRect.height);
+    if (nextDockRect.width > 0 && (widthDelta > 2 || heightDelta > 2)) {
+      const fromKeyframes = {};
+      const toKeyframes = {};
+      if (widthDelta > 2) {
+        fromKeyframes.width = `${prevDockRect.width}px`;
+        toKeyframes.width = `${nextDockRect.width}px`;
+      }
+      if (heightDelta > 2) {
+        fromKeyframes.height = `${prevDockRect.height}px`;
+        toKeyframes.height = `${nextDockRect.height}px`;
+      }
+      const anim = dock.shellEl.animate([fromKeyframes, toKeyframes], {
+        duration: 220,
+        easing: "cubic-bezier(0.2, 0, 0, 1)",
+      });
+      dock.shellEl.__mjDockSizeAnim = anim;
+      const clearAnim = () => {
+        if (dock.shellEl.__mjDockSizeAnim === anim) {
+          dock.shellEl.__mjDockSizeAnim = null;
+        }
+      };
+      anim.onfinish = clearAnim;
+      anim.oncancel = clearAnim;
+    }
+  }
 
   if (!dock.shellEl.classList?.contains?.("is-open")) {
     if (prefersReducedMotion() || typeof window.requestAnimationFrame !== "function") {
@@ -3012,7 +3072,15 @@ export function animateEditModeTransition(
       const deltaX = previousRect.left - nextRect.left;
       const deltaY = previousRect.top - nextRect.top;
       const distance = Math.hypot(deltaX, deltaY);
-      if (distance < 1) {
+      const widthDelta = Math.abs(previousRect.width - nextRect.width);
+      const heightDelta = Math.abs(previousRect.height - nextRect.height);
+      const hasSizeChange =
+        previousRect.width > 0 &&
+        previousRect.height > 0 &&
+        nextRect.width > 0 &&
+        nextRect.height > 0 &&
+        (widthDelta > 2 || heightDelta > 2);
+      if (distance < 1 && !hasSizeChange) {
         return;
       }
       if (typeof itemElement.animate === "function") {
@@ -3021,6 +3089,25 @@ export function animateEditModeTransition(
             duration: 180,
             easing: "ease-out",
           });
+        } else if (hasSizeChange) {
+          const scaleX = Math.max(0.45, Math.min(2.2, previousRect.width / nextRect.width));
+          const scaleY = Math.max(0.45, Math.min(2.2, previousRect.height / nextRect.height));
+          itemElement.animate(
+            [
+              {
+                transformOrigin: "top left",
+                transform: `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${scaleX}, ${scaleY})`,
+              },
+              {
+                transformOrigin: "top left",
+                transform: "translate3d(0, 0, 0) scale(1, 1)",
+              },
+            ],
+            {
+              duration: durationMs,
+              easing: "cubic-bezier(0.2, 0.85, 0.25, 1)",
+            }
+          );
         } else {
           itemElement.animate(
             [

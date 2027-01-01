@@ -4369,3 +4369,101 @@ test("v2.6.0-beta03: shared UI primitives (dropdown wrapping/width, createOneSho
     "mj-popup-card.js must animate segmented tabs and clear pointer focus rings on dialog open/close"
   );
 });
+
+test("v2.6.0-beta04: Right now sensor naming (with & without Dynamic Areas), Edit dock height/width anim, and FLIP size morphing", async () => {
+  const { resolveRightNowSensorTileTitle, stripRedundantMetricSuffix } = await import(
+    "../src/cards/shared/quick_launcher_resolvers.js"
+  );
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const cardsDir = path.resolve(__dirname, "../src/cards");
+
+  // 1. Dynamic Areas aggregate humidity sensor (no entity/device area_id, uses scope_type/scope_id).
+  const daHass = {
+    areas: { bathroom: { area_id: "bathroom", name: "Bathroom" } },
+    devices: { da_bath: { id: "da_bath", name: "Bathroom" } },
+    entities: {
+      "sensor.bathroom_humidity": {
+        entity_id: "sensor.bathroom_humidity",
+        device_id: "da_bath",
+        platform: "dynamic_areas",
+      },
+    },
+    states: {
+      "sensor.bathroom_humidity": {
+        state: "76",
+        attributes: {
+          friendly_name: "Bathroom Humidity",
+          device_class: "humidity",
+          is_dynamic_areas_aggregate: true,
+          scope_type: "area",
+          scope_id: "bathroom",
+        },
+      },
+    },
+  };
+  const daResolvedEn = resolveRightNowSensorTileTitle(
+    daHass,
+    "sensor.bathroom_humidity",
+    "humidity",
+    "Indoor air",
+    "en"
+  );
+  assert.equal(daResolvedEn.areaId, "bathroom", "Dynamic Areas aggregate sensor must resolve areaId via scope_id");
+  assert.equal(daResolvedEn.title, "Bathroom", "Title must be clean area name without duplicated 'Humidity'");
+
+  const daResolvedDa = resolveRightNowSensorTileTitle(
+    daHass,
+    "sensor.bathroom_humidity",
+    "humidity",
+    "Indeklima",
+    "da",
+    { localization: { areas: { bathroom: { da: "Badeværelse" } } } }
+  );
+  assert.equal(daResolvedDa.title, "Badeværelse", "Configured area localization overrides must apply cleanly");
+
+  // 2. Non-Dynamic Areas standalone sensor without area strips redundant metric suffix (EN & DA).
+  const standaloneHass = {
+    areas: {},
+    devices: {},
+    entities: {},
+    states: {
+      "sensor.bath_hum": {
+        state: "78",
+        attributes: { friendly_name: "Bathroom Humidity", device_class: "humidity" },
+      },
+      "sensor.office_co2": {
+        state: "1250",
+        attributes: { friendly_name: "Kontor CO2 sensor", device_class: "carbon_dioxide" },
+      },
+    },
+  };
+  assert.equal(
+    resolveRightNowSensorTileTitle(standaloneHass, "sensor.bath_hum", "humidity", "Indoor air", "en").title,
+    "Bathroom"
+  );
+  assert.equal(
+    resolveRightNowSensorTileTitle(standaloneHass, "sensor.office_co2", "carbon_dioxide", "Indeklima", "da").title,
+    "Kontor"
+  );
+  assert.equal(stripRedundantMetricSuffix("Stue luftfugtighed", "humidity"), "Stue");
+
+  // 3. Edit dock matches navbar height, animates width changes, and FLIP handles tile size morphing.
+  const editorSrc = fs.readFileSync(path.join(cardsDir, "shared/bento_editor.js"), "utf8");
+  assert.ok(
+    editorSrc.includes("min-height: 46px;") &&
+      editorSrc.includes("border-radius: 999px;") &&
+      editorSrc.includes("__mjDockSizeAnim") &&
+      editorSrc.includes("scale(${scaleX}, ${scaleY})"),
+    "bento_editor.js must align dock height/radius with navbar, animate dock width changes, and FLIP scale morph tiles"
+  );
+
+  const qlSrc = fs.readFileSync(path.join(cardsDir, "mj-quick-launcher-card.js"), "utf8");
+  const navTileSrc = fs.readFileSync(path.join(cardsDir, "mj-nav-tile-card.js"), "utf8");
+  assert.ok(
+    qlSrc.includes("didEditLayoutChange") && navTileSrc.includes("didEditLayoutChange"),
+    "Both Right now and Explore grids must run WAAPI FLIP on Bento/Compact and tile-size changes inside Edit Mode"
+  );
+});
