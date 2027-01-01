@@ -17,6 +17,7 @@ import {
 } from "./shared/card_styles.js";
 import {
   escapeHtml,
+  openMoreInfo,
   renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   safeCallService,
@@ -417,13 +418,7 @@ class MjCoverCard extends HTMLElement {
     renderWithPersistentStyle(this.shadowRoot, "mj-cover-root", styleMarkup, bodyMarkup);
 
     const openDetails = () => {
-      this.dispatchEvent(
-        new CustomEvent("hass-more-info", {
-          detail: { entityId: this._config.entity },
-          bubbles: true,
-          composed: true,
-        })
-      );
+      openMoreInfo(this, this._config.entity);
     };
     const cardSurface = this.shadowRoot.getElementById("cover-card-surface");
     cardSurface?.addEventListener("click", (clickEvent) => {

@@ -37,6 +37,7 @@ import {
   renderNativeSliderHtml,
 } from "./card_styles.js";
 import {
+  MEDIA_FEATURES,
   resolveMediaEntityAreaId,
   resolveTvVolumeTarget,
 } from "./music_playback.js";
@@ -49,10 +50,12 @@ import {
   copyThemeVars,
   detectNativeDialogTag as detectSharedNativeDialogTag,
   escapeHtml,
+  getLiveHass,
   installBottomSheetHorizontalGuard,
   isArtworkUrlFailed,
   markArtworkUrlFailed,
   navigateToDashboardPath,
+  openMoreInfo,
   openTopLayerDropdownMenu,
   resolveCardLanguage,
   syncSegmentedTabIndicator,
@@ -61,16 +64,18 @@ import {
 } from "./ui_helpers.js";
 import { observeHomeAssistantUpdates } from "./dialog_host.js";
 
-const FEATURE_PAUSE = 1;
-const FEATURE_SEEK = 2;
-const FEATURE_VOLUME_SET = 4;
-const FEATURE_VOLUME_MUTE = 8;
-const FEATURE_PREVIOUS_TRACK = 16;
-const FEATURE_NEXT_TRACK = 32;
-const FEATURE_TURN_ON = 128;
-const FEATURE_TURN_OFF = 256;
-const FEATURE_VOLUME_STEP = 1024;
-const FEATURE_PLAY = 16384;
+const {
+  PAUSE: FEATURE_PAUSE,
+  SEEK: FEATURE_SEEK,
+  VOLUME_SET: FEATURE_VOLUME_SET,
+  VOLUME_MUTE: FEATURE_VOLUME_MUTE,
+  PREVIOUS_TRACK: FEATURE_PREVIOUS_TRACK,
+  NEXT_TRACK: FEATURE_NEXT_TRACK,
+  TURN_ON: FEATURE_TURN_ON,
+  TURN_OFF: FEATURE_TURN_OFF,
+  VOLUME_STEP: FEATURE_VOLUME_STEP,
+  PLAY: FEATURE_PLAY,
+} = MEDIA_FEATURES;
 const TV_SEEK_STEP_SECONDS = 15;
 
 const ACTIVE_TV_STATES = new Set(["on", "idle", "playing", "paused", "buffering"]);
@@ -1112,15 +1117,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
           return;
         }
         window.setTimeout(() => {
-          const target =
-            originHost?.isConnected ? originHost : document.querySelector("home-assistant");
-          target?.dispatchEvent(
-            new CustomEvent("hass-more-info", {
-              detail: { entityId: targetEntityId },
-              bubbles: true,
-              composed: true,
-            })
-          );
+          openMoreInfo(originHost, targetEntityId);
         }, 30);
       },
     });

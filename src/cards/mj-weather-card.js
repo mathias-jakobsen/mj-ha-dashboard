@@ -29,8 +29,10 @@ import {
   getSharedWeatherForecastEntry,
   getWeatherDeviceChain,
   resolveLocationContextLabel,
+  resolveWeatherConditionIcon,
   setSharedWeatherForecastEntry,
   setWeatherLocationHandoff,
+  translateWeatherCondition,
 } from "../strategy/helpers/weather.js";
 import {
   HOME_SUN_DISTANCE_KM,
@@ -60,6 +62,7 @@ import {
   escapeHtml,
   formatDurationMinutes,
   openMoreInfo,
+  prefersReducedMotion,
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
   triggerHaptic,
@@ -161,21 +164,6 @@ const TRANSLATIONS = {
     "moon.phase.waning_gibbous": "Waning gibbous",
     "moon.phase.last_quarter": "Last quarter",
     "moon.phase.waning_crescent": "Waning crescent",
-    "cond.clear-night": "Clear night",
-    "cond.cloudy": "Cloudy",
-    "cond.exceptional": "Exceptional",
-    "cond.fog": "Fog",
-    "cond.hail": "Hail",
-    "cond.lightning": "Lightning",
-    "cond.lightning-rainy": "Thunderstorm",
-    "cond.partlycloudy": "Partly cloudy",
-    "cond.pouring": "Heavy rain",
-    "cond.rainy": "Rainy",
-    "cond.snowy": "Snowy",
-    "cond.snowy-rainy": "Sleet",
-    "cond.sunny": "Sunny",
-    "cond.windy": "Windy",
-    "cond.windy-variant": "Windy & cloudy",
   },
   da: {
     "editor.entity": "Vejrentitet (valgfri, findes automatisk)",
@@ -272,40 +260,7 @@ const TRANSLATIONS = {
     "moon.phase.waning_gibbous": "Aftagende gibbøs",
     "moon.phase.last_quarter": "Sidste kvarter",
     "moon.phase.waning_crescent": "Aftagende måne",
-    "cond.clear-night": "Klar nat",
-    "cond.cloudy": "Overskyet",
-    "cond.exceptional": "Usædvanligt",
-    "cond.fog": "Tåge",
-    "cond.hail": "Hagl",
-    "cond.lightning": "Lyn",
-    "cond.lightning-rainy": "Tordenvejr",
-    "cond.partlycloudy": "Delvist skyet",
-    "cond.pouring": "Skybrud",
-    "cond.rainy": "Regn",
-    "cond.snowy": "Sne",
-    "cond.snowy-rainy": "Slud",
-    "cond.sunny": "Solskin",
-    "cond.windy": "Blæsende",
-    "cond.windy-variant": "Blæsende & skyet",
   },
-};
-
-const CONDITION_ICONS = {
-  "clear-night": "mdi:weather-night",
-  cloudy: "mdi:weather-cloudy",
-  exceptional: "mdi:alert-circle-outline",
-  fog: "mdi:weather-fog",
-  hail: "mdi:weather-hail",
-  lightning: "mdi:weather-lightning",
-  "lightning-rainy": "mdi:weather-lightning-rainy",
-  partlycloudy: "mdi:weather-partly-cloudy",
-  pouring: "mdi:weather-pouring",
-  rainy: "mdi:weather-rainy",
-  snowy: "mdi:weather-snowy",
-  "snowy-rainy": "mdi:weather-snowy-rainy",
-  sunny: "mdi:weather-sunny",
-  windy: "mdi:weather-windy",
-  "windy-variant": "mdi:weather-windy-variant",
 };
 
 const CONDITION_ACCENTS = {
@@ -1606,7 +1561,7 @@ class MjWeatherCard extends HTMLElement {
       : "";
 
     const formatHourMeta = (hour) => {
-      const condText = translate(`cond.${hour?.condition || ""}`, language);
+      const condText = translateWeatherCondition(hour?.condition || "", language);
       const windText =
         hour?.wind_speed != null
           ? `${Number(hour.wind_speed).toFixed(1)} ${windUnit}${
@@ -1681,7 +1636,7 @@ class MjWeatherCard extends HTMLElement {
                   const dt = new Date(hour.datetime);
                   const label =
                     idx === 0 ? translate("weather.now", language) : formatTimeHHMM(dt, displayTimeZone);
-                  const icon = CONDITION_ICONS[hour.condition] || "mdi:weather-cloudy";
+                  const icon = resolveWeatherConditionIcon(hour.condition);
                   const precipVal = Number(hour.precipitation || 0);
                   const precipProb = Number(hour.precipitation_probability || 0);
                   const precipText =
@@ -1777,8 +1732,8 @@ class MjWeatherCard extends HTMLElement {
             : dt.toLocaleDateString(locale, { weekday: "short" });
         dayLabel = dayLabel.charAt(0).toUpperCase() + dayLabel.slice(1).replace(/\.$/, "");
 
-        const icon = CONDITION_ICONS[day.condition] || "mdi:weather-cloudy";
-        const condText = translate(`cond.${day.condition || ""}`, language);
+        const icon = resolveWeatherConditionIcon(day.condition);
+        const condText = translateWeatherCondition(day.condition || "", language);
         const highVal = Number(day.temperature);
         const lowVal = Number(day.templow ?? day.temperature);
         const startPct = Math.max(0, Math.min(100, ((lowVal - weekMin) / weekSpan) * 100));
@@ -2120,10 +2075,7 @@ class MjWeatherCard extends HTMLElement {
       return;
     }
 
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const isForecastReducedMotion = prefersReducedMotion();
 
     const isSwappingDays =
       previousIndex !== null &&
@@ -2172,7 +2124,7 @@ class MjWeatherCard extends HTMLElement {
       this._cancelDailyAnimations(transition.itemIndex);
       transition.detailsWrap.style.height = "";
 
-      if (prefersReducedMotion || typeof transition.detailsWrap.animate !== "function") {
+      if (isForecastReducedMotion || typeof transition.detailsWrap.animate !== "function") {
         transition.itemElement.classList.remove("is-collapsing");
         transition.itemElement.classList.toggle("expanded", transition.shouldExpand);
         if (transition.shouldExpand) {
@@ -2336,16 +2288,13 @@ class MjWeatherCard extends HTMLElement {
 
     const contentWrap = cardEl.querySelector(".alert-content-wrap");
     const extraDetails = cardEl.querySelector(".alert-extra-details");
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const isAlertReducedMotion = prefersReducedMotion();
 
     this._cancelAlertAnimations(alertKey);
 
     if (
       !contentWrap ||
-      prefersReducedMotion ||
+      isAlertReducedMotion ||
       typeof contentWrap.animate !== "function"
     ) {
       cardEl.classList.remove("is-collapsing");
@@ -2723,8 +2672,8 @@ class MjWeatherCard extends HTMLElement {
     this._cleanupOverflowObservers();
 
     const accent = CONDITION_ACCENTS[condition] || CONDITION_ACCENTS.partlycloudy;
-    const condIcon = CONDITION_ICONS[condition] || "mdi:weather-partly-cloudy";
-    const condLabel = translate(`cond.${condition}`, language);
+    const condIcon = resolveWeatherConditionIcon(condition);
+    const condLabel = translateWeatherCondition(condition, language);
 
     const apparentRaw =
       attrs.apparent_temperature != null

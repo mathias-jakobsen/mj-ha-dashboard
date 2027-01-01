@@ -24,6 +24,7 @@ import {
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
   navigateToDashboardPath,
+  openMoreInfo,
   renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveDeviceDisplayName,
@@ -598,13 +599,7 @@ class MjSystemHealthCard extends HTMLElement {
       return;
     }
     triggerHaptic("selection");
-    this.dispatchEvent(
-      new CustomEvent("hass-more-info", {
-        detail: { entityId },
-        bubbles: true,
-        composed: true,
-      })
-    );
+    openMoreInfo(this, entityId);
   }
 
   _render(force = false) {

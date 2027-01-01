@@ -1028,13 +1028,9 @@ export function openTopLayerDropdownMenu({
       }
     };
 
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const menuEl = shadow.getElementById("dropdown-menu");
 
-    if (immediate || prefersReducedMotion || !menuEl || !portalElement.parentNode) {
+    if (immediate || prefersReducedMotion() || !menuEl || !portalElement.parentNode) {
       finalizeRemoval();
       return;
     }
@@ -1730,10 +1726,7 @@ export function triggerCardMountFade(
     ) {
       return false;
     }
-    if (
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
+    if (prefersReducedMotion()) {
       return false;
     }
   }
@@ -1866,15 +1859,10 @@ export function syncSegmentedTabIndicator(
     indicatorEl.__mjTabAnim = null;
   }
 
-  const prefersReducedMotion =
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
   trackElement.classList.add("has-indicator");
   if (
     animate &&
-    !prefersReducedMotion &&
+    !prefersReducedMotion() &&
     fromRect &&
     Number.isFinite(fromRect.left) &&
     Number.isFinite(fromRect.width) &&
@@ -2356,4 +2344,118 @@ export function prefersReducedMotion() {
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
+}
+
+/**
+ * Returns the live Home Assistant `hass` object from `<home-assistant>` when mounted,
+ * falling back cleanly to `fallbackHass`.
+ */
+export function getLiveHass(fallbackHass = null) {
+  if (typeof document !== "undefined") {
+    const live = document.querySelector("home-assistant")?.hass;
+    if (live) {
+      return live;
+    }
+  }
+  return fallbackHass || null;
+}
+
+/**
+ * Smoothly expands or collapses a wrapper element's height using Web Animations API
+ * with an optional inner fade/slide choreography and clean cancellation of overlapping animations.
+ *
+ * @param {HTMLElement|null} wrapEl - Outer overflow-clipped wrapper whose height animates.
+ * @param {HTMLElement|null} innerEl - Optional inner element for subtle opacity/translate reveal.
+ * @param {boolean} shouldExpand - True to expand to scrollHeight, false to collapse to 0px.
+ * @param {Object} [options={}] - Optional animation state map, duration, and completion callback.
+ */
+export function animateHeightReveal(
+  wrapEl,
+  innerEl,
+  shouldExpand,
+  { activeMap = null, animKey = "", wasCollapsed = false, durationMs = null, onFinished = null } = {}
+) {
+  if (!wrapEl) {
+    onFinished?.();
+    return;
+  }
+  const hadRunningAnim = Boolean(activeMap && animKey && activeMap.has(animKey));
+  const currentRectHeight =
+    wasCollapsed && !hadRunningAnim ? 0 : wrapEl.getBoundingClientRect().height;
+  if (hadRunningAnim) {
+    const prevList = activeMap.get(animKey);
+    activeMap.delete(animKey);
+    for (const anim of prevList) {
+      try {
+        anim.cancel();
+      } catch {
+        // Ignore cancelled animation cleanup errors.
+      }
+    }
+  }
+  if (prefersReducedMotion() || typeof wrapEl.animate !== "function") {
+    wrapEl.style.height = "";
+    wrapEl.style.overflow = "";
+    onFinished?.();
+    return;
+  }
+
+  wrapEl.style.height = "auto";
+  const measuredFullHeight = wrapEl.scrollHeight;
+  if (shouldExpand && measuredFullHeight <= 0) {
+    wrapEl.style.height = "";
+    wrapEl.style.overflow = "";
+    onFinished?.();
+    return;
+  }
+  const startHeight = shouldExpand ? currentRectHeight : currentRectHeight || measuredFullHeight;
+  const endHeight = shouldExpand ? measuredFullHeight : 0;
+  const resolvedDuration = durationMs ?? (shouldExpand ? 240 : 185);
+
+  wrapEl.style.overflow = "hidden";
+  wrapEl.style.height = `${startHeight}px`;
+  void wrapEl.offsetHeight;
+
+  const heightAnim = wrapEl.animate(
+    [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
+    {
+      duration: resolvedDuration,
+      easing: "cubic-bezier(0.2, 0, 0, 1)",
+    }
+  );
+  const running = [heightAnim];
+  if (innerEl && typeof innerEl.animate === "function") {
+    const innerAnim = innerEl.animate(
+      shouldExpand
+        ? [
+            { opacity: 0, transform: "translateY(-4px)" },
+            { opacity: 1, transform: "translateY(0)" },
+          ]
+        : [
+            { opacity: 1, transform: "translateY(0)" },
+            { opacity: 0, transform: "translateY(-3px)" },
+          ],
+      {
+        duration: Math.max(120, resolvedDuration - 40),
+        easing: "cubic-bezier(0.2, 0, 0, 1)",
+      }
+    );
+    running.push(innerAnim);
+  }
+  if (activeMap && animKey) {
+    activeMap.set(animKey, running);
+  }
+  const done = () => {
+    if (activeMap && animKey) {
+      if (activeMap.get(animKey) !== running) {
+        return;
+      }
+      activeMap.delete(animKey);
+    }
+    wrapEl.style.height = "";
+    wrapEl.style.overflow = "";
+    onFinished?.();
+  };
+  heightAnim.addEventListener("finish", done, { once: true });
+  heightAnim.addEventListener("cancel", done, { once: true });
 }

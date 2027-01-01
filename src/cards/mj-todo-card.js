@@ -32,8 +32,10 @@ import {
   openTodoManageListsDialog,
 } from "./shared/todo_dialogs.js";
 import {
+  animateHeightReveal,
   escapeHtml,
   openTopLayerDropdownMenu,
+  prefersReducedMotion,
   resolveCardLanguage as resolveLanguage,
   showHassToast,
   triggerCardMountFade,
@@ -212,10 +214,6 @@ function getListDisplayName(hass, entityId) {
   ).trim();
 }
 
-function prefersReducedMotion() {
-  return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
-}
-
 function findComposedScrollContainer(startEl) {
   let cursor = startEl?.parentElement || startEl?.getRootNode?.()?.host || null;
   let steps = 0;
@@ -234,96 +232,6 @@ function findComposedScrollContainer(startEl) {
     cursor = cursor.parentElement || cursor.getRootNode?.()?.host || null;
   }
   return null;
-}
-
-function animateHeightReveal(
-  wrapEl,
-  innerEl,
-  shouldExpand,
-  { activeMap = null, animKey = "", wasCollapsed = false, durationMs = null, onFinished = null } = {}
-) {
-  if (!wrapEl) {
-    onFinished?.();
-    return;
-  }
-  const hadRunningAnim = Boolean(activeMap && animKey && activeMap.has(animKey));
-  const currentRectHeight = wasCollapsed && !hadRunningAnim ? 0 : wrapEl.getBoundingClientRect().height;
-  if (hadRunningAnim) {
-    const prevList = activeMap.get(animKey);
-    activeMap.delete(animKey);
-    for (const anim of prevList) {
-      try {
-        anim.cancel();
-      } catch {
-        // Ignore cancelled animation cleanup errors.
-      }
-    }
-  }
-  if (prefersReducedMotion() || typeof wrapEl.animate !== "function") {
-    wrapEl.style.height = "";
-    wrapEl.style.overflow = "";
-    onFinished?.();
-    return;
-  }
-
-  wrapEl.style.height = "auto";
-  const measuredFullHeight = wrapEl.scrollHeight;
-  if (shouldExpand && measuredFullHeight <= 0) {
-    wrapEl.style.height = "";
-    wrapEl.style.overflow = "";
-    onFinished?.();
-    return;
-  }
-  const startHeight = shouldExpand ? currentRectHeight : currentRectHeight || measuredFullHeight;
-  const endHeight = shouldExpand ? measuredFullHeight : 0;
-  const resolvedDuration = durationMs ?? (shouldExpand ? 240 : 185);
-
-  wrapEl.style.overflow = "hidden";
-  wrapEl.style.height = `${startHeight}px`;
-  void wrapEl.offsetHeight;
-
-  const heightAnim = wrapEl.animate(
-    [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
-    {
-      duration: resolvedDuration,
-      easing: "cubic-bezier(0.2, 0, 0, 1)",
-    }
-  );
-  const running = [heightAnim];
-  if (innerEl && typeof innerEl.animate === "function") {
-    const innerAnim = innerEl.animate(
-      shouldExpand
-        ? [
-            { opacity: 0, transform: "translateY(-4px)" },
-            { opacity: 1, transform: "translateY(0)" },
-          ]
-        : [
-            { opacity: 1, transform: "translateY(0)" },
-            { opacity: 0, transform: "translateY(-3px)" },
-          ],
-      {
-        duration: Math.max(120, resolvedDuration - 40),
-        easing: "cubic-bezier(0.2, 0, 0, 1)",
-      }
-    );
-    running.push(innerAnim);
-  }
-  if (activeMap && animKey) {
-    activeMap.set(animKey, running);
-  }
-  const done = () => {
-    if (activeMap && animKey) {
-      if (activeMap.get(animKey) !== running) {
-        return;
-      }
-      activeMap.delete(animKey);
-    }
-    wrapEl.style.height = "";
-    wrapEl.style.overflow = "";
-    onFinished?.();
-  };
-  heightAnim.addEventListener("finish", done, { once: true });
-  heightAnim.addEventListener("cancel", done, { once: true });
 }
 
 function formatDueBadge(rawDue, language) {

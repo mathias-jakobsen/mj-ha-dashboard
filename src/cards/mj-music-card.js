@@ -18,12 +18,16 @@
 import { clearPlayerActivityHistory } from "../strategy/helpers/media_activity.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
+  MEDIA_FEATURES,
   buildSleepTimerMenuItems,
   buildTrackFavoriteKey,
   cleanSpeakerName,
   clearSpeakerSleepTimer,
+  doesQueueMatchPlayback,
   ensureFavoriteTracksSynced,
   extractPlayableQueueItem,
+  extractQueueItemSubtitle as extractItemSubtitle,
+  extractQueueItemTitle,
   findFavoriteCurrentSongButton,
   findRemoveFavoriteService,
   findSpeakerQueueControlSwitches,
@@ -64,6 +68,7 @@ import {
   markArtworkUrlFailed,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
+  prefersReducedMotion,
   resolveCardLanguage as resolveLanguage,
   syncSegmentedTabIndicator,
   triggerCardMountFade,
@@ -86,17 +91,19 @@ import {
   writeEffectiveCardPref,
 } from "./shared/dashboard_prefs_sync.js";
 
-const FEATURE_PAUSE = 1;
-const FEATURE_SEEK = 2;
-const FEATURE_VOLUME_SET = 4;
-const FEATURE_VOLUME_MUTE = 8;
-const FEATURE_PREVIOUS_TRACK = 16;
-const FEATURE_NEXT_TRACK = 32;
-const FEATURE_TURN_OFF = 256;
-const FEATURE_SELECT_SOURCE = 2048;
-const FEATURE_SHUFFLE_SET = 32768;
-const FEATURE_REPEAT_SET = 262144;
-const FEATURE_GROUPING = 524288;
+const {
+  PAUSE: FEATURE_PAUSE,
+  SEEK: FEATURE_SEEK,
+  VOLUME_SET: FEATURE_VOLUME_SET,
+  VOLUME_MUTE: FEATURE_VOLUME_MUTE,
+  PREVIOUS_TRACK: FEATURE_PREVIOUS_TRACK,
+  NEXT_TRACK: FEATURE_NEXT_TRACK,
+  TURN_OFF: FEATURE_TURN_OFF,
+  SELECT_SOURCE: FEATURE_SELECT_SOURCE,
+  SHUFFLE_SET: FEATURE_SHUFFLE_SET,
+  REPEAT_SET: FEATURE_REPEAT_SET,
+  GROUPING: FEATURE_GROUPING,
+} = MEDIA_FEATURES;
 
 const SELECTED_PLAYER_STORAGE_KEY = "mj_music_card_selected_player";
 const SPEAKER_ORDER_STORAGE_KEY = "mj_music_card_speaker_order";
@@ -448,54 +455,11 @@ function normalizeComparableTrackTitle(rawTitle) {
     .replace(/\s+/g, " ");
 }
 
-function extractQueueItemTitle(rawItem) {
-  if (!rawItem || typeof rawItem !== "object") {
-    return "";
-  }
-  return String(rawItem.media_item?.name || rawItem.name || "").trim();
-}
-
 function doesQueueMatchSpeaker(queueData, speaker) {
-  if (!queueData || typeof queueData !== "object") {
-    return false;
-  }
-  if (queueData.active === false) {
-    return false;
-  }
-  const queueState = String(queueData.state || "").toLowerCase();
-  if (speaker?.isPlaying && queueState && ["idle", "off", "standby"].includes(queueState)) {
-    return false;
-  }
-  const speakerTitle = normalizeComparableTrackTitle(speaker?.title);
-  if (speakerTitle) {
-    const queueTitle = normalizeComparableTrackTitle(extractQueueItemTitle(queueData.current_item));
-    if (!queueTitle) {
-      return false;
-    }
-    if (
-      queueTitle !== speakerTitle &&
-      !queueTitle.includes(speakerTitle) &&
-      !speakerTitle.includes(queueTitle)
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function extractItemSubtitle(item) {
-  if (!item || typeof item !== "object") {
-    return "";
-  }
-  const source = item.media_item && typeof item.media_item === "object" ? item.media_item : item;
-  const artistNames = Array.isArray(source.artists)
-    ? source.artists.map((artist) => artist?.name).filter(Boolean)
-    : source.artist
-      ? [typeof source.artist === "string" ? source.artist : source.artist?.name].filter(Boolean)
-      : [];
-  const albumName =
-    typeof source.album === "string" ? source.album : source.album?.name || "";
-  return [artistNames.join(", "), albumName].filter(Boolean).join(" · ");
+  return doesQueueMatchPlayback(queueData, {
+    isPlaying: Boolean(speaker?.isPlaying),
+    mediaTitle: speaker?.title || "",
+  });
 }
 
 function resolveMediaTypeIcon(mediaType) {
@@ -4550,10 +4514,7 @@ class MjMusicCard extends HTMLElement {
     if (this._reorderMode) {
       const sortableList = slot.querySelector(".speakers-list");
       const scrollContainer = slot.querySelector(".panel-scroll");
-      const reducedMotion =
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reducedMotion = prefersReducedMotion();
       const flipCleanupTimers = new WeakMap();
 
       sortableList?.querySelectorAll("[data-speaker-drag-id]").forEach((rowEl) => {

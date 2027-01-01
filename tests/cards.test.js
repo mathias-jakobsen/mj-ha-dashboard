@@ -6236,3 +6236,57 @@ test("v2.7.0-beta03: zero-jump To-do batch bar, rich task creation, bounce-free 
   );
   dlViz.disconnectedCallback();
 });
+
+test("v2.7.0-beta06: Right now 2-stage To-do check-off animation and Blok C shared primitive deduplication", async () => {
+  // 1. Right now To-do tile uses the same 2-stage checkmark pop + strikethrough + WAAPI collapse animation
+  const bentoWidgetsSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "bento_widgets.js"), "utf8");
+  const quickLauncherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-quick-launcher-card.js"), "utf8");
+  assert.ok(
+    bentoWidgetsSource.includes("@keyframes bentoTodoCheckPop") &&
+      bentoWidgetsSource.includes("@keyframes bentoTodoStrikeDraw") &&
+      bentoWidgetsSource.includes(".bento-todo-row.is-completing .bento-todo-row-text::after"),
+    "bento_widgets.js must define 2-stage To-do checkmark pop and strikethrough draw animations"
+  );
+  assert.ok(
+    quickLauncherSource.includes("this._completingTodoKeys") &&
+      quickLauncherSource.includes('desc.key === "grid:todo_list" && this._completingTodoKeys.size > 0') &&
+      quickLauncherSource.includes("createOneShotExpiryScheduler("),
+    "mj-quick-launcher-card must guard completing To-do row animation and use createOneShotExpiryScheduler"
+  );
+
+  // 2. Shared helpers exported and working across ui_helpers, music_playback, and weather
+  const { animateHeightReveal, getLiveHass, prefersReducedMotion } = await import(
+    "../src/cards/shared/ui_helpers.js"
+  );
+  assert.equal(typeof animateHeightReveal, "function");
+  assert.equal(typeof getLiveHass, "function");
+  assert.equal(typeof prefersReducedMotion, "function");
+  assert.deepEqual(getLiveHass({ ok: true }), { ok: true });
+
+  const {
+    MEDIA_FEATURES,
+    doesQueueMatchPlayback,
+    extractQueueItemImage,
+    extractQueueItemSubtitle,
+    extractQueueItemTitle,
+  } = await import("../src/cards/shared/music_playback.js");
+  assert.equal(MEDIA_FEATURES.GROUPING, 524288);
+  assert.equal(extractQueueItemTitle({ media_item: { name: "Morning Jazz" } }), "Morning Jazz");
+  assert.equal(
+    extractQueueItemSubtitle({ media_item: { artists: [{ name: "Miles" }], album: { name: "Blue" } } }),
+    "Miles · Blue"
+  );
+  assert.equal(extractQueueItemImage({ image_url: "https://example.invalid/cover.jpg" }), "https://example.invalid/cover.jpg");
+  assert.equal(
+    doesQueueMatchPlayback(
+      { active: true, state: "playing", current_item: { name: "Morning Jazz" } },
+      { isPlaying: true, mediaTitle: "Morning Jazz" }
+    ),
+    true
+  );
+
+  const { translateWeatherCondition } = await import("../src/strategy/helpers/weather.js");
+  assert.equal(translateWeatherCondition("partlycloudy", "en"), "Partly cloudy");
+  assert.equal(translateWeatherCondition("partlycloudy", "da"), "Delvist skyet");
+  assert.equal(translateWeatherCondition("custom-mist", "en"), "Custom mist");
+});

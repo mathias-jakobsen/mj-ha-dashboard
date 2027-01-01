@@ -9,6 +9,7 @@ import {
   configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
   escapeHtml,
+  prefersReducedMotion,
   triggerHaptic,
 } from "./ui_helpers.js";
 import {
@@ -466,9 +467,7 @@ export function syncNavbarCustomizerDialog(
     return;
   }
 
-  const reducedMotion = Boolean(
-    window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
-  );
+  const reducedMotion = prefersReducedMotion();
   const flipCleanupTimers = new WeakMap();
   let isActiveListTouchDrag = false;
   const getCurrentOrder = () =>

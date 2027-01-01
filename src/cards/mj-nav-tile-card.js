@@ -90,7 +90,9 @@ import {
   collectHomeRelevantWeatherAlerts,
   discoverWeatherLocations,
   ensureWeatherForecastsCached,
+  resolveWeatherConditionIcon,
   resolveWeatherTileForecast,
+  translateWeatherCondition,
 } from "../strategy/helpers/weather.js";
 import {
   attachStripOverflowFade,
@@ -180,21 +182,6 @@ const TRANSLATIONS = {
     "explore.weather_warning": "Weather alert",
     "explore.weather_feels_like": "Feels like {temp}",
     "explore.weather_high_low": "H: {high}° · L: {low}°",
-    "weather.clear-night": "Clear night",
-    "weather.cloudy": "Cloudy",
-    "weather.exceptional": "Exceptional",
-    "weather.fog": "Fog",
-    "weather.hail": "Hail",
-    "weather.lightning": "Lightning",
-    "weather.lightning-rainy": "Thunderstorm",
-    "weather.partlycloudy": "Partly cloudy",
-    "weather.pouring": "Heavy rain",
-    "weather.rainy": "Rainy",
-    "weather.snowy": "Snowy",
-    "weather.snowy-rainy": "Sleet",
-    "weather.sunny": "Sunny",
-    "weather.windy": "Windy",
-    "weather.windy-variant": "Windy & cloudy",
   },
   da: {
     "editor.title": "Titel",
@@ -270,21 +257,6 @@ const TRANSLATIONS = {
     "explore.weather_warning": "Vejrvarsel",
     "explore.weather_feels_like": "Føles som {temp}",
     "explore.weather_high_low": "H: {high}° · L: {low}°",
-    "weather.clear-night": "Klar nat",
-    "weather.cloudy": "Overskyet",
-    "weather.exceptional": "Usædvanligt",
-    "weather.fog": "Tåge",
-    "weather.hail": "Hagl",
-    "weather.lightning": "Lyn",
-    "weather.lightning-rainy": "Tordenvejr",
-    "weather.partlycloudy": "Delvist skyet",
-    "weather.pouring": "Skybrud",
-    "weather.rainy": "Regn",
-    "weather.snowy": "Sne",
-    "weather.snowy-rainy": "Slud",
-    "weather.sunny": "Solskin",
-    "weather.windy": "Blæsende",
-    "weather.windy-variant": "Blæsende & skyet",
   },
 };
 
@@ -331,24 +303,6 @@ const COLOR_TOKENS = {
     bg: "rgba(38, 166, 154, 0.18)",
     fg: "#26a69a",
   },
-};
-
-const WEATHER_ICON_MAP = {
-  "clear-night": "mdi:weather-night",
-  cloudy: "mdi:weather-cloudy",
-  exceptional: "mdi:alert-circle-outline",
-  fog: "mdi:weather-fog",
-  hail: "mdi:weather-hail",
-  lightning: "mdi:weather-lightning",
-  "lightning-rainy": "mdi:weather-lightning-rainy",
-  partlycloudy: "mdi:weather-partly-cloudy",
-  pouring: "mdi:weather-pouring",
-  rainy: "mdi:weather-rainy",
-  snowy: "mdi:weather-snowy",
-  "snowy-rainy": "mdi:weather-snowy-rainy",
-  sunny: "mdi:weather-sunny",
-  windy: "mdi:weather-windy",
-  "windy-variant": "mdi:weather-windy-variant",
 };
 
 function translate(translationKey, language = "en", replacements = {}) {
@@ -789,7 +743,7 @@ class MjNavTileCard extends HTMLElement {
         const weatherState = weatherEntityId ? this._hass.states[weatherEntityId] : null;
         if (weatherState) {
           const cond = String(weatherState.state || "");
-          const condLabel = translate(`weather.${cond}`, language);
+          const condLabel = translateWeatherCondition(cond, language);
           const tempVal = weatherState.attributes?.temperature;
           const tempUnit = weatherState.attributes?.temperature_unit || "°C";
           const tempText =
@@ -797,7 +751,7 @@ class MjNavTileCard extends HTMLElement {
               ? `${Number(tempVal).toFixed(1)} ${tempUnit}`
               : "";
           subtitle = [condLabel, tempText].filter(Boolean).join(" · ");
-          icon = WEATHER_ICON_MAP[cond] || "mdi:weather-partly-cloudy";
+          icon = resolveWeatherConditionIcon(cond);
           color = cond === "sunny" ? "amber" : cond === "clear-night" ? "purple" : "blue";
 
           const alertSummary = collectHomeRelevantWeatherAlerts(this._hass, weatherConfig);
@@ -1201,7 +1155,7 @@ class MjNavTileCard extends HTMLElement {
                 })
               : "";
           const cond = String(weatherState.state || "");
-          const condLabel = translate(`weather.${cond}`, language);
+          const condLabel = translateWeatherCondition(cond, language);
           const tempVal = weatherState.attributes?.temperature;
           const tempUnit = weatherState.attributes?.temperature_unit || "°C";
           const tempText =
@@ -1212,7 +1166,7 @@ class MjNavTileCard extends HTMLElement {
           subtitle = entry.featured
             ? condLabel || subtitle
             : [condLabel, tempText].filter(Boolean).join(" · ") || subtitle;
-          icon = WEATHER_ICON_MAP[cond] || "mdi:weather-partly-cloudy";
+          icon = resolveWeatherConditionIcon(cond);
           color = cond === "sunny" ? "amber" : cond === "clear-night" ? "purple" : "blue";
 
           const metaParts = [];

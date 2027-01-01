@@ -1579,6 +1579,65 @@ const WEATHER_CONDITION_ICONS = {
   "windy-variant": "mdi:weather-windy-variant",
 };
 
+export const WEATHER_CONDITION_LABELS = {
+  en: {
+    "clear-night": "Clear night",
+    cloudy: "Cloudy",
+    exceptional: "Exceptional",
+    fog: "Fog",
+    hail: "Hail",
+    lightning: "Lightning",
+    "lightning-rainy": "Thunderstorm",
+    partlycloudy: "Partly cloudy",
+    pouring: "Heavy rain",
+    rainy: "Rainy",
+    snowy: "Snowy",
+    "snowy-rainy": "Sleet",
+    sunny: "Sunny",
+    windy: "Windy",
+    "windy-variant": "Windy & cloudy",
+  },
+  da: {
+    "clear-night": "Klar nat",
+    cloudy: "Overskyet",
+    exceptional: "Usædvanligt",
+    fog: "Tåge",
+    hail: "Hagl",
+    lightning: "Lyn",
+    "lightning-rainy": "Tordenvejr",
+    partlycloudy: "Delvist skyet",
+    pouring: "Skybrud",
+    rainy: "Regn",
+    snowy: "Sne",
+    "snowy-rainy": "Slud",
+    sunny: "Solskin",
+    windy: "Blæsende",
+    "windy-variant": "Blæsende & skyet",
+  },
+};
+
+/**
+ * Translates a Home Assistant weather condition string into localized Sentence case.
+ *
+ * @param {string} condition - Weather condition token (e.g. `"partlycloudy"`).
+ * @param {string} [language="en"] - Active dashboard language (`"en"` or `"da"`).
+ * @returns {string} Localized label or capitalized fallback.
+ */
+export function translateWeatherCondition(condition, language = "en") {
+  const token = String(condition || "").trim().toLowerCase();
+  if (!token) {
+    return "";
+  }
+  const dict = WEATHER_CONDITION_LABELS[language] || WEATHER_CONDITION_LABELS.en;
+  if (dict[token]) {
+    return dict[token];
+  }
+  if (WEATHER_CONDITION_LABELS.en[token]) {
+    return WEATHER_CONDITION_LABELS.en[token];
+  }
+  return token.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+}
+
 const PRECIPITATION_CONDITIONS = new Set([
   "rainy",
   "pouring",

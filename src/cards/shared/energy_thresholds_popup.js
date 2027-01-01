@@ -23,6 +23,7 @@ import {
   bindAxisLockedSlider,
   copyThemeVars as copySharedThemeVars,
   escapeHtml,
+  prefersReducedMotion,
   triggerHaptic,
   safeCallService,
 } from "./ui_helpers.js";
@@ -622,10 +623,7 @@ export function openEnergyThresholdsPopover({
     };
 
     const popCard = popShadow.querySelector(".etp-popover");
-    const reducedMotion =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!immediate && popCard && !reducedMotion) {
+    if (!immediate && popCard && !prefersReducedMotion()) {
       popCard.classList.add("is-closing");
       closeTimerId = window.setTimeout(finalizeRemoval, 105);
     } else {

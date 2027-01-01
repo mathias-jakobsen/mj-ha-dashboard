@@ -55,6 +55,7 @@ import {
   getAlertLevelStyle,
   resolveWeatherConditionIcon,
   resolveWeatherTileForecast,
+  translateWeatherCondition,
 } from "../../strategy/helpers/weather.js";
 import {
   getDeviceHierarchy as getDeviceChainForId,
@@ -1762,12 +1763,7 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
     });
     const forecastSummary = resolveWeatherTileForecast(hass, weatherId, { maxHours: 4 });
     const cond = String(weatherState.state || "").toLowerCase();
-    const condTranslationKey = `weather.${cond}`;
-    const localizedCond = translate(condTranslationKey, language);
-    const conditionLabel =
-      localizedCond !== condTranslationKey
-        ? localizedCond
-        : cond.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+    const conditionLabel = translateWeatherCondition(cond, language);
     const tempVal = weatherState.attributes?.temperature;
     const tempUnit = weatherState.attributes?.temperature_unit || "°C";
     const tempText =

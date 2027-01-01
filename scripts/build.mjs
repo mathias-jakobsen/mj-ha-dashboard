@@ -20,11 +20,37 @@ function minifyCssChunk(cssText) {
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/\r?\n[ \t]*/g, "\n")
     .replace(/\n{2,}/g, "\n")
-    .replace(/[ \t]*([{};,])[ \t]*\n/g, "$1")
-    .replace(/\n[ \t]*([{}])/g, "$1")
-    .replace(/([{};])[ \t]+/g, "$1")
+    .replace(/[ \t]*\n[ \t]*/g, " ")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\s*([{};])\s*/g, "$1")
+    .replace(/;}/g, "}")
     .replace(/:\s+/g, ":")
     .replace(/,\s+/g, ",");
+}
+
+function minifyHtmlChunk(htmlText) {
+  if (htmlText.includes("<textarea") || htmlText.includes("<pre")) {
+    return htmlText
+      .replace(/\r?\n[ \t]*/g, "\n")
+      .replace(/\n{2,}/g, "\n")
+      .replace(/>\n</g, "><");
+  }
+  return htmlText
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\r?\n[ \t]*/g, "\n")
+    .replace(/\n{2,}/g, "\n")
+    .replace(/>\n+</g, "><")
+    .replace(/([a-zA-Z0-9"'-])\n([a-zA-Z0-9:_-]+=)/g, "$1 $2")
+    .replace(/\n([>/])/g, "$1")
+    .replace(/>\n/g, ">")
+    .replace(/\n</g, "<");
+}
+
+function looksLikeStandaloneCss(quasiText) {
+  if (quasiText.includes("<") || !quasiText.includes("{") || !quasiText.includes(":")) {
+    return false;
+  }
+  return /[a-z-]+\s*:\s*[^;\n]+;/.test(quasiText) && /[.#@:a-z][^{}\n]*\{/i.test(quasiText);
 }
 
 function minifyTemplateQuasi(quasiText, isPureCssFile, inStyleTag) {
@@ -36,7 +62,7 @@ function minifyTemplateQuasi(quasiText, isPureCssFile, inStyleTag) {
   const hasStyleOpen = quasiText.includes("<style");
   const hasStyleClose = quasiText.includes("</style>");
 
-  if (isPureCssFile && !quasiText.includes("<")) {
+  if ((isPureCssFile && !quasiText.includes("<")) || (!inStyleTag && looksLikeStandaloneCss(quasiText))) {
     return { text: minifyCssChunk(quasiText), inStyleTag: nextInStyle };
   }
 
@@ -48,18 +74,15 @@ function minifyTemplateQuasi(quasiText, isPureCssFile, inStyleTag) {
       if (!nextInStyle) {
         const openIdx = quasiText.indexOf("<style", cursor);
         if (openIdx === -1) {
-          result += quasiText.slice(cursor).replace(/\r?\n[ \t]*/g, "\n").replace(/\n{2,}/g, "\n");
+          result += minifyHtmlChunk(quasiText.slice(cursor));
           break;
         }
         const tagEndIdx = quasiText.indexOf(">", openIdx);
         if (tagEndIdx === -1) {
-          result += quasiText.slice(cursor).replace(/\r?\n[ \t]*/g, "\n");
+          result += minifyHtmlChunk(quasiText.slice(cursor));
           break;
         }
-        result += quasiText
-          .slice(cursor, tagEndIdx + 1)
-          .replace(/\r?\n[ \t]*/g, "\n")
-          .replace(/\n{2,}/g, "\n");
+        result += minifyHtmlChunk(quasiText.slice(cursor, tagEndIdx + 1));
         nextInStyle = true;
         cursor = tagEndIdx + 1;
       } else {
@@ -77,14 +100,9 @@ function minifyTemplateQuasi(quasiText, isPureCssFile, inStyleTag) {
     return { text: result, inStyleTag: nextInStyle };
   }
 
-  // Generic multiline HTML/CSS template literal: strip indentation and blank lines,
-  // collapsing inter-tag newlines cleanly.
-  if (quasiText.includes("<") || quasiText.includes("{")) {
-    const compacted = quasiText
-      .replace(/\r?\n[ \t]*/g, "\n")
-      .replace(/\n{2,}/g, "\n")
-      .replace(/>\n</g, "><");
-    return { text: compacted, inStyleTag: nextInStyle };
+  // Generic multiline HTML template literal: strip indentation, blank lines, and inter-tag whitespace.
+  if (quasiText.includes("<")) {
+    return { text: minifyHtmlChunk(quasiText), inStyleTag: nextInStyle };
   }
 
   return { text: quasiText, inStyleTag: nextInStyle };

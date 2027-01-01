@@ -28,6 +28,7 @@ import {
   colorDistance,
   escapeHtml,
   kelvinToRgb,
+  openMoreInfo,
   renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
@@ -753,13 +754,7 @@ class MjSceneCard extends HTMLElement {
 
   _openMoreInfo() {
     triggerHaptic("medium");
-    this.dispatchEvent(
-      new CustomEvent("hass-more-info", {
-        detail: { entityId: this._config.entity },
-        bubbles: true,
-        composed: true,
-      })
-    );
+    openMoreInfo(this, this._config.entity);
   }
 
   _render() {

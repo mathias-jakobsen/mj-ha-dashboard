@@ -9,7 +9,7 @@
  */
 
 import { isTvAudioPassthrough } from "../../strategy/helpers/media_activity.js";
-import { getDeviceHierarchy } from "./ui_helpers.js";
+import { getDeviceHierarchy, isArtworkUrlFailed, normalizeComparableText } from "./ui_helpers.js";
 
 const LAST_PLAYED_STORAGE_KEY = "mj_music_last_played_v1";
 const MAX_STORED_SPEAKERS = 24;
@@ -1278,4 +1278,97 @@ export async function smartPlayOrPauseSpeaker(
   }
 
   return { action: "empty" };
+}
+
+/**
+ * Extracts a validated artwork image URL from a Music Assistant queue or library item.
+ */
+export function extractQueueItemImage(item) {
+  if (!item || typeof item !== "object") {
+    return "";
+  }
+  const albumImage = item.media_item?.album?.image;
+  const candidates = [
+    typeof item.image === "string" ? item.image : item.image?.path,
+    item.image_url,
+    item.media_item?.image &&
+      (typeof item.media_item.image === "string"
+        ? item.media_item.image
+        : item.media_item.image?.path),
+    item.media_item?.image_url,
+    item.media_item?.metadata?.images?.[0]?.path,
+    item.media_item?.metadata?.images?.[0]?.url,
+    typeof albumImage === "string" ? albumImage : albumImage?.path,
+    item.media_item?.album?.image_url,
+    item.media_item?.album?.metadata?.images?.[0]?.path,
+    item.media_item?.album?.metadata?.images?.[0]?.url,
+    item.metadata?.images?.[0]?.path,
+    item.metadata?.images?.[0]?.url,
+  ];
+  for (const url of candidates) {
+    if (typeof url === "string" && url.trim() && !isArtworkUrlFailed(url.trim())) {
+      return url.trim();
+    }
+  }
+  return "";
+}
+
+/**
+ * Extracts the human-readable track title from a Music Assistant queue item.
+ */
+export function extractQueueItemTitle(rawItem) {
+  if (!rawItem || typeof rawItem !== "object") {
+    return "";
+  }
+  return String(rawItem.media_item?.name || rawItem.name || "").trim();
+}
+
+/**
+ * Extracts a concise `Artist · Album` subtitle from a Music Assistant queue or library item.
+ */
+export function extractQueueItemSubtitle(item) {
+  if (!item || typeof item !== "object") {
+    return "";
+  }
+  const source = item.media_item && typeof item.media_item === "object" ? item.media_item : item;
+  const artistNames = Array.isArray(source.artists)
+    ? source.artists.map((artist) => artist?.name).filter(Boolean)
+    : source.artist
+      ? [typeof source.artist === "string" ? source.artist : source.artist?.name].filter(Boolean)
+      : [];
+  const albumName =
+    typeof source.album === "string" ? source.album : source.album?.name || "";
+  return [artistNames.join(", "), albumName].filter(Boolean).join(" · ");
+}
+
+/**
+ * Verifies whether a fetched Music Assistant queue matches the speaker's live playback state
+ * and current media title (preventing stale queues from showing over external sources).
+ */
+export function doesQueueMatchPlayback(queueData, { isPlaying = false, mediaTitle = "" } = {}) {
+  if (!queueData || typeof queueData !== "object") {
+    return false;
+  }
+  if (queueData.active === false) {
+    return false;
+  }
+  const queueState = String(queueData.state || "").toLowerCase();
+  if (isPlaying && queueState && ["idle", "off", "standby"].includes(queueState)) {
+    return false;
+  }
+  const liveTitle = normalizeComparableText(mediaTitle);
+  if (liveTitle) {
+    const queueTitle = normalizeComparableText(extractQueueItemTitle(queueData.current_item));
+    if (!queueTitle) {
+      return false;
+    }
+    if (
+      queueTitle !== liveTitle &&
+      !queueTitle.includes(liveTitle) &&
+      !liveTitle.includes(queueTitle)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }

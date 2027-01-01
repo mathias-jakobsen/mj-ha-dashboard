@@ -41,6 +41,7 @@ import {
   escapeHtml,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
+  prefersReducedMotion,
   setNavigationGuard,
   syncSegmentedTabIndicator,
   triggerHaptic,
@@ -3054,13 +3055,6 @@ export function renderChipEditOverlaysHtml({
 // ---------------------------------------------------------------------------
 // FLIP animation & floating ghost utilities
 // ---------------------------------------------------------------------------
-
-function prefersReducedMotion() {
-  return Boolean(
-    typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
-  );
-}
 
 export function captureEditElementsRects(container, itemSelector) {
   const rects = new Map();

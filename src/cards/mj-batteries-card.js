@@ -35,6 +35,7 @@ import {
 import {
   attachStripOverflowFade,
   escapeHtml,
+  openMoreInfo,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   resolveFloorIcon,
@@ -972,13 +973,7 @@ class MjBatteriesCard extends HTMLElement {
       if (!entityId) {
         return;
       }
-      this.dispatchEvent(
-        new CustomEvent("hass-more-info", {
-          detail: { entityId },
-          bubbles: true,
-          composed: true,
-        })
-      );
+      openMoreInfo(this, entityId);
     });
   }
 

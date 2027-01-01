@@ -33,7 +33,7 @@ import {
   getSharedKeyframesCss,
   renderNativeSliderHtml,
 } from "./shared/card_styles.js";
-import { resolveTvVolumeTarget } from "./shared/music_playback.js";
+import { MEDIA_FEATURES, resolveTvVolumeTarget } from "./shared/music_playback.js";
 import { isTvStateActive, openTvRemotePopup } from "./shared/tv_remote_popup.js";
 import {
   bindAxisLockedSlider,
@@ -119,18 +119,20 @@ const TRANSLATIONS = {
   },
 };
 
-const FEATURE_PAUSE = 1;
-const FEATURE_SEEK = 2;
-const FEATURE_VOLUME_SET = 4;
-const FEATURE_VOLUME_MUTE = 8;
-const FEATURE_PREVIOUS_TRACK = 16;
-const FEATURE_NEXT_TRACK = 32;
-const FEATURE_TURN_ON = 128;
-const FEATURE_TURN_OFF = 256;
-const FEATURE_VOLUME_STEP = 1024;
-const FEATURE_SELECT_SOURCE = 2048;
-const FEATURE_STOP = 4096;
-const FEATURE_PLAY = 16384;
+const {
+  PAUSE: FEATURE_PAUSE,
+  SEEK: FEATURE_SEEK,
+  VOLUME_SET: FEATURE_VOLUME_SET,
+  VOLUME_MUTE: FEATURE_VOLUME_MUTE,
+  PREVIOUS_TRACK: FEATURE_PREVIOUS_TRACK,
+  NEXT_TRACK: FEATURE_NEXT_TRACK,
+  TURN_ON: FEATURE_TURN_ON,
+  TURN_OFF: FEATURE_TURN_OFF,
+  VOLUME_STEP: FEATURE_VOLUME_STEP,
+  SELECT_SOURCE: FEATURE_SELECT_SOURCE,
+  STOP: FEATURE_STOP,
+  PLAY: FEATURE_PLAY,
+} = MEDIA_FEATURES;
 
 function translate(translationKey, language = "en") {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;

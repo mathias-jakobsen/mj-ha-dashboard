@@ -35,6 +35,7 @@ import {
 import {
   escapeHtml,
   openTopLayerDropdownMenu,
+  prefersReducedMotion,
   syncSegmentedTabIndicator,
   triggerHaptic,
 } from "./ui_helpers.js";
@@ -1165,11 +1166,7 @@ export function mountCustomEntityPicker({
       </div>
     `;
 
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (animateSize && !prefersReducedMotion) {
+    if (animateSize && !prefersReducedMotion()) {
       const nextTileEl = previewSlot.querySelector(".cep-preview-bento-tile");
       if (
         nextTileEl &&
@@ -1644,11 +1641,7 @@ export function mountCustomEntityPicker({
         }
         activeRuleAnim = null;
       }
-      const reducedMotion =
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (reducedMotion || typeof ruleWrap.animate !== "function") {
+      if (prefersReducedMotion() || typeof ruleWrap.animate !== "function") {
         ruleWrap.hidden = !shouldExpand;
         ruleWrap.style.height = "";
         ruleWrap.style.overflow = "";

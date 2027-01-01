@@ -103,6 +103,7 @@ import {
   ensureWeatherForecastsCached,
   resolveWeatherConditionIcon,
   resolveWeatherTileForecast,
+  translateWeatherCondition,
 } from "../strategy/helpers/weather.js";
 
 const ACTIVE_APPLIANCE_STATES = new Set([
@@ -127,21 +128,6 @@ const TRANSLATIONS = {
     "alarm.arming": "Arming",
     "alarm.pending": "Pending",
     "alarm.triggered": "Triggered",
-    "weather.clear-night": "Clear night",
-    "weather.cloudy": "Cloudy",
-    "weather.exceptional": "Exceptional",
-    "weather.fog": "Fog",
-    "weather.hail": "Hail",
-    "weather.lightning": "Lightning",
-    "weather.lightning-rainy": "Thunderstorm",
-    "weather.partlycloudy": "Partly cloudy",
-    "weather.pouring": "Heavy rain",
-    "weather.rainy": "Rainy",
-    "weather.snowy": "Snowy",
-    "weather.snowy-rainy": "Sleet",
-    "weather.sunny": "Sunny",
-    "weather.windy": "Windy",
-    "weather.windy-variant": "Windy & cloudy",
     "badge.persons": "Persons",
     "badge.weather": "Weather",
     "badge.alarm": "Alarm",
@@ -205,21 +191,6 @@ const TRANSLATIONS = {
     "alarm.arming": "Tilslutter",
     "alarm.pending": "Afventer",
     "alarm.triggered": "Udløst",
-    "weather.clear-night": "Klar nat",
-    "weather.cloudy": "Overskyet",
-    "weather.exceptional": "Usædvanligt",
-    "weather.fog": "Tåge",
-    "weather.hail": "Hagl",
-    "weather.lightning": "Lyn",
-    "weather.lightning-rainy": "Tordenvejr",
-    "weather.partlycloudy": "Delvist skyet",
-    "weather.pouring": "Skybrud",
-    "weather.rainy": "Regn",
-    "weather.snowy": "Sne",
-    "weather.snowy-rainy": "Slud",
-    "weather.sunny": "Solskin",
-    "weather.windy": "Blæsende",
-    "weather.windy-variant": "Blæsende & skyet",
     "badge.persons": "Personer",
     "badge.weather": "Vejr",
     "badge.alarm": "Alarm",
@@ -752,12 +723,7 @@ class MjHomeBadgesCard extends HTMLElement {
         return [];
       }
       const cond = String(st.state || "").toLowerCase();
-      const condKey = `weather.${cond}`;
-      const condLabel = translate(condKey, language);
-      const displayCond =
-        condLabel !== condKey
-          ? condLabel
-          : cond.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+      const displayCond = translateWeatherCondition(cond, language);
       const tempVal = st.attributes?.temperature;
       const tempUnit = st.attributes?.temperature_unit || "°C";
       const tempText =

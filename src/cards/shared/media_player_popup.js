@@ -32,13 +32,18 @@ import {
 import { isHassAdminUser } from "../../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../../strategy/helpers/tv_apps.js";
 import {
+  MEDIA_FEATURES,
   buildSleepTimerMenuItems,
   buildTrackFavoriteKey,
   cleanSpeakerName,
   clearSpeakerSleepTimer,
   discoverGroupablePeers,
+  doesQueueMatchPlayback,
   ensureFavoriteTracksSynced,
   extractPlayableQueueItem,
+  extractQueueItemImage,
+  extractQueueItemSubtitle,
+  extractQueueItemTitle,
   findFavoriteCurrentSongButton,
   formatExternalQueueNotice,
   isExternalPlaybackSource,
@@ -64,11 +69,12 @@ import {
   detectNativeDialogTag,
   escapeHtml,
   formatMediaDuration as formatDuration,
+  getLiveHass,
   installBottomSheetHorizontalGuard,
   isArtworkUrlFailed,
   markArtworkUrlFailed,
   navigateToDashboardPath,
-  normalizeComparableText,
+  openMoreInfo,
   openTopLayerDropdownMenu,
   resolveCardLanguage,
   syncSegmentedTabIndicator,
@@ -78,22 +84,24 @@ import {
 import { observeHomeAssistantUpdates } from "./dialog_host.js";
 import { openTvRemotePopup } from "./tv_remote_popup.js";
 
-const FEATURE_PAUSE = 1;
-const FEATURE_SEEK = 2;
-const FEATURE_VOLUME_SET = 4;
-const FEATURE_VOLUME_MUTE = 8;
-const FEATURE_PREVIOUS_TRACK = 16;
-const FEATURE_NEXT_TRACK = 32;
-const FEATURE_TURN_ON = 128;
-const FEATURE_TURN_OFF = 256;
-const FEATURE_VOLUME_STEP = 1024;
-const FEATURE_SELECT_SOURCE = 2048;
-const FEATURE_STOP = 4096;
-const FEATURE_PLAY = 16384;
-const FEATURE_SHUFFLE_SET = 32768;
-const FEATURE_SELECT_SOUND_MODE = 65536;
-const FEATURE_REPEAT_SET = 262144;
-const FEATURE_GROUPING = 524288;
+const {
+  PAUSE: FEATURE_PAUSE,
+  SEEK: FEATURE_SEEK,
+  VOLUME_SET: FEATURE_VOLUME_SET,
+  VOLUME_MUTE: FEATURE_VOLUME_MUTE,
+  PREVIOUS_TRACK: FEATURE_PREVIOUS_TRACK,
+  NEXT_TRACK: FEATURE_NEXT_TRACK,
+  TURN_ON: FEATURE_TURN_ON,
+  TURN_OFF: FEATURE_TURN_OFF,
+  VOLUME_STEP: FEATURE_VOLUME_STEP,
+  SELECT_SOURCE: FEATURE_SELECT_SOURCE,
+  STOP: FEATURE_STOP,
+  PLAY: FEATURE_PLAY,
+  SHUFFLE_SET: FEATURE_SHUFFLE_SET,
+  SELECT_SOUND_MODE: FEATURE_SELECT_SOUND_MODE,
+  REPEAT_SET: FEATURE_REPEAT_SET,
+  GROUPING: FEATURE_GROUPING,
+} = MEDIA_FEATURES;
 
 const SELECTED_MUSIC_PLAYER_STORAGE_KEY = "mj_music_card_selected_player";
 
@@ -235,84 +243,11 @@ function translate(translationKey, language = "en", parameters = {}) {
   return resolved;
 }
 
-function extractQueueItemImage(item) {
-  if (!item || typeof item !== "object") {
-    return "";
-  }
-  const albumImage = item.media_item?.album?.image;
-  const candidates = [
-    typeof item.image === "string" ? item.image : item.image?.path,
-    item.image_url,
-    item.media_item?.image &&
-      (typeof item.media_item.image === "string"
-        ? item.media_item.image
-        : item.media_item.image?.path),
-    item.media_item?.image_url,
-    item.media_item?.metadata?.images?.[0]?.path,
-    item.media_item?.metadata?.images?.[0]?.url,
-    typeof albumImage === "string" ? albumImage : albumImage?.path,
-    item.media_item?.album?.image_url,
-    item.media_item?.album?.metadata?.images?.[0]?.path,
-    item.media_item?.album?.metadata?.images?.[0]?.url,
-    item.metadata?.images?.[0]?.path,
-    item.metadata?.images?.[0]?.url,
-  ];
-  for (const url of candidates) {
-    if (typeof url === "string" && url.trim() && !isArtworkUrlFailed(url.trim())) {
-      return url.trim();
-    }
-  }
-  return "";
-}
-
-function extractQueueItemTitle(rawItem) {
-  if (!rawItem || typeof rawItem !== "object") {
-    return "";
-  }
-  return String(rawItem.media_item?.name || rawItem.name || "").trim();
-}
-
-function extractQueueItemSubtitle(item) {
-  if (!item || typeof item !== "object") {
-    return "";
-  }
-  const source = item.media_item && typeof item.media_item === "object" ? item.media_item : item;
-  const artistNames = Array.isArray(source.artists)
-    ? source.artists.map((artist) => artist?.name).filter(Boolean)
-    : source.artist
-      ? [typeof source.artist === "string" ? source.artist : source.artist?.name].filter(Boolean)
-      : [];
-  const albumName =
-    typeof source.album === "string" ? source.album : source.album?.name || "";
-  return [artistNames.join(", "), albumName].filter(Boolean).join(" · ");
-}
-
 function doesQueueMatchSnapshot(queueData, snap) {
-  if (!queueData || typeof queueData !== "object") {
-    return false;
-  }
-  if (queueData.active === false) {
-    return false;
-  }
-  const queueState = String(queueData.state || "").toLowerCase();
-  if (snap?.isPlaying && queueState && ["idle", "off", "standby"].includes(queueState)) {
-    return false;
-  }
-  const liveTitle = normalizeComparableText(snap?.mediaTitle || "");
-  if (liveTitle) {
-    const queueTitle = normalizeComparableText(extractQueueItemTitle(queueData.current_item));
-    if (!queueTitle) {
-      return false;
-    }
-    if (
-      queueTitle !== liveTitle &&
-      !queueTitle.includes(liveTitle) &&
-      !liveTitle.includes(queueTitle)
-    ) {
-      return false;
-    }
-  }
-  return true;
+  return doesQueueMatchPlayback(queueData, {
+    isPlaying: Boolean(snap?.isPlaying),
+    mediaTitle: snap?.mediaTitle || "",
+  });
 }
 
 function resolveDashboardMediaRoute() {
@@ -1110,7 +1045,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
   }
 
   _getLiveHass() {
-    const liveHass = document.querySelector("home-assistant")?.hass;
+    const liveHass = getLiveHass(this._hass);
     if (liveHass) {
       this._hass = liveHass;
     }
@@ -1735,15 +1670,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           return;
         }
         window.setTimeout(() => {
-          const target =
-            originHost?.isConnected ? originHost : document.querySelector("home-assistant");
-          target?.dispatchEvent(
-            new CustomEvent("hass-more-info", {
-              detail: { entityId: targetEntityId },
-              bubbles: true,
-              composed: true,
-            })
-          );
+          openMoreInfo(originHost, targetEntityId);
         }, 30);
       },
     });

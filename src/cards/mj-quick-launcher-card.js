@@ -121,6 +121,7 @@ import { setWeatherLocationHandoff } from "../strategy/helpers/weather.js";
 import {
   attachStripOverflowFade,
   bindAxisLockedSlider,
+  createOneShotExpiryScheduler,
   dispatchNativeHassAction,
   escapeHtml,
   navigateToDashboardPath,
@@ -237,21 +238,6 @@ const TRANSLATIONS = {
     "live.rain_stops_at": "Stops ~{time}",
     "live.rain_continuing": "Continuing",
     "live.rain_from": "From {time}",
-    "weather.clear-night": "Clear night",
-    "weather.cloudy": "Cloudy",
-    "weather.exceptional": "Exceptional",
-    "weather.fog": "Fog",
-    "weather.hail": "Hail",
-    "weather.lightning": "Lightning",
-    "weather.lightning-rainy": "Thunderstorm",
-    "weather.partlycloudy": "Partly cloudy",
-    "weather.pouring": "Heavy rain",
-    "weather.rainy": "Rainy",
-    "weather.snowy": "Snowy",
-    "weather.snowy-rainy": "Sleet",
-    "weather.sunny": "Sunny",
-    "weather.windy": "Windy",
-    "weather.windy-variant": "Windy & cloudy",
     "live.todo_list": "To-do",
     "live.todo_count_one": "1 task",
     "live.todo_count_many": "{count} tasks",
@@ -445,21 +431,6 @@ const TRANSLATIONS = {
     "live.rain_continuing": "Fortsætter",
     "live.rain_from": "Fra {time}",
     "live.todo_complete": "Marker som fuldført",
-    "weather.clear-night": "Klar nat",
-    "weather.cloudy": "Overskyet",
-    "weather.exceptional": "Usædvanligt",
-    "weather.fog": "Tåge",
-    "weather.hail": "Hagl",
-    "weather.lightning": "Lyn",
-    "weather.lightning-rainy": "Tordenvejr",
-    "weather.partlycloudy": "Delvist skyet",
-    "weather.pouring": "Skybrud",
-    "weather.rainy": "Regn",
-    "weather.snowy": "Sne",
-    "weather.snowy-rainy": "Slud",
-    "weather.sunny": "Solskin",
-    "weather.windy": "Blæsende",
-    "weather.windy-variant": "Blæsende & skyet",
   },
 };
 
@@ -587,12 +558,14 @@ class MjQuickLauncherCard extends HTMLElement {
     this._prevItemKeys = new Set();
     this._connectedAtMs = 0;
     this._calendarRefreshTimerId = null;
-    this._mediaPausedExpiryTimerId = null;
-    this._mediaPausedExpiryTargetAt = 0;
-    this._unavailableExpiryTimerId = null;
-    this._unavailableExpiryTargetAt = 0;
-    this._vehicleClimateExpiryTimerId = null;
-    this._vehicleClimateExpiryTargetAt = 0;
+    const onExpiryFire = () => {
+      if (this.isConnected && this._hass) {
+        this._evaluateAndRender(false);
+      }
+    };
+    this._mediaPausedExpiry = createOneShotExpiryScheduler(onExpiryFire);
+    this._unavailableExpiry = createOneShotExpiryScheduler(onExpiryFire);
+    this._vehicleClimateExpiry = createOneShotExpiryScheduler(onExpiryFire);
     this._isDraggingVolume = false;
     this._isEditGestureActive = false;
     this._hasPendingRender = false;
@@ -601,6 +574,8 @@ class MjQuickLauncherCard extends HTMLElement {
     this._renderedQuickScenes = [];
     this._renderedTileSnapshots = new Map();
     this._lastQuickScenesHtml = null;
+    this._completingTodoKeys = new Set();
+    this._todoCompletionTimers = new Set();
     this._volumeCommitTimer = null;
     this._editControllerCleanup = null;
     this._bentoColumnCount = 2;
@@ -720,25 +695,18 @@ class MjQuickLauncherCard extends HTMLElement {
       window.clearInterval(this._calendarRefreshTimerId);
       this._calendarRefreshTimerId = null;
     }
-    if (this._mediaPausedExpiryTimerId !== null) {
-      window.clearTimeout(this._mediaPausedExpiryTimerId);
-      this._mediaPausedExpiryTimerId = null;
-    }
-    this._mediaPausedExpiryTargetAt = 0;
-    if (this._unavailableExpiryTimerId !== null) {
-      window.clearTimeout(this._unavailableExpiryTimerId);
-      this._unavailableExpiryTimerId = null;
-    }
-    this._unavailableExpiryTargetAt = 0;
-    if (this._vehicleClimateExpiryTimerId !== null) {
-      window.clearTimeout(this._vehicleClimateExpiryTimerId);
-      this._vehicleClimateExpiryTimerId = null;
-    }
-    this._vehicleClimateExpiryTargetAt = 0;
+    this._mediaPausedExpiry.clear();
+    this._unavailableExpiry.clear();
+    this._vehicleClimateExpiry.clear();
     if (this._volumeCommitTimer !== null) {
       window.clearTimeout(this._volumeCommitTimer);
       this._volumeCommitTimer = null;
     }
+    for (const timerId of this._todoCompletionTimers) {
+      window.clearTimeout(timerId);
+    }
+    this._todoCompletionTimers.clear();
+    this._completingTodoKeys.clear();
     this._isDraggingVolume = false;
     this._isEditGestureActive = false;
     this._hasPendingRender = false;
@@ -748,96 +716,15 @@ class MjQuickLauncherCard extends HTMLElement {
   }
 
   _syncUnavailableExpiryTimer(soonestExpiryMs) {
-    if (!soonestExpiryMs || soonestExpiryMs <= 0) {
-      if (this._unavailableExpiryTimerId !== null) {
-        window.clearTimeout(this._unavailableExpiryTimerId);
-        this._unavailableExpiryTimerId = null;
-      }
-      this._unavailableExpiryTargetAt = 0;
-      return;
-    }
-    if (
-      this._unavailableExpiryTimerId !== null &&
-      this._unavailableExpiryTargetAt === soonestExpiryMs
-    ) {
-      return;
-    }
-    if (this._unavailableExpiryTimerId !== null) {
-      window.clearTimeout(this._unavailableExpiryTimerId);
-      this._unavailableExpiryTimerId = null;
-    }
-    this._unavailableExpiryTargetAt = soonestExpiryMs;
-    const delayMs = Math.min(2147483000, Math.max(250, soonestExpiryMs - Date.now() + 150));
-    this._unavailableExpiryTimerId = window.setTimeout(() => {
-      this._unavailableExpiryTimerId = null;
-      this._unavailableExpiryTargetAt = 0;
-      if (!this.isConnected || !this._hass) {
-        return;
-      }
-      this._evaluateAndRender(false);
-    }, delayMs);
+    this._unavailableExpiry.schedule(soonestExpiryMs, 150);
   }
 
   _syncVehicleClimateExpiryTimer(soonestExpiryMs) {
-    if (!soonestExpiryMs || soonestExpiryMs <= 0) {
-      if (this._vehicleClimateExpiryTimerId !== null) {
-        window.clearTimeout(this._vehicleClimateExpiryTimerId);
-        this._vehicleClimateExpiryTimerId = null;
-      }
-      this._vehicleClimateExpiryTargetAt = 0;
-      return;
-    }
-    if (
-      this._vehicleClimateExpiryTimerId !== null &&
-      this._vehicleClimateExpiryTargetAt === soonestExpiryMs
-    ) {
-      return;
-    }
-    if (this._vehicleClimateExpiryTimerId !== null) {
-      window.clearTimeout(this._vehicleClimateExpiryTimerId);
-      this._vehicleClimateExpiryTimerId = null;
-    }
-    this._vehicleClimateExpiryTargetAt = soonestExpiryMs;
-    const delayMs = Math.min(2147483000, Math.max(250, soonestExpiryMs - Date.now() + 250));
-    this._vehicleClimateExpiryTimerId = window.setTimeout(() => {
-      this._vehicleClimateExpiryTimerId = null;
-      this._vehicleClimateExpiryTargetAt = 0;
-      if (!this.isConnected || !this._hass) {
-        return;
-      }
-      this._evaluateAndRender(false);
-    }, delayMs);
+    this._vehicleClimateExpiry.schedule(soonestExpiryMs, 250);
   }
 
   _syncMediaPausedExpiryTimer(soonestExpiry) {
-    if (!soonestExpiry || soonestExpiry <= 0) {
-      if (this._mediaPausedExpiryTimerId !== null) {
-        window.clearTimeout(this._mediaPausedExpiryTimerId);
-        this._mediaPausedExpiryTimerId = null;
-      }
-      this._mediaPausedExpiryTargetAt = 0;
-      return;
-    }
-    if (
-      this._mediaPausedExpiryTimerId !== null &&
-      this._mediaPausedExpiryTargetAt === soonestExpiry
-    ) {
-      return;
-    }
-    if (this._mediaPausedExpiryTimerId !== null) {
-      window.clearTimeout(this._mediaPausedExpiryTimerId);
-      this._mediaPausedExpiryTimerId = null;
-    }
-    this._mediaPausedExpiryTargetAt = soonestExpiry;
-    const delayMs = Math.max(250, soonestExpiry - Date.now() + 150);
-    this._mediaPausedExpiryTimerId = window.setTimeout(() => {
-      this._mediaPausedExpiryTimerId = null;
-      this._mediaPausedExpiryTargetAt = 0;
-      if (!this.isConnected || !this._hass) {
-        return;
-      }
-      this._evaluateAndRender(false);
-    }, delayMs);
+    this._mediaPausedExpiry.schedule(soonestExpiry, 150);
   }
 
   static getConfigForm() {
@@ -2005,38 +1892,95 @@ class MjQuickLauncherCard extends HTMLElement {
       if (sepIdx > 0) {
         const todoId = actionTarget.slice(0, sepIdx);
         const itemKey = actionTarget.slice(sepIdx + 2);
+        const completionToken = `${todoId}||${itemKey}`;
+        if (this._completingTodoKeys.has(completionToken)) {
+          return;
+        }
         const todoItem = items.find((item) => item.kind === "todo_list");
         const matchedTask = (todoItem?.bentoWidget?.items || []).find(
           (t) => t.todoId === todoId && (t.uid === itemKey || t.summary === itemKey)
         );
         const todoIds = todoItem?.bentoWidget?.todoIds || [todoId];
-        markTodoItemCompletedLocally(todoIds, todoId, itemKey);
         const language = resolveLanguage(this._config, this._hass);
-        showHassToast(
-          this,
-          translate("toast.todo_completed", language, {
-            name: matchedTask?.summary || itemKey,
-          }),
-          3000
+        const rowEl = actionElement?.closest?.(".bento-todo-row") || null;
+        const shouldAnimate = Boolean(
+          rowEl && !prefersReducedMotion() && typeof rowEl.animate === "function"
         );
-        this._evaluateAndRender(true);
-        void safeCallService(this._hass, "todo", "update_item", {
+
+        const servicePromise = safeCallService(this._hass, "todo", "update_item", {
           entity_id: todoId,
           item: itemKey,
           status: "completed",
-        }).then((didSucceed) => {
-          if (!didSucceed) {
-            unmarkTodoItemCompletedLocally(todoId, itemKey);
-            if (matchedTask?.summary) {
-              unmarkTodoItemCompletedLocally(todoId, matchedTask.summary);
-            }
-          }
-          softInvalidateTodoItemsCache(todoId);
-          notifyTodoItemsMutated(todoId);
+        });
+
+        const finalizeCompletion = () => {
+          this._completingTodoKeys.delete(completionToken);
+          markTodoItemCompletedLocally(todoIds, todoId, itemKey);
+          showHassToast(
+            this,
+            translate("toast.todo_completed", language, {
+              name: matchedTask?.summary || itemKey,
+            }),
+            3000
+          );
           if (this.isConnected && this._hass) {
             this._evaluateAndRender(true);
           }
-        });
+          void servicePromise.then((didSucceed) => {
+            if (!didSucceed) {
+              unmarkTodoItemCompletedLocally(todoId, itemKey);
+              if (matchedTask?.summary) {
+                unmarkTodoItemCompletedLocally(todoId, matchedTask.summary);
+              }
+            }
+            softInvalidateTodoItemsCache(todoId);
+            notifyTodoItemsMutated(todoId);
+            if (this.isConnected && this._hass && this._completingTodoKeys.size === 0) {
+              this._evaluateAndRender(true);
+            }
+          });
+        };
+
+        if (!shouldAnimate) {
+          finalizeCompletion();
+          return;
+        }
+
+        this._completingTodoKeys.add(completionToken);
+        rowEl.classList.add("is-completing");
+        actionElement.classList.add("is-checked", "is-check-pop");
+        actionElement.querySelector("ha-icon")?.setAttribute("icon", "mdi:check-circle");
+
+        const holdTimerId = window.setTimeout(() => {
+          this._todoCompletionTimers.delete(holdTimerId);
+          if (!this.isConnected || !rowEl.isConnected) {
+            finalizeCompletion();
+            return;
+          }
+          const startHeight = rowEl.getBoundingClientRect().height;
+          rowEl.style.overflow = "hidden";
+          rowEl.style.boxSizing = "border-box";
+          const collapseAnim = rowEl.animate(
+            [
+              { height: `${startHeight}px`, opacity: 0.55, marginTop: "0px" },
+              { height: "0px", opacity: 0, marginTop: "-4px" },
+            ],
+            {
+              duration: 200,
+              easing: "cubic-bezier(0.2, 0, 0, 1)",
+              fill: "forwards",
+            }
+          );
+          let done = false;
+          const finishOnce = () => {
+            if (done) return;
+            done = true;
+            finalizeCompletion();
+          };
+          collapseAnim.addEventListener("finish", finishOnce, { once: true });
+          collapseAnim.addEventListener("cancel", finishOnce, { once: true });
+        }, 300);
+        this._todoCompletionTimers.add(holdTimerId);
       }
       return;
     }
@@ -2823,6 +2767,9 @@ class MjQuickLauncherCard extends HTMLElement {
         didPatchTilesInPlace = true;
         for (let idx = 0; idx < tileDescriptors.length; idx += 1) {
           const desc = tileDescriptors[idx];
+          if (desc.key === "grid:todo_list" && this._completingTodoKeys.size > 0) {
+            continue;
+          }
           if (this._renderedTileSnapshots.get(desc.key) === desc.html) {
             continue;
           }

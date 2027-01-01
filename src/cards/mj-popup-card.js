@@ -36,6 +36,7 @@ import {
   installBottomSheetHorizontalGuard,
   loadSharedCardHelpers,
   navigateToDashboardPath,
+  prefersReducedMotion,
   resolveCardLanguage as resolveLanguage,
   syncSegmentedTabIndicator,
   triggerHaptic,
@@ -927,9 +928,7 @@ class MjPopupCard extends HTMLElement {
         navigateToDashboardPath(tapAction.navigation_path, { replace: shouldReplaceHash });
       };
 
-      const reducedMotion =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reducedMotion = prefersReducedMotion();
       const dialogSurface = this._activeDialogEl || this._fallbackPortal;
       if (!reducedMotion && dialogSurface && typeof dialogSurface.animate === "function") {
         try {

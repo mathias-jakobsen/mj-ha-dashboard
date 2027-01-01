@@ -4,6 +4,19 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.7.0-beta06] - 2027-01-01
+
+### Added
+- **2-stage To-do check-off animation in Right now (`mj-quick-launcher-card`, `bento_widgets`):** Checking off a task directly on the **Right now** Bento tile now plays the same checkmark pop, animated strikethrough sweep (`bentoTodoStrikeDraw`), and smooth WAAPI row-collapse animation as the To-do page and `#todo` popup (while guarding the row from mid-animation re-renders and honoring `prefers-reduced-motion`).
+
+### Improved
+- **Codebase centralization and deduplication (Blok C):**
+  - Centralized `animateHeightReveal()` and `getLiveHass()` in `ui_helpers.js`, and standardized `prefersReducedMotion()` across all interactive cards and popups.
+  - Centralized `MEDIA_FEATURES` bitmasks and Music Assistant queue parsers (`extractQueueItemImage`, `extractQueueItemTitle`, `extractQueueItemSubtitle`, `doesQueueMatchPlayback`) in `music_playback.js` across `mj-music-card`, `media_player_popup`, `tv_remote_popup`, `mj-tv-card`, and `mj-media-player-card`.
+  - Centralized weather condition translations (`WEATHER_CONDITION_LABELS`, `translateWeatherCondition`) and icon resolution (`resolveWeatherConditionIcon`) in `weather.js` across `mj-weather-card`, `mj-home-badges-card`, `mj-nav-tile-card`, `mj-quick-launcher-card`, and `quick_launcher_resolvers`.
+  - Adopted `openMoreInfo()` across `mj-scene-card`, `mj-automations-card`, `mj-system-health-card`, `mj-batteries-card`, `mj-cover-card`, `media_player_popup`, and `tv_remote_popup`, and replaced 3 duplicated expiry timers in `mj-quick-launcher-card` with `createOneShotExpiryScheduler`.
+- **Enhanced CSS/HTML template minification (`scripts/build.mjs`):** Extended build-time minification to cover standalone CSS helper templates, strip HTML comments, and collapse multiline CSS/HTML whitespace cleanly (reducing bundle size by 17.3 KB to 1900.9 KB).
+
 ## [v2.7.0-beta05] - 2027-01-01
 
 ### Fixed

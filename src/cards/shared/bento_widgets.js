@@ -1417,6 +1417,15 @@ export function getBentoWidgetsCss(options = {}) {
       width: 100%;
       min-width: 0;
     }
+    @keyframes bentoTodoCheckPop {
+      0% { transform: scale(0.8); }
+      55% { transform: scale(1.18); }
+      100% { transform: scale(1); }
+    }
+    @keyframes bentoTodoStrikeDraw {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
     .bento-todo-row {
       display: flex;
       align-items: center;
@@ -1425,6 +1434,11 @@ export function getBentoWidgetsCss(options = {}) {
       font-size: 12px;
       line-height: 1.25;
       color: var(--primary-text-color);
+      transition: opacity 180ms ease;
+    }
+    .bento-todo-row.is-completing {
+      opacity: 0.55;
+      pointer-events: none;
     }
     .bento-todo-check {
       width: 22px;
@@ -1436,6 +1450,7 @@ export function getBentoWidgetsCss(options = {}) {
       color: var(--secondary-text-color);
       flex-shrink: 0;
       --mdc-icon-size: 16px;
+      transition: color 140ms ease, background-color 140ms ease;
     }
     .bento-todo-check ha-icon {
       display: inline-flex;
@@ -1446,12 +1461,34 @@ export function getBentoWidgetsCss(options = {}) {
       background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
       color: var(--primary-color, #03a9f4);
     }
+    .bento-todo-check.is-checked {
+      color: var(--primary-color, #03a9f4);
+    }
+    .bento-todo-check.is-check-pop ha-icon {
+      animation: bentoTodoCheckPop 260ms cubic-bezier(0.2, 0, 0, 1);
+    }
     .bento-todo-row-text {
+      position: relative;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       min-width: 0;
-      flex: 1 1 auto;
+      flex: 0 1 auto;
+      max-width: 100%;
+    }
+    .bento-todo-row.is-completing .bento-todo-row-text {
+      color: var(--secondary-text-color);
+    }
+    .bento-todo-row.is-completing .bento-todo-row-text::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 52%;
+      height: 1.5px;
+      background: currentColor;
+      transform-origin: left center;
+      animation: bentoTodoStrikeDraw 220ms cubic-bezier(0.2, 0, 0, 1) forwards;
     }
 
     /* Compact 4-hour mini-forecast strip inside 2x2 Weather & Rain tiles */

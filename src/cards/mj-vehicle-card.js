@@ -43,6 +43,7 @@ import {
   navigateToDashboardPath,
   openMoreInfo,
   openTopLayerDropdownMenu,
+  prefersReducedMotion,
   resolveCardLanguage as resolveLanguage,
   showHassToast,
   triggerCardMountFade,
@@ -808,10 +809,7 @@ class MjVehicleCard extends HTMLElement {
         popoverEl.remove();
       };
       const panelNode = popShadow.querySelector(".limit-popover");
-      const reduceMotion =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (panelNode && !reduceMotion) {
+      if (panelNode && !prefersReducedMotion()) {
         panelNode.classList.add("is-closing");
         window.setTimeout(finishTeardown, 105);
       } else {

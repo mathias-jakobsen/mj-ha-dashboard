@@ -27,6 +27,7 @@ import {
 import {
   attachStripOverflowFade,
   escapeHtml,
+  openMoreInfo,
   openTopLayerDropdownMenu,
   renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
@@ -676,13 +677,7 @@ class MjAutomationsCard extends HTMLElement {
         }
         const entityId = rowEl.getAttribute("data-entity-id");
         if (entityId) {
-          this.dispatchEvent(
-            new CustomEvent("hass-more-info", {
-              detail: { entityId },
-              bubbles: true,
-              composed: true,
-            })
-          );
+          openMoreInfo(this, entityId);
         }
       });
     });
