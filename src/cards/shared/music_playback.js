@@ -15,6 +15,7 @@ const LAST_PLAYED_STORAGE_KEY = "mj_music_last_played_v1";
 const MAX_STORED_SPEAKERS = 24;
 const FAVORITED_TRACK_KEYS = new Set();
 const FAVORITED_TRACK_URIS = new Set();
+const SLEEP_TIMER_ACTIVE_SPEAKERS = new Set();
 const FAVORITES_SYNC_TTL_MS = 120_000;
 let favoriteSyncTimestampMs = 0;
 let favoriteSyncPromise = null;
@@ -1092,6 +1093,32 @@ export async function moveQueueItem(hass, entityId, queueItemId, { shift = null,
   }
 }
 
+export function isSpeakerSleepTimerActive(entityId) {
+  return Boolean(entityId && SLEEP_TIMER_ACTIVE_SPEAKERS.has(String(entityId)));
+}
+
+export function buildSleepTimerMenuItems(hass, language = "en") {
+  const isDa = String(language || "en").toLowerCase().startsWith("da");
+  const items = [15, 30, 45, 60].map((minutes) => ({
+    value: `min:${minutes}`,
+    label: `${minutes} min`,
+    icon: "mdi:timer-outline",
+  }));
+  items.push({
+    value: "end_of_item",
+    label: isDa ? "Slut på nummer" : "End of track",
+    icon: "mdi:skip-next-circle-outline",
+  });
+  if (hass?.services?.music_assistant?.clear_sleep_timer) {
+    items.push({
+      value: "clear",
+      label: isDa ? "Annullér søvntimer" : "Cancel sleep timer",
+      icon: "mdi:timer-off-outline",
+    });
+  }
+  return items;
+}
+
 export async function setSpeakerSleepTimer(hass, entityId, { mode = "duration", minutes = 30 } = {}) {
   if (!hass || !entityId || !hass.services?.music_assistant?.set_sleep_timer) {
     return false;
@@ -1110,6 +1137,7 @@ export async function setSpeakerSleepTimer(hass, entityId, { mode = "duration", 
       { entity_id: entityId },
       false
     );
+    SLEEP_TIMER_ACTIVE_SPEAKERS.add(String(entityId));
     return true;
   } catch {
     return false;
@@ -1129,6 +1157,7 @@ export async function clearSpeakerSleepTimer(hass, entityId) {
       { entity_id: entityId },
       false
     );
+    SLEEP_TIMER_ACTIVE_SPEAKERS.delete(String(entityId));
     return true;
   } catch {
     return false;

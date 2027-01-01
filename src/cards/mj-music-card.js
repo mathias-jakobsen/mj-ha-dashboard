@@ -18,6 +18,7 @@
 import { clearPlayerActivityHistory } from "../strategy/helpers/media_activity.js";
 import { openMediaPlayerPopup } from "./shared/media_player_popup.js";
 import {
+  buildSleepTimerMenuItems,
   buildTrackFavoriteKey,
   cleanSpeakerName,
   clearSpeakerSleepTimer,
@@ -29,6 +30,7 @@ import {
   formatExternalQueueNotice,
   isExternalPlaybackSource,
   isQueueUnavailableForExternalPlayback,
+  isSpeakerSleepTimerActive,
   isTrackLocallyFavorited,
   moveQueueItem,
   parsePlaylistTrackTitle,
@@ -676,7 +678,6 @@ class MjMusicCard extends HTMLElement {
     this._playlistLoadingUri = "";
     this._playlistError = "";
     this._playlistProbeRunId = 0;
-    this._sleepTimerActiveBySpeaker = new Map();
     const syncedView = readEffectiveCardPref("music_library_view");
     let savedLibraryView = syncedView === "list" || syncedView === "grid" ? syncedView : "grid";
     if (!syncedView) {
@@ -2578,7 +2579,9 @@ class MjMusicCard extends HTMLElement {
       hasFavoriteTrack && (queueCurrentFav || isTrackLocallyFavorited(trackFavKey, currentQueueUri))
     );
     const supportsSleepTimer = Boolean(this._hass?.services?.music_assistant?.set_sleep_timer);
-    const isSleepTimerActive = Boolean(this._sleepTimerActiveBySpeaker.get(speaker.entityId));
+    const isSleepTimerActive = isSpeakerSleepTimerActive(
+      speaker.groupLeaderId || speaker.entityId
+    );
 
     const heroSig = [
       speaker.entityId,
@@ -2902,25 +2905,7 @@ class MjMusicCard extends HTMLElement {
       }
       triggerHaptic("selection");
       const targetEntityId = speaker.groupLeaderId || speaker.entityId;
-      const menuItems = [
-        ...[15, 30, 45, 60].map((minutes) => ({
-          value: `min:${minutes}`,
-          label: translate("player.sleep_timer_min", language, { minutes }),
-          icon: "mdi:timer-outline",
-        })),
-        {
-          value: "end_of_item",
-          label: translate("player.sleep_timer_end_track", language),
-          icon: "mdi:skip-next-circle-outline",
-        },
-      ];
-      if (this._hass?.services?.music_assistant?.clear_sleep_timer) {
-        menuItems.push({
-          value: "clear",
-          label: translate("player.sleep_timer_clear", language),
-          icon: "mdi:timer-off-outline",
-        });
-      }
+      const menuItems = buildSleepTimerMenuItems(this._hass, language);
       this._closeSleepTimerMenu = openTopLayerDropdownMenu({
         hostElement: this,
         triggerElement: event.currentTarget,
@@ -2931,7 +2916,6 @@ class MjMusicCard extends HTMLElement {
           if (choice === "clear") {
             const ok = await clearSpeakerSleepTimer(this._hass, targetEntityId);
             if (ok) {
-              this._sleepTimerActiveBySpeaker.delete(speaker.entityId);
               this._lastHeroSig = "";
               this._renderAll(false);
               this._showToast(translate("toast.sleep_timer_cleared", language));
@@ -2941,7 +2925,6 @@ class MjMusicCard extends HTMLElement {
               mode: "end_of_item",
             });
             if (ok) {
-              this._sleepTimerActiveBySpeaker.set(speaker.entityId, true);
               this._lastHeroSig = "";
               this._renderAll(false);
               this._showToast(
@@ -2957,7 +2940,6 @@ class MjMusicCard extends HTMLElement {
               minutes: mins,
             });
             if (ok) {
-              this._sleepTimerActiveBySpeaker.set(speaker.entityId, true);
               this._lastHeroSig = "";
               this._renderAll(false);
               this._showToast(

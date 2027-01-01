@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta13] - 2027-01-01
+
+### Added
+- **Shared Sleep timer and synced favorites in Media player popup (`media_player_popup`):** Added the Music Assistant **Sleep timer** button right beside **Favorite** in the Media player popup header using shared menu items and per-speaker timer state in `music_playback.js` (so active timers stay synchronized between **Music** and the Media player popup), and wired `ensureFavoriteTracksSynced()` into the popup header.
+
 ## [v2.6.0-beta12] - 2027-01-01
 
 ### Added

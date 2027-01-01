@@ -32,14 +32,18 @@ import {
 import { isHassAdminUser } from "../../strategy/helpers/system_health.js";
 import { resolveTvAppPresentation } from "../../strategy/helpers/tv_apps.js";
 import {
+  buildSleepTimerMenuItems,
   buildTrackFavoriteKey,
   cleanSpeakerName,
+  clearSpeakerSleepTimer,
   discoverGroupablePeers,
+  ensureFavoriteTracksSynced,
   extractPlayableQueueItem,
   findFavoriteCurrentSongButton,
   formatExternalQueueNotice,
   isExternalPlaybackSource,
   isQueueUnavailableForExternalPlayback,
+  isSpeakerSleepTimerActive,
   isTrackLocallyFavorited,
   playQueueTrack,
   pressFavoriteCurrentSong,
@@ -47,6 +51,7 @@ import {
   resolveMediaEntityAreaId as resolveEntityAreaId,
   resolveMediaPlayerIcon as resolvePlayerIcon,
   resolveTvVolumeTarget,
+  setSpeakerSleepTimer,
   smartPlayOrPauseSpeaker,
 } from "./music_playback.js";
 import {
@@ -112,6 +117,8 @@ const TRANSLATIONS = {
     "action.turn_off": "Turn off",
     "action.favorite": "Favorite current track",
     "action.favorited": "Added to favorites",
+    "action.sleep_timer": "Sleep timer",
+    "action.sleep_timer_end_track": "End of track",
     "action.play": "Play",
     "action.pause": "Pause",
     "action.stop": "Stop",
@@ -153,6 +160,8 @@ const TRANSLATIONS = {
     "toast.no_recent_music": "No recent music found to resume.",
     "toast.play_error": "Could not start playback.",
     "toast.favorite_error": "Could not add track to favorites.",
+    "toast.sleep_timer_set": "Sleep timer set ({label}).",
+    "toast.sleep_timer_cleared": "Sleep timer cancelled.",
   },
   da: {
     "state.off": "Slukket",
@@ -174,6 +183,8 @@ const TRANSLATIONS = {
     "action.turn_off": "Sluk",
     "action.favorite": "Tilføj aktuelt nummer til favoritter",
     "action.favorited": "Tilføjet til favoritter",
+    "action.sleep_timer": "Søvntimer",
+    "action.sleep_timer_end_track": "Slut på nummer",
     "action.play": "Afspil",
     "action.pause": "Pause",
     "action.stop": "Stop",
@@ -215,6 +226,8 @@ const TRANSLATIONS = {
     "toast.no_recent_music": "Ingen nylig musik fundet at genoptage.",
     "toast.play_error": "Kunne ikke starte afspilning.",
     "toast.favorite_error": "Kunne ikke tilføje nummer til favoritter.",
+    "toast.sleep_timer_set": "Søvntimer sat ({label}).",
+    "toast.sleep_timer_cleared": "Søvntimer annulleret.",
   },
 };
 
@@ -443,6 +456,10 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           border-top-color: #ffffff;
           animation: mjSpin 720ms linear infinite;
           box-sizing: border-box;
+        }
+        .header-icon-btn.is-timer-active {
+          color: var(--green-color, var(--success-color, #4caf50));
+          background: rgba(var(--rgb-green-color, 76, 175, 80), 0.16);
         }
         .mp-icon-btn.is-favorited {
           background: rgba(233, 30, 99, 0.16);
@@ -1648,6 +1665,13 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     this._renderBody(snap, false, nextSignature);
     if (snap.isMusicAssistant) {
       this._loadQueueForSnapshot(snap, false);
+      void ensureFavoriteTracksSynced(this._getLiveHass(), {
+        onUpdate: () => {
+          if (this._isOpen) {
+            this._refreshIfChanged();
+          }
+        },
+      });
     }
   }
 
@@ -1668,6 +1692,26 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           iconEl.setAttribute(
             "icon",
             snap.isCurrentFavorited ? "mdi:heart" : "mdi:heart-outline"
+          );
+        }
+      }
+    }
+    if (this._headerSleepTimerBtn) {
+      const showTimer = Boolean(snap.canSleepTimer);
+      this._headerSleepTimerBtn.hidden = !showTimer;
+      if (showTimer) {
+        const timerLabel = translate("action.sleep_timer", snap.language);
+        this._headerSleepTimerBtn.title = timerLabel;
+        this._headerSleepTimerBtn.setAttribute("aria-label", timerLabel);
+        this._headerSleepTimerBtn.classList.toggle(
+          "is-timer-active",
+          Boolean(snap.isSleepTimerActive)
+        );
+        const timerIconEl = this._headerSleepTimerBtn.querySelector("ha-icon");
+        if (timerIconEl) {
+          timerIconEl.setAttribute(
+            "icon",
+            snap.isSleepTimerActive ? "mdi:timer-check-outline" : "mdi:timer-outline"
           );
         }
       }
@@ -1865,6 +1909,80 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     });
     actionsSlot.appendChild(favBtn);
     this._headerFavBtn = favBtn;
+
+    const sleepTimerBtn = document.createElement("button");
+    sleepTimerBtn.type = "button";
+    sleepTimerBtn.className = "header-icon-btn";
+    sleepTimerBtn.setAttribute("aria-haspopup", "listbox");
+    sleepTimerBtn.innerHTML = `<ha-ripple></ha-ripple><ha-icon icon="mdi:timer-outline"></ha-icon>`;
+    sleepTimerBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (this._closeActiveDropdown) {
+        this._closeDropdown();
+        return;
+      }
+      const liveSnap = this._collectSnapshot();
+      const liveHass = this._getLiveHass();
+      if (!liveSnap.canSleepTimer || !liveHass) {
+        return;
+      }
+      triggerHaptic("selection");
+      const targetEntityId = liveSnap.groupLeaderId || liveSnap.entityId;
+      this._closeActiveDropdown = openTopLayerDropdownMenu({
+        hostElement: this,
+        mountContainer: this._popoverHost || this._contentContainer,
+        triggerElement: sleepTimerBtn,
+        items: buildSleepTimerMenuItems(liveHass, liveSnap.language),
+        selectedValue: "",
+        variant: "native-menu",
+        ariaLabel: translate("action.sleep_timer", liveSnap.language),
+        onSelect: async (choice) => {
+          triggerHaptic("selection");
+          if (choice === "clear") {
+            const ok = await clearSpeakerSleepTimer(liveHass, targetEntityId);
+            if (ok) {
+              this._showToast(translate("toast.sleep_timer_cleared", liveSnap.language));
+              this._refreshIfChanged();
+            }
+          } else if (choice === "end_of_item") {
+            const ok = await setSpeakerSleepTimer(liveHass, targetEntityId, {
+              mode: "end_of_item",
+            });
+            if (ok) {
+              this._showToast(
+                translate("toast.sleep_timer_set", liveSnap.language, {
+                  label: translate("action.sleep_timer_end_track", liveSnap.language),
+                })
+              );
+              this._refreshIfChanged();
+            }
+          } else if (choice.startsWith("min:")) {
+            const mins = Number(choice.slice(4));
+            const ok = await setSpeakerSleepTimer(liveHass, targetEntityId, {
+              mode: "duration",
+              minutes: mins,
+            });
+            if (ok) {
+              this._showToast(
+                translate("toast.sleep_timer_set", liveSnap.language, {
+                  label: `${mins} min`,
+                })
+              );
+              this._refreshIfChanged();
+            }
+          }
+        },
+        onClose: () => {
+          this._closeActiveDropdown = null;
+          if (this._hasPendingRender) {
+            this._hasPendingRender = false;
+            this._refreshIfChanged();
+          }
+        },
+      });
+    });
+    actionsSlot.appendChild(sleepTimerBtn);
+    this._headerSleepTimerBtn = sleepTimerBtn;
 
     const mediaRoute = snap.isMusicAssistant ? resolveDashboardMediaRoute() : null;
     if (mediaRoute) {
@@ -2293,6 +2411,17 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     const isCurrentFavorited = Boolean(
       canFavoriteCurrent && (queueCurrentFavorited || isTrackLocallyFavorited(trackFavKey))
     );
+    const canSleepTimer = Boolean(
+      isMusicAssistant &&
+        !isExternalSource &&
+        !isUnavailable &&
+        !isOff &&
+        isActive &&
+        hass?.services?.music_assistant?.set_sleep_timer
+    );
+    const isSleepTimerActive = Boolean(
+      canSleepTimer && isSpeakerSleepTimerActive(groupLeaderId || entityId)
+    );
 
     return {
       language,
@@ -2345,6 +2474,8 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       favoriteButtonId: canFavoriteCurrent ? favoriteButtonId : null,
       trackFavKey,
       isCurrentFavorited,
+      canSleepTimer,
+      isSleepTimerActive,
       supportsSelectSource: supportsSelectSource && sourceList.length > 0,
       currentSource: rawCurrentSource,
       currentSourceLabel,
@@ -2405,6 +2536,8 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       snap.pendingPlaybackTitle,
       snap.favoriteButtonId || "",
       snap.isCurrentFavorited ? 1 : 0,
+      snap.canSleepTimer ? 1 : 0,
+      snap.isSleepTimerActive ? 1 : 0,
       snap.groupMembers.join(","),
       peersSig,
       pendingSig,

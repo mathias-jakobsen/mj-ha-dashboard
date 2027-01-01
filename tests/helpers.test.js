@@ -4922,4 +4922,12 @@ test("v2.6.0-beta12: Music card favorites sync, playlist browse parsing, queue a
       musicSrc.includes("ensureFavoriteTracksSynced"),
     "mj-music-card.js must wire empty playlist filtering, inline playlist drill-in, sleep timer, queue removal, and favorite sync"
   );
+
+  const popupSrc = fs.readFileSync(path.join(cardsDir, "shared/media_player_popup.js"), "utf8");
+  assert.ok(
+    popupSrc.includes("buildSleepTimerMenuItems") &&
+      popupSrc.includes("_headerSleepTimerBtn") &&
+      popupSrc.includes("ensureFavoriteTracksSynced"),
+    "media_player_popup.js must expose shared Sleep timer header button and favorite track sync"
+  );
 });
