@@ -46,6 +46,7 @@ import {
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -632,7 +633,7 @@ class MjTvCard extends HTMLElement {
       return false;
     }
     triggerHaptic("light");
-    this._hass.callService("remote", "send_command", {
+    void safeCallService(this._hass, "remote", "send_command", {
       entity_id: snap.remoteEntityId,
       command,
     });
@@ -646,15 +647,15 @@ class MjTvCard extends HTMLElement {
     triggerHaptic("medium");
     if (snap.isActive) {
       if (snap.features & FEATURE_TURN_OFF) {
-        this._hass.callService("media_player", "turn_off", { entity_id: snap.entityId });
+        void safeCallService(this._hass, "media_player", "turn_off", { entity_id: snap.entityId });
       } else if (snap.remoteAvailable) {
-        this._hass.callService("remote", "turn_off", { entity_id: snap.remoteEntityId });
+        void safeCallService(this._hass, "remote", "turn_off", { entity_id: snap.remoteEntityId });
       }
     } else {
       if (snap.features & FEATURE_TURN_ON) {
-        this._hass.callService("media_player", "turn_on", { entity_id: snap.entityId });
+        void safeCallService(this._hass, "media_player", "turn_on", { entity_id: snap.entityId });
       } else if (snap.remoteAvailable) {
-        this._hass.callService("remote", "turn_on", { entity_id: snap.remoteEntityId });
+        void safeCallService(this._hass, "remote", "turn_on", { entity_id: snap.remoteEntityId });
       }
     }
   }
@@ -665,11 +666,11 @@ class MjTvCard extends HTMLElement {
     }
     triggerHaptic("light");
     if (snap.isPlaying && snap.canPause) {
-      this._hass.callService("media_player", "media_pause", { entity_id: snap.entityId });
+      void safeCallService(this._hass, "media_player", "media_pause", { entity_id: snap.entityId });
     } else if (!snap.isPlaying && snap.canPlay) {
-      this._hass.callService("media_player", "media_play", { entity_id: snap.entityId });
+      void safeCallService(this._hass, "media_player", "media_play", { entity_id: snap.entityId });
     } else if (snap.canPlay || snap.canPause) {
-      this._hass.callService("media_player", "media_play_pause", { entity_id: snap.entityId });
+      void safeCallService(this._hass, "media_player", "media_play_pause", { entity_id: snap.entityId });
     } else {
       this._sendRemoteCommand(snap, "play_pause");
     }
@@ -682,7 +683,7 @@ class MjTvCard extends HTMLElement {
     if (snap.canSeek && snap.mediaDuration > 0) {
       const targetPos = Math.max(0, Math.round(snap.mediaPosition - 15));
       triggerHaptic("light");
-      this._hass.callService("media_player", "media_seek", {
+      void safeCallService(this._hass, "media_player", "media_seek", {
         entity_id: snap.entityId,
         seek_position: targetPos,
       });
@@ -690,7 +691,7 @@ class MjTvCard extends HTMLElement {
       this._sendRemoteCommand(snap, "rewind");
     } else if (snap.features & FEATURE_PREVIOUS_TRACK) {
       triggerHaptic("light");
-      this._hass.callService("media_player", "media_previous_track", { entity_id: snap.entityId });
+      void safeCallService(this._hass, "media_player", "media_previous_track", { entity_id: snap.entityId });
     }
   }
 
@@ -704,7 +705,7 @@ class MjTvCard extends HTMLElement {
         Math.round(snap.mediaPosition + 15)
       );
       triggerHaptic("light");
-      this._hass.callService("media_player", "media_seek", {
+      void safeCallService(this._hass, "media_player", "media_seek", {
         entity_id: snap.entityId,
         seek_position: targetPos,
       });
@@ -712,7 +713,7 @@ class MjTvCard extends HTMLElement {
       this._sendRemoteCommand(snap, "fast_forward");
     } else if (snap.features & FEATURE_NEXT_TRACK) {
       triggerHaptic("light");
-      this._hass.callService("media_player", "media_next_track", { entity_id: snap.entityId });
+      void safeCallService(this._hass, "media_player", "media_next_track", { entity_id: snap.entityId });
     }
   }
 
@@ -722,7 +723,7 @@ class MjTvCard extends HTMLElement {
     }
     if (snap.features & FEATURE_VOLUME_MUTE || snap.volumeEntityId !== snap.entityId) {
       triggerHaptic("light");
-      this._hass.callService("media_player", "volume_mute", {
+      void safeCallService(this._hass, "media_player", "volume_mute", {
         entity_id: snap.volumeEntityId,
         is_volume_muted: !snap.isMuted,
       });
@@ -741,7 +742,7 @@ class MjTvCard extends HTMLElement {
       Boolean(snap.features & FEATURE_VOLUME_STEP)
     ) {
       triggerHaptic("light");
-      this._hass.callService("media_player", isUp ? "volume_up" : "volume_down", {
+      void safeCallService(this._hass, "media_player", isUp ? "volume_up" : "volume_down", {
         entity_id: snap.volumeEntityId,
       });
     } else {
@@ -755,16 +756,16 @@ class MjTvCard extends HTMLElement {
     }
     triggerHaptic("selection");
     if (item.launchKind === "activity" && snap.remoteEntityId) {
-      this._hass.callService("remote", "turn_on", {
+      void safeCallService(this._hass, "remote", "turn_on", {
         entity_id: snap.remoteEntityId,
         activity: item.value,
       });
       return;
     }
     if (!snap.isActive && snap.canTurnOn) {
-      this._hass.callService("media_player", "turn_on", { entity_id: snap.entityId });
+      void safeCallService(this._hass, "media_player", "turn_on", { entity_id: snap.entityId });
     }
-    this._hass.callService("media_player", "select_source", {
+    void safeCallService(this._hass, "media_player", "select_source", {
       entity_id: snap.entityId,
       source: item.value,
     });
@@ -1685,7 +1686,7 @@ class MjTvCard extends HTMLElement {
           return;
         }
         const level = Math.max(0, Math.min(1, Math.round(percentVal) / 100));
-        this._hass.callService("media_player", "volume_set", {
+        void safeCallService(this._hass, "media_player", "volume_set", {
           entity_id: snap.volumeEntityId,
           volume_level: Number(level.toFixed(2)),
         });

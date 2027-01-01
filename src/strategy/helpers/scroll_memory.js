@@ -9,6 +9,7 @@
 
 const STORAGE_PREFIX = "mj_home_scroll:";
 const RESTORE_TIMEOUT_MS = 1000;
+const MAX_SCROLL_MEMORY_ENTRIES = 48;
 
 const scrollPositionMemory = new Map();
 let isInstalled = false;
@@ -159,7 +160,17 @@ export function saveScrollPosition(pathname = window.location.pathname) {
     return;
   }
   const scrollTop = readCurrentScrollTop();
+  if (scrollPositionMemory.has(pathname)) {
+    scrollPositionMemory.delete(pathname);
+  }
   scrollPositionMemory.set(pathname, scrollTop);
+  while (scrollPositionMemory.size > MAX_SCROLL_MEMORY_ENTRIES) {
+    const oldestPath = scrollPositionMemory.keys().next().value;
+    if (oldestPath === undefined) {
+      break;
+    }
+    scrollPositionMemory.delete(oldestPath);
+  }
   try {
     window.sessionStorage?.setItem(`${STORAGE_PREFIX}${pathname}`, String(scrollTop));
   } catch {

@@ -402,6 +402,10 @@ class MjRoomContextCard extends HTMLElement {
       this._sensorFilterStripCleanup();
       this._sensorFilterStripCleanup = null;
     }
+    if (this._popupSensorFilterStripCleanup) {
+      this._popupSensorFilterStripCleanup();
+      this._popupSensorFilterStripCleanup = null;
+    }
     if (typeof this._closeSensorFilterDropdown === "function") {
       this._closeSensorFilterDropdown();
       this._closeSensorFilterDropdown = null;
@@ -545,7 +549,9 @@ class MjRoomContextCard extends HTMLElement {
       }
     }
     for (const popupChild of this._popupLiveChildren) {
-      popupChild.hass = hass;
+      if (popupChild?.isConnected !== false) {
+        popupChild.hass = hass;
+      }
     }
     if (this._popupSession) {
       this._popupSession.syncHass(hass);
@@ -606,8 +612,87 @@ class MjRoomContextCard extends HTMLElement {
     }
 
     const excludedEntities = new Set(this._config.excluded_entities || []);
+    const hasRegistryEntities = Boolean(hass.entities && Object.keys(hass.entities).length > 0);
+    let candidateSensorIds = null;
+    let candidateBinaryIds = null;
+
+    if (
+      hasRegistryEntities &&
+      this._sensorDiscoveryCache &&
+      this._sensorDiscoveryCache.areaId === areaId &&
+      this._sensorDiscoveryCache.entitiesRef === hass.entities &&
+      this._sensorDiscoveryCache.devicesRef === hass.devices &&
+      this._sensorDiscoveryCache.excludedKey === (this._config.excluded_entities || []).join(",")
+    ) {
+      candidateSensorIds = this._sensorDiscoveryCache.sensors;
+      candidateBinaryIds = this._sensorDiscoveryCache.binaries;
+    } else if (hasRegistryEntities) {
+      candidateSensorIds = [];
+      candidateBinaryIds = [];
+      for (const [entityId, entry] of Object.entries(hass.entities)) {
+        if (excludedEntities.has(entityId)) {
+          continue;
+        }
+        if (!entityId.startsWith("sensor.") && !entityId.startsWith("binary_sensor.")) {
+          continue;
+        }
+        if (
+          entry &&
+          (entry.hidden === true ||
+            entry.hidden_by != null ||
+            entry.disabled_by != null ||
+            entry.entity_category === "diagnostic" ||
+            entry.entity_category === "config")
+        ) {
+          continue;
+        }
+        const deviceChain = getDeviceHierarchy(hass, entry?.device_id);
+        if (deviceChain.some((dev) => dev.disabled_by != null)) {
+          continue;
+        }
+        if (resolveSensorEffectiveAreaId(hass, entityId) !== areaId) {
+          continue;
+        }
+        if (entityId.startsWith("sensor.")) {
+          candidateSensorIds.push(entityId);
+        } else {
+          candidateBinaryIds.push(entityId);
+        }
+      }
+      this._sensorDiscoveryCache = {
+        areaId,
+        entitiesRef: hass.entities,
+        devicesRef: hass.devices,
+        excludedKey: (this._config.excluded_entities || []).join(","),
+        sensors: candidateSensorIds,
+        binaries: candidateBinaryIds,
+      };
+    }
+
     const sensors = [];
     const binaries = [];
+    if (candidateSensorIds && candidateBinaryIds) {
+      for (const entityId of candidateSensorIds) {
+        const stateObj = hass.states[entityId];
+        if (!stateObj) {
+          continue;
+        }
+        const deviceClass = String(stateObj.attributes?.device_class || "").toLowerCase();
+        if (deviceClass === "battery") {
+          continue;
+        }
+        if (stateObj.attributes?.unit_of_measurement) {
+          sensors.push(entityId);
+        }
+      }
+      for (const entityId of candidateBinaryIds) {
+        if (hass.states[entityId]) {
+          binaries.push(entityId);
+        }
+      }
+      return { sensors, binaries, cameraButtons };
+    }
+
     for (const [entityId, stateObj] of Object.entries(hass.states)) {
       if (!stateObj || excludedEntities.has(entityId)) {
         continue;
@@ -662,91 +747,111 @@ class MjRoomContextCard extends HTMLElement {
     const unavailableMinMs = resolveUnavailableMinMs(this._config);
     const nowMs = Date.now();
     const devices = hass.devices || {};
-
-    const resolveDeviceArea = (deviceId) => {
-      for (const dev of getDeviceHierarchy(hass, deviceId)) {
-        if (dev.area_id) {
-          return dev.area_id;
+    const deviceCacheKey = `${areaId}|${(this._config.excluded_devices || []).join(",")}|${(this._config.excluded_labels || []).join(",")}`;
+    let matchedDevices = null;
+    if (
+      this._deviceDiscoveryCache &&
+      this._deviceDiscoveryCache.cacheKey === deviceCacheKey &&
+      this._deviceDiscoveryCache.entitiesRef === hass.entities &&
+      this._deviceDiscoveryCache.devicesRef === hass.devices
+    ) {
+      matchedDevices = this._deviceDiscoveryCache.matchedDevices;
+    } else {
+      const resolveDeviceArea = (deviceId) => {
+        for (const dev of getDeviceHierarchy(hass, deviceId)) {
+          if (dev.area_id) {
+            return dev.area_id;
+          }
         }
-      }
-      return null;
-    };
+        return null;
+      };
 
-    const resolveEffectiveDeviceId = (deviceId, visitedIds = new Set(), depth = 0) => {
-      if (!deviceId || visitedIds.has(deviceId) || depth >= 6) {
+      const resolveEffectiveDeviceId = (deviceId, visitedIds = new Set(), depth = 0) => {
+        if (!deviceId || visitedIds.has(deviceId) || depth >= 6) {
+          return deviceId;
+        }
+        visitedIds.add(deviceId);
+        const dev = devices[deviceId];
+        if (!dev?.parent_device_id) {
+          return deviceId;
+        }
+        const parentArea = resolveDeviceArea(dev.parent_device_id);
+        if (!dev.area_id || dev.area_id === parentArea) {
+          return resolveEffectiveDeviceId(dev.parent_device_id, visitedIds, depth + 1);
+        }
         return deviceId;
-      }
-      visitedIds.add(deviceId);
-      const dev = devices[deviceId];
-      if (!dev?.parent_device_id) {
-        return deviceId;
-      }
-      const parentArea = resolveDeviceArea(dev.parent_device_id);
-      if (!dev.area_id || dev.area_id === parentArea) {
-        return resolveEffectiveDeviceId(dev.parent_device_id, visitedIds, depth + 1);
-      }
-      return deviceId;
-    };
+      };
 
-    const entitiesByDevice = new Map();
-    for (const [entityId, entityEntry] of Object.entries(hass.entities || {})) {
-      const rawDeviceId = entityEntry?.device_id;
-      if (!rawDeviceId) {
-        continue;
+      const entityIdsByDevice = new Map();
+      for (const [entityId, entityEntry] of Object.entries(hass.entities || {})) {
+        const rawDeviceId = entityEntry?.device_id;
+        if (!rawDeviceId) {
+          continue;
+        }
+        if (entityEntry.hidden === true || entityEntry.hidden_by != null || entityEntry.disabled_by != null) {
+          continue;
+        }
+        const effectiveId = resolveEffectiveDeviceId(rawDeviceId);
+        if (!entityIdsByDevice.has(effectiveId)) {
+          entityIdsByDevice.set(effectiveId, []);
+        }
+        entityIdsByDevice.get(effectiveId).push(entityId);
       }
-      if (entityEntry.hidden === true || entityEntry.hidden_by != null || entityEntry.disabled_by != null) {
-        continue;
+
+      matchedDevices = [];
+      for (const deviceEntry of Object.values(devices)) {
+        if (!deviceEntry) {
+          continue;
+        }
+        if (deviceEntry.parent_device_id) {
+          const parentArea = resolveDeviceArea(deviceEntry.parent_device_id);
+          if (!deviceEntry.area_id || deviceEntry.area_id === parentArea) {
+            continue;
+          }
+        }
+        const chain = getDeviceHierarchy(hass, deviceEntry.id);
+        if (chain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
+          continue;
+        }
+        if (
+          excludedLabels.size > 0 &&
+          chain.some(
+            (dev) => Array.isArray(dev.labels) && dev.labels.some((label) => excludedLabels.has(label))
+          )
+        ) {
+          continue;
+        }
+        if (resolveDeviceArea(deviceEntry.id) !== areaId) {
+          continue;
+        }
+        const entityIds = entityIdsByDevice.get(deviceEntry.id) || [];
+        if (entityIds.length === 0) {
+          continue;
+        }
+        matchedDevices.push({ chain, entityIds });
       }
-      if (!hass.states?.[entityId]) {
-        continue;
-      }
-      const effectiveId = resolveEffectiveDeviceId(rawDeviceId);
-      if (!entitiesByDevice.has(effectiveId)) {
-        entitiesByDevice.set(effectiveId, []);
-      }
-      entitiesByDevice.get(effectiveId).push({ entityId, stateObj: hass.states[entityId] });
+      this._deviceDiscoveryCache = {
+        cacheKey: deviceCacheKey,
+        entitiesRef: hass.entities,
+        devicesRef: hass.devices,
+        matchedDevices,
+      };
     }
 
     let count = 0;
     let hasAttention = false;
-    for (const deviceEntry of Object.values(devices)) {
-      if (!deviceEntry) {
-        continue;
-      }
-      if (deviceEntry.parent_device_id) {
-        const parentArea = resolveDeviceArea(deviceEntry.parent_device_id);
-        if (!deviceEntry.area_id || deviceEntry.area_id === parentArea) {
+    for (const { chain, entityIds } of matchedDevices) {
+      let hasLiveEntity = false;
+      for (const entityId of entityIds) {
+        const stateObj = hass.states?.[entityId];
+        if (!stateObj) {
           continue;
         }
-      }
-      const chain = getDeviceHierarchy(hass, deviceEntry.id);
-      if (chain.some((dev) => dev.disabled_by != null || excludedDevices.has(dev.id))) {
-        continue;
-      }
-      if (
-        excludedLabels.size > 0 &&
-        chain.some(
-          (dev) => Array.isArray(dev.labels) && dev.labels.some((label) => excludedLabels.has(label))
-        )
-      ) {
-        continue;
-      }
-      if (resolveDeviceArea(deviceEntry.id) !== areaId) {
-        continue;
-      }
-      const deviceEntities = entitiesByDevice.get(deviceEntry.id) || [];
-      if (deviceEntities.length === 0) {
-        continue;
-      }
-      count += 1;
-
-      if (!hasAttention) {
-        for (const { entityId, stateObj } of deviceEntities) {
+        hasLiveEntity = true;
+        if (!hasAttention) {
           if (entityId.startsWith("update.") && stateObj.state === "on") {
             hasAttention = true;
-            break;
-          }
-          if (
+          } else if (
             entityId.startsWith("sensor.") &&
             stateObj.attributes?.device_class === "battery" &&
             stateObj.state !== "unavailable" &&
@@ -755,10 +860,8 @@ class MjRoomContextCard extends HTMLElement {
             const pct = Number(stateObj.state);
             if (Number.isFinite(pct) && pct <= lowBatteryThreshold) {
               hasAttention = true;
-              break;
             }
-          }
-          if (
+          } else if (
             stateObj.state === "unavailable" &&
             !shouldIgnoreUnavailableEntity(
               entityId,
@@ -771,10 +874,12 @@ class MjRoomContextCard extends HTMLElement {
             const cooldown = evaluateUnavailableCooldown(stateObj, unavailableMinMs, nowMs);
             if (cooldown.isEligible) {
               hasAttention = true;
-              break;
             }
           }
         }
+      }
+      if (hasLiveEntity) {
+        count += 1;
       }
     }
 
@@ -788,8 +893,56 @@ class MjRoomContextCard extends HTMLElement {
       return { count: 0, runningCount: 0 };
     }
     const excludedEntities = new Set(this._config.excluded_entities || []);
+    const hasRegistryEntities = Boolean(hass.entities && Object.keys(hass.entities).length > 0);
+    let candidateAutomationIds = null;
+    if (
+      hasRegistryEntities &&
+      this._automationDiscoveryCache &&
+      this._automationDiscoveryCache.areaId === areaId &&
+      this._automationDiscoveryCache.entitiesRef === hass.entities &&
+      this._automationDiscoveryCache.excludedKey === (this._config.excluded_entities || []).join(",")
+    ) {
+      candidateAutomationIds = this._automationDiscoveryCache.ids;
+    } else if (hasRegistryEntities) {
+      candidateAutomationIds = [];
+      for (const [entityId, entityEntry] of Object.entries(hass.entities)) {
+        if (!entityId.startsWith("automation.") || excludedEntities.has(entityId)) {
+          continue;
+        }
+        if (
+          entityEntry &&
+          (entityEntry.hidden === true ||
+            entityEntry.hidden_by != null ||
+            entityEntry.disabled_by != null)
+        ) {
+          continue;
+        }
+        if (entityEntry?.area_id !== areaId) {
+          continue;
+        }
+        candidateAutomationIds.push(entityId);
+      }
+      this._automationDiscoveryCache = {
+        areaId,
+        entitiesRef: hass.entities,
+        excludedKey: (this._config.excluded_entities || []).join(","),
+        ids: candidateAutomationIds,
+      };
+    }
+
     let count = 0;
     let runningCount = 0;
+    if (candidateAutomationIds) {
+      for (const entityId of candidateAutomationIds) {
+        const stateObj = hass.states[entityId];
+        if (!stateObj) {
+          continue;
+        }
+        count += 1;
+        runningCount += Math.max(0, Number(stateObj.attributes?.current || 0));
+      }
+      return { count, runningCount };
+    }
     for (const [entityId, stateObj] of Object.entries(hass.states)) {
       if (!entityId.startsWith("automation.") || excludedEntities.has(entityId) || !stateObj) {
         continue;
@@ -1204,6 +1357,7 @@ class MjRoomContextCard extends HTMLElement {
       vehicle_device_names: this._config.vehicle_device_names || [],
       excluded_devices: this._config.excluded_devices || [],
       excluded_labels: this._config.excluded_labels || [],
+      ...(this._config.localization ? { localization: this._config.localization } : {}),
     };
   }
 
@@ -1674,10 +1828,21 @@ class MjRoomContextCard extends HTMLElement {
         </div>
       `;
 
+      if (isPopup) {
+        if (typeof this._popupSensorFilterStripCleanup === "function") {
+          this._popupSensorFilterStripCleanup();
+          this._popupSensorFilterStripCleanup = null;
+        }
+      } else if (typeof this._sensorFilterStripCleanup === "function") {
+        this._sensorFilterStripCleanup();
+        this._sensorFilterStripCleanup = null;
+      }
       const filterBarEl = toolbarHost.querySelector(".sensor-filter-bar");
       if (filterBarEl) {
         const cleanup = attachStripOverflowFade(filterBarEl);
-        if (!isPopup) {
+        if (isPopup) {
+          this._popupSensorFilterStripCleanup = cleanup;
+        } else {
           this._sensorFilterStripCleanup = cleanup;
         }
       }
@@ -1905,6 +2070,10 @@ class MjRoomContextCard extends HTMLElement {
         flexcontent: true,
         headerSubtitlePosition: "above",
         onClosed: () => {
+          if (typeof this._popupSensorFilterStripCleanup === "function") {
+            this._popupSensorFilterStripCleanup();
+            this._popupSensorFilterStripCleanup = null;
+          }
           this._popupLiveChildren = [];
           this._popupOpenTab = null;
           this._popupDialogEl = null;
@@ -2245,5 +2414,6 @@ if (!window.customCards.some((card) => card.type === "mj-room-context-card")) {
     type: "mj-room-context-card",
     name: "MJ Room context card",
     description: "Responsive room context sidebar (tabs) and mobile top-pills popup for sensors, devices, automations, and cameras.",
+    preview: false,
   });
 }

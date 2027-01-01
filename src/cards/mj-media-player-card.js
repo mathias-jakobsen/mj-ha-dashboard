@@ -49,6 +49,7 @@ import {
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -632,7 +633,7 @@ class MjMediaPlayerCard extends HTMLElement {
           return;
         }
         triggerHaptic("selection");
-        this._hass?.callService("media_player", "select_source", {
+        void safeCallService(this._hass, "media_player", "select_source", {
           entity_id: snap.entityId,
           source: selectedSource,
         });
@@ -1283,19 +1284,19 @@ class MjMediaPlayerCard extends HTMLElement {
     this.shadowRoot.getElementById("power-on-btn")?.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
       triggerHaptic("light");
-      this._hass?.callService("media_player", "turn_on", { entity_id: snap.entityId });
+      void safeCallService(this._hass, "media_player", "turn_on", { entity_id: snap.entityId });
     });
 
     this.shadowRoot.getElementById("power-off-btn")?.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
       triggerHaptic("light");
-      this._hass?.callService("media_player", "turn_off", { entity_id: snap.entityId });
+      void safeCallService(this._hass, "media_player", "turn_off", { entity_id: snap.entityId });
     });
 
     this.shadowRoot.getElementById("prev-btn")?.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
       triggerHaptic("light");
-      this._hass?.callService("media_player", "media_previous_track", {
+      void safeCallService(this._hass, "media_player", "media_previous_track", {
         entity_id: snap.entityId,
       });
     });
@@ -1315,7 +1316,7 @@ class MjMediaPlayerCard extends HTMLElement {
     this.shadowRoot.getElementById("next-btn")?.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
       triggerHaptic("light");
-      this._hass?.callService("media_player", "media_next_track", { entity_id: snap.entityId });
+      void safeCallService(this._hass, "media_player", "media_next_track", { entity_id: snap.entityId });
     });
 
     this.shadowRoot.getElementById("fav-btn")?.addEventListener("click", async (clickEvent) => {
@@ -1353,7 +1354,7 @@ class MjMediaPlayerCard extends HTMLElement {
     this.shadowRoot.getElementById("mute-btn")?.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
       triggerHaptic("light");
-      this._hass?.callService("media_player", "volume_mute", {
+      void safeCallService(this._hass, "media_player", "volume_mute", {
         entity_id: snap.volumeEntityId,
         is_volume_muted: !snap.isMuted,
       });
@@ -1362,7 +1363,7 @@ class MjMediaPlayerCard extends HTMLElement {
     this.shadowRoot.getElementById("vol-down-btn")?.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
       triggerHaptic("light");
-      this._hass?.callService("media_player", "volume_down", {
+      void safeCallService(this._hass, "media_player", "volume_down", {
         entity_id: snap.volumeEntityId,
       });
     });
@@ -1370,7 +1371,7 @@ class MjMediaPlayerCard extends HTMLElement {
     this.shadowRoot.getElementById("vol-up-btn")?.addEventListener("click", (clickEvent) => {
       clickEvent.stopPropagation();
       triggerHaptic("light");
-      this._hass?.callService("media_player", "volume_up", {
+      void safeCallService(this._hass, "media_player", "volume_up", {
         entity_id: snap.volumeEntityId,
       });
     });
@@ -1380,7 +1381,7 @@ class MjMediaPlayerCard extends HTMLElement {
     if (sliderElement) {
       const sendVolume = (percentValue) => {
         const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
-        this._hass?.callService("media_player", "volume_set", {
+        void safeCallService(this._hass, "media_player", "volume_set", {
           entity_id: snap.volumeEntityId,
           volume_level: Number(normalized.toFixed(2)),
         });

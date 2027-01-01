@@ -30,6 +30,7 @@ import {
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 import { localizeAreaName } from "../strategy/helpers/localization.js";
 import { isTvAudioPassthrough } from "../strategy/helpers/media_activity.js";
@@ -67,7 +68,7 @@ const TRANSLATIONS = {
   },
   da: {
     "card.name": "MJ Områdekort",
-    "card.description": "Dynamisk områdekort i native Tile-stil med lysfarve-/scene-gradient, lysstyrkeskalering, klima og 1-tryk lysstyring.",
+    "card.description": "Dynamisk områdekort i native tile-stil med lysfarve-/scene-gradient, lysstyrkeskalering, klima og 1-tryk lysstyring.",
     "status.lights_on": "{count} tændt",
     "status.light_on": "1 tændt",
     "status.lights_off": "Slukket",
@@ -844,7 +845,7 @@ class MjAreaCard extends HTMLElement {
       window.setTimeout(() => buttonEl.classList?.remove("is-toggling"), 280);
     }
     const targetService = snapshot.isAnyLightOn ? "turn_off" : "turn_on";
-    this._hass.callService("light", targetService, {
+    void safeCallService(this._hass, "light", targetService, {
       entity_id: snapshot.smartLightEntity || snapshot.lightEntityIds,
     });
   }
@@ -1425,7 +1426,7 @@ class MjAreaCard extends HTMLElement {
           return;
         }
         lastSentPct = clampedPct;
-        this._hass.callService("light", "turn_on", {
+        void safeCallService(this._hass, "light", "turn_on", {
           entity_id: snapshot.smartLightEntity || activeDimmableLightIds,
           brightness_pct: clampedPct,
         });

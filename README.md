@@ -10,7 +10,7 @@ Create a complete, polished Home Assistant dashboard in three lines of YAML — 
 
 ## Features
 
-- **Automatic discovery**: Builds your Home, Room, Media, Energy, Vehicles, Lights, Climate, Security, Sensors, Calendar, Automations, Weather, and System views straight from Home Assistant's floors, areas, devices, and entities (including sub-device inheritance).
+- **Automatic discovery**: Builds your Home, Room, Media, Energy, Vehicles, Lights, Climate, Security, Sensors, Calendar, To-do, Automations, Weather, and System views straight from Home Assistant's floors, areas, devices, and entities (including sub-device inheritance).
 - **Zero third-party HACS dependencies**: Bundles 24 first-party custom cards into a single file (`mj-ha-dashboard.js`), matching Home Assistant's native Sections layout, tile cards, sliders, and light/dark themes.
 - **Customize directly on screen**: Drag, resize, hide, or add Home tiles, top status chips, Explore cards, and navigation bar shortcuts visually — synced to your Home Assistant user account or overridden per device.
 - **Built for every screen**: Adaptive desktop layouts with top bar or side rail, docked or floating mobile bottom navigation, native adaptive popups, and a floating mini media player.
@@ -54,8 +54,8 @@ You can customize **Home -> Right now**, **Home -> Top chips**, **More -> Explor
 
 ### Visual on-page edit mode
 
-- **Right now (Home)**: Tap **Edit** above the **Right now** section to drag tiles to reorder, drag the bottom-right corner (or tap the size pill) to switch between `Auto`, `1x1`, `2x1`, `1x2`, and `2x2` in **Bento** mode, switch between **Bento** and **Compact** views, change packing mode (**Off**, **Dense**, or **Gap-free**), preview **Inactive** contextual tiles, or use **+ Add**, **Undo**, **Reset**, and **Save**.
-- **Top chips (Home)**: Tap the pencil icon at the end of the **Top chips** strip to drag chips to reorder, hide chips, preview **Inactive** chips, or open **+ Add chip** for the full 19-chip catalog.
+- **Right now (Home)**: Tap **Edit** above the **Right now** section to drag tiles to reorder, drag the bottom-right corner (or tap the size pill) to switch between `Auto`, `1x1`, `2x1`, `1x2`, and `2x2` in **Bento** mode, switch between **Bento** and **Compact** views, change packing mode (**Off**, **Dense**, or **Gap-free**), preview **Inactive** contextual tiles, or open **+ Add** to add built-in tiles or rich custom entity widgets with a live Bento preview and savable **Tile size**, plus **Undo**, **Reset**, and **Save**.
+- **Top chips (Home)**: Tap the pencil icon at the end of the **Top chips** strip to drag chips to reorder, hide chips, preview **Inactive** chips, or open **+ Add chip** for the full 19-chip catalog and custom entities.
 - **Explore (More)**: Tap **Edit** above **Explore** on the **More** view to reorder, resize, hide, add, or switch **Bento / Compact** on Explore tiles.
 - **Navigation bar**: Open **More -> Customize navigation** (`Mere -> Tilpas menu`), or **hold the More button** in the navigation bar. **Home** and **More** stay pinned while up to **4 middle shortcuts** can be dragged, added, or removed.
 
@@ -80,6 +80,7 @@ Most everyday adjustments can be made without YAML using built-in Home Assistant
 | `security` | `security.label` | Force-includes an entity or device in Security and the `#security` popup (required when `security.require_label: true`). |
 | `ignore_security` | `security.ignore_label` | Excludes an entity or device from Security status, Security alerts, and perimeter views (useful for noisy interior sensors). |
 | `ignore_unavailable` | `system.ignore_unavailable_label` | Excludes an entity or device from System health unavailable alerts. |
+| `todo_owner_<slug>` | Managed automatically by **Manage lists** | Scopes a `todo.*` list privately to a specific household member (or `todo_owner_uid_<id>` when no `person.*` entity exists). |
 
 ### Security vs. security alerts
 
@@ -121,16 +122,16 @@ strategy:
         show_alarm: true # Auto-discover alarm_control_panel chip in Home header
         show_house_mode: true # Show house_mode_entity chip when configured
         show_rain: true # Contextual rain & weather warning chip (shown only when raining/warning)
-        show_lights: false # Opt-in active lights count chip
+        show_lights: false # Opt-in contextual active lights count chip (auto-hides when all lights are off)
         show_energy_price: false # Opt-in live electricity price chip in Home header
         show_indoor_climate: false # Opt-in house average temperature & humidity chip
         show_security: false # Opt-in security, locks, and open doors/windows chip
-        show_calendar: false # Opt-in next upcoming calendar event chip
-        show_todo: false # Opt-in active to-do task count chip
+        show_calendar: false # Opt-in contextual next upcoming calendar event chip (auto-hides when empty)
+        show_todo: false # Opt-in contextual active to-do task count chip (auto-hides when empty)
         show_sun: false # Opt-in next sunrise / sunset chip (sun.sun)
         show_media: false # Opt-in contextual media playback chip (shown only while playing)
         show_heating: false # Opt-in contextual active heating chip (shown only while heating)
-        show_covers: false # Opt-in blinds / covers open state chip
+        show_covers: false # Opt-in contextual blinds / covers open state chip (auto-hides when all closed)
         show_cameras: false # Opt-in live cameras & activity chip
         show_appliances: false # Opt-in contextual running appliances chip (fan, vacuum, mower)
         show_vehicles: false # Opt-in vehicle battery, charging, lock, or climate status chip
@@ -167,6 +168,15 @@ strategy:
       explore_tile_sizes: {} # Optional per-route Bento size overrides, e.g. { weather: 2x1, calendar: 1x1 }
       extra_links: [] # Optional custom navigation shortcuts added to Explore
 
+    integrations:
+      settings_visibility: admin # admin | all | hidden (visibility of integration settings UI)
+      dynamic_areas: auto # auto | true | false
+      dynamic_lighting: auto # auto | true | false
+      danish_energy_prices: auto # auto | true | false
+      dynamic_weather: auto # auto | true | false
+      logic_group_matrix: auto # auto | true | false
+      tesla_public_key: auto # auto | true | false
+
     lighting:
       all_lights_entity: light.all_house_lights # Optional master light group
       priority_labels: [] # Optional HA label IDs sorted first in room lighting and #active-lights
@@ -201,6 +211,11 @@ strategy:
 
     media:
       tv_remotes: {} # Optional explicit mapping: { media_player.living_room_tv: remote.living_room_android_tv } (auto-discovered via device, Universal Media Player active_child, or same area when omitted)
+
+    todo:
+      shared_lists: [] # Optional explicit list of shared todo.* entity IDs visible to everyone
+      list_owners: {} # Optional map of todo.* entity ID -> person slug or user ID for private scoping
+      default_show_completed: false # Keep completed tasks collapsed by default
 
     rooms:
       floor_order: [] # Optional explicit floor_id ordering
@@ -336,18 +351,18 @@ All 24 custom cards are bundled automatically and can also be used standalone on
 - `custom:mj-home-badges-card` — Configurable 19-chip Home header status strip with on-page edit mode
 - `custom:mj-integrations-settings-card` — Admin-gated Integrations & settings hub with UI opt-out toggles plus contextual Dynamic Lighting and Dynamic Areas control bars
 - `custom:mj-media-player-card` — Calm single-row smart display, receiver, and standalone media player card
-- `custom:mj-music-card` — Music Assistant player, per-user library/private playlist scoping, global search, speaker grouping, and queue
+- `custom:mj-music-card` — Music Assistant player with inline playlist drill-in, automatic empty-playlist hiding, synchronized favorites and sleep timer, global search, speaker grouping, and full queue controls
 - `custom:mj-nav-tile-card` — Native tile-matched navigation and live-metric status card
 - `custom:mj-navbar-card` — Adaptive per-device customizable navigation bar with floating mini media player
 - `custom:mj-popup-card` — Hash-triggered native `ha-adaptive-dialog` popup host
-- `custom:mj-quick-launcher-card` — Contextual live home status, pills, and smart 2-column sidebar launcher
+- `custom:mj-quick-launcher-card` — Contextual live Right now Bento/Compact widgets, rich custom entity tiles, vehicle preheat temperature controls, and quick scenes strip
 - `custom:mj-room-context-card` — Frameless dynamic room tabs and popup triggers for sensors, devices, automations, and cameras
 - `custom:mj-scene-card` — Compact scene trigger tile
 - `custom:mj-sensors-card` — Filterable sensor overview embedding native trend-graph tiles
 - `custom:mj-system-health-card` — Live Needs attention, Updates, and Unavailable views
-- `custom:mj-todo-card` — Native Home Assistant `todo-list` card wrapper with Top-Layer dropdown list switcher
+- `custom:mj-todo-card` — Standalone interactive to-do workspace with Personal/Shared list scoping, drag-and-drop reordering, floating multi-select batch move/delete bar, native Edit task dialog with Material 3 calendar picker, and collapsible Completed cleanup
 - `custom:mj-tv-card` — State-aware TV controller with passthrough soundbar volume, expandable tactile D-pad remote, and categorized Sources & apps browser
-- `custom:mj-vehicle-card` — Generic EV and vehicle status card with interactive charge-limit slider popover and dynamic quick controls
+- `custom:mj-vehicle-card` — Generic EV and vehicle status card with interactive charge-limit slider popover, preheat target temperature controls, and dynamic quick controls
 - `custom:mj-weather-card` — Current weather, 24-hour curve, 7-day temperature bars, sun arc, exact moon phases, Dynamic Weather refresh, and hybrid rain forecast/radar
 
 </details>

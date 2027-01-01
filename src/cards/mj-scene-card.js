@@ -31,6 +31,7 @@ import {
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -65,6 +66,20 @@ const PALETTE_MEMORY_CACHE = new Map();
 const PALETTE_ENTITY_CACHE = new Map();
 const PALETTE_IN_FLIGHT = new Map();
 const PALETTE_REVALIDATED_SESSION = new Set();
+
+function setBoundedCacheEntry(cacheMap, key, value, maxSize = PALETTE_MAX_STORED_SCENES) {
+  if (cacheMap.has(key)) {
+    cacheMap.delete(key);
+  }
+  cacheMap.set(key, value);
+  while (cacheMap.size > maxSize) {
+    const oldestKey = cacheMap.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    cacheMap.delete(oldestKey);
+  }
+}
 let cachedStoredPalettes = null;
 const DEFAULT_FALLBACK_PALETTE = [
   [156, 39, 176],
@@ -292,9 +307,9 @@ function readCachedPalette(sceneId) {
   const storedMap = loadStoredPaletteMap();
   const entry = storedMap[sceneId];
   if (entry && Array.isArray(entry.colors)) {
-    PALETTE_MEMORY_CACHE.set(sceneId, entry);
+    setBoundedCacheEntry(PALETTE_MEMORY_CACHE, sceneId, entry);
     if (entry.entityId) {
-      PALETTE_ENTITY_CACHE.set(entry.entityId, entry);
+      setBoundedCacheEntry(PALETTE_ENTITY_CACHE, entry.entityId, entry);
     }
     return entry;
   }
@@ -311,8 +326,8 @@ function readCachedPaletteByEntity(entityId) {
   const storedMap = loadStoredPaletteMap();
   for (const [sceneId, entry] of Object.entries(storedMap)) {
     if (entry && entry.entityId === entityId && Array.isArray(entry.colors)) {
-      PALETTE_MEMORY_CACHE.set(sceneId, entry);
-      PALETTE_ENTITY_CACHE.set(entityId, entry);
+      setBoundedCacheEntry(PALETTE_MEMORY_CACHE, sceneId, entry);
+      setBoundedCacheEntry(PALETTE_ENTITY_CACHE, entityId, entry);
       return entry;
     }
   }
@@ -326,9 +341,9 @@ function writeCachedPalette(sceneId, payload, entityId = "") {
     entityId: entityId || payload.entityId || "",
     savedAt: Date.now(),
   };
-  PALETTE_MEMORY_CACHE.set(sceneId, stampedPayload);
+  setBoundedCacheEntry(PALETTE_MEMORY_CACHE, sceneId, stampedPayload);
   if (stampedPayload.entityId) {
-    PALETTE_ENTITY_CACHE.set(stampedPayload.entityId, stampedPayload);
+    setBoundedCacheEntry(PALETTE_ENTITY_CACHE, stampedPayload.entityId, stampedPayload);
   }
   const storedMap = loadStoredPaletteMap();
   storedMap[sceneId] = stampedPayload;
@@ -447,15 +462,22 @@ class MjSceneCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const isFirstHass = !this._hasInitializedHass;
     this._hass = hass;
     if (!this._config?.entity) {
       return;
     }
-    this._syncPaletteWithHass();
+    if (isFirstHass) {
+      this._hasInitializedHass = true;
+      this._syncPaletteWithHass();
+    }
     if (!this.isConnected) {
       return;
     }
     if (!this._lastRenderSignature) {
+      if (!isFirstHass) {
+        this._syncPaletteWithHass();
+      }
       this._render();
       return;
     }
@@ -650,7 +672,7 @@ class MjSceneCard extends HTMLElement {
     }
     triggerHaptic("light");
     const domain = this._config.entity.split(".")[0];
-    this._hass.callService(domain === "script" ? "script" : "scene", "turn_on", {
+    void safeCallService(this._hass, domain === "script" ? "script" : "scene", "turn_on", {
       entity_id: this._config.entity,
     });
 

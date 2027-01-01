@@ -868,6 +868,9 @@ async function callServiceViaWs(hass, domain, service, serviceData = {}, target 
   return returnResponse ? result?.response ?? result : result;
 }
 
+let cachedMaConfigEntryId = null;
+let cachedMaConfigEntryPromise = null;
+
 export async function resolveMusicAssistantConfigEntryId(hass, preferredEntityId = null) {
   const entities = hass?.entities || {};
   const devices = hass?.devices || {};
@@ -890,6 +893,7 @@ export async function resolveMusicAssistantConfigEntryId(hass, preferredEntityId
 
   const direct = inspectEntity(preferredEntityId);
   if (direct) {
+    cachedMaConfigEntryId = direct;
     return direct;
   }
 
@@ -899,22 +903,39 @@ export async function resolveMusicAssistantConfigEntryId(hass, preferredEntityId
     }
     const resolved = inspectEntity(candidateId);
     if (resolved) {
+      cachedMaConfigEntryId = resolved;
       return resolved;
     }
   }
 
+  if (cachedMaConfigEntryId) {
+    return cachedMaConfigEntryId;
+  }
+
   if (hass?.callWS) {
-    try {
-      const entries = await hass.callWS({
+    if (cachedMaConfigEntryPromise) {
+      return cachedMaConfigEntryPromise;
+    }
+    cachedMaConfigEntryPromise = hass
+      .callWS({
         type: "config_entries/get",
         domain: "music_assistant",
+      })
+      .then((entries) => {
+        const entryId =
+          Array.isArray(entries) && entries.length > 0 && entries[0]?.entry_id
+            ? entries[0].entry_id
+            : null;
+        if (entryId) {
+          cachedMaConfigEntryId = entryId;
+        }
+        return entryId;
+      })
+      .catch(() => null)
+      .finally(() => {
+        cachedMaConfigEntryPromise = null;
       });
-      if (Array.isArray(entries) && entries.length > 0 && entries[0]?.entry_id) {
-        return entries[0].entry_id;
-      }
-    } catch {
-      // Ignore config entry lookup errors.
-    }
+    return cachedMaConfigEntryPromise;
   }
   return null;
 }

@@ -27,6 +27,20 @@ function loadStoredTvSourcesMap() {
   return cachedStoredTvSources;
 }
 
+function setBoundedTvSourcesMemoryEntry(mediaEntityId, value) {
+  if (TV_SOURCES_MEMORY_CACHE.has(mediaEntityId)) {
+    TV_SOURCES_MEMORY_CACHE.delete(mediaEntityId);
+  }
+  TV_SOURCES_MEMORY_CACHE.set(mediaEntityId, value);
+  while (TV_SOURCES_MEMORY_CACHE.size > TV_SOURCES_MAX_STORED_TVS) {
+    const oldestKey = TV_SOURCES_MEMORY_CACHE.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    TV_SOURCES_MEMORY_CACHE.delete(oldestKey);
+  }
+}
+
 function readCachedTvSources(mediaEntityId) {
   if (!mediaEntityId) {
     return null;
@@ -36,7 +50,7 @@ function readCachedTvSources(mediaEntityId) {
   }
   const stored = loadStoredTvSourcesMap()[mediaEntityId];
   if (stored && (Array.isArray(stored.sources) || Array.isArray(stored.activities))) {
-    TV_SOURCES_MEMORY_CACHE.set(mediaEntityId, stored);
+    setBoundedTvSourcesMemoryEntry(mediaEntityId, stored);
     return stored;
   }
   return null;
@@ -66,7 +80,7 @@ function writeCachedTvSources(mediaEntityId, sources, activities) {
     activities: normalizedActivities,
     savedAt: Date.now(),
   };
-  TV_SOURCES_MEMORY_CACHE.set(mediaEntityId, entry);
+  setBoundedTvSourcesMemoryEntry(mediaEntityId, entry);
   const storedMap = loadStoredTvSourcesMap();
   storedMap[mediaEntityId] = entry;
   const keys = Object.keys(storedMap);

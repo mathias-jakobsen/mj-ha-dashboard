@@ -67,6 +67,14 @@ const TRANSLATIONS = {
     "label.time_preview": "Time preview",
     "aria.chart": "Interactive 24-hour Dynamic Lighting curve chart",
     "aria.slider": "Preview time of day",
+    "editor.title": "Title (optional)",
+    "editor.device_id": "Profile device ID (optional)",
+    "editor.show_brightness_curve": "Show brightness curve",
+    "editor.show_compare_chips": "Show curve comparison chips",
+    "editor.language": "Language",
+    "editor.language_auto": "Automatic (Home Assistant language)",
+    "editor.language_en": "English",
+    "editor.language_da": "Danish",
   },
   da: {
     "card.title": "Døgnrytmekurve",
@@ -96,6 +104,14 @@ const TRANSLATIONS = {
     "label.time_preview": "Forhåndsvisning",
     "aria.chart": "Interaktiv 24-timers Dynamic Lighting-kurve",
     "aria.slider": "Forhåndsvis tidspunkt på døgnet",
+    "editor.title": "Titel (valgfrit)",
+    "editor.device_id": "Profilens enheds-ID (valgfrit)",
+    "editor.show_brightness_curve": "Vis lysstyrkekurve",
+    "editor.show_compare_chips": "Vis kurvesammenligning",
+    "editor.language": "Sprog",
+    "editor.language_auto": "Automatisk (Home Assistant-sprog)",
+    "editor.language_en": "Engelsk",
+    "editor.language_da": "Dansk",
   },
 };
 
@@ -157,6 +173,7 @@ function buildAreaPath(points, mapY) {
 
 class MjDynamicLightingCard extends HTMLElement {
   static getConfigForm() {
+    const editorLang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
     return {
       schema: [
         {
@@ -182,14 +199,21 @@ class MjDynamicLightingCard extends HTMLElement {
           selector: {
             select: {
               options: [
-                { value: "", label: "Automatic (Home Assistant language)" },
-                { value: "en", label: "English" },
-                { value: "da", label: "Danish" },
+                { value: "", label: translate("editor.language_auto", editorLang) },
+                { value: "en", label: translate("editor.language_en", editorLang) },
+                { value: "da", label: translate("editor.language_da", editorLang) },
               ],
             },
           },
         },
       ],
+      computeLabel: (schema, localize) => {
+        const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return (
+          translate(`editor.${schema.name}`, language) ||
+          (typeof localize === "function" ? localize(schema.name) : schema.name)
+        );
+      },
     };
   }
 
@@ -212,7 +236,9 @@ class MjDynamicLightingCard extends HTMLElement {
     this._seasonPreset = "today";
     this._scrubMinute = null;
     this._lastSignature = "";
+    this._hasRenderedWithHass = false;
     this._minuteTimer = null;
+    this._hassThrottleTimer = null;
     this._cleanupGuards = [];
   }
 
@@ -223,12 +249,29 @@ class MjDynamicLightingCard extends HTMLElement {
       ...(config || {}),
     };
     this._lastSignature = "";
+    this._hasRenderedWithHass = false;
     this._render();
   }
 
   set hass(hass) {
     this._hass = hass;
-    this._render();
+    if (!this._hasRenderedWithHass && hass) {
+      this._hasRenderedWithHass = true;
+      this._render();
+      return;
+    }
+    if (!this.isConnected) {
+      return;
+    }
+    if (this._hassThrottleTimer !== null) {
+      return;
+    }
+    this._hassThrottleTimer = window.setTimeout(() => {
+      this._hassThrottleTimer = null;
+      if (this.isConnected && this._hass) {
+        this._render();
+      }
+    }, 200);
   }
 
   connectedCallback() {
@@ -244,6 +287,10 @@ class MjDynamicLightingCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._hassThrottleTimer !== null) {
+      window.clearTimeout(this._hassThrottleTimer);
+      this._hassThrottleTimer = null;
+    }
     if (this._minuteTimer) {
       window.clearInterval(this._minuteTimer);
       this._minuteTimer = null;
@@ -1231,7 +1278,7 @@ window.customCards = window.customCards || [];
 if (!window.customCards.some((card) => card.type === "mj-dynamic-lighting-card")) {
   window.customCards.push({
     type: "mj-dynamic-lighting-card",
-    name: "MJ Dynamic lighting visualizer",
+    name: "MJ Dynamic Lighting visualizer",
     description: "Interactive 24-hour circadian lighting curve visualizer synced live to Dynamic Lighting entities.",
     preview: false,
   });

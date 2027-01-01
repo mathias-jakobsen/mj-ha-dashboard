@@ -34,6 +34,7 @@ import {
   syncMorphToolbarState,
   triggerCardMountFade,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 
 const VALID_AUTOMATION_FILTERS = new Set(["by_area", "recent", "running", "disabled"]);
@@ -278,6 +279,109 @@ class MjAutomationsCard extends HTMLElement {
     }
 
     const excludedEntities = new Set(this._config.excluded_entities || []);
+    const hasRegistryEntities = Boolean(hass.entities && Object.keys(hass.entities).length > 0);
+    const cacheKey = `${this._config.area_id || ""}|${(this._config.excluded_entities || []).join(",")}`;
+    let registryCandidates = null;
+    if (
+      hasRegistryEntities &&
+      this._automationRegistryCache &&
+      this._automationRegistryCache.cacheKey === cacheKey &&
+      this._automationRegistryCache.entitiesRef === hass.entities &&
+      this._automationRegistryCache.areasRef === hass.areas &&
+      this._automationRegistryCache.floorsRef === hass.floors
+    ) {
+      registryCandidates = this._automationRegistryCache.candidates;
+    } else if (hasRegistryEntities) {
+      const areaOrderMap = new Map();
+      Object.values(hass.areas || {}).forEach((areaEntry, idx) => {
+        if (areaEntry?.area_id) {
+          areaOrderMap.set(areaEntry.area_id, idx);
+        }
+      });
+      const floorOrderMap = new Map();
+      Object.values(hass.floors || {}).forEach((floorEntry, idx) => {
+        if (floorEntry?.floor_id) {
+          floorOrderMap.set(floorEntry.floor_id, idx);
+        }
+      });
+      registryCandidates = [];
+      for (const [entityId, entityEntry] of Object.entries(hass.entities)) {
+        if (!entityId.startsWith("automation.") || excludedEntities.has(entityId)) {
+          continue;
+        }
+        if (
+          entityEntry &&
+          (entityEntry.hidden === true ||
+            entityEntry.hidden_by != null ||
+            entityEntry.disabled_by != null)
+        ) {
+          continue;
+        }
+        const areaId = entityEntry?.area_id || null;
+        if (this._config.area_id && areaId !== this._config.area_id) {
+          continue;
+        }
+        const areaEntry = areaId ? hass.areas?.[areaId] : null;
+        registryCandidates.push({
+          entityId,
+          areaId,
+          areaName: areaEntry?.name || "",
+          floorRank:
+            areaEntry?.floor_id && floorOrderMap.has(areaEntry.floor_id)
+              ? floorOrderMap.get(areaEntry.floor_id)
+              : 999,
+          areaRank: areaId && areaOrderMap.has(areaId) ? areaOrderMap.get(areaId) : 999,
+        });
+      }
+      this._automationRegistryCache = {
+        cacheKey,
+        entitiesRef: hass.entities,
+        areasRef: hass.areas,
+        floorsRef: hass.floors,
+        candidates: registryCandidates,
+      };
+    }
+
+    if (registryCandidates) {
+      const records = [];
+      for (const candidate of registryCandidates) {
+        const stateObj = hass.states[candidate.entityId];
+        if (!stateObj) {
+          continue;
+        }
+        const fullName = stateObj.attributes?.friendly_name || candidate.entityId;
+        let shortName = fullName;
+        if (
+          candidate.areaName &&
+          fullName.toLowerCase().startsWith(candidate.areaName.toLowerCase())
+        ) {
+          const stripped = fullName
+            .slice(candidate.areaName.length)
+            .replace(/^[\s\-–:]+/, "")
+            .trim();
+          if (stripped) {
+            shortName = stripped.charAt(0).toUpperCase() + stripped.slice(1);
+          }
+        }
+        const lastTriggeredRaw = stateObj.attributes?.last_triggered || null;
+        records.push({
+          entityId: candidate.entityId,
+          name: fullName,
+          shortName,
+          areaId: candidate.areaId,
+          areaName: candidate.areaName,
+          floorRank: candidate.floorRank,
+          areaRank: candidate.areaRank,
+          icon: stateObj.attributes?.icon || "mdi:robot-outline",
+          isOn: stateObj.state === "on",
+          runningCount: Math.max(0, Number(stateObj.attributes?.current || 0)),
+          lastTriggeredRaw,
+          lastTriggeredMs: lastTriggeredRaw ? new Date(lastTriggeredRaw).getTime() || 0 : 0,
+        });
+      }
+      return records;
+    }
+
     const areaOrderMap = new Map();
     Object.values(hass.areas || {}).forEach((areaEntry, idx) => {
       if (areaEntry?.area_id) {
@@ -549,7 +653,7 @@ class MjAutomationsCard extends HTMLElement {
         const turningOff = !shouldTurnOn;
         const displayName = stateObj.attributes?.friendly_name || entityId;
         triggerHaptic("light");
-        this._hass.callService("automation", turningOff ? "turn_off" : "turn_on", {
+        void safeCallService(this._hass, "automation", turningOff ? "turn_off" : "turn_on", {
           entity_id: entityId,
         });
         this.dispatchEvent(

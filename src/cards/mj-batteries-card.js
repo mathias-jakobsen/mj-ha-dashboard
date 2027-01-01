@@ -289,8 +289,55 @@ class MjBatteriesCard extends HTMLElement {
       Object.values(areas).map((area, idx) => [area.area_id, idx])
     );
 
+    const hasRegistryEntities = Object.keys(entities).length > 0;
+    const batteryCacheKey = `${(this._config.excluded_entities || []).join(",")}|${(this._config.excluded_areas || []).join(",")}|${(this._config.excluded_labels || []).join(",")}`;
+    let candidateEntries = null;
+    if (
+      hasRegistryEntities &&
+      this._batteryDiscoveryCache &&
+      this._batteryDiscoveryCache.cacheKey === batteryCacheKey &&
+      this._batteryDiscoveryCache.entitiesRef === hass.entities &&
+      this._batteryDiscoveryCache.devicesRef === hass.devices &&
+      this._batteryDiscoveryCache.areasRef === hass.areas &&
+      this._batteryDiscoveryCache.floorsRef === hass.floors
+    ) {
+      candidateEntries = this._batteryDiscoveryCache.entries;
+    } else if (hasRegistryEntities) {
+      candidateEntries = [];
+      for (const entityId of Object.keys(entities)) {
+        if (!entityId.startsWith("sensor.") && !entityId.startsWith("binary_sensor.")) {
+          continue;
+        }
+        const stateObj = hass.states[entityId];
+        if (stateObj?.attributes?.device_class !== "battery" || excludedEntities.has(entityId)) {
+          continue;
+        }
+        const entityEntry = entities[entityId];
+        if (
+          entityEntry &&
+          (entityEntry.hidden === true ||
+            entityEntry.hidden_by != null ||
+            entityEntry.disabled_by != null)
+        ) {
+          continue;
+        }
+        candidateEntries.push(entityId);
+      }
+      this._batteryDiscoveryCache = {
+        cacheKey: batteryCacheKey,
+        entitiesRef: hass.entities,
+        devicesRef: hass.devices,
+        areasRef: hass.areas,
+        floorsRef: hass.floors,
+        entries: candidateEntries,
+      };
+    }
+
     const records = [];
-    for (const [entityId, stateObj] of Object.entries(hass.states)) {
+    const iterableEntries = candidateEntries
+      ? candidateEntries.map((entityId) => [entityId, hass.states[entityId]])
+      : Object.entries(hass.states);
+    for (const [entityId, stateObj] of iterableEntries) {
       const isSensor = entityId.startsWith("sensor.");
       const isBinary = entityId.startsWith("binary_sensor.");
       if (!isSensor && !isBinary) {

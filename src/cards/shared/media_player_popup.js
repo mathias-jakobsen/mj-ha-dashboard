@@ -73,6 +73,7 @@ import {
   resolveCardLanguage,
   syncSegmentedTabIndicator,
   triggerHaptic,
+  safeCallService,
 } from "./ui_helpers.js";
 import { observeHomeAssistantUpdates } from "./dialog_host.js";
 import { openTvRemotePopup } from "./tv_remote_popup.js";
@@ -178,7 +179,7 @@ const TRANSLATIONS = {
     "action.more_options": "Flere muligheder",
     "action.device_info": "Enhedsinfo",
     "action.entity_details": "Detaljer",
-    "action.open_media_view": "Åbn Medie-visning",
+    "action.open_media_view": "Åbn medievisning",
     "action.turn_on": "Tænd",
     "action.turn_off": "Sluk",
     "action.favorite": "Tilføj aktuelt nummer til favoritter",
@@ -2007,7 +2008,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     powerBtn.addEventListener("click", () => {
       const liveSnap = this._collectSnapshot();
       triggerHaptic("light");
-      this._getLiveHass()?.callService(
+      void safeCallService(this._getLiveHass(), 
         "media_player",
         liveSnap.isOff ? "turn_on" : "turn_off",
         { entity_id: liveSnap.entityId }
@@ -3342,12 +3343,12 @@ class MjMediaPlayerDialogElement extends HTMLElement {
 
     root.querySelector("#mp-power-on-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._getLiveHass()?.callService("media_player", "turn_on", { entity_id: snap.entityId });
+      void safeCallService(this._getLiveHass(), "media_player", "turn_on", { entity_id: snap.entityId });
     });
 
     root.querySelector("#mp-prev-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._getLiveHass()?.callService("media_player", "media_previous_track", {
+      void safeCallService(this._getLiveHass(), "media_player", "media_previous_track", {
         entity_id: snap.entityId,
       });
     });
@@ -3394,14 +3395,14 @@ class MjMediaPlayerDialogElement extends HTMLElement {
 
     root.querySelector("#mp-next-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._getLiveHass()?.callService("media_player", "media_next_track", {
+      void safeCallService(this._getLiveHass(), "media_player", "media_next_track", {
         entity_id: snap.entityId,
       });
     });
 
     root.querySelector("#mp-shuffle-btn")?.addEventListener("click", () => {
       triggerHaptic("selection");
-      this._getLiveHass()?.callService("media_player", "shuffle_set", {
+      void safeCallService(this._getLiveHass(), "media_player", "shuffle_set", {
         entity_id: snap.entityId,
         shuffle: !snap.shuffle,
       });
@@ -3411,7 +3412,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       triggerHaptic("selection");
       const nextRepeat =
         snap.repeat === "off" ? "all" : snap.repeat === "all" ? "one" : "off";
-      this._getLiveHass()?.callService("media_player", "repeat_set", {
+      void safeCallService(this._getLiveHass(), "media_player", "repeat_set", {
         entity_id: snap.entityId,
         repeat: nextRepeat,
       });
@@ -3433,7 +3434,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           }
         },
         onCommit: (nextSec) => {
-          this._getLiveHass()?.callService("media_player", "media_seek", {
+          void safeCallService(this._getLiveHass(), "media_player", "media_seek", {
             entity_id: snap.entityId,
             seek_position: Number(nextSec),
           });
@@ -3450,7 +3451,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
 
     root.querySelector("#mp-mute-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._getLiveHass()?.callService("media_player", "volume_mute", {
+      void safeCallService(this._getLiveHass(), "media_player", "volume_mute", {
         entity_id: snap.volumeEntityId,
         is_volume_muted: !snap.isMuted,
       });
@@ -3458,14 +3459,14 @@ class MjMediaPlayerDialogElement extends HTMLElement {
 
     root.querySelector("#mp-vol-down-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._getLiveHass()?.callService("media_player", "volume_down", {
+      void safeCallService(this._getLiveHass(), "media_player", "volume_down", {
         entity_id: snap.volumeEntityId,
       });
     });
 
     root.querySelector("#mp-vol-up-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._getLiveHass()?.callService("media_player", "volume_up", {
+      void safeCallService(this._getLiveHass(), "media_player", "volume_up", {
         entity_id: snap.volumeEntityId,
       });
     });
@@ -3475,7 +3476,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     if (volumeSlider) {
       const sendVolume = (percentValue) => {
         const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
-        this._getLiveHass()?.callService("media_player", "volume_set", {
+        void safeCallService(this._getLiveHass(), "media_player", "volume_set", {
           entity_id: snap.volumeEntityId,
           volume_level: Number(normalized.toFixed(2)),
         });
@@ -3546,7 +3547,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
             return;
           }
           triggerHaptic("selection");
-          this._getLiveHass()?.callService("media_player", "select_source", {
+          void safeCallService(this._getLiveHass(), "media_player", "select_source", {
             entity_id: snap.entityId,
             source: selectedSource,
           });
@@ -3586,7 +3587,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
             return;
           }
           triggerHaptic("selection");
-          this._getLiveHass()?.callService("media_player", "select_sound_mode", {
+          void safeCallService(this._getLiveHass(), "media_player", "select_sound_mode", {
             entity_id: snap.entityId,
             sound_mode: selectedMode,
           });
@@ -3755,7 +3756,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       }
       const sendPeerVolume = (percentValue) => {
         const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
-        this._getLiveHass()?.callService("media_player", "volume_set", {
+        void safeCallService(this._getLiveHass(), "media_player", "volume_set", {
           entity_id: peerId,
           volume_level: Number(normalized.toFixed(2)),
         });

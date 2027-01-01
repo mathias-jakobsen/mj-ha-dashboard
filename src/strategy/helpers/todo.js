@@ -477,9 +477,12 @@ export async function fetchTodoListItems(hass, entityId, options = {}) {
   return byEntity[entityId] || { active: [], completed: [] };
 }
 
+const TODO_MULTI_IN_FLIGHT = new Map();
+
 /**
  * Fetches active (and optionally completed) items for multiple `todo.*` lists in a single
- * batched `todo.get_items` WebSocket call so switching lists in the UI is instantaneous.
+ * batched `todo.get_items` WebSocket call with in-flight deduplication so switching lists
+ * in the UI is instantaneous and never fires duplicate requests.
  *
  * @param {Object} hass - Home Assistant state object.
  * @param {Array<string>} entityIds - Target `todo.*` entity IDs.
@@ -495,48 +498,96 @@ export async function fetchMultipleTodoListsItems(hass, entityIds, options = {})
   }
   const includeCompleted = options.includeCompleted !== false;
   const statusFilter = includeCompleted ? ["needs_action", "completed"] : ["needs_action"];
+  const inFlightKey = `${includeCompleted ? "all" : "active"}:${[...cleanIds].sort().join(",")}`;
 
-  const result = await hass.callWS({
-    type: "call_service",
-    domain: "todo",
-    service: "get_items",
-    service_data: { status: statusFilter },
-    target: { entity_id: cleanIds },
-    return_response: true,
-  });
-
-  const responseMap = result?.response || result || {};
-  const parsedByEntity = {};
-
-  for (const entityId of cleanIds) {
-    const rawItems = Array.isArray(responseMap?.[entityId]?.items)
-      ? responseMap[entityId].items
-      : [];
-    const active = [];
-    const completed = [];
-    for (const rawItem of rawItems) {
-      const summary = String(rawItem?.summary || "").trim();
-      if (!summary) {
-        continue;
-      }
-      const status = String(rawItem?.status || "needs_action").toLowerCase();
-      const normalized = {
-        uid: rawItem?.uid ? String(rawItem.uid) : "",
-        summary,
-        status: status === "completed" ? "completed" : "needs_action",
-        due: rawItem?.due ? String(rawItem.due) : "",
-        description: rawItem?.description ? String(rawItem.description) : "",
-        todoId: entityId,
-      };
-      if (normalized.status === "completed") {
-        completed.push(normalized);
-      } else {
-        active.push(normalized);
-      }
-    }
-    parsedByEntity[entityId] = { active, completed };
+  if (TODO_MULTI_IN_FLIGHT.has(inFlightKey)) {
+    return TODO_MULTI_IN_FLIGHT.get(inFlightKey);
   }
-  return parsedByEntity;
+
+  const requestPromise = Promise.resolve()
+    .then(() =>
+      hass.callWS({
+        type: "call_service",
+        domain: "todo",
+        service: "get_items",
+        service_data: { status: statusFilter },
+        target: { entity_id: cleanIds },
+        return_response: true,
+      })
+    )
+    .then((result) => {
+      const responseMap = result?.response || result || {};
+      const parsedByEntity = {};
+
+      for (const entityId of cleanIds) {
+        const rawItems = Array.isArray(responseMap?.[entityId]?.items)
+          ? responseMap[entityId].items
+          : [];
+        const active = [];
+        const completed = [];
+        for (const rawItem of rawItems) {
+          const summary = String(rawItem?.summary || "").trim();
+          if (!summary) {
+            continue;
+          }
+          const status = String(rawItem?.status || "needs_action").toLowerCase();
+          const normalized = {
+            uid: rawItem?.uid ? String(rawItem.uid) : "",
+            summary,
+            status: status === "completed" ? "completed" : "needs_action",
+            due: rawItem?.due ? String(rawItem.due) : "",
+            description: rawItem?.description ? String(rawItem.description) : "",
+            todoId: entityId,
+          };
+          if (normalized.status === "completed") {
+            completed.push(normalized);
+          } else {
+            active.push(normalized);
+          }
+        }
+        parsedByEntity[entityId] = { active, completed };
+      }
+      return parsedByEntity;
+    })
+    .catch(() => ({}))
+    .finally(() => {
+      TODO_MULTI_IN_FLIGHT.delete(inFlightKey);
+    });
+
+  TODO_MULTI_IN_FLIGHT.set(inFlightKey, requestPromise);
+  return requestPromise;
+}
+
+/**
+ * Moves a to-do item within its list using Home Assistant's native `todo/item/move` WebSocket
+ * command (supported when `supported_features & TODO_FEATURE_MOVE`). Omitting `previousUid`
+ * moves the item to the very top of the list.
+ *
+ * @param {Object} hass - Home Assistant state object.
+ * @param {string} entityId - Target `todo.*` entity ID.
+ * @param {string} uid - Unique item UID to move.
+ * @param {string|null} [previousUid=null] - UID of the preceding item, or `null` to move to top.
+ * @returns {Promise<boolean>} True if the move succeeded.
+ */
+export async function moveTodoItem(hass, entityId, uid, previousUid = null) {
+  if (!hass || typeof hass.callWS !== "function" || !entityId || !uid) {
+    return false;
+  }
+  const payload = {
+    type: "todo/item/move",
+    entity_id: entityId,
+    uid: String(uid),
+  };
+  if (previousUid) {
+    payload.previous_uid = String(previousUid);
+  }
+  try {
+    await hass.callWS(payload);
+    clearTodoItemsCache();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

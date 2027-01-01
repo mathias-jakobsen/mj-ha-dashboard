@@ -2318,3 +2318,31 @@ export function syncMorphToolbarState(
     }
   }
 }
+
+/**
+ * Invokes `hass.callService(...)` safely without emitting unhandled promise rejections
+ * when a device is offline, unavailable, or temporarily rejects a command.
+ *
+ * @param {Object|null|undefined} hass - Home Assistant instance.
+ * @param {string} domain - Service domain (e.g. `"light"`, `"media_player"`).
+ * @param {string} service - Service name (e.g. `"turn_on"`, `"volume_set"`).
+ * @param {Object} [serviceData={}] - Service data payload.
+ * @param {Object} [target] - Optional service target object.
+ * @returns {Promise<boolean>} Resolves to true on success, false on handled failure.
+ */
+export function safeCallService(hass, domain, service, serviceData = {}, target = undefined) {
+  if (!hass || typeof hass.callService !== "function" || !domain || !service) {
+    return Promise.resolve(false);
+  }
+  try {
+    const result =
+      target !== undefined
+        ? hass.callService(domain, service, serviceData, target)
+        : hass.callService(domain, service, serviceData);
+    return Promise.resolve(result)
+      .then(() => true)
+      .catch(() => false);
+  } catch {
+    return Promise.resolve(false);
+  }
+}

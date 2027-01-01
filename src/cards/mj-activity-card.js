@@ -60,7 +60,7 @@ const TRANSLATIONS = {
   },
   da: {
     "card.name": "MJ Aktivitetskort",
-    "card.description": "Kompakt Aktiv / Alle oversigt over sikkerhed og aktivitet grupperet pr. etage og rum.",
+    "card.description": "Kompakt oversigt over aktive og alle sensorer for sikkerhed og aktivitet grupperet pr. etage og rum.",
     "filter.active": "Aktive",
     "filter.all": "Alle",
     "state.detected": "Registreret",

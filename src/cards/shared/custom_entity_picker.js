@@ -50,13 +50,24 @@ const RULE_OPERATOR_OPTIONS = [
 ];
 
 function buildCalmFallbackPreviewTrend(hass, entityId) {
-  const numericValue = Number(hass?.states?.[entityId]?.state);
-  if (Number.isFinite(numericValue)) {
-    const span = Math.max(Math.abs(numericValue) * 0.04, 0.5);
-    const offsets = [-0.45, -0.3, -0.35, -0.1, 0.05, 0.2, 0.12, 0];
-    return offsets.map((ratio) => Number((numericValue + span * ratio).toFixed(2)));
-  }
-  return [48, 50, 49, 52, 51, 53, 52, 54];
+  const stateObj = hass?.states?.[entityId];
+  const numericValue = Number(stateObj?.state);
+  const unit = String(stateObj?.attributes?.unit_of_measurement || "").trim();
+  const points = Number.isFinite(numericValue)
+    ? [-0.45, -0.3, -0.35, -0.1, 0.05, 0.2, 0.12, 0].map((ratio) => {
+        const span = Math.max(Math.abs(numericValue) * 0.04, 0.5);
+        return Number((numericValue + span * ratio).toFixed(2));
+      })
+    : [48, 50, 49, 52, 51, 53, 52, 54];
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  return {
+    points,
+    min,
+    max,
+    unit,
+    spanLabel: "24h",
+  };
 }
 
 const PAGE_SIZE = 50;
@@ -1080,7 +1091,7 @@ export function mountCustomEntityPicker({
     let trendSeries = null;
     if (capabilities.wantsHistory && !isMissing) {
       const cachedSeries = getCachedEntityHistorySparkline(draft.entity_id);
-      if (Array.isArray(cachedSeries) && cachedSeries.length >= 2) {
+      if (Array.isArray(cachedSeries?.points) && cachedSeries.points.length >= 2) {
         trendSeries = cachedSeries;
       } else {
         trendSeries = buildCalmFallbackPreviewTrend(hass, draft.entity_id);
@@ -1123,9 +1134,19 @@ export function mountCustomEntityPicker({
         trendSeries,
       },
     };
+    const previewLabels = {
+      turnOn: language === "da" ? "Tænd" : "On",
+      turnOff: language === "da" ? "Sluk" : "Off",
+      open: language === "da" ? "Åbn" : "Open",
+      close: language === "da" ? "Luk" : "Close",
+      stop: "Stop",
+      lock: language === "da" ? "Lås" : "Lock",
+      unlock: language === "da" ? "Lås op" : "Unlock",
+    };
     const innerHtml = renderBentoTileInnerHtml({
       item: previewItem,
       accent,
+      labels: previewLabels,
       showChevron: resolvedAction.kind === "more_info",
     });
     const bentoAccentVars = `--bento-accent-bg: ${accent.iconBg}; --bento-accent-border: ${accent.activeBorder}; --bento-accent-fg: ${accent.fg};`;
@@ -1347,31 +1368,27 @@ export function mountCustomEntityPicker({
           </div>
         </div>
 
-        ${
-          draft.visibility === "when_active"
-            ? `
-              <div class="cep-field">
-                <span class="cep-field-label">${escapeHtml(translatePicker("config.rule", language))}</span>
-                <div class="cep-rule-grid">
-                  <button
-                    type="button"
-                    id="cep-rule-op"
-                    class="mj-dropdown-trigger cep-rule-dropdown-btn"
-                    data-cep-rule-op-btn
-                    aria-haspopup="listbox"
-                    aria-expanded="false"
-                    aria-label="${escapeHtml(translatePicker("config.rule", language))}"
-                  >
-                    <ha-ripple></ha-ripple>
-                    <span class="mj-dropdown-label" data-cep-rule-op-label>${escapeHtml(translatePicker(activeRuleOption.key, language))}</span>
-                    <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
-                  </button>
-                  <div data-cep-rule-val-slot></div>
-                </div>
-              </div>
-            `
-            : ""
-        }
+        <div class="cep-rule-section-wrap" data-cep-rule-wrap ${draft.visibility === "when_active" ? "" : "hidden"}>
+          <div class="cep-field" data-cep-rule-inner>
+            <span class="cep-field-label">${escapeHtml(translatePicker("config.rule", language))}</span>
+            <div class="cep-rule-grid">
+              <button
+                type="button"
+                id="cep-rule-op"
+                class="mj-dropdown-trigger cep-rule-dropdown-btn"
+                data-cep-rule-op-btn
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                aria-label="${escapeHtml(translatePicker("config.rule", language))}"
+              >
+                <ha-ripple></ha-ripple>
+                <span class="mj-dropdown-label" data-cep-rule-op-label>${escapeHtml(translatePicker(activeRuleOption.key, language))}</span>
+                <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
+              </button>
+              <div data-cep-rule-val-slot></div>
+            </div>
+          </div>
+        </div>
 
         <div class="cep-field">
           <span class="cep-field-label">${escapeHtml(translatePicker("config.tap_action", language))}</span>
@@ -1614,11 +1631,89 @@ export function mountCustomEntityPicker({
       });
     });
 
+    let activeRuleAnim = null;
+    const toggleRuleWrapInPlace = (shouldExpand) => {
+      const ruleWrap = container.querySelector("[data-cep-rule-wrap]");
+      const ruleInner = container.querySelector("[data-cep-rule-inner]");
+      if (!ruleWrap) {
+        return;
+      }
+      if (activeRuleAnim) {
+        try {
+          activeRuleAnim.cancel();
+        } catch {
+          // Ignore cancel errors.
+        }
+        activeRuleAnim = null;
+      }
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reducedMotion || typeof ruleWrap.animate !== "function") {
+        ruleWrap.hidden = !shouldExpand;
+        ruleWrap.style.height = "";
+        ruleWrap.style.overflow = "";
+        return;
+      }
+      const startHeight = ruleWrap.hidden ? 0 : ruleWrap.getBoundingClientRect().height;
+      if (shouldExpand) {
+        ruleWrap.hidden = false;
+      }
+      ruleWrap.style.height = "auto";
+      const naturalHeight = shouldExpand
+        ? Math.max(ruleInner?.getBoundingClientRect().height || 0, ruleWrap.scrollHeight || 0)
+        : 0;
+      if (Math.abs(naturalHeight - startHeight) < 1) {
+        ruleWrap.hidden = !shouldExpand;
+        ruleWrap.style.height = "";
+        ruleWrap.style.overflow = "";
+        return;
+      }
+      ruleWrap.style.overflow = "hidden";
+      ruleWrap.style.height = `${startHeight}px`;
+      const anim = ruleWrap.animate(
+        [
+          { height: `${startHeight}px`, opacity: shouldExpand ? 0 : 1 },
+          { height: `${naturalHeight}px`, opacity: shouldExpand ? 1 : 0 },
+        ],
+        { duration: shouldExpand ? 220 : 180, easing: "cubic-bezier(0.2, 0, 0, 1)" }
+      );
+      activeRuleAnim = anim;
+      const finish = () => {
+        if (activeRuleAnim === anim) {
+          activeRuleAnim = null;
+        }
+        ruleWrap.style.height = "";
+        ruleWrap.style.overflow = "";
+        if (!shouldExpand) {
+          ruleWrap.hidden = true;
+        }
+      };
+      anim.onfinish = finish;
+      anim.oncancel = () => {
+        if (activeRuleAnim === anim) {
+          activeRuleAnim = null;
+        }
+        ruleWrap.style.height = "";
+        ruleWrap.style.overflow = "";
+      };
+    };
+
     container.querySelectorAll("[data-cep-vis]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        const nextVis = btn.getAttribute("data-cep-vis") === "when_active" ? "when_active" : "always";
+        if (draft.visibility === nextVis) {
+          return;
+        }
         triggerHaptic("selection");
-        draft.visibility = btn.getAttribute("data-cep-vis") === "when_active" ? "when_active" : "always";
-        renderConfigView();
+        closeActiveDropdown();
+        draft.visibility = nextVis;
+        container.querySelectorAll("[data-cep-vis]").forEach((visBtn) => {
+          visBtn.classList.toggle("is-active", visBtn.getAttribute("data-cep-vis") === draft.visibility);
+        });
+        toggleRuleWrapInPlace(draft.visibility === "when_active");
+        updatePreviewOnly();
       });
     });
 

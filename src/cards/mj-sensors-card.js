@@ -513,9 +513,26 @@ class MjSensorsCard extends HTMLElement {
       }
     });
 
-    const records = [];
+    const sensorCacheKey = `${(this._config.excluded_entities || []).join(",")}|${(this._config.excluded_areas || []).join(",")}|${(this._config.excluded_labels || []).join(",")}|${this._config.include_vehicles === true ? "1" : "0"}`;
+    let cachedRegistryEntries = null;
+    if (
+      this._sensorRegistryCache &&
+      this._sensorRegistryCache.cacheKey === sensorCacheKey &&
+      this._sensorRegistryCache.entitiesRef === hass.entities &&
+      this._sensorRegistryCache.devicesRef === hass.devices &&
+      this._sensorRegistryCache.areasRef === hass.areas &&
+      this._sensorRegistryCache.floorsRef === hass.floors
+    ) {
+      cachedRegistryEntries = this._sensorRegistryCache.entries;
+    }
 
-    for (const [entityId, entityEntry] of Object.entries(hass.entities)) {
+    const records = [];
+    const entityIterable = cachedRegistryEntries
+      ? cachedRegistryEntries
+      : Object.entries(hass.entities);
+    const nextCacheEntries = cachedRegistryEntries ? null : [];
+
+    for (const [entityId, entityEntry] of entityIterable) {
       if (!entityId.startsWith("sensor.")) {
         continue;
       }
@@ -570,6 +587,10 @@ class MjSensorsCard extends HTMLElement {
       const areaId = resolveSensorEffectiveAreaId(hass, entityId);
       if (areaId && excludedAreas.has(areaId)) {
         continue;
+      }
+
+      if (nextCacheEntries) {
+        nextCacheEntries.push([entityId, entityEntry]);
       }
 
       const stateObj = hass.states[entityId];
@@ -643,6 +664,17 @@ class MjSensorsCard extends HTMLElement {
         color: visual.color,
         bg: visual.bg,
       });
+    }
+
+    if (nextCacheEntries) {
+      this._sensorRegistryCache = {
+        cacheKey: sensorCacheKey,
+        entitiesRef: hass.entities,
+        devicesRef: hass.devices,
+        areasRef: hass.areas,
+        floorsRef: hass.floors,
+        entries: nextCacheEntries,
+      };
     }
 
     const collapseEnabled = this._showAllIndividual !== true;

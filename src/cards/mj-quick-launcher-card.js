@@ -123,6 +123,7 @@ import {
   showHassToast,
   triggerCardMountFade,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -1737,10 +1738,10 @@ class MjQuickLauncherCard extends HTMLElement {
         for (const speakerId of speakerIds) {
           setPausedMediaRecord(speakerId, nowMs, "");
         }
-        this._hass.callService("media_player", "media_pause", { entity_id: speakerIds });
+        void safeCallService(this._hass, "media_player", "media_pause", { entity_id: speakerIds });
       }
       if (tvIds.length > 0) {
-        this._hass.callService("media_player", "turn_off", { entity_id: tvIds });
+        void safeCallService(this._hass, "media_player", "turn_off", { entity_id: tvIds });
       }
       return;
     }
@@ -1759,7 +1760,7 @@ class MjQuickLauncherCard extends HTMLElement {
       const [serviceDomain, serviceName] = String(actionSpec.performAction).split(".");
       if (serviceDomain && serviceName) {
         this._pulseActionButton(buttonElement);
-        this._hass.callService(serviceDomain, serviceName, {
+        void safeCallService(this._hass, serviceDomain, serviceName, {
           ...(actionSpec.target ? actionSpec.target : {}),
           ...(actionSpec.data ? actionSpec.data : {}),
         });
@@ -1779,16 +1780,16 @@ class MjQuickLauncherCard extends HTMLElement {
         this._hass.states?.[actionSpec.entityId]?.attributes?.friendly_name ||
         actionSpec.entityId;
       if (domain === "scene") {
-        this._hass.callService("scene", "turn_on", { entity_id: actionSpec.entityId });
+        void safeCallService(this._hass, "scene", "turn_on", { entity_id: actionSpec.entityId });
         showHassToast(this, translate("toast.action_sent", language, { name: displayLabel }), 3000);
       } else if (domain === "script") {
-        this._hass.callService("script", "turn_on", { entity_id: actionSpec.entityId });
+        void safeCallService(this._hass, "script", "turn_on", { entity_id: actionSpec.entityId });
         showHassToast(this, translate("toast.action_sent", language, { name: displayLabel }), 3000);
       } else if (domain === "button") {
-        this._hass.callService("button", "press", { entity_id: actionSpec.entityId });
+        void safeCallService(this._hass, "button", "press", { entity_id: actionSpec.entityId });
         showHassToast(this, translate("toast.action_sent", language, { name: displayLabel }), 3000);
       } else {
-        this._hass.callService("homeassistant", "toggle", { entity_id: actionSpec.entityId });
+        void safeCallService(this._hass, "homeassistant", "toggle", { entity_id: actionSpec.entityId });
       }
     }
   }
@@ -1851,7 +1852,7 @@ class MjQuickLauncherCard extends HTMLElement {
           cap.minTemp,
           Math.min(cap.maxTemp, Math.round((cap.targetTemp + delta) * 10) / 10)
         );
-        this._hass.callService("climate", "set_temperature", {
+        void safeCallService(this._hass, "climate", "set_temperature", {
           entity_id: entityId,
           temperature: nextTemp,
         });
@@ -1862,7 +1863,7 @@ class MjQuickLauncherCard extends HTMLElement {
     if (actionName === "custom_cover_cmd" && actionTarget) {
       const [entityId, serviceName] = actionTarget.split("||");
       if (entityId && ["open_cover", "close_cover", "stop_cover"].includes(serviceName)) {
-        this._hass.callService("cover", serviceName, { entity_id: entityId });
+        void safeCallService(this._hass, "cover", serviceName, { entity_id: entityId });
       }
       return;
     }
@@ -1870,7 +1871,7 @@ class MjQuickLauncherCard extends HTMLElement {
     if (actionName === "custom_lock_cmd" && actionTarget) {
       const [entityId, serviceName] = actionTarget.split("||");
       if (entityId && ["lock", "unlock"].includes(serviceName)) {
-        this._hass.callService("lock", serviceName, { entity_id: entityId });
+        void safeCallService(this._hass, "lock", serviceName, { entity_id: entityId });
       }
       return;
     }
@@ -1887,7 +1888,7 @@ class MjQuickLauncherCard extends HTMLElement {
           Math.min(cap.sliderMax, Math.round((cap.sliderValue + delta) * 100) / 100)
         );
         const domain = entityId.split(".")[0];
-        this._hass.callService(domain, "set_value", {
+        void safeCallService(this._hass, domain, "set_value", {
           entity_id: entityId,
           value: nextVal,
         });
@@ -1902,7 +1903,7 @@ class MjQuickLauncherCard extends HTMLElement {
         const option = actionTarget.slice(sepIdx + 2);
         const domain = entityId.split(".")[0];
         if (entityId && option && (domain === "select" || domain === "input_select")) {
-          this._hass.callService(domain, "select_option", {
+          void safeCallService(this._hass, domain, "select_option", {
             entity_id: entityId,
             option,
           });
@@ -1932,7 +1933,7 @@ class MjQuickLauncherCard extends HTMLElement {
       const targetItem = items.find((item) => item.kind === "active_lights");
       const targetEntityId = targetItem?.bentoWidget?.turnOffTarget;
       if (targetEntityId) {
-        this._hass.callService("light", "turn_off", { entity_id: targetEntityId });
+        void safeCallService(this._hass, "light", "turn_off", { entity_id: targetEntityId });
       }
       return;
     }
@@ -1945,13 +1946,13 @@ class MjQuickLauncherCard extends HTMLElement {
           : targetItem?.bentoWidget?.openEntities || targetItem?.bentoWidget?.allEntities;
       if (entityIds && (!Array.isArray(entityIds) || entityIds.length > 0)) {
         const serviceName = actionName === "covers_open" ? "open_cover" : "close_cover";
-        this._hass.callService("cover", serviceName, { entity_id: entityIds });
+        void safeCallService(this._hass, "cover", serviceName, { entity_id: entityIds });
       }
       return;
     }
 
     if (actionName === "fan_start" && actionTarget) {
-      this._hass.callService("fan", "turn_on", { entity_id: actionTarget });
+      void safeCallService(this._hass, "fan", "turn_on", { entity_id: actionTarget });
       return;
     }
 
@@ -1959,19 +1960,19 @@ class MjQuickLauncherCard extends HTMLElement {
       const targetItem = items.find((item) => item.kind === "active_appliances");
       const stopDomain = targetItem?.bentoWidget?.stopDomain || actionTarget.split(".")[0];
       if (stopDomain === "vacuum") {
-        this._hass.callService("vacuum", "return_to_base", { entity_id: actionTarget });
+        void safeCallService(this._hass, "vacuum", "return_to_base", { entity_id: actionTarget });
       } else if (stopDomain === "lawn_mower") {
-        this._hass.callService("lawn_mower", "dock", { entity_id: actionTarget });
+        void safeCallService(this._hass, "lawn_mower", "dock", { entity_id: actionTarget });
       } else if (stopDomain === "fan") {
-        this._hass.callService("fan", "turn_off", { entity_id: actionTarget });
+        void safeCallService(this._hass, "fan", "turn_off", { entity_id: actionTarget });
       } else if (stopDomain === "humidifier") {
-        this._hass.callService("humidifier", "turn_off", { entity_id: actionTarget });
+        void safeCallService(this._hass, "humidifier", "turn_off", { entity_id: actionTarget });
       }
       return;
     }
 
     if (actionName === "vehicle_lock" && actionTarget) {
-      this._hass.callService("lock", "lock", { entity_id: actionTarget });
+      void safeCallService(this._hass, "lock", "lock", { entity_id: actionTarget });
       return;
     }
 
@@ -1993,7 +1994,7 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     if (actionName === "media_prev" && actionTarget) {
-      this._hass.callService("media_player", "media_previous_track", { entity_id: actionTarget });
+      void safeCallService(this._hass, "media_player", "media_previous_track", { entity_id: actionTarget });
       return;
     }
 
@@ -2008,7 +2009,7 @@ class MjQuickLauncherCard extends HTMLElement {
         );
         const todoIds = todoItem?.bentoWidget?.todoIds || [todoId];
         markTodoItemCompletedLocally(todoIds, todoId, itemKey);
-        this._hass.callService("todo", "update_item", {
+        void safeCallService(this._hass, "todo", "update_item", {
           entity_id: todoId,
           item: itemKey,
           status: "completed",
@@ -2027,7 +2028,7 @@ class MjQuickLauncherCard extends HTMLElement {
     }
 
     if (actionName === "media_next" && actionTarget) {
-      this._hass.callService("media_player", "media_next_track", { entity_id: actionTarget });
+      void safeCallService(this._hass, "media_player", "media_next_track", { entity_id: actionTarget });
       return;
     }
 
@@ -2038,12 +2039,12 @@ class MjQuickLauncherCard extends HTMLElement {
       if ((features & 4) !== 0 && typeof currentVol === "number" && Number.isFinite(currentVol)) {
         const delta = actionName === "media_vol_up" ? 0.05 : -0.05;
         const nextVol = Math.max(0, Math.min(1, Math.round((currentVol + delta) * 100) / 100));
-        this._hass.callService("media_player", "volume_set", {
+        void safeCallService(this._hass, "media_player", "volume_set", {
           entity_id: actionTarget,
           volume_level: nextVol,
         });
       } else {
-        this._hass.callService(
+        void safeCallService(this._hass, 
           "media_player",
           actionName === "media_vol_up" ? "volume_up" : "volume_down",
           { entity_id: actionTarget }
@@ -2054,7 +2055,7 @@ class MjQuickLauncherCard extends HTMLElement {
 
     if (actionName === "media_mute" && actionTarget) {
       const currentlyMuted = this._hass.states?.[actionTarget]?.attributes?.is_volume_muted === true;
-      this._hass.callService("media_player", "volume_mute", {
+      void safeCallService(this._hass, "media_player", "volume_mute", {
         entity_id: actionTarget,
         is_volume_muted: !currentlyMuted,
       });
@@ -2063,7 +2064,7 @@ class MjQuickLauncherCard extends HTMLElement {
 
     if (actionName === "media_power_off" && actionTarget) {
       clearPlayerActivityHistory(actionTarget);
-      this._hass.callService("media_player", "turn_off", { entity_id: actionTarget });
+      void safeCallService(this._hass, "media_player", "turn_off", { entity_id: actionTarget });
     }
   }
 
@@ -2101,7 +2102,7 @@ class MjQuickLauncherCard extends HTMLElement {
       });
       const sendVolume = (percentValue) => {
         const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
-        this._hass?.callService("media_player", "volume_set", {
+        void safeCallService(this._hass, "media_player", "volume_set", {
           entity_id: targetEntityId,
           volume_level: Number(normalized.toFixed(2)),
         });
@@ -2173,10 +2174,10 @@ class MjQuickLauncherCard extends HTMLElement {
       const sendCustomSliderValue = (nextVal) => {
         const snapped = snapToStep(nextVal);
         if (serviceDomain === "fan" && snapped === 0) {
-          this._hass?.callService("fan", "turn_off", { entity_id: targetEntityId });
+          void safeCallService(this._hass, "fan", "turn_off", { entity_id: targetEntityId });
           return;
         }
-        this._hass?.callService(serviceDomain, serviceName, {
+        void safeCallService(this._hass, serviceDomain, serviceName, {
           entity_id: targetEntityId,
           [attrName]: snapped,
         });

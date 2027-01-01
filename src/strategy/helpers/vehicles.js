@@ -840,11 +840,21 @@ export function writeSavedVehiclePreheatTemp(vehicleKey, temperature) {
  * Records an optimistic preheat trigger timestamp (in-memory) for service-based preheat calls
  * (such as `renault.ac_start`) that do not update a button entity's state immediately.
  */
+const VEHICLE_PREHEAT_MAX_AGE_MS = 60 * 60 * 1000;
+
 export function recordVehiclePreheatTriggered(vehicleKey, nowMs = Date.now()) {
   if (!vehicleKey) {
     return;
   }
-  vehiclePreheatTriggeredMsByKey.set(String(vehicleKey), Number(nowMs) || Date.now());
+  const timestamp = Number(nowMs) || Date.now();
+  vehiclePreheatTriggeredMsByKey.set(String(vehicleKey), timestamp);
+  if (vehiclePreheatTriggeredMsByKey.size > 32) {
+    for (const [key, recordedMs] of vehiclePreheatTriggeredMsByKey.entries()) {
+      if (timestamp - recordedMs > VEHICLE_PREHEAT_MAX_AGE_MS) {
+        vehiclePreheatTriggeredMsByKey.delete(key);
+      }
+    }
+  }
 }
 
 /**

@@ -56,6 +56,14 @@ const TRANSLATIONS = {
     "area.settings": "Zone settings",
     "zone.lights_on": "{active}/{total} on",
     "zone.lights_off": "All off",
+    "editor.mode": "Display mode",
+    "editor.mode_opt_out_grid": "Active dashboard integrations",
+    "editor.mode_zones_bar": "Dynamic Areas zones bar",
+    "editor.mode_dynamic_lighting_bar": "Dynamic Lighting status bar",
+    "editor.settings_visibility": "Settings visibility",
+    "editor.vis_admin": "Admins only",
+    "editor.vis_all": "All users",
+    "editor.vis_hidden": "Hidden",
   },
   da: {
     "status.enabled": "Aktiv",
@@ -76,6 +84,14 @@ const TRANSLATIONS = {
     "area.settings": "Zoneindstillinger",
     "zone.lights_on": "{active}/{total} tændt",
     "zone.lights_off": "Slukket",
+    "editor.mode": "Visningstilstand",
+    "editor.mode_opt_out_grid": "Aktive dashboard-integrationer",
+    "editor.mode_zones_bar": "Dynamic Areas-zoner",
+    "editor.mode_dynamic_lighting_bar": "Dynamic Lighting-statuslinje",
+    "editor.settings_visibility": "Synlighed for indstillinger",
+    "editor.vis_admin": "Kun administratorer",
+    "editor.vis_all": "Alle brugere",
+    "editor.vis_hidden": "Skjult",
   },
 };
 
@@ -90,6 +106,7 @@ function translate(key, language = "en", params = {}) {
 
 class MjIntegrationsSettingsCard extends HTMLElement {
   static getConfigForm() {
+    const editorLang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
     return {
       schema: [
         {
@@ -97,9 +114,12 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           selector: {
             select: {
               options: [
-                { value: "opt_out_grid", label: "Active dashboard integrations" },
-                { value: "zones_bar", label: "Dynamic Areas zones bar" },
-                { value: "dynamic_lighting_bar", label: "Dynamic Lighting status bar" },
+                { value: "opt_out_grid", label: translate("editor.mode_opt_out_grid", editorLang) },
+                { value: "zones_bar", label: translate("editor.mode_zones_bar", editorLang) },
+                {
+                  value: "dynamic_lighting_bar",
+                  label: translate("editor.mode_dynamic_lighting_bar", editorLang),
+                },
               ],
             },
           },
@@ -109,14 +129,21 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           selector: {
             select: {
               options: [
-                { value: "admin", label: "Admins only" },
-                { value: "all", label: "All users" },
-                { value: "hidden", label: "Hidden" },
+                { value: "admin", label: translate("editor.vis_admin", editorLang) },
+                { value: "all", label: translate("editor.vis_all", editorLang) },
+                { value: "hidden", label: translate("editor.vis_hidden", editorLang) },
               ],
             },
           },
         },
       ],
+      computeLabel: (schema, localize) => {
+        const language = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
+        return (
+          translate(`editor.${schema.name}`, language) ||
+          (typeof localize === "function" ? localize(schema.name) : schema.name)
+        );
+      },
     };
   }
 
@@ -783,5 +810,6 @@ if (!window.customCards.some((card) => card.type === "mj-integrations-settings-c
     type: "mj-integrations-settings-card",
     name: "MJ Integrations & settings card",
     description: "Dashboard integration opt-out controls, Dynamic Areas zones bar, and Dynamic Lighting status strip.",
+    preview: false,
   });
 }

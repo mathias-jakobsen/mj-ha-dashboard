@@ -809,6 +809,7 @@ export function openAddItemsDialog(options = {}) {
       cleanupTimer = null;
     }
     window.removeEventListener("popstate", onPopState, true);
+    window.removeEventListener("location-changed", onLocationChanged);
     if (didPushHistory && window.history.state?.mjRightNowAddSheet) {
       didPushHistory = false;
       consumeHistoryEntryWithBack();
@@ -846,6 +847,12 @@ export function openAddItemsDialog(options = {}) {
       if (typeof popEvent?.stopImmediatePropagation === "function") {
         popEvent.stopImmediatePropagation();
       }
+      closeDialog(true);
+    }
+  };
+
+  const onLocationChanged = () => {
+    if (!isClosing) {
       closeDialog(true);
     }
   };
@@ -1406,6 +1413,7 @@ export function openAddItemsDialog(options = {}) {
     didPushHistory = false;
   }
   window.addEventListener("popstate", onPopState, true);
+  window.addEventListener("location-changed", onLocationChanged);
 
   activeDialogState = { dialogElement, closeDialog };
   window.requestAnimationFrame(() => {

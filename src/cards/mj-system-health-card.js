@@ -36,6 +36,9 @@ const TRANSLATIONS = {
     "card.name": "MJ System health",
     "card.description": "Live runtime overview of pending updates, low batteries, unavailable entities, and backup health.",
     "editor.mode": "Display mode",
+    "editor.mode_attention": "Needs attention",
+    "editor.mode_updates": "Updates",
+    "editor.mode_unavailable": "Unavailable",
     "editor.low_battery_threshold": "Low battery threshold (%)",
     "editor.max_items_per_group": "Max items per group (attention mode)",
     "editor.show_heading": "Show section heading",
@@ -68,6 +71,9 @@ const TRANSLATIONS = {
     "card.name": "MJ Systemstatus",
     "card.description": "Live overblik over ventende opdateringer, lave batterier, utilgængelige enheder og backupstatus.",
     "editor.mode": "Visningstilstand",
+    "editor.mode_attention": "Kræver opmærksomhed",
+    "editor.mode_updates": "Opdateringer",
+    "editor.mode_unavailable": "Utilgængelige",
     "editor.low_battery_threshold": "Grænse for lavt batteri (%)",
     "editor.max_items_per_group": "Maks elementer pr. gruppe",
     "editor.show_heading": "Vis sektionsoverskrift",
@@ -305,6 +311,7 @@ class MjSystemHealthCard extends HTMLElement {
   }
 
   static getConfigForm() {
+    const editorLang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
     return {
       schema: [
         {
@@ -312,7 +319,11 @@ class MjSystemHealthCard extends HTMLElement {
           selector: {
             select: {
               mode: "dropdown",
-              options: ["attention", "updates", "unavailable"],
+              options: [
+                { value: "attention", label: translate("editor.mode_attention", editorLang) },
+                { value: "updates", label: translate("editor.mode_updates", editorLang) },
+                { value: "unavailable", label: translate("editor.mode_unavailable", editorLang) },
+              ],
             },
           },
         },
@@ -1172,5 +1183,6 @@ if (!window.customCards.some((card) => card.type === "mj-system-health-card")) {
     type: "mj-system-health-card",
     name: "MJ System health",
     description: "Live runtime overview of pending updates, low batteries, unavailable entities, and backup health.",
+    preview: true,
   });
 }

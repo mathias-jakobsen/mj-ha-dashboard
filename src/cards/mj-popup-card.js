@@ -39,6 +39,7 @@ import {
   resolveCardLanguage as resolveLanguage,
   syncSegmentedTabIndicator,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -298,7 +299,6 @@ class MjPopupCard extends HTMLElement {
       schema: [
         { name: "hash", required: true, selector: { text: {} } },
         { name: "name", selector: { text: {} } },
-        { name: "icon", selector: { icon: {} } },
         { name: "width_desktop", selector: { text: {} } },
       ],
       computeLabel: (schema, localize) => {
@@ -315,7 +315,6 @@ class MjPopupCard extends HTMLElement {
     return {
       hash: "#popup",
       name: "Popup",
-      icon: "mdi:window-maximize",
       width_desktop: "580px",
       cards: [],
     };
@@ -996,7 +995,7 @@ class MjPopupCard extends HTMLElement {
           resolvedTarget.entity_id = activeIds;
         }
         triggerHaptic("medium");
-        this._hass.callService(
+        void safeCallService(this._hass, 
           domain,
           service,
           tapAction.data || {},

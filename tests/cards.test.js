@@ -155,7 +155,7 @@ for (const fileName of cardFiles) {
 }
 
 test("custom cards: every mj-*-card registers cleanly and exposes valid getConfigForm, getStubConfig, and getGridOptions", () => {
-  assert.equal(cardFiles.length >= 16, true, `Expected at least 16 card files, found ${cardFiles.length}`);
+  assert.equal(cardFiles.length, 24, `Expected 24 card files, found ${cardFiles.length}`);
 
   const sampleHass = {
     language: "en",
@@ -170,9 +170,23 @@ test("custom cards: every mj-*-card registers cleanly and exposes valid getConfi
       "scene.evening": { state: "scening", attributes: { friendly_name: "Evening" } },
       "weather.home": { state: "sunny", attributes: { friendly_name: "Home weather" } },
       "sensor.nordpool_kwh": { state: "1.25", attributes: { friendly_name: "Energy price" } },
+      "todo.shopping": { state: "2", attributes: { friendly_name: "Shopping" } },
     },
   };
   const sampleEntities = Object.keys(sampleHass.states);
+
+  const flattenSchemaFields = (schemaList) => {
+    const out = [];
+    for (const field of schemaList || []) {
+      if (!field || typeof field !== "object") continue;
+      if (Array.isArray(field.schema)) {
+        out.push(...flattenSchemaFields(field.schema));
+      } else if (typeof field.name === "string" && field.name) {
+        out.push(field);
+      }
+    }
+    return out;
+  };
 
   for (const fileName of cardFiles) {
     const tagName = fileName.replace(/\.js$/, "");
@@ -180,22 +194,58 @@ test("custom cards: every mj-*-card registers cleanly and exposes valid getConfi
     assert.ok(CardClass, `Expected custom element <${tagName}> to be registered`);
 
     assert.equal(typeof CardClass.getConfigForm, "function", `${tagName}.getConfigForm must be a function`);
-    const configForm = CardClass.getConfigForm();
-    assert.ok(configForm && Array.isArray(configForm.schema), `${tagName}.getConfigForm() must return { schema: [] }`);
-    if (typeof configForm.computeLabel === "function") {
-      for (const field of configForm.schema) {
-        if (field && typeof field.name === "string") {
-          const label = configForm.computeLabel(field, (key) => key);
-          assert.equal(typeof label, "string", `${tagName}.computeLabel(${field.name}) must return a string`);
+
+    for (const lang of ["en", "da"]) {
+      globalThis.document.documentElement.lang = lang;
+      const configForm = CardClass.getConfigForm();
+      assert.ok(configForm && Array.isArray(configForm.schema), `${tagName}.getConfigForm() must return { schema: [] }`);
+      assert.equal(
+        typeof configForm.computeLabel,
+        "function",
+        `${tagName}.getConfigForm() must provide computeLabel (${lang})`
+      );
+      const fields = flattenSchemaFields(configForm.schema);
+      for (const field of fields) {
+        const label = configForm.computeLabel(field, (key) => key);
+        assert.equal(typeof label, "string", `${tagName}.computeLabel(${field.name}) must return a string`);
+        assert.ok(label.trim().length > 0, `${tagName}.computeLabel(${field.name}) must not be empty (${lang})`);
+        assert.ok(
+          !label.startsWith("editor.") && !label.startsWith("tab.") && !label.startsWith("tabs."),
+          `${tagName}.computeLabel(${field.name}) returned raw translation key '${label}' (${lang})`
+        );
+        const selectOpts = field.selector?.select?.options;
+        if (Array.isArray(selectOpts) && selectOpts.length > 0) {
+          for (const opt of selectOpts) {
+            assert.equal(
+              typeof opt,
+              "object",
+              `${tagName}.${field.name} select options must use localized { value, label } objects (${lang})`
+            );
+            assert.ok(
+              typeof opt.label === "string" &&
+                opt.label.trim().length > 0 &&
+                !opt.label.startsWith("editor.") &&
+                !opt.label.startsWith("tab.") &&
+                !opt.label.startsWith("tabs."),
+              `${tagName}.${field.name} select option '${opt.value}' has invalid label '${opt.label}' (${lang})`
+            );
+          }
         }
       }
     }
+    globalThis.document.documentElement.lang = "en";
 
     assert.equal(typeof CardClass.getStubConfig, "function", `${tagName}.getStubConfig must be a function`);
     const stubConfig = CardClass.getStubConfig(sampleHass, sampleEntities);
     assert.ok(stubConfig && typeof stubConfig === "object", `${tagName}.getStubConfig() must return an object`);
+    assert.equal(
+      "type" in stubConfig,
+      false,
+      `${tagName}.getStubConfig() should not redundantly include 'type'`
+    );
 
     const instance = new CardClass();
+    instance.setConfig(stubConfig);
     assert.equal(typeof instance.getCardSize, "function", `${tagName}.getCardSize must be a function`);
     assert.equal(typeof instance.getCardSize(), "number", `${tagName}.getCardSize() must return a number`);
     assert.equal(typeof instance.getGridOptions, "function", `${tagName}.getGridOptions must be a function`);
@@ -209,6 +259,11 @@ test("custom cards: every mj-*-card registers cleanly and exposes valid getConfi
     assert.equal(typeof entry.type, "string");
     assert.equal(typeof entry.name, "string");
     assert.equal(typeof entry.description, "string");
+    assert.equal(
+      typeof entry.preview,
+      "boolean",
+      `window.customCards entry for ${entry.type} must specify a boolean preview flag`
+    );
   }
 });
 
@@ -5567,4 +5622,246 @@ test("v2.6.0-beta02: userSizeToken overlay, Lights admin-only strips, disabled T
       pickerSource.includes("ensureEntityHistorySparklinesCached("),
     "custom_entity_picker.js must use shared Bento renderer, sparkline cache, preview size switcher, and savable tile size"
   );
+});
+
+test("v2.7.0-beta01: To-do top-insert, drag-and-drop reorder, floating batch dock, custom entity preview & scroll, top chips pencil FLIP, and device localization", async () => {
+  // 1. mj-todo-card: top-insert via todo/item/move, drag handles on page + compact, floating/sticky batch dock without add-form pop-in.
+  const TodoCard = registeredElements.get("mj-todo-card");
+  assert.ok(TodoCard);
+  const wsCalls = [];
+  const serviceCalls = [];
+  let serverItems = [
+    { uid: "u1", summary: "First task", status: "needs_action" },
+    { uid: "u2", summary: "Second task", status: "needs_action" },
+  ];
+  const todoHass = {
+    language: "en",
+    locale: { language: "en" },
+    user: { id: "usr_1", name: "Alex", is_admin: true },
+    entities: {
+      "todo.groceries": { entity_id: "todo.groceries", labels: [] },
+      "todo.chores": { entity_id: "todo.chores", labels: [] },
+    },
+    states: {
+      "todo.groceries": {
+        state: "2",
+        last_updated: "2027-01-01T10:00:00Z",
+        attributes: { friendly_name: "Groceries", supported_features: 1 | 2 | 4 | 8 | 16 | 64 },
+      },
+      "todo.chores": {
+        state: "0",
+        last_updated: "2027-01-01T10:00:00Z",
+        attributes: { friendly_name: "Chores", supported_features: 1 | 2 | 4 | 8 },
+      },
+    },
+    callService: async (domain, service, data) => {
+      serviceCalls.push({ domain, service, data });
+      if (domain === "todo" && service === "add_item") {
+        // Mimic HA local_todo appending new item at bottom of list
+        serverItems = [...serverItems, { uid: "u3", summary: data.item, status: "needs_action" }];
+      }
+    },
+    callWS: async (msg) => {
+      wsCalls.push(msg);
+      if (msg.type === "call_service" && msg.domain === "todo" && msg.service === "get_items") {
+        return {
+          response: {
+            "todo.groceries": { items: serverItems },
+            "todo.chores": { items: [] },
+          },
+        };
+      }
+      if (msg.type === "todo/item/move") {
+        const idx = serverItems.findIndex((i) => i.uid === msg.uid);
+        if (idx >= 0) {
+          const [moved] = serverItems.splice(idx, 1);
+          if (!msg.previous_uid) {
+            serverItems.unshift(moved);
+          } else {
+            const prevIdx = serverItems.findIndex((i) => i.uid === msg.previous_uid);
+            serverItems.splice(prevIdx + 1, 0, moved);
+          }
+        }
+        return {};
+      }
+      return {};
+    },
+  };
+
+  const todoPage = new TodoCard();
+  todoPage.isConnected = true;
+  todoPage.setConfig({ entities: ["todo.groceries", "todo.chores"], mode: "page" });
+  todoPage.hass = todoHass;
+  await todoPage._ensureSelectedItemsFresh(true);
+  assert.ok(
+    todoPage._mountEl.innerHTML.includes("data-item-drag-handle"),
+    "Page mode must render drag handles when TODO_FEATURE_MOVE is supported"
+  );
+
+  // Add new item -> should move to top via todo/item/move without previous_uid
+  await todoPage._handleAddItem("Fresh milk");
+  const moveToTopCall = wsCalls.find((m) => m.type === "todo/item/move" && m.uid === "u3");
+  assert.ok(moveToTopCall, "Adding an item on a movable list must call todo/item/move");
+  assert.equal("previous_uid" in moveToTopCall, false, "Moving to top must omit previous_uid");
+  assert.equal(todoPage._itemsByEntity.get("todo.groceries").active[0].uid, "u3");
+
+  // Reorder active item -> calls todo/item/move with previous_uid
+  await todoPage._handleReorderActiveItem("todo.groceries", 0, 2, "en");
+  const reorderCall = wsCalls.find((m) => m.type === "todo/item/move" && m.previous_uid === "u2");
+  assert.ok(reorderCall, "Reordering must persist via todo/item/move with exact previous_uid");
+
+  // Selection mode keeps add-form mounted (muted, no pop-in jump) and renders floating bottom dock in page mode
+  todoPage._isSelectionMode = true;
+  todoPage._render();
+  assert.ok(
+    todoPage._mountEl.innerHTML.includes("todo-add-form is-selection-muted"),
+    "Selection mode must keep add-form muted in-place to prevent vertical jump"
+  );
+  assert.ok(
+    todoPage._mountEl.innerHTML.includes("todo-batch-wrap is-floating-dock"),
+    "Page mode selection must render floating bottom batch dock"
+  );
+
+  // Compact/popup mode renders drag handles and uses sticky bottom dock in selection mode
+  const todoPopup = new TodoCard();
+  todoPopup.isConnected = true;
+  todoPopup.setConfig({ entities: ["todo.groceries"], mode: "compact" });
+  todoPopup.hass = todoHass;
+  await todoPopup._ensureSelectedItemsFresh(true);
+  assert.ok(
+    todoPopup._mountEl.innerHTML.includes("data-item-drag-handle"),
+    "Compact/popup mode must also render drag handles when TODO_FEATURE_MOVE is supported"
+  );
+  todoPopup._isSelectionMode = true;
+  todoPopup._render();
+  assert.ok(
+    todoPopup._mountEl.innerHTML.includes("todo-batch-wrap is-sticky-dock"),
+    "Compact/popup mode selection must render sticky bottom batch dock"
+  );
+  todoPage.disconnectedCallback();
+  todoPopup.disconnectedCallback();
+
+  // 2. custom_entity_picker: 2x2 sensor preview renders real sparkline SVG and visibility toggle preserves scroll.
+  const { mountCustomEntityPicker } = await import("../src/cards/shared/custom_entity_picker.js");
+  const scrollHost = document.createElement("div");
+  scrollHost.className = "sheet-panel-slot";
+  scrollHost.scrollTop = 240;
+  const previewSlotEl = document.createElement("div");
+  const ruleWrapEl = document.createElement("div");
+  ruleWrapEl.hidden = true;
+  const pickerContainer = document.createElement("div");
+  pickerContainer.closest = (sel) => (sel === ".sheet-panel-slot" ? scrollHost : null);
+  pickerContainer.querySelector = (sel) => {
+    if (sel === "[data-cep-preview]") return previewSlotEl;
+    if (sel === "[data-cep-rule-wrap]") return ruleWrapEl;
+    return null;
+  };
+  scrollHost.appendChild(pickerContainer);
+
+  const sensorHass = {
+    language: "en",
+    locale: { language: "en" },
+    areas: { living: { area_id: "living", name: "Living room" } },
+    devices: {},
+    entities: { "sensor.living_temp": { entity_id: "sensor.living_temp", area_id: "living" } },
+    states: {
+      "sensor.living_temp": {
+        entity_id: "sensor.living_temp",
+        state: "21.4",
+        attributes: {
+          friendly_name: "Living room temperature",
+          unit_of_measurement: "°C",
+          device_class: "temperature",
+          state_class: "measurement",
+        },
+      },
+    },
+  };
+  const cleanupPicker = mountCustomEntityPicker({
+    container: pickerContainer,
+    hostElement: pickerContainer,
+    hass: sensorHass,
+    language: "en",
+    mode: "right_now",
+    initialEditEntityId: "sensor.living_temp",
+    getExistingRecords: () => [
+      { entity_id: "sensor.living_temp", name: "Temperature", color: "teal", visibility: "always" },
+    ],
+    getInitialTileSize: () => "2x2",
+    onSaveRecord: () => {},
+    onRemoveRecord: () => {},
+  });
+  assert.ok(
+    previewSlotEl.innerHTML.includes("<svg") && previewSlotEl.innerHTML.includes("bento-2x2"),
+    "Custom entity 2x2 sensor preview must render sparkline SVG graph"
+  );
+  assert.ok(
+    pickerContainer.innerHTML.includes("data-cep-rule-wrap"),
+    "Rule wrapper must remain mounted in-place for zero-jump toggling"
+  );
+  cleanupPicker();
+
+  // 3. vehicle_preheat_dialog: opens native adaptive dialog cleanly with temperature stepper & presets.
+  const { openVehiclePreheatDialog } = await import("../src/cards/shared/vehicle_preheat_dialog.js");
+  const dialogSession = openVehiclePreheatDialog({
+    hass: { language: "en", locale: { language: "en" }, states: {} },
+    language: "en",
+    vehicleName: "Family EV",
+    vehicleKey: "ev_1",
+    capabilities: {
+      canPreheat: true,
+      supportsTemperature: true,
+      minTemp: 16,
+      maxTemp: 26,
+      step: 0.5,
+      defaultTemp: 21,
+      unit: "°C",
+    },
+  });
+  assert.ok(dialogSession, "openVehiclePreheatDialog must return a live dialog session");
+  assert.equal(typeof dialogSession.close, "function");
+  dialogSession.close({ animate: false });
+
+  // 4. mj-home-badges-card: pencil edit trigger has stable data-edit-key for FLIP animation.
+  const badgesSource = fs.readFileSync(path.join(CARDS_DIR, "mj-home-badges-card.js"), "utf8");
+  assert.ok(
+    badgesSource.includes('data-edit-key="__edit_trigger__') &&
+      badgesSource.includes('".home-chip, .mj-chip-edit-trigger"'),
+    "Top chips pencil edit trigger must be included in FLIP animation selector"
+  );
+
+  // 5. mj-devices-card: applies options.localization.devices overrides.
+  const DevicesCard = registeredElements.get("mj-devices-card");
+  assert.ok(DevicesCard);
+  const devCard = new DevicesCard();
+  devCard.isConnected = true;
+  devCard.setConfig({
+    localization: {
+      da: {
+        devices: { dev_wall_1: "Stue vægkontakt" },
+        areas: { living: "Stue" },
+      },
+    },
+  });
+  devCard.hass = {
+    language: "da",
+    locale: { language: "da" },
+    user: { is_admin: true },
+    floors: {},
+    areas: { living: { area_id: "living", name: "Living room" } },
+    devices: {
+      dev_wall_1: { id: "dev_wall_1", name: "Living room wall switch", area_id: "living" },
+    },
+    entities: {
+      "light.living_wall": { entity_id: "light.living_wall", device_id: "dev_wall_1", area_id: "living" },
+    },
+    states: {
+      "light.living_wall": { state: "off", attributes: { friendly_name: "Wall light" } },
+    },
+  };
+  assert.ok(
+    devCard.shadowRoot.innerHTML.includes("Stue vægkontakt"),
+    "mj-devices-card must apply localization.devices override"
+  );
+  devCard.disconnectedCallback();
 });

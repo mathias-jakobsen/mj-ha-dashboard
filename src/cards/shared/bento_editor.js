@@ -493,11 +493,18 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
 
   let isClosing = false;
   let cleanupTimer = null;
+  let didPushPromptHistory = false;
 
   const finalizeRemoval = () => {
     if (cleanupTimer !== null) {
       window.clearTimeout(cleanupTimer);
       cleanupTimer = null;
+    }
+    window.removeEventListener("popstate", onPromptPopState, true);
+    window.removeEventListener("location-changed", onPromptLocationChanged);
+    if (didPushPromptHistory && window.history.state?.mjUnsavedPrompt) {
+      didPushPromptHistory = false;
+      consumeHistoryEntryWithBack();
     }
     if (dialogElement.parentNode) {
       dialogElement.parentNode.removeChild(dialogElement);
@@ -508,7 +515,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
     }
   };
 
-  const closePrompt = () => {
+  const closePrompt = (fromPopState = false) => {
     if (isClosing) {
       return;
     }
@@ -518,7 +525,29 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
     } catch {
       // Ignore closed state errors.
     }
+    if (!fromPopState && didPushPromptHistory && window.history.state?.mjUnsavedPrompt) {
+      didPushPromptHistory = false;
+      consumeHistoryEntryWithBack();
+    }
     cleanupTimer = window.setTimeout(finalizeRemoval, 320);
+  };
+
+  const onPromptPopState = (popEvent) => {
+    if (!isClosing && didPushPromptHistory && !window.history.state?.mjUnsavedPrompt) {
+      didPushPromptHistory = false;
+      if (typeof popEvent?.stopImmediatePropagation === "function") {
+        popEvent.stopImmediatePropagation();
+      }
+      closePrompt(true);
+      onResolved?.("keep");
+    }
+  };
+
+  const onPromptLocationChanged = () => {
+    if (!isClosing) {
+      closePrompt(true);
+      onResolved?.("keep");
+    }
   };
 
   shadow.getElementById("unsaved-keep-btn")?.addEventListener("click", () => {
@@ -545,6 +574,16 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
 
   bindNativeDialogClose(dialogElement, finalizeRemoval, { tagName: dialogTag });
   document.body.appendChild(dialogElement);
+  if (!shouldSkipHistoryBack) {
+    try {
+      window.history.pushState({ mjUnsavedPrompt: true }, "");
+      didPushPromptHistory = true;
+    } catch {
+      didPushPromptHistory = false;
+    }
+  }
+  window.addEventListener("popstate", onPromptPopState, true);
+  window.addEventListener("location-changed", onPromptLocationChanged);
   activeUnsavedDialog = dialogElement;
   activeUnsavedDialogClose = closePrompt;
   window.requestAnimationFrame(() => {

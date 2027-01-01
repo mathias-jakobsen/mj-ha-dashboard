@@ -83,6 +83,7 @@ import {
   showHassToast,
   triggerCardMountFade,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 import {
   ensureCalendarEventsCached,
@@ -415,7 +416,6 @@ class MjHomeBadgesCard extends HTMLElement {
 
   static getStubConfig() {
     return {
-      type: "custom:mj-home-badges-card",
       use_device_prefs: true,
       badge_entries: [],
     };
@@ -675,7 +675,7 @@ class MjHomeBadgesCard extends HTMLElement {
     } else if (actionSpec.type === "navigate" && actionSpec.navigationPath) {
       navigateToDashboardPath(actionSpec.navigationPath);
     } else if (actionSpec.type === "service" && actionSpec.serviceDomain && actionSpec.serviceName && this._hass) {
-      this._hass.callService(actionSpec.serviceDomain, actionSpec.serviceName, {
+      void safeCallService(this._hass, actionSpec.serviceDomain, actionSpec.serviceName, {
         entity_id: actionSpec.entityId,
       });
       if (actionSpec.toastMessage) {
@@ -1727,12 +1727,16 @@ class MjHomeBadgesCard extends HTMLElement {
 
     const wasEditMode = this._wasEditMode;
     const didEditModeChange = isEditMode !== wasEditMode;
+    const editChipKeysSig = chips.map((chip) => chip.editKey || chip.key).join(",");
+    const didEditChipsMutate =
+      isEditMode && wasEditMode && editChipKeysSig !== this._lastEditChipKeysSig;
     const existingStripEl = this.shadowRoot.querySelector(".home-badges-strip");
     const preEditRects =
-      didEditModeChange && existingStripEl
-        ? captureEditElementsRects(existingStripEl, ".home-chip")
+      (didEditModeChange || didEditChipsMutate) && existingStripEl
+        ? captureEditElementsRects(existingStripEl, ".home-chip, .mj-chip-edit-trigger")
         : null;
     this._wasEditMode = isEditMode;
+    this._lastEditChipKeysSig = editChipKeysSig;
     this._wasHiddenEmpty = false;
     this._wasSiblingEditRelevant = allChipsExplicitlyHidden;
 
@@ -2045,6 +2049,7 @@ class MjHomeBadgesCard extends HTMLElement {
                   type="button"
                   class="mj-chip-edit-trigger ${isEditMode ? "is-active" : ""}"
                   id="mj-edit-home-chips-btn"
+                  data-edit-key="__edit_trigger__"
                   title="${escapeHtml(translateEditor("toolbar.edit_chips", language))}"
                   aria-label="${escapeHtml(translateEditor("toolbar.edit_chips", language))}"
                   aria-pressed="${isEditMode ? "true" : "false"}"
@@ -2061,8 +2066,8 @@ class MjHomeBadgesCard extends HTMLElement {
     renderWithPersistentStyle(this.shadowRoot, "mj-badges-root", styleMarkup, bodyMarkup);
 
     const nextStripEl = this.shadowRoot.querySelector(".home-badges-strip");
-    if (didEditModeChange && preEditRects && nextStripEl) {
-      animateEditModeTransition(nextStripEl, ".home-chip", preEditRects, {
+    if ((didEditModeChange || didEditChipsMutate) && preEditRects && nextStripEl) {
+      animateEditModeTransition(nextStripEl, ".home-chip, .mj-chip-edit-trigger", preEditRects, {
         isEnteringEdit: isEditMode,
       });
     }

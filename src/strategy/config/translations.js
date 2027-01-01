@@ -144,7 +144,7 @@ export const TRANSLATIONS = {
     "integrations.tab_circadian": "Circadian",
     "integrations.tab_sleep_transitions": "Sleep & transitions",
     "integrations.tab_dynamic_scenes": "Dynamic scenes",
-    "integrations.dl_enabled": "Dynamic lighting",
+    "integrations.dl_enabled": "Dynamic Lighting",
     "integrations.dl_sleep": "Sleep mode",
     "integrations.dl_adapt_brightness": "Adapt brightness",
     "integrations.dl_adapt_color": "Adapt color",

@@ -68,6 +68,7 @@ import {
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 import {
   ensureDashboardPrefsSynced,
@@ -963,7 +964,7 @@ const NavbarPortalManager = {
           return;
         }
         const normalized = Math.max(0, Math.min(1, Number(percentValue) / 100));
-        hass?.callService("media_player", "volume_set", {
+        void safeCallService(hass, "media_player", "volume_set", {
           entity_id: peerId,
           volume_level: Number(normalized.toFixed(2)),
         });
@@ -3085,7 +3086,7 @@ const NavbarPortalManager = {
             if (Array.isArray(muteEntityTarget) && muteEntityTarget.length === 0) {
               return;
             }
-            hass?.callService("media_player", "volume_mute", {
+            void safeCallService(hass, "media_player", "volume_mute", {
               entity_id: muteEntityTarget,
               is_volume_muted: !primaryPlayer.isMuted,
             });
@@ -3119,7 +3120,7 @@ const NavbarPortalManager = {
                     : clampedPercent >= 100
                       ? 100
                       : Math.max(0, Math.min(100, Math.round(member.startPercent + delta)));
-                hass?.callService("media_player", "volume_set", {
+                void safeCallService(hass, "media_player", "volume_set", {
                   entity_id: member.entityId,
                   volume_level: Number((targetPercent / 100).toFixed(2)),
                 });
@@ -3127,7 +3128,7 @@ const NavbarPortalManager = {
               return;
             }
             const normalized = clampedPercent / 100;
-            hass?.callService("media_player", "volume_set", {
+            void safeCallService(hass, "media_player", "volume_set", {
               entity_id: volumeTargetId,
               volume_level: Number(normalized.toFixed(2)),
             });
@@ -3405,7 +3406,7 @@ const NavbarPortalManager = {
             clickEvent.stopPropagation();
             triggerHaptic("light");
             if (primaryPlayer.usePowerPrimary) {
-              hass?.callService("media_player", "turn_off", {
+              void safeCallService(hass, "media_player", "turn_off", {
                 entity_id: primaryPlayer.entityId,
               });
               return;
@@ -3427,7 +3428,7 @@ const NavbarPortalManager = {
           this.shadowRoot.getElementById("media-next-btn")?.addEventListener("click", (clickEvent) => {
             clickEvent.stopPropagation();
             triggerHaptic("light");
-            hass?.callService("media_player", "media_next_track", {
+            void safeCallService(hass, "media_player", "media_next_track", {
               entity_id: primaryPlayer.entityId,
             });
           });

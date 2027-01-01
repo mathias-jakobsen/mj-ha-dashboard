@@ -68,6 +68,7 @@ import {
   syncSegmentedTabIndicator,
   triggerCardMountFade,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 import {
   HANDLE_DRAG_START_DISTANCE_PX,
@@ -757,17 +758,16 @@ class MjMusicCard extends HTMLElement {
     const editorLang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
     return {
       schema: [
-        { name: "title", selector: { text: {} } },
         {
           name: "default_tab",
           selector: {
             select: {
               mode: "dropdown",
               options: [
-                { value: "library", label: translate("tab.library", editorLang) },
-                { value: "search", label: translate("tab.search", editorLang) },
-                { value: "speakers", label: translate("tab.speakers", editorLang) },
-                { value: "queue", label: translate("tab.queue", editorLang) },
+                { value: "library", label: translate("editor.tab_library", editorLang) },
+                { value: "search", label: translate("editor.tab_search", editorLang) },
+                { value: "speakers", label: translate("editor.tab_speakers", editorLang) },
+                { value: "queue", label: translate("editor.tab_queue", editorLang) },
               ],
             },
           },
@@ -1056,7 +1056,46 @@ class MjMusicCard extends HTMLElement {
     const devices = this._hass.devices || {};
     const areas = this._hass.areas || {};
     const floors = this._hass.floors || {};
-    const candidateIds = explicitEntities || Object.keys(this._hass.states);
+    let candidateIds = explicitEntities;
+    if (!candidateIds) {
+      const hasRegistryEntities = Object.keys(entities).length > 0;
+      const cacheKey = `${(this._config.excluded_entities || []).join(",")}|${(this._config.excluded_labels || []).join(",")}`;
+      if (
+        hasRegistryEntities &&
+        this._speakerDiscoveryCache &&
+        this._speakerDiscoveryCache.cacheKey === cacheKey &&
+        this._speakerDiscoveryCache.entitiesRef === this._hass.entities &&
+        this._speakerDiscoveryCache.devicesRef === this._hass.devices
+      ) {
+        candidateIds = this._speakerDiscoveryCache.candidateIds;
+      } else if (hasRegistryEntities) {
+        candidateIds = [];
+        for (const [entityId, entityEntry] of Object.entries(entities)) {
+          if (!entityId.startsWith("media_player.") || excludedEntities.has(entityId)) {
+            continue;
+          }
+          if (entityEntry?.platform !== "music_assistant") {
+            continue;
+          }
+          if (
+            entityEntry.hidden === true ||
+            entityEntry.hidden_by != null ||
+            entityEntry.disabled_by != null
+          ) {
+            continue;
+          }
+          candidateIds.push(entityId);
+        }
+        this._speakerDiscoveryCache = {
+          cacheKey,
+          entitiesRef: this._hass.entities,
+          devicesRef: this._hass.devices,
+          candidateIds,
+        };
+      } else {
+        candidateIds = Object.keys(this._hass.states);
+      }
+    }
     const speakers = [];
 
     for (const entityId of candidateIds) {
@@ -1440,7 +1479,7 @@ class MjMusicCard extends HTMLElement {
           return;
         }
         triggerHaptic("selection");
-        this._hass?.callService("media_player", "select_source", {
+        void safeCallService(this._hass, "media_player", "select_source", {
           entity_id: speaker.entityId,
           source: selectedSource,
         });
@@ -1759,46 +1798,60 @@ class MjMusicCard extends HTMLElement {
     if (!force && existing && Date.now() - existing.loadedAt < 180_000) {
       return existing;
     }
+    if (!this._playlistBrowseInFlight) {
+      this._playlistBrowseInFlight = new Map();
+    }
+    if (!force && this._playlistBrowseInFlight.has(playlistUri)) {
+      return this._playlistBrowseInFlight.get(playlistUri);
+    }
     const speakerId = this._resolveBrowseSpeakerEntityId();
     if (!speakerId) {
       return null;
     }
-    try {
-      const result = await this._hass.callWS({
-        type: "media_player/browse_media",
-        entity_id: speakerId,
-        media_content_type: "playlist",
-        media_content_id: playlistUri,
-      });
-      const children = Array.isArray(result?.children) ? result.children : [];
-      const tracks = children
-        .map((child) => {
-          const uri = String(child?.media_content_id || "").trim();
-          const { title, artist } = parsePlaylistTrackTitle(child?.title || uri);
-          const rawThumb = String(child?.thumbnail || "").trim();
-          const image = rawThumb && !isArtworkUrlFailed(rawThumb) ? rawThumb : "";
-          return {
-            uri,
-            name: title || uri,
-            artist,
-            subtitle: artist,
-            mediaType: "track",
-            image,
-            favorite: isTrackLocallyFavorited(buildTrackFavoriteKey(title, artist), uri),
-          };
-        })
-        .filter((track) => Boolean(track.uri));
-      const entry = {
-        tracks,
-        trackCount: tracks.length,
-        isEmpty: tracks.length === 0,
-        loadedAt: Date.now(),
-      };
-      this._playlistBrowseCache.set(playlistUri, entry);
-      return entry;
-    } catch {
-      return null;
-    }
+    const browsePromise = (async () => {
+      try {
+        const result = await this._hass.callWS({
+          type: "media_player/browse_media",
+          entity_id: speakerId,
+          media_content_type: "playlist",
+          media_content_id: playlistUri,
+        });
+        const children = Array.isArray(result?.children) ? result.children : [];
+        const tracks = children
+          .map((child) => {
+            const uri = String(child?.media_content_id || "").trim();
+            const { title, artist } = parsePlaylistTrackTitle(child?.title || uri);
+            const rawThumb = String(child?.thumbnail || "").trim();
+            const image = rawThumb && !isArtworkUrlFailed(rawThumb) ? rawThumb : "";
+            return {
+              uri,
+              name: title || uri,
+              artist,
+              subtitle: artist,
+              mediaType: "track",
+              image,
+              favorite: isTrackLocallyFavorited(buildTrackFavoriteKey(title, artist), uri),
+            };
+          })
+          .filter((track) => Boolean(track.uri));
+        const entry = {
+          tracks,
+          trackCount: tracks.length,
+          isEmpty: tracks.length === 0,
+          loadedAt: Date.now(),
+        };
+        this._playlistBrowseCache.set(playlistUri, entry);
+        return entry;
+      } catch {
+        return null;
+      } finally {
+        if (this._playlistBrowseInFlight?.get(playlistUri) === browsePromise) {
+          this._playlistBrowseInFlight.delete(playlistUri);
+        }
+      }
+    })();
+    this._playlistBrowseInFlight.set(playlistUri, browsePromise);
+    return browsePromise;
   }
 
   async _probeEmptyPlaylists(playlists, force = false) {
@@ -2315,12 +2368,18 @@ class MjMusicCard extends HTMLElement {
 
     if (!activeSpeaker) {
       this._syncProgressTicker(null);
-      this.shadowRoot.getElementById("rooms-slot").innerHTML = "";
-      this.shadowRoot.getElementById("hero-slot").innerHTML = `<div class="status-msg">${escapeHtml(
-        translate("player.no_players", language)
-      )}</div>`;
-      this.shadowRoot.getElementById("tabs-slot").innerHTML = "";
-      this.shadowRoot.getElementById("panel-slot").innerHTML = "";
+      const roomsSlot = this.shadowRoot.getElementById("rooms-slot");
+      if (roomsSlot) roomsSlot.innerHTML = "";
+      const heroSlot = this.shadowRoot.getElementById("hero-slot");
+      if (heroSlot) {
+        heroSlot.innerHTML = `<div class="status-msg">${escapeHtml(
+          translate("player.no_players", language)
+        )}</div>`;
+      }
+      const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
+      if (tabsSlot) tabsSlot.innerHTML = "";
+      const panelSlot = this.shadowRoot.getElementById("panel-slot");
+      if (panelSlot) panelSlot.innerHTML = "";
       return;
     }
 
@@ -2987,7 +3046,7 @@ class MjMusicCard extends HTMLElement {
 
     slot.querySelector("#hero-power-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._hass?.callService("media_player", "turn_off", { entity_id: speaker.entityId });
+      void safeCallService(this._hass, "media_player", "turn_off", { entity_id: speaker.entityId });
     });
 
     bindFadeImages(slot, "img.hero-art");
@@ -3089,7 +3148,7 @@ class MjMusicCard extends HTMLElement {
 
     slot.querySelector("#hero-prev-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._hass?.callService("media_player", "media_previous_track", {
+      void safeCallService(this._hass, "media_player", "media_previous_track", {
         entity_id: speaker.entityId,
       });
       scheduleQueueRefreshIfOpen();
@@ -3097,13 +3156,13 @@ class MjMusicCard extends HTMLElement {
 
     slot.querySelector("#hero-next-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._hass?.callService("media_player", "media_next_track", { entity_id: speaker.entityId });
+      void safeCallService(this._hass, "media_player", "media_next_track", { entity_id: speaker.entityId });
       scheduleQueueRefreshIfOpen();
     });
 
     slot.querySelector("#hero-shuffle-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._hass?.callService("media_player", "shuffle_set", {
+      void safeCallService(this._hass, "media_player", "shuffle_set", {
         entity_id: speaker.entityId,
         shuffle: !speaker.shuffle,
       });
@@ -3113,7 +3172,7 @@ class MjMusicCard extends HTMLElement {
     slot.querySelector("#hero-repeat-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
       const nextRepeat = speaker.repeat === "off" ? "all" : speaker.repeat === "all" ? "one" : "off";
-      this._hass?.callService("media_player", "repeat_set", {
+      void safeCallService(this._hass, "media_player", "repeat_set", {
         entity_id: speaker.entityId,
         repeat: nextRepeat,
       });
@@ -3122,7 +3181,7 @@ class MjMusicCard extends HTMLElement {
 
     slot.querySelector("#hero-mute-btn")?.addEventListener("click", () => {
       triggerHaptic("light");
-      this._hass?.callService("media_player", "volume_mute", {
+      void safeCallService(this._hass, "media_player", "volume_mute", {
         entity_id: speaker.entityId,
         is_volume_muted: !speaker.isMuted,
       });
@@ -3143,7 +3202,7 @@ class MjMusicCard extends HTMLElement {
         }
       },
       onCommit: (pos) => {
-        this._hass?.callService("media_player", "media_seek", {
+        void safeCallService(this._hass, "media_player", "media_seek", {
           entity_id: speaker.entityId,
           seek_position: Number(pos),
         });
@@ -3162,7 +3221,7 @@ class MjMusicCard extends HTMLElement {
     const volPctEl = slot.querySelector("#hero-volume-pct");
     const sendHeroVolume = (percent) => {
       const normalized = Math.max(0, Math.min(1, Number(percent) / 100));
-      this._hass?.callService("media_player", "volume_set", {
+      void safeCallService(this._hass, "media_player", "volume_set", {
         entity_id: speaker.entityId,
         volume_level: Number(normalized.toFixed(2)),
       });
@@ -4874,7 +4933,7 @@ class MjMusicCard extends HTMLElement {
           return;
         }
         const normalized = Math.max(0, Math.min(1, Number(pct) / 100));
-        this._hass?.callService("media_player", "volume_set", {
+        void safeCallService(this._hass, "media_player", "volume_set", {
           entity_id: entityId,
           volume_level: Number(normalized.toFixed(2)),
         });
@@ -5329,7 +5388,7 @@ class MjMusicCard extends HTMLElement {
         const switchId = switchBtn.getAttribute("data-queue-switch");
         if (!switchId || !this._hass) return;
         triggerHaptic("selection");
-        this._hass.callService("switch", "toggle", { entity_id: switchId });
+        void safeCallService(this._hass, "switch", "toggle", { entity_id: switchId });
       });
     });
     slot.querySelector("#queue-clear-btn")?.addEventListener("click", async () => {

@@ -4,6 +4,23 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.7.0-beta01] - 2027-01-01
+
+### Added
+- **To-do drag-and-drop reordering (`mj-todo-card`):** Added drag handles on active tasks in both the standalone To-do page and the `#todo` popup for lists supporting native Home Assistant reordering (`todo/item/move`), with smooth sibling displacement and touch-scroll protection.
+- **Floating multi-select action bar (`mj-todo-card`):** Moved the multi-select **Select all**, **Move to**, **Delete**, and **Done** actions into a floating bottom dock on the To-do page (and a sticky bottom bar inside the `#todo` popup) so bulk actions stay within reach without scrolling back to the top.
+- **Device display-name localization (`options.localization.devices`, `mj-devices-card`):** Implemented `options.localization.devices` and per-language `options.localization.<lang>.devices` overrides across device views and room popups.
+
+### Improved
+- **To-do top insertion and zero-jump selection toggle (`mj-todo-card`):** Newly added tasks now persist at the top of movable lists via `todo/item/move` without jumping to the bottom on reload, and the task input bar remains calmly mounted in-place during selection mode to eliminate vertical layout shifts.
+- **Top chips edit animation (`mj-home-badges-card`):** Included the pencil edit trigger in Edit mode FLIP animations so it glides smoothly alongside chips when adding, removing, or toggling Edit mode.
+- **Runtime performance and stability across live cards:** Added `isConnected` guards and throttling to `mj-dynamic-lighting-card`, moved repeated palette checks inside the throttle in `mj-scene-card`, added registry reference caching across Room, Automations, Batteries, Devices, Sensors, and Music cards, added in-flight WebSocket deduplication for Music Assistant and batched To-do fetches, bounded in-memory caches, and wrapped fire-and-forget service calls cleanly via `safeCallService`.
+- **Card editor localization and documentation (`README.md`, all 24 cards):** Added missing `computeLabel()` and Danish/English select option translations across `mj-music-card`, `mj-dynamic-lighting-card`, `mj-integrations-settings-card`, `mj-todo-card`, `mj-weather-card`, `mj-system-health-card`, and `mj-nav-tile-card`, documented all `options.integrations.*` and `options.todo.*` settings, and aligned `README.md` with all v2.6.0/v2.7.0 features.
+
+### Fixed
+- **Custom entity live Bento preview and scroll jump (`Right now`, `Top chips`):** Fixed sparkline series normalization so `2x2` / `2x1` / `1x2` sensor previews render live trend graphs and full domain widgets inside the Add / Edit dialog, and switched **Always visible** / **Only when active** to animate in-place without jumping back to the top of the dialog.
+- **Room popup observer cleanup and dialog navigation dismissal (`mj-room-context-card`, `right_now_customizer`, `bento_editor`):** Fixed a `ResizeObserver` cleanup leak when reopening the Room sensors popup, ensured Add-sheet and unsaved-changes dialogs dismiss cleanly on Back and route navigation, and fixed `mj-music-card` card-editor raw translation keys (`tab.*`) and early `setConfig()` rendering.
+
 ## [v2.6.0] - 2027-01-01
 
 ### Added

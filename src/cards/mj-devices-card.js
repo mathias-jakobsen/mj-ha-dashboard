@@ -11,6 +11,7 @@
  * - Full Home Assistant visual UI editor (getConfigForm) and multilingual en / da i18n.
  */
 
+import { localizeAreaName, localizeDeviceName } from "../strategy/helpers/localization.js";
 import { pruneStaleAreaFilterKeys } from "../strategy/helpers/storage.js";
 import {
   createUnavailableFilterContext,
@@ -421,24 +422,52 @@ class MjDevicesCard extends HTMLElement {
       return deviceId;
     };
 
-    // Index active non-hidden entities by effective parent device_id once for O(N) performance.
+    // Index active non-hidden entities by effective parent device_id once per registry snapshot.
+    const deviceIndexCacheKey = `${targetAreaId || ""}|${(this._config.excluded_devices || []).join(",")}|${(this._config.excluded_areas || []).join(",")}|${(this._config.excluded_labels || []).join(",")}`;
+    let entityIdsByDevice = null;
+    if (
+      this._deviceRegistryIndexCache &&
+      this._deviceRegistryIndexCache.cacheKey === deviceIndexCacheKey &&
+      this._deviceRegistryIndexCache.entitiesRef === hass.entities &&
+      this._deviceRegistryIndexCache.devicesRef === hass.devices
+    ) {
+      entityIdsByDevice = this._deviceRegistryIndexCache.entityIdsByDevice;
+    } else {
+      entityIdsByDevice = new Map();
+      for (const [entityId, entityEntry] of Object.entries(hass.entities || {})) {
+        const rawDeviceId = entityEntry?.device_id;
+        if (!rawDeviceId) {
+          continue;
+        }
+        if (entityEntry.hidden === true || entityEntry.hidden_by != null || entityEntry.disabled_by != null) {
+          continue;
+        }
+        const effectiveDeviceId = resolveEffectiveDeviceId(rawDeviceId);
+        if (!entityIdsByDevice.has(effectiveDeviceId)) {
+          entityIdsByDevice.set(effectiveDeviceId, []);
+        }
+        entityIdsByDevice.get(effectiveDeviceId).push({ entityId, entityEntry });
+      }
+      this._deviceRegistryIndexCache = {
+        cacheKey: deviceIndexCacheKey,
+        entitiesRef: hass.entities,
+        devicesRef: hass.devices,
+        entityIdsByDevice,
+      };
+    }
+
     const entitiesByDevice = new Map();
-    for (const [entityId, entityEntry] of Object.entries(hass.entities || {})) {
-      const rawDeviceId = entityEntry?.device_id;
-      if (!rawDeviceId) {
-        continue;
+    for (const [deviceId, entries] of entityIdsByDevice.entries()) {
+      const liveEntries = [];
+      for (const { entityId, entityEntry } of entries) {
+        const stateObj = hass.states?.[entityId];
+        if (stateObj) {
+          liveEntries.push({ entityId, entityEntry, stateObj });
+        }
       }
-      if (entityEntry.hidden === true || entityEntry.hidden_by != null || entityEntry.disabled_by != null) {
-        continue;
+      if (liveEntries.length > 0) {
+        entitiesByDevice.set(deviceId, liveEntries);
       }
-      if (!hass.states?.[entityId]) {
-        continue;
-      }
-      const effectiveDeviceId = resolveEffectiveDeviceId(rawDeviceId);
-      if (!entitiesByDevice.has(effectiveDeviceId)) {
-        entitiesByDevice.set(effectiveDeviceId, []);
-      }
-      entitiesByDevice.get(effectiveDeviceId).push({ entityId, entityEntry, stateObj: hass.states[entityId] });
     }
 
     const records = [];
@@ -565,7 +594,11 @@ class MjDevicesCard extends HTMLElement {
         }
       }
 
-      const displayName = deviceEntry.name_by_user || deviceEntry.name || deviceEntry.id;
+      const language = resolveLanguage(this._config, hass);
+      const rawDisplayName = deviceEntry.name_by_user || deviceEntry.name || deviceEntry.id;
+      const displayName = this._config.localization
+        ? localizeDeviceName(deviceEntry.id, rawDisplayName, this._config.localization, language)
+        : rawDisplayName;
       const subtitleParts = [];
       if (this._config.show_manufacturer) {
         const modelText = deviceEntry.model || deviceEntry.manufacturer || "";
@@ -575,13 +608,19 @@ class MjDevicesCard extends HTMLElement {
       }
 
       const needsAttention = isLowBattery || hasPendingUpdate || isOffline || hasUnavailable;
+      const areaEntry = deviceAreaId ? hass.areas?.[deviceAreaId] : null;
+      const resolvedAreaName = areaEntry
+        ? this._config.localization
+          ? localizeAreaName(areaEntry, this._config.localization, language)
+          : areaEntry.name || ""
+        : "";
 
       records.push({
         id: deviceEntry.id,
         name: displayName,
         subtitle: subtitleParts.join(" · "),
         areaId: deviceAreaId,
-        areaName: deviceAreaId ? hass.areas?.[deviceAreaId]?.name || "" : "",
+        areaName: resolvedAreaName,
         icon,
         hasBattery,
         batteryPercentage,

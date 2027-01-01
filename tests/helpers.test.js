@@ -5192,3 +5192,122 @@ test("To-do user-scoping, batch move between lists, and completed item cleanup w
     "todo_dialogs.js must use native <ha-textfield>, <ha-switch>, zero double bottom padding, and Material 3 Top-Layer date picker"
   );
 });
+
+test("v2.7.0-beta01 helpers: safeCallService, moveTodoItem, in-flight WS dedup, localization.devices, and DEFAULT_OPTIONS <-> README parity", async () => {
+  const { safeCallService } = await import("../src/cards/shared/ui_helpers.js");
+  const { moveTodoItem, fetchMultipleTodoListsItems } = await import("../src/strategy/helpers/todo.js");
+  const { resolveMusicAssistantConfigEntryId } = await import("../src/cards/shared/music_playback.js");
+  const { localizeDeviceName, pickCardLocalizationConfig } = await import("../src/strategy/helpers/localization.js");
+  const { DEFAULT_OPTIONS } = await import("../src/strategy/config/defaults.js");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+
+  // 1. safeCallService handles sync undefined returns and rejected promises without throwing
+  assert.equal(
+    await safeCallService({ callService: () => undefined }, "light", "turn_on", { entity_id: "light.a" }),
+    true
+  );
+  assert.equal(
+    await safeCallService({ callService: () => Promise.reject(new Error("offline")) }, "light", "turn_on", {}),
+    false
+  );
+  assert.equal(await safeCallService(null, "light", "turn_on", {}), false);
+
+  // 2. moveTodoItem omits previous_uid for top and includes previous_uid when reordering
+  const sentWs = [];
+  const wsHass = {
+    callWS: async (payload) => {
+      sentWs.push(payload);
+      return {};
+    },
+  };
+  assert.equal(await moveTodoItem(wsHass, "todo.a", "u2", null), true);
+  assert.deepEqual(sentWs[0], { type: "todo/item/move", entity_id: "todo.a", uid: "u2" });
+  assert.equal(await moveTodoItem(wsHass, "todo.a", "u2", "u1"), true);
+  assert.deepEqual(sentWs[1], {
+    type: "todo/item/move",
+    entity_id: "todo.a",
+    uid: "u2",
+    previous_uid: "u1",
+  });
+
+  // 3. fetchMultipleTodoListsItems deduplicates concurrent identical calls and catches failures
+  let multiCalls = 0;
+  const dedupHass = {
+    callWS: async () => {
+      multiCalls += 1;
+      await new Promise((r) => setTimeout(r, 15));
+      return { response: { "todo.a": { items: [{ uid: "1", summary: "Task", status: "needs_action" }] } } };
+    },
+  };
+  const [resA, resB] = await Promise.all([
+    fetchMultipleTodoListsItems(dedupHass, ["todo.a"]),
+    fetchMultipleTodoListsItems(dedupHass, ["todo.a"]),
+  ]);
+  assert.equal(multiCalls, 1, "Concurrent fetchMultipleTodoListsItems calls must deduplicate into 1 WS request");
+  assert.equal(resA["todo.a"].active.length, 1);
+  assert.equal(resB["todo.a"].active.length, 1);
+  assert.deepEqual(
+    await fetchMultipleTodoListsItems({ callWS: () => Promise.reject(new Error("fail")) }, ["todo.b"]),
+    {}
+  );
+
+  // 4. resolveMusicAssistantConfigEntryId caches and deduplicates config_entries/get WS lookups
+  let maWsCalls = 0;
+  const maHass = {
+    entities: {},
+    devices: {},
+    callWS: async () => {
+      maWsCalls += 1;
+      await new Promise((r) => setTimeout(r, 10));
+      return [{ entry_id: "ma_entry_42" }];
+    },
+  };
+  const [ma1, ma2] = await Promise.all([
+    resolveMusicAssistantConfigEntryId(maHass),
+    resolveMusicAssistantConfigEntryId(maHass),
+  ]);
+  assert.equal(ma1, "ma_entry_42");
+  assert.equal(ma2, "ma_entry_42");
+  assert.equal(maWsCalls, 1, "resolveMusicAssistantConfigEntryId must deduplicate and cache WS lookups");
+
+  // 5. localizeDeviceName + pickCardLocalizationConfig support localization.devices
+  const locOptions = {
+    localization: {
+      da: { devices: { dev_1: "Køkken sensor" } },
+      devices: { dev_2: { da: "Stue lampe", en: "Living lamp" } },
+    },
+  };
+  assert.equal(localizeDeviceName("dev_1", "Kitchen sensor", locOptions, "da"), "Køkken sensor");
+  assert.equal(localizeDeviceName("dev_1", "Kitchen sensor", locOptions, "en"), "Kitchen sensor");
+  assert.equal(localizeDeviceName("dev_2", "Raw lamp", locOptions, "da"), "Stue lampe");
+  assert.equal(localizeDeviceName("dev_2", "Raw lamp", locOptions, "en"), "Living lamp");
+  assert.ok(
+    pickCardLocalizationConfig({ localization: { devices: { dev_1: "Test" } } }),
+    "pickCardLocalizationConfig must recognize non-empty localization.devices"
+  );
+
+  // 6. Every leaf option in DEFAULT_OPTIONS is documented in README.md
+  const readmePath = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../README.md");
+  const readmeText = fs.readFileSync(readmePath, "utf8");
+  const flattenLeafKeys = (obj, prefix = "") => {
+    const out = [];
+    for (const [k, v] of Object.entries(obj)) {
+      const full = prefix ? `${prefix}.${k}` : k;
+      if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 0) {
+        out.push(...flattenLeafKeys(v, full));
+      } else {
+        out.push({ path: full, leaf: k });
+      }
+    }
+    return out;
+  };
+  const missingInReadme = flattenLeafKeys(DEFAULT_OPTIONS)
+    .filter((entry) => !new RegExp(`\\b${entry.leaf}\\b`).test(readmeText))
+    .map((entry) => entry.path);
+  assert.deepEqual(
+    missingInReadme,
+    [],
+    `All DEFAULT_OPTIONS keys must be documented in README.md (missing: ${missingInReadme.join(", ")})`
+  );
+});

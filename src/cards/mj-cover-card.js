@@ -18,6 +18,7 @@ import {
 import {
   escapeHtml,
   resolveCardLanguage as resolveLanguage,
+  safeCallService,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -71,6 +72,7 @@ class MjCoverCard extends HTMLElement {
     this._config = {};
     this._hass = null;
     this._hassThrottleTimer = null;
+    this._pulseTimerId = null;
     this._lastRenderSignature = "";
   }
 
@@ -90,6 +92,10 @@ class MjCoverCard extends HTMLElement {
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
+    }
+    if (this._pulseTimerId !== null) {
+      window.clearTimeout(this._pulseTimerId);
+      this._pulseTimerId = null;
     }
   }
 
@@ -448,17 +454,23 @@ class MjCoverCard extends HTMLElement {
         btnElement.classList.remove("is-sent");
         void btnElement.offsetWidth;
         btnElement.classList.add("is-sent");
-        window.setTimeout(() => {
+        if (this._pulseTimerId !== null) {
+          window.clearTimeout(this._pulseTimerId);
+        }
+        this._pulseTimerId = window.setTimeout(() => {
+          this._pulseTimerId = null;
           btnElement.classList?.remove("is-sent");
         }, 480);
         if (actionType === "open") {
-          this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
+          void safeCallService(this._hass, "cover", "open_cover", { entity_id: this._config.entity });
         } else if (actionType === "close") {
-          this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
+          void safeCallService(this._hass, "cover", "close_cover", { entity_id: this._config.entity });
         } else if (actionType === "stop") {
-          this._hass.callService("cover", "stop_cover", { entity_id: this._config.entity });
+          void safeCallService(this._hass, "cover", "stop_cover", { entity_id: this._config.entity });
         } else if (actionType === "my" && this._config.my_position_entity) {
-          this._hass.callService("button", "press", { entity_id: this._config.my_position_entity });
+          void safeCallService(this._hass, "button", "press", {
+            entity_id: this._config.my_position_entity,
+          });
         }
       });
     });

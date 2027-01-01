@@ -57,6 +57,7 @@ import {
   resolveCardLanguage,
   syncSegmentedTabIndicator,
   triggerHaptic,
+  safeCallService,
 } from "./ui_helpers.js";
 import { observeHomeAssistantUpdates } from "./dialog_host.js";
 
@@ -808,7 +809,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       (snap.remotePlatform === "androidtv_remote" || snap.remotePlatform === "androidtv")
     ) {
       triggerHaptic("light");
-      hass.callService("remote", "turn_on", {
+      void safeCallService(hass, "remote", "turn_on", {
         entity_id: snap.remoteEntityId,
         activity: "com.android.tv.settings",
       });
@@ -819,7 +820,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       return;
     }
     triggerHaptic("light");
-    hass.callService("remote", "send_command", {
+    void safeCallService(hass, "remote", "send_command", {
       entity_id: snap.remoteEntityId,
       command,
     });
@@ -833,15 +834,15 @@ class MjTvRemoteDialogElement extends HTMLElement {
     triggerHaptic("medium");
     if (snap.isActive) {
       if (snap.features & FEATURE_TURN_OFF) {
-        hass.callService("media_player", "turn_off", { entity_id: snap.entityId });
+        void safeCallService(hass, "media_player", "turn_off", { entity_id: snap.entityId });
       } else if (snap.remoteAvailable) {
-        hass.callService("remote", "turn_off", { entity_id: snap.remoteEntityId });
+        void safeCallService(hass, "remote", "turn_off", { entity_id: snap.remoteEntityId });
       }
     } else {
       if (snap.features & FEATURE_TURN_ON) {
-        hass.callService("media_player", "turn_on", { entity_id: snap.entityId });
+        void safeCallService(hass, "media_player", "turn_on", { entity_id: snap.entityId });
       } else if (snap.remoteAvailable) {
-        hass.callService("remote", "turn_on", { entity_id: snap.remoteEntityId });
+        void safeCallService(hass, "remote", "turn_on", { entity_id: snap.remoteEntityId });
       }
     }
   }
@@ -853,11 +854,11 @@ class MjTvRemoteDialogElement extends HTMLElement {
     }
     triggerHaptic("light");
     if (snap.isPlaying && snap.canPause) {
-      hass.callService("media_player", "media_pause", { entity_id: snap.entityId });
+      void safeCallService(hass, "media_player", "media_pause", { entity_id: snap.entityId });
     } else if (!snap.isPlaying && snap.canPlay) {
-      hass.callService("media_player", "media_play", { entity_id: snap.entityId });
+      void safeCallService(hass, "media_player", "media_play", { entity_id: snap.entityId });
     } else if (snap.canPlay || snap.canPause) {
-      hass.callService("media_player", "media_play_pause", { entity_id: snap.entityId });
+      void safeCallService(hass, "media_player", "media_play_pause", { entity_id: snap.entityId });
     } else {
       this._sendRemoteCommand(snap, "play_pause");
     }
@@ -870,7 +871,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     }
     if (snap.features & FEATURE_VOLUME_MUTE || snap.volumeEntityId !== snap.entityId) {
       triggerHaptic("light");
-      hass.callService("media_player", "volume_mute", {
+      void safeCallService(hass, "media_player", "volume_mute", {
         entity_id: snap.volumeEntityId,
         is_volume_muted: !snap.isMuted,
       });
@@ -890,7 +891,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
       Boolean(snap.features & FEATURE_VOLUME_STEP)
     ) {
       triggerHaptic("light");
-      hass.callService("media_player", isUp ? "volume_up" : "volume_down", {
+      void safeCallService(hass, "media_player", isUp ? "volume_up" : "volume_down", {
         entity_id: snap.volumeEntityId,
       });
     } else {
@@ -907,7 +908,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
     if (item.launchKind === "activity" && snap.remoteEntityId) {
       if (snap.remoteAvailable) {
         this._pendingWakeLaunch = null;
-        hass.callService("remote", "turn_on", {
+        void safeCallService(hass, "remote", "turn_on", {
           entity_id: snap.remoteEntityId,
           activity: item.value,
         });
@@ -919,7 +920,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
           item,
           expiresAt: Date.now() + 15000,
         };
-        hass.callService("media_player", "turn_on", { entity_id: snap.entityId });
+        void safeCallService(hass, "media_player", "turn_on", { entity_id: snap.entityId });
       }
       return;
     }
@@ -929,11 +930,11 @@ class MjTvRemoteDialogElement extends HTMLElement {
         item,
         expiresAt: Date.now() + 15000,
       };
-      hass.callService("media_player", "turn_on", { entity_id: snap.entityId });
+      void safeCallService(hass, "media_player", "turn_on", { entity_id: snap.entityId });
       return;
     }
     this._pendingWakeLaunch = null;
-    hass.callService("media_player", "select_source", {
+    void safeCallService(hass, "media_player", "select_source", {
       entity_id: snap.entityId,
       source: item.value,
     });
@@ -1053,12 +1054,12 @@ class MjTvRemoteDialogElement extends HTMLElement {
           this._pendingWakeLaunch = null;
           const hass = this._getLiveHass();
           if (pendingItem.launchKind === "activity" && snap.remoteEntityId) {
-            hass?.callService("remote", "turn_on", {
+            void safeCallService(hass, "remote", "turn_on", {
               entity_id: snap.remoteEntityId,
               activity: pendingItem.value,
             });
           } else {
-            hass?.callService("media_player", "select_source", {
+            void safeCallService(hass, "media_player", "select_source", {
               entity_id: snap.entityId,
               source: pendingItem.value,
             });
@@ -1769,7 +1770,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
           }
           if (hass) {
             triggerHaptic("light");
-            hass.callService("media_player", "media_seek", {
+            void safeCallService(hass, "media_player", "media_seek", {
               entity_id: snap.entityId,
               seek_position: Math.max(0, Math.min(maxSec, Math.round(nextSec))),
             });
@@ -1799,7 +1800,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
           if (latestSnap.canSeek && latestSnap.mediaDuration > 0) {
             const targetPos = Math.max(0, Math.round(latestSnap.livePosition - TV_SEEK_STEP_SECONDS));
             triggerHaptic("light");
-            hass.callService("media_player", "media_seek", {
+            void safeCallService(hass, "media_player", "media_seek", {
               entity_id: latestSnap.entityId,
               seek_position: targetPos,
             });
@@ -1807,7 +1808,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
             this._sendRemoteCommand(latestSnap, "rewind");
           } else if (latestSnap.features & FEATURE_PREVIOUS_TRACK) {
             triggerHaptic("light");
-            hass.callService("media_player", "media_previous_track", {
+            void safeCallService(hass, "media_player", "media_previous_track", {
               entity_id: latestSnap.entityId,
             });
           }
@@ -1818,7 +1819,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
               Math.round(latestSnap.livePosition + TV_SEEK_STEP_SECONDS)
             );
             triggerHaptic("light");
-            hass.callService("media_player", "media_seek", {
+            void safeCallService(hass, "media_player", "media_seek", {
               entity_id: latestSnap.entityId,
               seek_position: targetPos,
             });
@@ -1826,7 +1827,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
             this._sendRemoteCommand(latestSnap, "fast_forward");
           } else if (latestSnap.features & FEATURE_NEXT_TRACK) {
             triggerHaptic("light");
-            hass.callService("media_player", "media_next_track", {
+            void safeCallService(hass, "media_player", "media_next_track", {
               entity_id: latestSnap.entityId,
             });
           }
@@ -1901,7 +1902,7 @@ class MjTvRemoteDialogElement extends HTMLElement {
           return;
         }
         const level = Math.max(0, Math.min(1, Math.round(percentVal) / 100));
-        hass.callService("media_player", "volume_set", {
+        void safeCallService(hass, "media_player", "volume_set", {
           entity_id: snap.volumeEntityId,
           volume_level: Number(level.toFixed(2)),
         });

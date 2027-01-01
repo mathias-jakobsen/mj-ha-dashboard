@@ -304,6 +304,16 @@ export function localizeEntityName(entityId, rawName, optionsOrConfig, language 
   return localizeTerm(rawName, loc, normalizedLang);
 }
 
+export function localizeDeviceName(deviceId, rawName, optionsOrConfig, language = "en") {
+  const loc = getLocalizationConfig(optionsOrConfig);
+  const normalizedLang = normalizeLang(language);
+  const override = resolveBucketOverride(loc, "devices", deviceId, normalizedLang);
+  if (override) {
+    return override;
+  }
+  return localizeTerm(rawName, loc, normalizedLang);
+}
+
 const COMMON_SENSOR_LABEL_DA = {
   temperature: "Temperatur",
   humidity: "Luftfugtighed",
@@ -368,6 +378,7 @@ export function pickCardLocalizationConfig(options) {
     Object.keys(loc.floors || {}).length > 0 ||
     Object.keys(loc.areas || {}).length > 0 ||
     Object.keys(loc.entities || {}).length > 0 ||
+    Object.keys(loc.devices || {}).length > 0 ||
     Object.keys(loc.terms || {}).length > 0;
   if (hasTopLevelOverrides) {
     return loc;

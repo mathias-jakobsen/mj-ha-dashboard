@@ -24,6 +24,7 @@ import {
   copyThemeVars as copySharedThemeVars,
   escapeHtml,
   triggerHaptic,
+  safeCallService,
 } from "./ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -491,7 +492,7 @@ export function openEnergyThresholdsPopover({
     liveValues.set(entityId, snapped);
     triggerHaptic("light");
     const domain = entityId.split(".")[0];
-    currentHass.callService(domain === "number" ? "number" : "input_number", "set_value", {
+    void safeCallService(currentHass, domain === "number" ? "number" : "input_number", "set_value", {
       entity_id: entityId,
       value: snapped,
     });
@@ -579,8 +580,22 @@ export function openEnergyThresholdsPopover({
 
   const handleImmediateClose = () => close(true);
 
+  let closeTimerId = null;
+
   const close = (immediate = false) => {
     if (isClosed) {
+      if (immediate && closeTimerId !== null) {
+        window.clearTimeout(closeTimerId);
+        closeTimerId = null;
+        if (supportsPopoverApi) {
+          try {
+            popoverElement.hidePopover();
+          } catch {
+            // Ignore hide errors.
+          }
+        }
+        popoverElement.remove();
+      }
       return;
     }
     isClosed = true;
@@ -592,6 +607,10 @@ export function openEnergyThresholdsPopover({
     window.removeEventListener("hashchange", handleImmediateClose);
 
     const finalizeRemoval = () => {
+      if (closeTimerId !== null) {
+        window.clearTimeout(closeTimerId);
+        closeTimerId = null;
+      }
       if (supportsPopoverApi) {
         try {
           popoverElement.hidePopover();
@@ -608,7 +627,7 @@ export function openEnergyThresholdsPopover({
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!immediate && popCard && !reducedMotion) {
       popCard.classList.add("is-closing");
-      window.setTimeout(finalizeRemoval, 105);
+      closeTimerId = window.setTimeout(finalizeRemoval, 105);
     } else {
       finalizeRemoval();
     }

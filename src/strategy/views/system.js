@@ -8,6 +8,7 @@
  */
 
 import { resolveLanguage, t } from "../config/translations.js";
+import { pickCardLocalizationConfig } from "../helpers/localization.js";
 import { buildSectionHeading } from "../builders/headings.js";
 import { buildNavbarCard } from "../builders/navbar.js";
 import {
@@ -192,6 +193,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
 
   let mainCard;
   if (resolvedMode === "devices") {
+    const cardLocalization = pickCardLocalizationConfig(options);
     mainCard = {
       type: "custom:mj-devices-card",
       show_filters: true,
@@ -199,6 +201,7 @@ export function generateSystemDetailView(options, hass, detailMode) {
       show_unassigned: true,
       low_battery_threshold: Number(options?.system?.low_battery_threshold ?? 20),
       ...deviceUnavailableConfig,
+      ...(cardLocalization ? { localization: cardLocalization } : {}),
       excluded_entities: options?.exclusions?.entities || [],
       excluded_devices: options?.exclusions?.devices || [],
       excluded_areas: options?.exclusions?.areas || [],

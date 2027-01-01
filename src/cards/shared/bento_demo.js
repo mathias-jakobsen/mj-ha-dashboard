@@ -21,7 +21,6 @@ const DEMO_TRANSLATIONS = {
     "calendar.when1": "14:00",
     "calendar.when2": "18:30",
     "calendar.when3": "Tomorrow 09:00",
-    "calendar.todo_badge": "2 tasks",
     "rain.title": "Rain soon",
     "rain.subtitle": "From 15:00",
     "rain.badge": "1.8 mm/h",
@@ -75,6 +74,7 @@ const DEMO_TRANSLATIONS = {
     "lights.room3": "Entrance",
     "energy.title": "Electricity",
     "energy.sub": "Cheap now",
+    "energy.price": "0.18 €",
     "climate.title": "Indoor climate",
     "climate.sub": "21.4 °C · 48%",
     "security.title": "Security",
@@ -95,7 +95,6 @@ const DEMO_TRANSLATIONS = {
     "calendar.when1": "14:00",
     "calendar.when2": "18:30",
     "calendar.when3": "I morgen 09:00",
-    "calendar.todo_badge": "2 opgaver",
     "rain.title": "Regn snart",
     "rain.subtitle": "Fra 15:00",
     "rain.badge": "1,8 mm/t",
@@ -149,6 +148,7 @@ const DEMO_TRANSLATIONS = {
     "lights.room3": "Entré",
     "energy.title": "Elpris",
     "energy.sub": "Billig nu",
+    "energy.price": "0,62 kr",
     "climate.title": "Indeklima",
     "climate.sub": "21,4 °C · 48%",
     "security.title": "Sikkerhed",
@@ -236,7 +236,6 @@ export function buildDemoRightNowTile(kind, language = "en") {
       bentoWidget: {
         type: "calendar",
         headerLabel: demoText("calendar.title", language),
-        todoBadge: demoText("calendar.todo_badge", language),
         events: [
           { summary: demoText("calendar.ev1", language), whenLabel: demoText("calendar.when1", language), isOngoing: false, isToday: true },
           { summary: demoText("calendar.ev2", language), whenLabel: demoText("calendar.when2", language), isOngoing: false, isToday: true },
@@ -542,7 +541,7 @@ export function buildDemoRightNowTile(kind, language = "en") {
       defaultBentoSize: "1x2",
       bentoWidget: {
         type: "energy_price",
-        formattedPrice: "0.62 kr",
+        formattedPrice: demoText("energy.price", language),
         slots: demoSlots,
         axisSummary: { minText: "0.62", maxText: "2.15", endTime: "20:00" },
       },

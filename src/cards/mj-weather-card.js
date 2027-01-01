@@ -71,6 +71,8 @@ const TRANSLATIONS = {
     "card.description": "Native weather overview with hourly curve, 7-day range bars, sun arc, and exact moon phases.",
     "editor.entity": "Weather entity (optional, auto-discovered)",
     "editor.mode": "Display mode",
+    "editor.mode_full": "Full",
+    "editor.mode_compact": "Compact",
     "weather.empty": "No weather entity found.",
     "weather.feels_like": "Feels like {temp}",
     "weather.high_low": "H: {high} · L: {low}",
@@ -182,6 +184,8 @@ const TRANSLATIONS = {
     "card.description": "Vejroversigt i native stil med timekurve, 7-dages temperatur-bars, solbue og præcise månefaser.",
     "editor.entity": "Vejrentitet (valgfri, findes automatisk)",
     "editor.mode": "Visningstilstand",
+    "editor.mode_full": "Fuld",
+    "editor.mode_compact": "Kompakt",
     "weather.empty": "Ingen vejrentitet fundet.",
     "weather.feels_like": "Føles som {temp}",
     "weather.high_low": "H: {high} · L: {low}",
@@ -1011,6 +1015,7 @@ class MjWeatherCard extends HTMLElement {
   }
 
   static getConfigForm() {
+    const editorLang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
     return {
       schema: [
         { name: "entity", selector: { entity: { domain: "weather" } } },
@@ -1019,7 +1024,10 @@ class MjWeatherCard extends HTMLElement {
           selector: {
             select: {
               mode: "dropdown",
-              options: ["full", "compact"],
+              options: [
+                { value: "full", label: translate("editor.mode_full", editorLang) },
+                { value: "compact", label: translate("editor.mode_compact", editorLang) },
+              ],
             },
           },
         },
@@ -3497,5 +3505,6 @@ if (!window.customCards.some((card) => card.type === "mj-weather-card")) {
     type: "mj-weather-card",
     name: "MJ Weather",
     description: "Native weather overview with hourly curve, 7-day range bars, sun arc, and exact moon phases.",
+    preview: true,
   });
 }

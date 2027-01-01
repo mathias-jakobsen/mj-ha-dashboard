@@ -22,7 +22,7 @@ IMPORT_RE = re.compile(r'import\s+(?:[\s\S]*?\s+from\s+)?["\'](\.[^"\']+)["\']')
 STRATEGY_VERSION_RE = re.compile(r'STRATEGY_VERSION\s*=\s*["\']([^"\']+)["\']')
 TRANSLATION_KEY_RE = re.compile(r'^\s*(?:"([^"]+)"|([a-zA-Z0-9_.-]+))\s*:', re.MULTILINE)
 TRANSLATION_BLOCK_RE = re.compile(
-    r"(?:export\s+)?const\s+([A-Z0-9_]*(?:TRANSLATIONS|STRINGS))\s*=\s*\{\s*(en|da):\s*\{([\s\S]*?)\n\s*\},\s*(en|da):\s*\{([\s\S]*?)\n\s*\},?\s*\};"
+    r"(?:export\s+)?const\s+([A-Z0-9_]*(?:TRANSLATIONS|STRINGS|LABELS))\s*=\s*\{\s*(en|da):\s*\{([\s\S]*?)\n\s*\},\s*(en|da):\s*\{([\s\S]*?)\n\s*\},?\s*\};"
 )
 UPPERCASE_CSS_RE = re.compile(r"text-transform\s*:\s*uppercase", re.IGNORECASE)
 DARK_ONLY_FALLBACK_RE = re.compile(

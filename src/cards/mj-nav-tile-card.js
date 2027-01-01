@@ -102,6 +102,7 @@ import {
   resolveEntityDisplayName,
   triggerCardMountFade,
   triggerHaptic,
+  safeCallService,
 } from "./shared/ui_helpers.js";
 
 const TRANSLATIONS = {
@@ -112,6 +113,16 @@ const TRANSLATIONS = {
     "editor.subtitle": "Subtitle",
     "editor.icon": "Icon",
     "editor.color": "Accent color",
+    "editor.color_neutral": "Neutral",
+    "editor.color_primary": "Primary",
+    "editor.color_green": "Green",
+    "editor.color_yellow": "Yellow",
+    "editor.color_amber": "Amber",
+    "editor.color_orange": "Orange",
+    "editor.color_red": "Red",
+    "editor.color_blue": "Blue",
+    "editor.color_purple": "Purple",
+    "editor.color_teal": "Teal",
     "editor.navigation_path": "Navigation path",
     "editor.show_chevron": "Show navigation chevron",
     "live.all_healthy": "All systems healthy",
@@ -189,11 +200,21 @@ const TRANSLATIONS = {
   },
   da: {
     "card.name": "MJ Navigationsflise",
-    "card.description": "Navigations- og statuskort i native Tile-stil med semantisk ikon-badge og pil.",
+    "card.description": "Navigations- og statuskort i native tile-stil med semantisk ikon-badge og pil.",
     "editor.title": "Titel",
     "editor.subtitle": "Undertitel",
     "editor.icon": "Ikon",
     "editor.color": "Accentfarve",
+    "editor.color_neutral": "Neutral",
+    "editor.color_primary": "Primær",
+    "editor.color_green": "Grøn",
+    "editor.color_yellow": "Gul",
+    "editor.color_amber": "Rav",
+    "editor.color_orange": "Orange",
+    "editor.color_red": "Rød",
+    "editor.color_blue": "Blå",
+    "editor.color_purple": "Lilla",
+    "editor.color_teal": "Blågrøn",
     "editor.navigation_path": "Navigationssti",
     "editor.show_chevron": "Vis navigationspil",
     "live.all_healthy": "Alt kører normalt",
@@ -417,6 +438,7 @@ class MjNavTileCard extends HTMLElement {
   }
 
   static getConfigForm() {
+    const editorLang = (document?.documentElement?.lang || "en").split("-")[0].toLowerCase();
     return {
       schema: [
         { name: "title", required: true, selector: { text: {} } },
@@ -442,7 +464,10 @@ class MjNavTileCard extends HTMLElement {
                     "blue",
                     "purple",
                     "teal",
-                  ],
+                  ].map((colorKey) => ({
+                    value: colorKey,
+                    label: translate(`editor.color_${colorKey}`, editorLang),
+                  })),
                 },
               },
             },
@@ -2333,7 +2358,7 @@ class MjNavTileCard extends HTMLElement {
         ev.stopPropagation();
         if (!this._hass || !target) return;
         triggerHaptic("light");
-        this._hass.callService("light", "turn_off", { entity_id: target });
+        void safeCallService(this._hass, "light", "turn_off", { entity_id: target });
       };
       btnEl.addEventListener("pointerdown", (ev) => ev.stopPropagation());
       btnEl.addEventListener("click", runTurnOff);
@@ -2351,7 +2376,7 @@ class MjNavTileCard extends HTMLElement {
         ev.stopPropagation();
         if (!this._hass || !entityId) return;
         triggerHaptic("light");
-        this._hass.callService("media_player", "media_play_pause", { entity_id: entityId });
+        void safeCallService(this._hass, "media_player", "media_play_pause", { entity_id: entityId });
       };
       btnEl.addEventListener("pointerdown", (ev) => ev.stopPropagation());
       btnEl.addEventListener("click", runToggle);
@@ -2375,7 +2400,7 @@ class MjNavTileCard extends HTMLElement {
         const todoIds = todoEntry?.bentoWidget?.todoIds || [todoId];
         triggerHaptic("light");
         markTodoItemCompletedLocally(todoIds, todoId, itemKey);
-        this._hass.callService("todo", "update_item", {
+        void safeCallService(this._hass, "todo", "update_item", {
           entity_id: todoId,
           item: itemKey,
           status: "completed",
