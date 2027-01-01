@@ -107,8 +107,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Navigation tile",
-    "card.description": "Native tile-style navigation and summary card with semantic icon badge and chevron.",
     "editor.title": "Title",
     "editor.subtitle": "Subtitle",
     "editor.icon": "Icon",
@@ -199,8 +197,6 @@ const TRANSLATIONS = {
     "weather.windy-variant": "Windy & cloudy",
   },
   da: {
-    "card.name": "MJ Navigationsflise",
-    "card.description": "Navigations- og statuskort i native tile-stil med semantisk ikon-badge og pil.",
     "editor.title": "Titel",
     "editor.subtitle": "Undertitel",
     "editor.icon": "Ikon",
@@ -980,7 +976,10 @@ class MjNavTileCard extends HTMLElement {
           display: block;
           min-width: 0;
           container-type: inline-size;
+          ${getMotionTokensCss()}
         }
+        ${getSharedKeyframesCss()}
+        ${getReducedMotionCss()}
         .status-pill-strip {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1939,11 +1938,6 @@ class MjNavTileCard extends HTMLElement {
           gap: 14px;
           background:
             linear-gradient(135deg, var(--featured-tint, rgba(3, 169, 244, 0.1)) 0%, transparent 65%),
-            var(--ha-card-background, var(--card-background-color));
-        }
-        ha-card.hidden-nav-tile.is-tinted {
-          background:
-            linear-gradient(145deg, var(--featured-tint, rgba(3, 169, 244, 0.09)) 0%, transparent 72%),
             var(--ha-card-background, var(--card-background-color));
         }
         ha-card.hidden-nav-tile.is-featured .icon-circle {

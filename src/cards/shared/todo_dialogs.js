@@ -13,6 +13,7 @@ import {
   getMotionTokensCss,
   getNativeRippleSurfaceCss,
   getReducedMotionCss,
+  getSharedKeyframesCss,
 } from "./card_styles.js";
 import {
   createAdaptiveDialogSession,
@@ -292,22 +293,23 @@ function openMaterialDatePickerPopover({
           ${getMotionTokensCss()}
         }
         * { box-sizing: border-box; }
+        ${getSharedKeyframesCss()}
+        ${getReducedMotionCss()}
         .cal-panel {
           position: fixed;
           pointer-events: auto;
           border-radius: 18px;
           padding: 14px;
-          background-color: var(--card-background-color, var(--ha-card-background, #1e1e1e));
-          background-image: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06));
+          background-color: var(--ha-card-background, var(--card-background-color));
+          background-image: linear-gradient(
+            color-mix(in srgb, var(--primary-text-color) 4%, transparent),
+            color-mix(in srgb, var(--primary-text-color) 4%, transparent)
+          );
           border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
-          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
         }
         .cal-panel.is-entering {
-          animation: calPopIn 150ms cubic-bezier(0.2, 0, 0, 1);
-        }
-        @keyframes calPopIn {
-          from { opacity: 0; transform: scale(0.96) translateY(-4px); }
-          to { opacity: 1; transform: scale(1) translateY(0); }
+          animation: mjPopoverIn 150ms var(--mj-ease-standard, cubic-bezier(0.2, 0, 0, 1));
         }
         .cal-header {
           display: flex;

@@ -1179,33 +1179,6 @@ export function getBentoWidgetsCss(options = {}) {
         var(--ha-card-background, var(--card-background-color));
     }
 
-    /* Hairline brightness indicator bar anchored cleanly along the bottom edge of active Lights
-       Bento tiles (matching mj-area-card) so adjacent 1x2 tiles share an identical text baseline */
-    .bento-brightness-track {
-      position: absolute;
-      left: 12px;
-      right: 12px;
-      bottom: 4px;
-      height: 3px;
-      border-radius: 999px;
-      background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.14);
-      overflow: hidden;
-      pointer-events: none;
-    }
-    @container (max-width: 420px) {
-      .bento-brightness-track {
-        left: 11px;
-        right: 11px;
-        bottom: 3px;
-      }
-    }
-    .bento-brightness-fill {
-      height: 100%;
-      border-radius: 999px;
-      background: var(--bento-accent-fg, var(--state-light-active-color, #ffc107));
-      transition: width 240ms var(--mj-ease-standard, ease);
-    }
-
     /* Sparkline axis labels under 2x2 Electricity graph */
     .bento-sparkline-axis {
       display: flex;
@@ -1636,22 +1609,14 @@ export function getBentoWidgetsCss(options = {}) {
     .bento-custom-slider-row {
       display: flex;
       align-items: center;
-      gap: 8px;
       width: 100%;
       min-width: 0;
     }
     .bento-custom-slider-row .mj-slider-track {
+      --mj-slider-height: var(--feature-height, 42px);
+      --mj-slider-radius: var(--control-slider-border-radius, var(--feature-border-radius, 12px));
       --mj-slider-accent: var(--bento-accent-fg, var(--primary-color, #03a9f4));
       --mj-slider-bg: var(--bento-accent-bg, rgba(var(--rgb-primary-color, 3, 169, 244), 0.16));
-    }
-    .bento-custom-slider-val {
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--secondary-text-color);
-      font-variant-numeric: tabular-nums;
-      min-width: 34px;
-      text-align: right;
-      flex-shrink: 0;
     }
     .bento-option-chips {
       display: flex;

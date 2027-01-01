@@ -44,6 +44,7 @@ import {
   TODO_FEATURE_DELETE,
   TODO_FEATURE_MOVE,
   TODO_FEATURE_UPDATE,
+  TODO_MUTATED_EVENT_NAME,
   clearCompletedTodoItems,
   clearTodoItemsCache,
   fetchMultipleTodoListsItems,
@@ -51,6 +52,7 @@ import {
   getTodoSupportedFeatures,
   moveTodoItem,
   moveTodoItemsBetweenLists,
+  notifyTodoItemsMutated,
   resolveTodoListAccess,
   resolveTodoListOwnerNames,
   resolveVisibleTodoEntitiesForUser,
@@ -65,9 +67,6 @@ const COMPLETE_COLLAPSE_MS = 220;
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ To-do list",
-    "card.description":
-      "Interactive Home Assistant to-do workspace with user-scoped lists, batch move, and completed cleanup.",
     "editor.entities": "To-do lists",
     "editor.mode": "Layout mode",
     "editor.mode_compact": "Compact",
@@ -99,7 +98,6 @@ const TRANSLATIONS = {
     "todo.group_shared": "Shared",
     "todo.due_today": "Today",
     "todo.due_tomorrow": "Tomorrow",
-    "todo.due_overdue": "Overdue",
     "todo.toast_added": "Added \"{name}\"",
     "todo.toast_completed": "Completed \"{name}\"",
     "todo.toast_restored": "Restored \"{name}\"",
@@ -114,9 +112,6 @@ const TRANSLATIONS = {
     "todo.drag_handle": "Drag to reorder",
   },
   da: {
-    "card.name": "MJ Opgaveliste",
-    "card.description":
-      "Interaktiv opgaveliste med brugeropdelte lister, masseflytning mellem lister og oprydning af fuldførte opgaver.",
     "editor.entities": "Opgavelister",
     "editor.mode": "Visningstilstand",
     "editor.mode_compact": "Kompakt",
@@ -148,7 +143,6 @@ const TRANSLATIONS = {
     "todo.group_shared": "Delte",
     "todo.due_today": "I dag",
     "todo.due_tomorrow": "I morgen",
-    "todo.due_overdue": "Overskredet",
     "todo.toast_added": "Tilføjede \"{name}\"",
     "todo.toast_completed": "Fuldførte \"{name}\"",
     "todo.toast_restored": "Gendannede \"{name}\"",
@@ -417,7 +411,29 @@ class MjTodoCard extends HTMLElement {
       }
       if (this.isConnected && this._hass) {
         this._render();
-        this._ensureSelectedItemsFresh(false);
+        this._ensureSelectedItemsFresh(true);
+      }
+    };
+    this._onTodoMutated = (event) => {
+      if (event?.detail?.source === this) {
+        return;
+      }
+      const mutatedEntityId = String(event?.detail?.entityId || "");
+      if (mutatedEntityId) {
+        this._fetchedDigestByEntity.delete(mutatedEntityId);
+      } else {
+        this._fetchedDigestByEntity.clear();
+      }
+      if (this._isDraggingOrder || this._completingKeys.size > 0) {
+        this._deferredRefreshAfterExit = true;
+        return;
+      }
+      if (
+        this.isConnected &&
+        this._hass &&
+        (!mutatedEntityId || mutatedEntityId === this._selectedEntityId)
+      ) {
+        void this._ensureSelectedItemsFresh(true);
       }
     };
   }
@@ -496,16 +512,18 @@ class MjTodoCard extends HTMLElement {
     triggerCardMountFade(this);
     window.addEventListener(CARD_PREFS_EVENT_NAME, this._onCardPrefsChanged);
     window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onCardPrefsChanged);
+    window.addEventListener(TODO_MUTATED_EVENT_NAME, this._onTodoMutated);
     if (this._hass) {
       void ensureDashboardPrefsSynced(this._hass);
       this._render();
-      this._ensureSelectedItemsFresh(false);
+      this._ensureSelectedItemsFresh(true);
     }
   }
 
   disconnectedCallback() {
     window.removeEventListener(CARD_PREFS_EVENT_NAME, this._onCardPrefsChanged);
     window.removeEventListener(PREFS_SYNC_EVENT_NAME, this._onCardPrefsChanged);
+    window.removeEventListener(TODO_MUTATED_EVENT_NAME, this._onTodoMutated);
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
@@ -756,47 +774,28 @@ class MjTodoCard extends HTMLElement {
       this._isSelectionMode = true;
       this._selectedItemKeys.clear();
       this._render();
-      const batchDock = this.shadowRoot?.getElementById("todo-batch-wrap");
-      if (batchDock && !prefersReducedMotion() && typeof batchDock.animate === "function") {
-        const isPageMode = this._config.mode === "page";
-        const baseTransform = isPageMode ? "translateX(-50%)" : "";
-        batchDock.animate(
+      const batchBar = this.shadowRoot?.getElementById("todo-batch-bar");
+      if (batchBar && !prefersReducedMotion() && typeof batchBar.animate === "function") {
+        batchBar.animate(
           [
-            { opacity: 0, transform: `${baseTransform} translateY(18px) scale(0.97)`.trim() },
-            { opacity: 1, transform: `${baseTransform} translateY(0) scale(1)`.trim() },
+            { opacity: 0, transform: "translateY(-4px) scale(0.99)" },
+            { opacity: 1, transform: "translateY(0) scale(1)" },
           ],
-          { duration: 220, easing: "cubic-bezier(0.05, 0.7, 0.1, 1)" }
+          { duration: 180, easing: "cubic-bezier(0.05, 0.7, 0.1, 1)" }
         );
       }
     } else {
-      const batchDock = this.shadowRoot?.getElementById("todo-batch-wrap");
-      if (batchDock && !prefersReducedMotion() && typeof batchDock.animate === "function") {
-        const isPageMode = this._config.mode === "page";
-        const baseTransform = isPageMode ? "translateX(-50%)" : "";
-        const anim = batchDock.animate(
+      this._exitSelectionMode();
+      this._render();
+      const addForm = this.shadowRoot?.getElementById("todo-add-form");
+      if (addForm && !prefersReducedMotion() && typeof addForm.animate === "function") {
+        addForm.animate(
           [
-            { opacity: 1, transform: `${baseTransform} translateY(0) scale(1)`.trim() },
-            { opacity: 0, transform: `${baseTransform} translateY(16px) scale(0.97)`.trim() },
+            { opacity: 0.35 },
+            { opacity: 1 },
           ],
-          { duration: 165, easing: "cubic-bezier(0.2, 0, 0, 1)", fill: "forwards" }
+          { duration: 150, easing: "ease-out" }
         );
-        let didFinish = false;
-        const finishExit = () => {
-          if (didFinish) return;
-          didFinish = true;
-          this._exitSelectionMode();
-          this._render();
-        };
-        anim.addEventListener("finish", finishExit, { once: true });
-        anim.addEventListener("cancel", finishExit, { once: true });
-        const fallbackId = window.setTimeout(() => {
-          this._completionTimers.delete(fallbackId);
-          finishExit();
-        }, 210);
-        this._completionTimers.add(fallbackId);
-      } else {
-        this._exitSelectionMode();
-        this._render();
       }
     }
   }
@@ -1132,6 +1131,7 @@ class MjTodoCard extends HTMLElement {
         entityId,
         `${stateObj?.state ?? ""}|${stateObj?.last_updated || ""}`
       );
+      notifyTodoItemsMutated(entityId, this);
       showHassToast(this, translate("todo.toast_added", language, { name: summary }), 2200);
       if (this.isConnected) {
         this._render();
@@ -1239,6 +1239,7 @@ class MjTodoCard extends HTMLElement {
 
     const didSucceed = await servicePromise;
     if (didSucceed) {
+      notifyTodoItemsMutated(entityId, this);
       showHassToast(
         this,
         translate("todo.toast_completed", language, { name: item.summary }),
@@ -1277,6 +1278,7 @@ class MjTodoCard extends HTMLElement {
         status: "needs_action",
       });
       clearTodoItemsCache();
+      notifyTodoItemsMutated(entityId, this);
       showHassToast(this, translate("todo.toast_restored", language, { name: item.summary }), 2200);
       await this._ensureSelectedItemsFresh(true);
     } catch {
@@ -1303,6 +1305,7 @@ class MjTodoCard extends HTMLElement {
       item: itemKey,
     });
     clearTodoItemsCache();
+    notifyTodoItemsMutated(entityId, this);
     await this._ensureSelectedItemsFresh(true);
   }
 
@@ -1354,6 +1357,7 @@ class MjTodoCard extends HTMLElement {
     try {
       await this._hass.callService("todo", "update_item", serviceData);
       clearTodoItemsCache();
+      notifyTodoItemsMutated(entityId, this);
       await this._ensureSelectedItemsFresh(true);
     } catch (error) {
       await this._ensureSelectedItemsFresh(true);
@@ -1479,6 +1483,7 @@ class MjTodoCard extends HTMLElement {
       }
       clearTodoItemsCache();
       if (deletedCount > 0) {
+        notifyTodoItemsMutated(sourceEntityId, this);
         showHassToast(
           this,
           translate(
@@ -1695,7 +1700,7 @@ class MjTodoCard extends HTMLElement {
         }
         .todo-surface-card {
           border-radius: var(--ha-card-border-radius, 16px);
-          overflow: hidden;
+          overflow: clip;
         }
         .todo-items-fade {
           animation: mjFadeIn var(--mj-dur-fast, 140ms) var(--mj-ease-decelerate, ease-out);
@@ -1817,30 +1822,14 @@ class MjTodoCard extends HTMLElement {
           outline: 2px solid var(--primary-color, #03a9f4);
           outline-offset: -2px;
         }
-        .todo-main-column.has-floating-batch {
-          padding-bottom: 84px;
-        }
-        .todo-batch-wrap {
-          z-index: 60;
-        }
-        .todo-batch-wrap.is-floating-dock {
-          position: fixed;
-          left: 50%;
-          bottom: calc(var(--mj-nav-dock-clearance, 84px) + env(safe-area-inset-bottom, 0px));
-          transform: translateX(-50%);
-          width: min(560px, calc(100vw - 24px));
-          pointer-events: auto;
-        }
-        .todo-batch-wrap.is-sticky-dock {
+        .todo-batch-wrap.is-sticky-top {
           position: sticky;
-          bottom: 0;
-          padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px));
-          margin-top: 8px;
-          background: linear-gradient(
-            to top,
-            var(--ha-card-background, var(--card-background-color)) 75%,
-            transparent 100%
-          );
+          top: 6px;
+          z-index: 25;
+          padding: 0 14px 12px;
+        }
+        .todo-layout.is-page-mode .todo-batch-wrap.is-sticky-top {
+          top: calc(var(--mj-top-bar-offset, 8px));
         }
         .todo-batch-bar {
           display: flex;
@@ -1848,15 +1837,16 @@ class MjTodoCard extends HTMLElement {
           justify-content: space-between;
           flex-wrap: wrap;
           gap: 8px;
-          padding: 9px 12px;
-          border-radius: 20px;
+          min-height: 44px;
+          padding: 7px 12px;
+          border-radius: 16px;
           background: var(--ha-card-background, var(--card-background-color));
           background-image: linear-gradient(
-            rgba(var(--rgb-primary-color, 3, 169, 244), 0.1),
-            rgba(var(--rgb-primary-color, 3, 169, 244), 0.1)
+            rgba(var(--rgb-primary-color, 3, 169, 244), 0.11),
+            rgba(var(--rgb-primary-color, 3, 169, 244), 0.11)
           );
           border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.3);
-          box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.1);
+          box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18), 0 1px 4px rgba(0, 0, 0, 0.08);
         }
         .todo-batch-left,
         .todo-batch-right {
@@ -1876,11 +1866,6 @@ class MjTodoCard extends HTMLElement {
           align-items: center;
           gap: 10px;
           padding: 0 18px 14px;
-          transition: opacity 160ms ease;
-        }
-        .todo-add-form.is-selection-muted {
-          opacity: 0.42;
-          pointer-events: none;
         }
         .todo-add-input {
           flex: 1;
@@ -2535,7 +2520,7 @@ class MjTodoCard extends HTMLElement {
     const batchBarHtml = this._isSelectionMode
       ? `
         <div
-          class="todo-batch-wrap ${isPageMode ? "is-floating-dock" : "is-sticky-dock"}"
+          class="todo-batch-wrap is-sticky-top"
           id="todo-batch-wrap"
           role="region"
           aria-label="${escapeHtml(translate("todo.select", language))}"
@@ -2606,9 +2591,10 @@ class MjTodoCard extends HTMLElement {
       `
       : "";
 
-    const addFormHtml = canCreate
-      ? `
-          <form class="todo-add-form ${this._isSelectionMode ? "is-selection-muted" : ""}" id="todo-add-form">
+    const addFormHtml =
+      canCreate && !this._isSelectionMode
+        ? `
+          <form class="todo-add-form" id="todo-add-form">
             <input
               type="text"
               class="todo-add-input"
@@ -2616,7 +2602,6 @@ class MjTodoCard extends HTMLElement {
               placeholder="${escapeHtml(translate("todo.add_placeholder", language))}"
               value="${escapeHtml(this._draftNewTask)}"
               autocomplete="off"
-              ${this._isSelectionMode ? "disabled tabindex=\"-1\"" : ""}
             />
             <button
               type="submit"
@@ -2624,14 +2609,13 @@ class MjTodoCard extends HTMLElement {
               id="todo-add-submit"
               aria-label="${escapeHtml(translate("todo.add_aria", language))}"
               title="${escapeHtml(translate("todo.add_aria", language))}"
-              ${this._isSelectionMode ? "disabled tabindex=\"-1\"" : ""}
             >
               <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:plus"></ha-icon>
             </button>
           </form>
         `
-      : "";
+        : "";
 
     let activeListBodyHtml = "";
     if (this._showLoadingSkeleton && !this._itemsByEntity.has(selectedEntityId)) {
@@ -2790,7 +2774,7 @@ class MjTodoCard extends HTMLElement {
     mountEl.innerHTML = `
       <div class="todo-layout ${isPageMode ? "is-page-mode" : ""}">
         ${isPageMode ? this._renderSidebarHtml(visibleLists, selectedEntityId, language) : ""}
-        <div class="todo-main-column ${isPageMode && this._isSelectionMode ? "has-floating-batch" : ""}">
+        <div class="todo-main-column">
           ${mobileBarHtml}
           <ha-card class="todo-surface-card">
             <div class="todo-card-header">
@@ -2827,13 +2811,12 @@ class MjTodoCard extends HTMLElement {
                 }
               </div>
             </div>
+            ${batchBarHtml}
             ${addFormHtml}
             ${activeListBodyHtml}
             ${completedSectionHtml}
-            ${!isPageMode ? batchBarHtml : ""}
           </ha-card>
         </div>
-        ${isPageMode ? batchBarHtml : ""}
       </div>
     `;
 
@@ -3187,6 +3170,9 @@ class MjTodoCard extends HTMLElement {
         window.removeEventListener("pointermove", onPointerMove, true);
         window.removeEventListener("pointerup", onPointerUp, true);
         window.removeEventListener("pointercancel", onPointerCancel, true);
+        handleEl.removeEventListener("pointermove", onPointerMove);
+        handleEl.removeEventListener("pointerup", onPointerUp);
+        handleEl.removeEventListener("pointercancel", onPointerCancel);
         if (this._activeDragCleanup === cancelDrag) {
           this._activeDragCleanup = null;
         }
@@ -3221,6 +3207,9 @@ class MjTodoCard extends HTMLElement {
       window.addEventListener("pointermove", onPointerMove, true);
       window.addEventListener("pointerup", onPointerUp, true);
       window.addEventListener("pointercancel", onPointerCancel, true);
+      handleEl.addEventListener("pointermove", onPointerMove);
+      handleEl.addEventListener("pointerup", onPointerUp);
+      handleEl.addEventListener("pointercancel", onPointerCancel);
     };
 
     for (const handleEl of handles) {

@@ -44,25 +44,19 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Popup card",
-    "card.description": "Hash-triggered popup using Home Assistant's native adaptive dialog and bottom sheet.",
     "action.close": "Close",
     "empty.all_clear": "Nothing active right now",
     "toast.action_sent": "Done: {name}",
     "editor.hash": "URL hash (e.g. #active-lights)",
     "editor.name": "Title",
-    "editor.icon": "Icon",
     "editor.width_desktop": "Desktop width (small, medium, large, full or px)",
   },
   da: {
-    "card.name": "MJ Popup-kort",
-    "card.description": "Hash-styret popup bygget direkte på Home Assistants native adaptive dialog og bottom-sheet.",
     "action.close": "Luk",
     "empty.all_clear": "Intet aktivt lige nu",
     "toast.action_sent": "Udført: {name}",
     "editor.hash": "URL-hash (fx #active-lights)",
     "editor.name": "Titel",
-    "editor.icon": "Ikon",
     "editor.width_desktop": "Desktop-bredde (small, medium, large, full eller px)",
   },
 };

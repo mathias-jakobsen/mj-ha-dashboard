@@ -1508,5 +1508,6 @@ export function getMusicCardStylesCss() {
             font-size: 18px;
           }
         }
+        ${getReducedMotionCss()}
   `;
 }

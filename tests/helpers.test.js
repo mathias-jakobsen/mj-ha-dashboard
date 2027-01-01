@@ -1589,7 +1589,6 @@ test("card_styles shared primitives: normalizes raw CSS var names in slider CSS,
   const {
     getCardEnterCss,
     getChevronHoverCss,
-    getExpandablePanelCss,
     getImageFadeCss,
     getSearchToggleCss,
     getSkeletonCss,
@@ -1601,7 +1600,6 @@ test("card_styles shared primitives: normalizes raw CSS var names in slider CSS,
   assert.ok(getSharedKeyframesCss().includes("@keyframes mjChargingShimmer"));
   assert.ok(getSharedKeyframesCss().includes("@keyframes mjSoundBar"));
   assert.ok(getCardEnterCss().includes("mjFadeIn"));
-  assert.ok(getExpandablePanelCss().includes("grid-template-rows: 0fr"));
   assert.ok(getImageFadeCss().includes(".is-loaded"));
   assert.ok(getSkeletonCss().includes("mjSkeletonPulse"));
   assert.ok(getSoundIndicatorCss().includes("mjSoundBar"));

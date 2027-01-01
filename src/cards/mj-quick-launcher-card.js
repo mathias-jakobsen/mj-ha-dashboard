@@ -105,7 +105,7 @@ import {
   markAttentionSeen,
 } from "../strategy/helpers/attention_seen.js";
 import { ensureCalendarEventsCached } from "../strategy/helpers/calendar.js";
-import { markTodoItemCompletedLocally } from "../strategy/helpers/todo.js";
+import { TODO_MUTATED_EVENT_NAME, markTodoItemCompletedLocally } from "../strategy/helpers/todo.js";
 import {
   clearPlayerActivityHistory,
   setPausedMediaRecord,
@@ -118,6 +118,8 @@ import {
   dispatchNativeHassAction,
   escapeHtml,
   navigateToDashboardPath,
+  prefersReducedMotion,
+  renderWithPersistentStyle,
   openMoreInfo as dispatchMoreInfo,
   resolveCardLanguage as resolveLanguage,
   showHassToast,
@@ -128,9 +130,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Quick launcher",
-    "card.description": "Native-look frameless quick launcher pills and dynamic live status grid.",
-    "empty.no_items": "No quick actions configured",
     "editor.title": "Title (optional)",
     "editor.layout": "Layout",
     "editor.layout_pills": "Pills",
@@ -152,7 +151,6 @@ const TRANSLATIONS = {
     "live.lights_turn_off_all": "All off",
     "live.playing_now": "Media",
     "live.media_active_count": "{count} active",
-    "live.media_more_active": "+{count}",
     "live.media_playing": "Playing",
     "live.media_paused": "Paused",
     "live.media_on": "On",
@@ -198,11 +196,6 @@ const TRANSLATIONS = {
     "live.preheat_outside": "{temp} outside",
     "live.preheat_before_event": "{temp} · Before {time}",
     "live.calendar": "Calendar",
-    "live.calendar_now": "Now",
-    "live.calendar_all_day": "All day",
-    "live.calendar_tomorrow": "Tomorrow {time}",
-    "live.calendar_tomorrow_all_day": "Tomorrow · All day",
-    "live.calendar_more_today": "+{count} today",
     "live.alert": "Alert",
     "live.alerts_count": "{count} active",
     "live.weather_alert": "Weather warning",
@@ -293,7 +286,6 @@ const TRANSLATIONS = {
     "live.backup_error": "Check backup",
     "live.system_attention_count": "{count} need attention",
     "toast.action_sent": "Sent: {name}",
-    "toast.preheat_sent": "Preheat sent to {name}",
     "toast.turned_on": "Started: {name}",
     "toast.turned_off": "Stopped: {name}",
     "confirm.preheat_vehicle": "Start preheating {name}?",
@@ -301,9 +293,6 @@ const TRANSLATIONS = {
     "confirm.open_all_blinds": "Open all blinds?",
   },
   da: {
-    "card.name": "MJ Hurtigstarter",
-    "card.description": "Rammeløse hurtigknapper og dynamisk live-statusgrid i native stil.",
-    "empty.no_items": "Ingen hurtighandlinger konfigureret",
     "editor.title": "Titel (valgfrit)",
     "editor.layout": "Layout",
     "editor.layout_pills": "Piller",
@@ -325,7 +314,6 @@ const TRANSLATIONS = {
     "live.lights_turn_off_all": "Sluk alle",
     "live.playing_now": "Medier",
     "live.media_active_count": "{count} aktive",
-    "live.media_more_active": "+{count}",
     "live.media_playing": "Afspiller",
     "live.media_paused": "Sat på pause",
     "live.media_on": "Tændt",
@@ -369,11 +357,6 @@ const TRANSLATIONS = {
     "live.preheat_outside": "{temp} ude",
     "live.preheat_before_event": "{temp} · Før {time}",
     "live.calendar": "Kalender",
-    "live.calendar_now": "Nu",
-    "live.calendar_all_day": "Hele dagen",
-    "live.calendar_tomorrow": "I morgen {time}",
-    "live.calendar_tomorrow_all_day": "I morgen · Hele dagen",
-    "live.calendar_more_today": "+{count} i dag",
     "live.alert": "Advarsel",
     "live.alerts_count": "{count} aktive",
     "live.weather_alert": "Vejrvarsel",
@@ -439,7 +422,6 @@ const TRANSLATIONS = {
     "live.backup_error": "Tjek backup",
     "live.system_attention_count": "{count} kræver fokus",
     "toast.action_sent": "Sendt: {name}",
-    "toast.preheat_sent": "Forvarmning sendt til {name}",
     "toast.turned_on": "Startet: {name}",
     "toast.turned_off": "Stoppet: {name}",
     "toast.todo_completed": "Fuldført: {name}",
@@ -640,6 +622,12 @@ class MjQuickLauncherCard extends HTMLElement {
       }
       this._evaluateAndRender(false);
     };
+    this._onTodoMutated = () => {
+      if (this.isConnected && this._hass) {
+        this._lastRenderSignature = "";
+        this._evaluateAndRender(true);
+      }
+    };
   }
 
   connectedCallback() {
@@ -654,6 +642,7 @@ class MjQuickLauncherCard extends HTMLElement {
     window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(CARD_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
+    window.addEventListener(TODO_MUTATED_EVENT_NAME, this._onTodoMutated);
     if (this._config?.use_device_prefs === true) {
       scheduleFloatingEditDockPrewarm(this);
     }
@@ -682,6 +671,7 @@ class MjQuickLauncherCard extends HTMLElement {
     window.removeEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(CARD_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
+    window.removeEventListener(TODO_MUTATED_EVENT_NAME, this._onTodoMutated);
     if (this._editControllerCleanup) {
       this._editControllerCleanup();
       this._editControllerCleanup = null;
@@ -2624,16 +2614,15 @@ class MjQuickLauncherCard extends HTMLElement {
         <div class="${containerClass}" data-launcher-items></div>
         <div class="quick-scenes-strip" data-quick-scenes hidden></div>
       `;
-      this.shadowRoot.innerHTML = `
+      const styleMarkup = `
       <style>
         ${getQuickLauncherCardStylesCss()}
       </style>
-      ${
-        useCardSurface
-          ? `<ha-card class="${surfaceClass}">${shellBodyHtml}</ha-card>`
-          : `<div class="frameless-wrapper">${shellBodyHtml}</div>`
-      }
       `;
+      const bodyMarkup = useCardSurface
+        ? `<ha-card class="${surfaceClass}">${shellBodyHtml}</ha-card>`
+        : `<div class="frameless-wrapper">${shellBodyHtml}</div>`;
+      renderWithPersistentStyle(this.shadowRoot, "mj-quick-launcher-root", styleMarkup, bodyMarkup);
       this._shellSignature = shellSignature;
     }
 
@@ -2871,7 +2860,8 @@ class MjQuickLauncherCard extends HTMLElement {
       isPostOpenSettled &&
       didItemSetChange &&
       prevHeight > 0 &&
-      this.isConnected
+      this.isConnected &&
+      !prefersReducedMotion()
     ) {
       const nextHeight = this.getBoundingClientRect().height;
       if (nextHeight > 0 && Math.abs(nextHeight - prevHeight) > 4) {

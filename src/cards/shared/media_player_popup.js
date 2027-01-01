@@ -154,10 +154,7 @@ const TRANSLATIONS = {
     "queue.items_count": "{count} tracks in queue",
     "queue.loading": "Loading queue...",
     "queue.empty": "The playback queue is currently empty.",
-    "queue.external_source": "Playing from an external source.",
     "queue.error": "Could not load queue details.",
-    "toast.playing": "Starting {title}...",
-    "toast.resuming": "Resuming {title}...",
     "toast.no_recent_music": "No recent music found to resume.",
     "toast.play_error": "Could not start playback.",
     "toast.favorite_error": "Could not add track to favorites.",
@@ -220,10 +217,7 @@ const TRANSLATIONS = {
     "queue.items_count": "{count} numre i køen",
     "queue.loading": "Indlæser kø...",
     "queue.empty": "Afspilningskøen er tom lige nu.",
-    "queue.external_source": "Afspiller fra en ekstern kilde.",
     "queue.error": "Kunne ikke hente kødetaljer.",
-    "toast.playing": "Starter {title}...",
-    "toast.resuming": "Genoptager {title}...",
     "toast.no_recent_music": "Ingen nylig musik fundet at genoptage.",
     "toast.play_error": "Kunne ikke starte afspilning.",
     "toast.favorite_error": "Kunne ikke tilføje nummer til favoritter.",
@@ -2080,9 +2074,11 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           </div>
           <div style="display:inline-flex;align-items:center;gap:2px;">
             <button type="button" class="header-icon-btn" id="fb-more-btn" aria-label="${escapeHtml(translate("action.more_options", snap.language))}">
+              <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:dots-vertical"></ha-icon>
             </button>
             <button type="button" class="header-icon-btn" id="fb-close-btn" aria-label="${escapeHtml(translate("action.close", snap.language))}">
+              <ha-ripple></ha-ripple>
               <ha-icon icon="mdi:close"></ha-icon>
             </button>
           </div>
@@ -2607,6 +2603,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
                   data-member="${isMember ? "1" : "0"}"
                   ${isLeader || isPending ? "disabled" : ""}
                 >
+                  <ha-ripple></ha-ripple>
                   <span class="mp-peer-check ${isMember && !isPending ? "checked" : ""}">
                     ${
                       isPending
@@ -2841,6 +2838,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
           }</span>
         </span>
         <button type="button" class="mp-refresh-btn" id="mp-queue-refresh-btn">
+          <ha-ripple></ha-ripple>
           <ha-icon icon="mdi:refresh"></ha-icon>
           <span>${escapeHtml(translate("action.refresh", language))}</span>
         </button>
@@ -2930,6 +2928,7 @@ class MjMediaPlayerDialogElement extends HTMLElement {
             snap.isOff && snap.supportsTurnOn && !snap.isUnavailable
               ? `
                 <button type="button" class="mp-power-cta" id="mp-power-on-btn">
+                  <ha-ripple></ha-ripple>
                   <ha-icon icon="mdi:power"></ha-icon>
                   <span>${escapeHtml(translate("action.turn_on", language))}</span>
                 </button>

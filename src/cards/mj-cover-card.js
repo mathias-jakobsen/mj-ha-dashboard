@@ -17,6 +17,7 @@ import {
 } from "./shared/card_styles.js";
 import {
   escapeHtml,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   safeCallService,
   triggerCardMountFade,
@@ -25,8 +26,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Cover card",
-    "card.description": "Native tile-style cover card with stateless (RTS) and My position support.",
     "action.open": "Open",
     "action.my": "My",
     "action.stop": "Stop",
@@ -42,8 +41,6 @@ const TRANSLATIONS = {
     "editor.my_position_entity": "Favorite position button (optional)",
   },
   da: {
-    "card.name": "MJ Gardinkort",
-    "card.description": "Gardinkort i native tile-stil med understøttelse for RTS og favoritposition.",
     "action.open": "Op",
     "action.my": "My",
     "action.stop": "Stop",
@@ -272,7 +269,7 @@ class MjCoverCard extends HTMLElement {
       ? "var(--info-color, #03a9f4)"
       : "var(--primary-text-color)";
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -290,7 +287,6 @@ class MjCoverCard extends HTMLElement {
           flex-direction: column;
           gap: 12px;
           cursor: pointer;
-          --mj-ripple-color: ${iconColor};
         }
         ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
         ha-card:has(button:hover) > ha-ripple {
@@ -390,7 +386,9 @@ class MjCoverCard extends HTMLElement {
         }
         ${getReducedMotionCss()}
       </style>
-      <ha-card id="cover-card-surface">
+    `;
+    const bodyMarkup = `
+      <ha-card id="cover-card-surface" style="--mj-ripple-color: ${iconColor};">
         <ha-ripple></ha-ripple>
         <div class="top-row" id="cover-header" role="button" tabindex="0" aria-label="${escapeHtml(snap.displayName)}">
           <span class="icon-badge" style="background: ${iconBg}; color: ${iconColor};">
@@ -416,6 +414,7 @@ class MjCoverCard extends HTMLElement {
         </div>
       </ha-card>
     `;
+    renderWithPersistentStyle(this.shadowRoot, "mj-cover-root", styleMarkup, bodyMarkup);
 
     const openDetails = () => {
       this.dispatchEvent(

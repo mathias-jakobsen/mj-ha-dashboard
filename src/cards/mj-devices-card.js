@@ -53,7 +53,6 @@ import { discoverLogicGroupMatrix } from "../strategy/helpers/integrations.js";
 const TRANSLATIONS = {
   en: {
     "card.default_title": "Devices",
-    "card.description": "Human-friendly native-look device list with battery, update, and health indicators.",
     "filter.all": "All",
     "filter.battery": "Battery",
     "filter.attention": "Attention",
@@ -82,7 +81,6 @@ const TRANSLATIONS = {
   },
   da: {
     "card.default_title": "Enheder",
-    "card.description": "Overskuelig enhedsliste i native stil med batteri-, opdaterings- og statusindikatorer.",
     "filter.all": "Alle",
     "filter.battery": "Batteri",
     "filter.attention": "Opmærksomhed",

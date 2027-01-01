@@ -4,6 +4,18 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.7.0-beta02] - 2027-01-01
+
+### Improved
+- **Sticky-top To-do multi-select bar (`mj-todo-card`):** Moved the multi-select **Select all**, **Move to**, **Delete**, and **Done** bar to a sticky top header slot that smoothly replaces the add-task input without layout shift and follows scroll across both the `#todo` popup and the standalone `/todo` page.
+- **Bento Lights tile and native `2x2` slider sizing (`bento_renderers`, `bento_widgets`):** Removed the thin bottom brightness hairline bar from Bento Lights tiles for a cleaner card surface, and upgraded `2x2` custom entity sliders (brightness, fan speed, cover position, volume) to full native Home Assistant tile-feature height (`42px`, `12px` radius) with live KPI percentage updates.
+- **Persistent shadow DOM style shells (`renderWithPersistentStyle`):** Migrated `mj-quick-launcher-card`, `mj-dynamic-lighting-card`, `mj-integrations-settings-card`, `mj-media-player-card`, `mj-tv-card`, `mj-cover-card`, `mj-scene-card`, `mj-activity-card`, and `mj-system-health-card` to persistent `<style>` shells so routine state updates avoid full CSS re-parsing and animation resets.
+- **Motion, reduced-motion, theme contrast, and native ripple polish:** Added shared `prefersReducedMotion()` guards to JS transitions (`mj-quick-launcher-card`, `mj-navbar-card`), defined `--mj-ease-accelerate` in shared motion tokens, switched shared dropdown/filter/search focus rings to inset `:focus-visible`, removed hardcoded dark-only `#1e1e1e` and low-contrast `#f3d98b` colors (`todo_dialogs`, `mj-weather-card`, `mj-batteries-card`), removed ad-hoc hover border overrides on Lights strips in favor of native `<ha-ripple>`, and added `<ha-ripple>` feedback on interactive buttons across `media_player_popup`, `mj-energy-price-card`, `mj-weather-card`, and `mj-activity-card`.
+- **Dead code, translation, and CSS cleanup:** Removed unused exports (`getDeviceChainFromMap`, `getFloatingEditDockPortal`, `clearEntityHistorySparklineCache`, `getExpandablePanelCss`), pruned 210 unused translation lines across EN/DA dictionaries, and removed orphaned CSS rules (reducing bundle size by 13.7 KB).
+
+### Fixed
+- **Cross-view To-do drag-and-drop and mutation synchronization (`mj-todo-card`, `mj-quick-launcher-card`, `todo.js`):** Broadcast an in-app `mj-todo-items-mutated` event across all To-do mutations (reordering, adding, completing, restoring, editing, moving, deleting, and clearing), attached drag-reorder pointer listeners to both `window` and the drag handle for reliable popup persistence, and forced fresh fetches on card mount so drag-and-drop reorders in `#todo` stay synchronized immediately when navigating to `/todo` or **Right now**.
+
 ## [v2.7.0-beta01] - 2027-01-01
 
 ### Added

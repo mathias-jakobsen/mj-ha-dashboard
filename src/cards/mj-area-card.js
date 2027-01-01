@@ -41,8 +41,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Area card",
-    "card.description": "Dynamic native tile-style area card with true light color/scene gradients, brightness scaling, climate, and 1-tap light control.",
     "status.lights_on": "{count} on",
     "status.light_on": "1 on",
     "status.lights_off": "All off",
@@ -67,8 +65,6 @@ const TRANSLATIONS = {
     "editor.enable_hold_action": "Hold to turn off room lights & media",
   },
   da: {
-    "card.name": "MJ Områdekort",
-    "card.description": "Dynamisk områdekort i native tile-stil med lysfarve-/scene-gradient, lysstyrkeskalering, klima og 1-tryk lysstyring.",
     "status.lights_on": "{count} tændt",
     "status.light_on": "1 tændt",
     "status.lights_off": "Slukket",

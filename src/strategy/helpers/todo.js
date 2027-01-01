@@ -14,10 +14,33 @@ export const TODO_FEATURE_SET_DESCRIPTION = 64;
 
 export const TODO_OWNER_LABEL_PREFIX = "todo_owner_";
 export const TODO_OWNER_UID_PREFIX = "todo_owner_uid_";
+export const TODO_MUTATED_EVENT_NAME = "mj-todo-items-mutated";
 
 const TODO_CACHE = new Map();
 const TODO_IN_FLIGHT = new Map();
 const DEFAULT_TODO_TTL_MS = 3 * 60 * 1000;
+
+/**
+ * Broadcasts an in-app notification that a `todo.*` list was mutated (reordered, added,
+ * completed, moved, or cleared) so sibling cards (`#todo` popup, `/todo` page, Right now)
+ * refresh immediately even when Home Assistant does not bump `state` or `last_updated`.
+ *
+ * @param {string} [entityId=""] - Mutated `todo.*` entity ID (empty means any list).
+ */
+export function notifyTodoItemsMutated(entityId = "", source = null) {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") {
+    return;
+  }
+  try {
+    window.dispatchEvent(
+      new CustomEvent(TODO_MUTATED_EVENT_NAME, {
+        detail: { entityId: String(entityId || ""), source: source || null },
+      })
+    );
+  } catch {
+    // Ignore event dispatch errors in headless environments.
+  }
+}
 
 function normalizeOwnerToken(rawToken) {
   return String(rawToken || "").trim().toLowerCase();
@@ -584,6 +607,7 @@ export async function moveTodoItem(hass, entityId, uid, previousUid = null) {
   try {
     await hass.callWS(payload);
     clearTodoItemsCache();
+    notifyTodoItemsMutated(entityId);
     return true;
   } catch {
     return false;
@@ -715,6 +739,10 @@ export async function moveTodoItemsBetweenLists(hass, sourceEntityId, targetEnti
   }
 
   clearTodoItemsCache();
+  if (movedCount > 0) {
+    notifyTodoItemsMutated(sourceEntityId);
+    notifyTodoItemsMutated(targetEntityId);
+  }
   return { movedCount, failedCount, movedKeys };
 }
 
@@ -739,6 +767,7 @@ export async function clearCompletedTodoItems(hass, entityId, completedItems = [
         entity_id: entityId,
       });
       clearTodoItemsCache();
+      notifyTodoItemsMutated(entityId);
       return {
         clearedCount: Array.isArray(completedItems) ? completedItems.length : 0,
         usedBulkService: true,
@@ -766,6 +795,9 @@ export async function clearCompletedTodoItems(hass, entityId, completedItems = [
   }
 
   clearTodoItemsCache();
+  if (clearedCount > 0) {
+    notifyTodoItemsMutated(entityId);
+  }
   return { clearedCount, usedBulkService: false };
 }
 

@@ -22,6 +22,7 @@ import {
   escapeHtml,
   navigateToDashboardPath,
   openMoreInfo,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveEntityDisplayName,
   resolveFloorIcon,
@@ -36,8 +37,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Activity card",
-    "card.description": "Compact active / all security and activity overview grouped by floor and area.",
     "filter.active": "Active",
     "filter.all": "All",
     "state.detected": "Detected",
@@ -59,8 +58,6 @@ const TRANSLATIONS = {
     "editor.mode_perimeter": "Doors, locks & safety",
   },
   da: {
-    "card.name": "MJ Aktivitetskort",
-    "card.description": "Kompakt oversigt over aktive og alle sensorer for sikkerhed og aktivitet grupperet pr. etage og rum.",
     "filter.active": "Aktive",
     "filter.all": "Alle",
     "state.detected": "Registreret",
@@ -400,6 +397,7 @@ class MjActivityCard extends HTMLElement {
           class="area-heading is-clickable"
           data-nav-area="room_${escapeHtml(areaBucket.area.area_id)}"
         >
+          <ha-ripple></ha-ripple>
           <ha-icon icon="${escapeHtml(areaBucket.icon)}"></ha-icon>
           <span>${escapeHtml(areaBucket.name)}</span>
           <ha-icon class="area-chevron" icon="mdi:chevron-right"></ha-icon>
@@ -498,14 +496,12 @@ class MjActivityCard extends HTMLElement {
       ? "var(--rgb-error-color, 244, 67, 54)"
       : "var(--rgb-warning-color, 255, 152, 0)";
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
           container-type: inline-size;
           ${getMotionTokensCss()}
-          --act-accent: ${accentColor};
-          --act-accent-rgb: ${accentRgb};
         }
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
@@ -696,7 +692,9 @@ class MjActivityCard extends HTMLElement {
         }
         ${getReducedMotionCss()}
       </style>
-      <div class="activity-shell">
+    `;
+    const bodyMarkup = `
+      <div class="activity-shell" style="--act-accent: ${accentColor}; --act-accent-rgb: ${accentRgb};">
         <div class="filter-bar" role="tablist">
           ${renderFilterChipHtml({
             label: translate("filter.active", language),
@@ -716,6 +714,7 @@ class MjActivityCard extends HTMLElement {
         <div class="activity-results ${this._animateNextFilter ? "filter-fade" : ""}">${bodyHtml}</div>
       </div>
     `;
+    renderWithPersistentStyle(this.shadowRoot, "mj-activity-root", styleMarkup, bodyMarkup);
     this._animateNextFilter = false;
 
     this.shadowRoot.querySelectorAll("[data-filter]").forEach((btn) => {

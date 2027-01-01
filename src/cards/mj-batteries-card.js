@@ -48,15 +48,12 @@ const VALID_BATTERY_SORTS = new Set(["lowest", "area"]);
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Batteries card",
-    "card.description": "Visual battery monitor with health filters, level bars, and lowest-first sorting.",
     "editor.low_battery_threshold": "Low battery threshold (%)",
     "editor.show_filters": "Show filter bar",
     "filter.all": "All",
     "filter.low": "Low",
     "filter.medium": "Medium",
     "filter.healthy": "Healthy",
-    "sort.lowest": "Lowest",
     "sort.lowest_first": "Sort by lowest first",
     "sort.area": "Sort by area",
     "sort.toggle": "Sort order",
@@ -71,15 +68,12 @@ const TRANSLATIONS = {
     "empty.no_batteries": "No matching batteries found.",
   },
   da: {
-    "card.name": "MJ Batterikort",
-    "card.description": "Visuel batterioversigt med statusfiltre, niveau-bjælker og laveste-først sortering.",
     "editor.low_battery_threshold": "Grænse for lavt batteri (%)",
     "editor.show_filters": "Vis filterlinje",
     "filter.all": "Alle",
     "filter.low": "Lavt",
     "filter.medium": "Mellem",
     "filter.healthy": "OK",
-    "sort.lowest": "Laveste",
     "sort.lowest_first": "Sortér efter laveste først",
     "sort.area": "Sortér efter rum",
     "sort.toggle": "Sortering",
@@ -522,10 +516,6 @@ class MjBatteriesCard extends HTMLElement {
           flex-direction: column;
           gap: 14px;
         }
-        .toolbar-group {
-          display: flex;
-          flex-direction: column;
-        }
         .mj-morph-toolbar[hidden] {
           display: none;
         }
@@ -556,31 +546,31 @@ class MjBatteriesCard extends HTMLElement {
         ${getStripOverflowFadeCss(".filter-strip")}
         ${getFilterChipCss()}
         .filter-chip.chip-low.active {
-          background: rgba(244, 67, 54, 0.16);
-          border-color: rgba(244, 67, 54, 0.48);
+          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.16);
+          border-color: rgba(var(--rgb-error-color, 244, 67, 54), 0.48);
           color: var(--error-color, #ef5350);
           --ha-ripple-color: var(--error-color, #ef5350);
         }
         .filter-chip.chip-low.active .chip-count {
-          background: rgba(244, 67, 54, 0.22);
+          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.22);
         }
         .filter-chip.chip-medium.active {
-          background: rgba(255, 152, 0, 0.16);
-          border-color: rgba(255, 152, 0, 0.48);
+          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.16);
+          border-color: rgba(var(--rgb-warning-color, 255, 152, 0), 0.48);
           color: var(--warning-color, #ff9800);
           --ha-ripple-color: var(--warning-color, #ff9800);
         }
         .filter-chip.chip-medium.active .chip-count {
-          background: rgba(255, 152, 0, 0.22);
+          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.22);
         }
         .filter-chip.chip-healthy.active {
-          background: rgba(76, 175, 80, 0.16);
-          border-color: rgba(76, 175, 80, 0.48);
+          background: rgba(var(--rgb-success-color, 76, 175, 80), 0.16);
+          border-color: rgba(var(--rgb-success-color, 76, 175, 80), 0.48);
           color: var(--green-color, #4caf50);
           --ha-ripple-color: var(--green-color, #4caf50);
         }
         .filter-chip.chip-healthy.active .chip-count {
-          background: rgba(76, 175, 80, 0.22);
+          background: rgba(var(--rgb-success-color, 76, 175, 80), 0.22);
         }
         .toolbar-actions {
           display: inline-flex;
@@ -681,13 +671,13 @@ class MjBatteriesCard extends HTMLElement {
         }
         ${getInteractiveTileCss(".batt-card", { hoverOpacity: "0.05", pressedOpacity: "0.12", activeScale: "0.985" })}
         .batt-card.bucket-low {
-          border-color: rgba(244, 67, 54, 0.42);
+          border-color: rgba(var(--rgb-error-color, 244, 67, 54), 0.42);
           background:
-            linear-gradient(135deg, rgba(244, 67, 54, 0.11), transparent 60%),
+            linear-gradient(135deg, rgba(var(--rgb-error-color, 244, 67, 54), 0.11), transparent 60%),
             var(--ha-card-background, var(--card-background-color));
         }
         .batt-card.bucket-medium {
-          border-color: rgba(255, 152, 0, 0.34);
+          border-color: rgba(var(--rgb-warning-color, 255, 152, 0), 0.34);
         }
         .batt-top {
           display: flex;

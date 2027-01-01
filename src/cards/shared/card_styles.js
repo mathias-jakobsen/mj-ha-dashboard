@@ -33,6 +33,7 @@ export function getMotionTokensCss() {
   return `
     --mj-ease-standard: cubic-bezier(0.2, 0, 0, 1);
     --mj-ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+    --mj-ease-accelerate: cubic-bezier(0.3, 0, 1, 1);
     --mj-dur-fast: 120ms;
     --mj-dur-base: 180ms;
     --mj-dur-enter: 220ms;
@@ -207,45 +208,6 @@ export function getCardEnterCss(selector = ":host(.mj-card-enter)") {
 }
 
 /**
- * Shared smooth grid-template-rows expand/collapse CSS (used for collapsible search bars & details).
- */
-export function getExpandablePanelCss(
-  selector = ".mj-expandable",
-  innerSelector = ".mj-expandable-inner",
-  { duration = "210ms", openMarginTop = "0px" } = {}
-) {
-  return `
-    ${selector} {
-      display: grid;
-      grid-template-rows: 0fr;
-      opacity: 0;
-      pointer-events: none;
-      transition:
-        grid-template-rows ${duration} var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1)),
-        opacity 160ms ease;
-    }
-    ${selector}.is-open {
-      grid-template-rows: 1fr;
-      opacity: 1;
-      pointer-events: auto;
-    }
-    ${selector} > ${innerSelector} {
-      display: flow-root;
-      min-height: 0;
-      overflow: hidden;
-    }
-    ${selector} > ${innerSelector} > * {
-      margin-top: ${openMarginTop};
-      transform: translateY(-6px);
-      transition: transform ${duration} var(--mj-ease-decelerate, cubic-bezier(0.22, 1, 0.36, 1));
-    }
-    ${selector}.is-open > ${innerSelector} > * {
-      transform: translateY(0);
-    }
-  `;
-}
-
-/**
  * Shared image fade-in CSS so decoded artwork and radar images never pop harshly into view.
  */
 export function getImageFadeCss(selector = "img.mj-fade-img") {
@@ -401,8 +363,8 @@ export function getInteractiveTileCss(
       transform: scale(${activeScale});
     }
     ${selector}:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
+      outline: none;
+      box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
     }
   `;
 }
@@ -964,8 +926,8 @@ export function getDropdownTriggerCss(
       -webkit-tap-highlight-color: transparent;
     }
     ${selector}:focus-visible {
-      outline: 2px solid ${resolvedAccent};
-      outline-offset: 2px;
+      outline: none;
+      box-shadow: inset 0 0 0 2px ${resolvedAccent};
     }
     ${selector}.is-open {
       border-color: rgba(${resolvedAccentRgb}, 0.5);
@@ -1057,8 +1019,8 @@ export function getFilterChipCss({
       pointer-events: none;
     }
     .filter-chip:focus-visible {
-      outline: 2px solid ${resolvedAccent};
-      outline-offset: 1px;
+      outline: none;
+      box-shadow: inset 0 0 0 2px ${resolvedAccent};
     }
     .filter-chip.active {
       border-color: rgba(${resolvedAccentRgb}, 0.52);
@@ -1398,8 +1360,8 @@ export function getSearchToggleCss(selector = ".search-toggle") {
       transform: scale(0.94);
     }
     ${selector}:focus-visible {
-      outline: 2px solid var(--primary-color, #03a9f4);
-      outline-offset: 2px;
+      outline: none;
+      box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
     }
     ${selector}.active {
       background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.16);

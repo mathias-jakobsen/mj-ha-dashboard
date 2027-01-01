@@ -2262,7 +2262,7 @@ test("Bento 2.0: shared renderBentoTileInnerHtml covers all 4 sizes, Native Plus
   const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
   const accent = { iconBg: "rgba(255, 193, 7, 0.2)", fg: "#ffc107" };
 
-  // 1. Lights 2x2 includes average brightness hairline bar, room chips, and All off button.
+  // 1. Lights 2x2 renders clean room chips and All off button without the thin brightness hairline bar.
   const lightsHtml = renderBentoTileInnerHtml({
     item: {
       name: "Lights",
@@ -2280,7 +2280,7 @@ test("Bento 2.0: shared renderBentoTileInnerHtml covers all 4 sizes, Native Plus
     },
     accent,
   });
-  assert.ok(lightsHtml.includes("bento-brightness-track") && lightsHtml.includes("width:65%"));
+  assert.equal(lightsHtml.includes("bento-brightness-track"), false);
   assert.ok(lightsHtml.includes("bento-mini-chip") && lightsHtml.includes("Kitchen"));
   assert.ok(lightsHtml.includes('data-bento-action="lights_all_off"'));
 
@@ -5233,17 +5233,6 @@ test("v2.4.1: mj-music-card never guesses HA display name as Music Assistant use
   assert.equal(card._resolveMaUsername("get_library"), "Jane Doe");
 });
 
-test("v2.4.2: getExpandablePanelCss uses flow-root inner margin without dual margin-top transition and openTopLayerDropdownMenu supports section headers", async () => {
-  const { getExpandablePanelCss } = await import("../src/cards/shared/card_styles.js");
-  const css = getExpandablePanelCss(".search-expandable", ".search-expandable-inner", {
-    openMarginTop: "10px",
-  });
-  assert.ok(css.includes("display: flow-root"));
-  assert.ok(css.includes("margin-top: 10px"));
-  assert.ok(css.includes("translateY(-6px)"));
-  assert.equal(css.includes("margin-top 210ms"), false);
-});
-
 test("v2.5.0: Smooth Edit Mode floating dock, navbar suppression, persistent edit styles, and zero-reflow morph search", async () => {
   const {
     getMorphToolbarCss,
@@ -5601,9 +5590,9 @@ test("v2.6.0-beta02: userSizeToken overlay, Lights admin-only strips, disabled T
   adminStrip.setConfig({ mode: "dynamic_lighting_bar" });
   adminStrip.hass = { ...baseLightsHass, user: { is_admin: true } };
   assert.ok(
-    adminStrip.shadowRoot.innerHTML.includes(".pill-btn:hover") &&
-      adminStrip.shadowRoot.innerHTML.includes(".tile-icon-btn > ha-ripple, .pill-btn > ha-ripple"),
-    "Admin dynamic_lighting_bar must include hover styles and properly scoped > ha-ripple rules"
+    adminStrip.shadowRoot.innerHTML.includes(".tile-icon-btn > ha-ripple, .pill-btn > ha-ripple") &&
+      adminStrip.shadowRoot.innerHTML.includes(".pill-btn:focus-visible"),
+    "Admin dynamic_lighting_bar must use native <ha-ripple> and inset :focus-visible rules without ad-hoc hover overrides"
   );
 
   // 4. Energy card disabled Tomorrow button omits <ha-ripple> to prevent unclipped circular hover artifact.
@@ -5710,19 +5699,20 @@ test("v2.7.0-beta01: To-do top-insert, drag-and-drop reorder, floating batch doc
   const reorderCall = wsCalls.find((m) => m.type === "todo/item/move" && m.previous_uid === "u2");
   assert.ok(reorderCall, "Reordering must persist via todo/item/move with exact previous_uid");
 
-  // Selection mode keeps add-form mounted (muted, no pop-in jump) and renders floating bottom dock in page mode
+  // Selection mode renders sticky-top batch bar replacing the add-form slot cleanly in both page and compact modes
   todoPage._isSelectionMode = true;
   todoPage._render();
   assert.ok(
-    todoPage._mountEl.innerHTML.includes("todo-add-form is-selection-muted"),
-    "Selection mode must keep add-form muted in-place to prevent vertical jump"
+    todoPage._mountEl.innerHTML.includes("todo-batch-wrap is-sticky-top"),
+    "Page mode selection must render sticky-top batch bar"
   );
+  const todoSource = fs.readFileSync(path.join(CARDS_DIR, "mj-todo-card.js"), "utf8");
   assert.ok(
-    todoPage._mountEl.innerHTML.includes("todo-batch-wrap is-floating-dock"),
-    "Page mode selection must render floating bottom batch dock"
+    todoSource.includes("overflow: clip;"),
+    "To-do surface card must use overflow: clip so position: sticky works while preserving border-radius"
   );
 
-  // Compact/popup mode renders drag handles and uses sticky bottom dock in selection mode
+  // Compact/popup mode renders drag handles, uses sticky-top batch bar, and syncs mutations across sibling views
   const todoPopup = new TodoCard();
   todoPopup.isConnected = true;
   todoPopup.setConfig({ entities: ["todo.groceries"], mode: "compact" });
@@ -5735,8 +5725,8 @@ test("v2.7.0-beta01: To-do top-insert, drag-and-drop reorder, floating batch doc
   todoPopup._isSelectionMode = true;
   todoPopup._render();
   assert.ok(
-    todoPopup._mountEl.innerHTML.includes("todo-batch-wrap is-sticky-dock"),
-    "Compact/popup mode selection must render sticky bottom batch dock"
+    todoPopup._mountEl.innerHTML.includes("todo-batch-wrap is-sticky-top"),
+    "Compact/popup mode selection must render sticky-top batch bar"
   );
   todoPage.disconnectedCallback();
   todoPopup.disconnectedCallback();
@@ -5864,4 +5854,119 @@ test("v2.7.0-beta01: To-do top-insert, drag-and-drop reorder, floating batch doc
     "mj-devices-card must apply localization.devices override"
   );
   devCard.disconnectedCallback();
+});
+
+test("v2.7.0-beta02: sticky-top To-do sync, native 42px 2x2 Bento slider, reduced-motion/theme contracts, and persistent style shells", async () => {
+  const { renderBentoTileInnerHtml } = await import("../src/cards/shared/bento_renderers.js");
+  const { resolveCustomEntityCapabilities } = await import("../src/cards/shared/custom_entities.js");
+  const { prefersReducedMotion } = await import("../src/cards/shared/ui_helpers.js");
+  const { getMotionTokensCss } = await import("../src/cards/shared/card_styles.js");
+  const { TODO_MUTATED_EVENT_NAME, notifyTodoItemsMutated } = await import(
+    "../src/strategy/helpers/todo.js"
+  );
+
+  // 1. 2x2 custom dimmable light renders full-size native HA slider (not compact) with live KPI value attribute
+  const lightHass = {
+    states: {
+      "light.desk_lamp": {
+        state: "on",
+        attributes: { brightness: 179, supported_color_modes: ["brightness"] },
+      },
+    },
+    entities: {},
+  };
+  const lightCap = resolveCustomEntityCapabilities(lightHass, { entity_id: "light.desk_lamp" }, "en");
+  const light2x2Html = renderBentoTileInnerHtml({
+    item: {
+      name: "Desk lamp",
+      subtitle: "70%",
+      icon: "mdi:desk-lamp",
+      bentoSize: "2x2",
+      bentoWidget: {
+        type: "custom_entity",
+        entityId: "light.desk_lamp",
+        stateText: "70%",
+        actionKind: "toggle",
+        actionLabel: "Off",
+        capabilities: lightCap,
+      },
+    },
+    accent: { fg: "#ffc107", iconBg: "rgba(255, 193, 7, 0.18)" },
+  });
+  assert.ok(
+    light2x2Html.includes('class="bento-kpi" data-bento-custom-slider-val="light.desk_lamp"'),
+    "2x2 dimmable light must bind live slider value updates onto .bento-kpi"
+  );
+  assert.equal(
+    light2x2Html.includes("mj-native-slider is-compact"),
+    false,
+    "2x2 Bento slider must use full native Home Assistant tile-feature height (not compact)"
+  );
+  assert.equal(
+    light2x2Html.includes("bento-brightness-track"),
+    false,
+    "Custom light Bento tiles must not render the thin 3px brightness hairline bar"
+  );
+
+  // 2. Shared reduced-motion helper and accelerate easing token
+  assert.equal(typeof prefersReducedMotion, "function");
+  assert.equal(prefersReducedMotion(), false);
+  assert.ok(getMotionTokensCss().includes("--mj-ease-accelerate:"));
+
+  // 3. Cross-view To-do mutation event dispatches entity detail and invalidates sibling card digests
+  let dispatchedEvent = null;
+  const origDispatch = window.dispatchEvent;
+  window.dispatchEvent = (event) => {
+    dispatchedEvent = event;
+    return true;
+  };
+  try {
+    notifyTodoItemsMutated("todo.groceries");
+  } finally {
+    window.dispatchEvent = origDispatch;
+  }
+  assert.equal(dispatchedEvent?.type, TODO_MUTATED_EVENT_NAME);
+  assert.equal(dispatchedEvent?.detail?.entityId, "todo.groceries");
+
+  const TodoCard = registeredElements.get("mj-todo-card");
+  const siblingTodo = new TodoCard();
+  siblingTodo._fetchedDigestByEntity.set("todo.groceries", "2|2027-01-01T10:00:00Z");
+  siblingTodo._onTodoMutated(dispatchedEvent);
+  assert.equal(
+    siblingTodo._fetchedDigestByEntity.has("todo.groceries"),
+    false,
+    "Sibling mj-todo-card must clear cached digest when TODO_MUTATED_EVENT_NAME fires"
+  );
+
+  // 4. Light/dark theme safety contracts
+  const todoDialogsSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "todo_dialogs.js"), "utf8");
+  const weatherSource = fs.readFileSync(path.join(CARDS_DIR, "mj-weather-card.js"), "utf8");
+  const batteriesSource = fs.readFileSync(path.join(CARDS_DIR, "mj-batteries-card.js"), "utf8");
+  assert.equal(todoDialogsSource.includes("#1e1e1e"), false, "todo_dialogs must not hardcode dark-only #1e1e1e");
+  assert.equal(weatherSource.includes("#f3d98b"), false, "mj-weather-card must not use low-contrast #f3d98b moon color");
+  assert.ok(
+    batteriesSource.includes("--rgb-error-color") &&
+      batteriesSource.includes("--rgb-warning-color") &&
+      batteriesSource.includes("--rgb-success-color"),
+    "mj-batteries-card must use Home Assistant RGB theme tokens"
+  );
+
+  // 5. Persistent <style> shell adoption across migrated cards
+  for (const fileName of [
+    "mj-quick-launcher-card.js",
+    "mj-dynamic-lighting-card.js",
+    "mj-integrations-settings-card.js",
+    "mj-media-player-card.js",
+    "mj-tv-card.js",
+    "mj-cover-card.js",
+    "mj-scene-card.js",
+    "mj-activity-card.js",
+    "mj-system-health-card.js",
+  ]) {
+    const src = fs.readFileSync(path.join(CARDS_DIR, fileName), "utf8");
+    assert.ok(
+      src.includes("renderWithPersistentStyle("),
+      `${fileName} must use renderWithPersistentStyle for persistent shadow DOM <style> shells`
+    );
+  }
 });

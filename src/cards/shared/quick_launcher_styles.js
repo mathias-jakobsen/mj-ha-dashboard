@@ -48,7 +48,6 @@ export function getQuickLauncherCardStylesCss() {
           padding-left: 2px;
         }
         .launcher-title[hidden],
-        .edit-toolbar-slot[hidden],
         .quick-scenes-strip[hidden] {
           display: none;
         }

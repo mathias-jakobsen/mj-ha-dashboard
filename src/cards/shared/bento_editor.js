@@ -94,7 +94,6 @@ const EDITOR_TRANSLATIONS = {
     "toolbar.scenes": "Scenes",
     "toolbar.standby": "Inactive",
     "toolbar.add": "Add",
-    "toolbar.add_chip": "Add chip",
     "toolbar.add_chips": "Add header chips",
     "toolbar.edit_chips": "Edit header chips",
     "toolbar.sync_user": "Synced",
@@ -120,7 +119,6 @@ const EDITOR_TRANSLATIONS = {
     "tile.resize": "Drag to resize {name}",
     "tile.size_label": "Tile size",
     "empty.tiles": "All tiles are hidden. Tap Add to restore tiles.",
-    "empty.chips": "All header chips are hidden.",
     "size.auto": "Auto",
     "size.1x1": "1×1",
     "size.2x1": "2×1",
@@ -140,7 +138,6 @@ const EDITOR_TRANSLATIONS = {
     "toolbar.scenes": "Scener",
     "toolbar.standby": "Inaktive",
     "toolbar.add": "Tilføj",
-    "toolbar.add_chip": "Tilføj chip",
     "toolbar.add_chips": "Tilføj top-chips",
     "toolbar.edit_chips": "Redigér top-chips",
     "toolbar.sync_user": "Synkroniseret",
@@ -166,7 +163,6 @@ const EDITOR_TRANSLATIONS = {
     "tile.resize": "Træk for at ændre størrelse på {name}",
     "tile.size_label": "Flisestørrelse",
     "empty.tiles": "Alle fliser er skjult. Tryk på Tilføj for at vise fliser igen.",
-    "empty.chips": "Alle top-chips er skjult.",
     "size.auto": "Auto",
     "size.1x1": "1×1",
     "size.2x1": "2×1",
@@ -2441,13 +2437,6 @@ export function hideFloatingEditDock(expectedScope = null) {
   }
   editDockShellEl.addEventListener("transitionend", clearIfClosed, { once: true });
   editDockHideTimerId = window.setTimeout(clearIfClosed, 340);
-}
-
-/**
- * Returns the currently mounted floating Edit Mode dock portal element (or null).
- */
-export function getFloatingEditDockPortal() {
-  return editDockPortalEl && editDockPortalEl.isConnected !== false ? editDockPortalEl : null;
 }
 
 /**

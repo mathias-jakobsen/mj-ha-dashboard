@@ -25,7 +25,9 @@ import {
   escapeHtml,
   kelvinToRgb,
   navigateToDashboardPath,
+  renderWithPersistentStyle,
   resolveCardLanguage,
+  safeCallService,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 import {
@@ -362,7 +364,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       })
       .join("");
 
-    this.shadowRoot.innerHTML = `
+    const optStyleMarkup = `
       <style>
         :host { display: block; ${getMotionTokensCss()} }
         ${getNativeRippleSurfaceCss(".opt-row")}
@@ -371,6 +373,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
           gap: 8px;
+          align-items: start;
         }
         .opt-row {
           position: relative;
@@ -389,10 +392,9 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           text-align: left;
           transition: background-color 140ms ease;
         }
-        @media (hover: hover) {
-          .opt-row:hover {
-            background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 94%, var(--primary-text-color));
-          }
+        .opt-row:focus-visible {
+          outline: none;
+          box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
         }
         .opt-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
         .opt-icon {
@@ -411,8 +413,13 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         }
         .opt-sub { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); margin-top: 1px; }
       </style>
-      <div class="opt-grid">${cardsHtml}</div>
     `;
+    renderWithPersistentStyle(
+      this.shadowRoot,
+      "mj-integrations-opt-root",
+      optStyleMarkup,
+      `<div class="opt-grid">${cardsHtml}</div>`
+    );
 
     this.shadowRoot.querySelectorAll("ha-switch[data-opt-domain]").forEach((sw) => {
       sw.addEventListener("click", (ev) => {
@@ -520,25 +527,43 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       })
       .join("");
 
-    this.shadowRoot.innerHTML = `
+    renderWithPersistentStyle(
+      this.shadowRoot,
+      "mj-integrations-zones-root",
+      this._getStripBarStylesCss(310),
+      `<div class="tile-strip-grid">${rowsHtml}</div>`
+    );
+
+    this.shadowRoot.querySelectorAll("[data-toggle-light]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const entityId = btn.getAttribute("data-toggle-light");
+        if (!entityId) return;
+        triggerHaptic("light");
+        void safeCallService(hass, "light", "toggle", { entity_id: entityId });
+      });
+    });
+
+    this._bindStripActions();
+  }
+
+  _getStripBarStylesCss(minColumnWidthPx = 310) {
+    return `
       <style>
         :host { display: block; ${getMotionTokensCss()} }
-        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
+        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn, .chip.scene-chip", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
         ${getIconButtonCss(".icon-btn", { size: "32px", iconSize: "16px" })}
         ${getReducedMotionCss()}
         .icon-btn {
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
           color: var(--primary-text-color);
-          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
-        }
-        .icon-btn:hover {
-          border-color: var(--primary-color);
+          transition: background-color 140ms ease, transform 90ms ease;
         }
         .tile-strip-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(min(100%, ${minColumnWidthPx}px), 1fr));
           gap: 8px;
+          align-items: start;
         }
         .tile-strip-card {
           display: flex; align-items: center; justify-content: space-between;
@@ -547,6 +572,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           background: var(--ha-card-background, var(--card-background-color));
           border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
         }
+        .tile-strip-card.is-off { opacity: 0.68; }
         .tile-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 160px; }
         .tile-icon-btn {
           position: relative; overflow: hidden; width: 36px; height: 36px; border-radius: 50%;
@@ -555,40 +581,44 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           cursor: pointer; flex-shrink: 0; padding: 0;
           transition: background-color 140ms ease, transform 90ms ease;
         }
-        .tile-icon-btn:hover { background: rgba(127, 127, 127, 0.22); }
         .tile-icon-btn.is-on { background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.22); color: var(--amber-color, #e6a800); }
-        .tile-icon-btn.is-on:hover { background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.3); }
-        .tile-icon-btn:active, .pill-btn:active, .icon-btn:active { transform: scale(0.95); }
+        .tile-icon-btn:active, .pill-btn:active, .icon-btn:active, .chip.scene-chip:active { transform: scale(0.95); }
+        .tile-icon-btn:focus-visible, .pill-btn:focus-visible, .icon-btn:focus-visible, .chip.scene-chip:focus-visible {
+          outline: none;
+          box-shadow: inset 0 0 0 2px var(--primary-color, #03a9f4);
+        }
         .tile-icon-btn ha-icon { --mdc-icon-size: 20px; }
+        .kelvin-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 8px rgba(var(--rgb-amber-color, 255, 193, 7), 0.4); }
         .tile-info { min-width: 0; flex: 1; }
         .tile-primary { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .tile-secondary { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .tile-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
+        .tile-secondary-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); margin-top: 1px; }
+        .chip { padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+        .chip.warn { background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.16); color: var(--orange-color, #e65100); }
+        .chip.info { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15); color: var(--primary-color); }
+        .chip.scene-chip {
+          position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 4px;
+          border: none; cursor: pointer; font: inherit; font-size: 11px; font-weight: 600;
+          padding: 2px 8px; border-radius: 999px;
+          background: rgba(var(--rgb-purple-color, 156, 39, 176), 0.16);
+          color: var(--purple-color, var(--primary-color));
+          --mdc-icon-size: 13px;
+          transition: background-color 140ms ease, transform 90ms ease;
+        }
+        .tile-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
         .pill-btn {
           position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 5px;
           height: 32px; padding: 0 10px; border-radius: 999px;
           border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
           color: var(--primary-text-color); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
-          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
+          transition: background-color 140ms ease, transform 90ms ease;
         }
-        .pill-btn:hover { border-color: var(--primary-color); }
         .pill-btn.hold-active { background: rgba(var(--rgb-amber-color, 255, 193, 7), 0.2); border-color: var(--amber-color, #e6a800); }
+        .pill-btn.active { background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.18); border-color: var(--indigo-color, var(--primary-color)); color: var(--indigo-color, var(--primary-color)); }
         .pill-btn ha-icon { --mdc-icon-size: 15px; }
       </style>
-      <div class="tile-strip-grid">${rowsHtml}</div>
     `;
-
-    this.shadowRoot.querySelectorAll("[data-toggle-light]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const entityId = btn.getAttribute("data-toggle-light");
-        if (!entityId) return;
-        triggerHaptic("light");
-        hass.callService?.("light", "toggle", { entity_id: entityId });
-      });
-    });
-
-    this._bindStripActions();
   }
 
   _renderDynamicLightingBar() {
@@ -690,78 +720,12 @@ class MjIntegrationsSettingsCard extends HTMLElement {
       })
       .join("");
 
-    this.shadowRoot.innerHTML = `
-      <style>
-        :host { display: block; ${getMotionTokensCss()} }
-        ${getNativeRippleSurfaceCss(".tile-icon-btn, .pill-btn, .icon-btn, .chip.scene-chip", { hoverOpacity: "0.08", pressedOpacity: "0.16" })}
-        ${getIconButtonCss(".icon-btn", { size: "32px", iconSize: "16px" })}
-        ${getReducedMotionCss()}
-        .icon-btn {
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-          color: var(--primary-text-color);
-          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
-        }
-        .icon-btn:hover {
-          border-color: var(--primary-color);
-        }
-        .tile-strip-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-          gap: 8px;
-        }
-        .tile-strip-card {
-          display: flex; align-items: center; justify-content: space-between;
-          gap: 10px; flex-wrap: wrap; min-height: 56px; padding: 10px; box-sizing: border-box;
-          border-radius: var(--ha-card-border-radius, 12px);
-          background: var(--ha-card-background, var(--card-background-color));
-          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
-        }
-        .tile-strip-card.is-off { opacity: 0.68; }
-        .tile-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 160px; }
-        .tile-icon-btn {
-          position: relative; overflow: hidden; width: 36px; height: 36px; border-radius: 50%;
-          border: none; background: rgba(127, 127, 127, 0.14);
-          display: inline-flex; align-items: center; justify-content: center;
-          cursor: pointer; flex-shrink: 0; padding: 0;
-          transition: background-color 140ms ease, transform 90ms ease;
-        }
-        .tile-icon-btn:hover { background: rgba(127, 127, 127, 0.22); }
-        .tile-icon-btn:active, .pill-btn:active, .icon-btn:active, .chip.scene-chip:active { transform: scale(0.95); }
-        .kelvin-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 8px rgba(255, 193, 7, 0.4); }
-        .tile-info { min-width: 0; flex: 1; }
-        .tile-primary { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .tile-secondary-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); margin-top: 1px; }
-        .chip { padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-        .chip.warn { background: rgba(var(--rgb-orange-color, 255, 152, 0), 0.16); color: var(--orange-color, #e65100); }
-        .chip.info { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15); color: var(--primary-color); }
-        .chip.scene-chip {
-          position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 4px;
-          border: none; cursor: pointer; font: inherit; font-size: 11px; font-weight: 600;
-          padding: 2px 8px; border-radius: 999px;
-          background: rgba(var(--rgb-purple-color, 156, 39, 176), 0.16);
-          color: var(--purple-color, var(--primary-color));
-          --mdc-icon-size: 13px;
-          transition: background-color 140ms ease, transform 90ms ease;
-        }
-        .chip.scene-chip:hover {
-          background: rgba(var(--rgb-purple-color, 156, 39, 176), 0.24);
-        }
-        .tile-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
-        .pill-btn {
-          position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 5px;
-          height: 32px; padding: 0 10px; border-radius: 999px;
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.22)));
-          background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
-          color: var(--primary-text-color); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
-          transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
-        }
-        .pill-btn:hover { border-color: var(--primary-color); }
-        .pill-btn.active { background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.18); border-color: var(--indigo-color, var(--primary-color)); color: var(--indigo-color, var(--primary-color)); }
-        .pill-btn ha-icon { --mdc-icon-size: 15px; }
-      </style>
-      <div class="tile-strip-grid">${rowsHtml}</div>
-    `;
+    renderWithPersistentStyle(
+      this.shadowRoot,
+      "mj-integrations-dl-root",
+      this._getStripBarStylesCss(340),
+      `<div class="tile-strip-grid">${rowsHtml}</div>`
+    );
 
     this._bindStripActions();
   }
@@ -775,7 +739,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         const entityId = btn.getAttribute("data-toggle-switch");
         if (!entityId) return;
         triggerHaptic("selection");
-        hass.callService?.("switch", "toggle", { entity_id: entityId });
+        void safeCallService(hass, "switch", "toggle", { entity_id: entityId });
       });
     });
 

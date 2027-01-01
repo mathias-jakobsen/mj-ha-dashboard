@@ -43,6 +43,7 @@ import {
   markArtworkUrlFailed,
   normalizeComparableText,
   openTopLayerDropdownMenu,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
   triggerHaptic,
@@ -51,8 +52,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ TV card",
-    "card.description": "State-aware TV controller with passthrough volume, source selector, and native TV remote popup.",
     "state.off": "Off",
     "state.standby": "Standby",
     "state.idle": "Idle",
@@ -86,8 +85,6 @@ const TRANSLATIONS = {
     "editor.show_source_picker": "Show source selector",
   },
   da: {
-    "card.name": "MJ TV-kort",
-    "card.description": "Tilstandsbevidst TV-styring med passthrough-lydstyrke, kildevælger og fjernbetjening i popup.",
     "state.off": "Slukket",
     "state.standby": "Standby",
     "state.idle": "Inaktiv",
@@ -1106,7 +1103,7 @@ class MjTvCard extends HTMLElement {
       `;
     }
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -1590,11 +1587,14 @@ class MjTvCard extends HTMLElement {
         })}
         ${getReducedMotionCss()}
       </style>
+    `;
+    const bodyMarkup = `
       <ha-card id="tv-card-surface" class="${snap.isActive ? "is-active" : ""}">
         <ha-ripple></ha-ripple>
         ${cardBodyHtml}
       </ha-card>
     `;
+    renderWithPersistentStyle(this.shadowRoot, "mj-tv-root", styleMarkup, bodyMarkup);
 
     bindFadeImages(this.shadowRoot, "img.art-img");
     this._bindEvents(snap);

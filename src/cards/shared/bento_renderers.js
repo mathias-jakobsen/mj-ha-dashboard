@@ -280,11 +280,6 @@ function renderCustomEntityBentoTileHtml({
           ? item.subtitle
           : widget.areaName || "";
 
-    const hairlineBrightnessHtml =
-      cap?.kind === "light_dimmable" && cap.isOn && cap.sliderValue > 0
-        ? `<div class="bento-brightness-track"><div class="bento-brightness-fill" style="width:${Math.max(8, Math.min(100, cap.sliderValue))}%; background:${iconFg};"></div></div>`
-        : "";
-
     return `
       <div class="bento-2x1-row">
         ${leadingIconHtml}
@@ -295,7 +290,6 @@ function renderCustomEntityBentoTileHtml({
         ${rightSlotHtml}
         ${chevronHtml}
       </div>
-      ${hairlineBrightnessHtml}
     `;
   }
 
@@ -316,23 +310,16 @@ function renderCustomEntityBentoTileHtml({
 
   if (hasSliderCapability) {
     const unitSuffix = cap.sliderUnit || "";
-    const formattedSliderVal =
-      unitSuffix === "%" || unitSuffix.startsWith("°")
-        ? `${cap.sliderValue}${unitSuffix}`
-        : unitSuffix
-          ? `${cap.sliderValue} ${unitSuffix}`
-          : String(cap.sliderValue);
     richBottomHtml = `
       <div class="bento-custom-slider-row">
         ${renderNativeSliderHtml({
           value: cap.sliderValue,
           min: cap.sliderMin,
           max: cap.sliderMax,
-          isCompact: true,
+          isCompact: false,
           ariaLabel: item.name,
           dataAttrs: `data-bento-custom-slider="${escapeHtml(entityId)}" data-slider-min="${cap.sliderMin}" data-slider-max="${cap.sliderMax}" data-slider-step="${cap.sliderStep || 1}" data-slider-service="${escapeHtml(cap.sliderService)}" data-slider-attr="${escapeHtml(cap.sliderAttr)}" data-slider-unit="${escapeHtml(unitSuffix)}"`,
         })}
-        <span class="bento-custom-slider-val" data-bento-custom-slider-val="${escapeHtml(entityId)}">${escapeHtml(formattedSliderVal)}</span>
       </div>
     `;
   } else if (hasTrendSparkline) {
@@ -368,8 +355,6 @@ function renderCustomEntityBentoTileHtml({
           .join("")}
       </div>
     `;
-  } else if (cap?.kind === "light_dimmable" && cap.isOn && cap.sliderValue > 0) {
-    richBottomHtml = `<div class="bento-brightness-track"><div class="bento-brightness-fill" style="width:${Math.max(8, Math.min(100, cap.sliderValue))}%; background:${iconFg};"></div></div>`;
   }
 
   const detailChips = [];
@@ -407,7 +392,7 @@ function renderCustomEntityBentoTileHtml({
     </div>
     <div class="bento-bottom-stack">
       <div class="bento-metric-block">
-        <span class="bento-kpi">${escapeHtml(kpiMain)}</span>
+        <span class="bento-kpi" ${hasSliderCapability ? `data-bento-custom-slider-val="${escapeHtml(entityId)}"` : ""}>${escapeHtml(kpiMain)}</span>
         <span class="bento-sub">${escapeHtml(subLine)}</span>
       </div>
       ${richBottomHtml || (isWide && detailChips.length > 0 ? renderChipsHtml(detailChips, 3) : "")}
@@ -890,10 +875,6 @@ export function renderBentoTileInnerHtml({
           variant: "pill",
         })
       : "";
-    const brightnessHtml =
-      widget.avgBrightnessPercent > 0
-        ? `<div class="bento-brightness-track"><div class="bento-brightness-fill" style="width:${Math.max(8, Math.min(100, widget.avgBrightnessPercent))}%;"></div></div>`
-        : "";
     const bottomDetailsHtml =
       isWide && Array.isArray(widget.roomChips) && widget.roomChips.length > 0
         ? renderChipsHtml(widget.roomChips, 4)
@@ -919,7 +900,6 @@ export function renderBentoTileInnerHtml({
           <span class="bento-kpi">${escapeHtml(widget.kpiText || item.subtitle || item.name)}</span>
           ${bottomDetailsHtml}
         </div>
-        ${brightnessHtml}
       </div>
     `;
   }

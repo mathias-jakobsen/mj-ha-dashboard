@@ -28,6 +28,7 @@ import {
   colorDistance,
   escapeHtml,
   kelvinToRgb,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
   triggerHaptic,
@@ -36,8 +37,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Scene card",
-    "card.description": "Native scene card with live extracted light-color gradient and palette dots.",
     "meta.lights_count": "{count} lights",
     "meta.activated": "Activated",
     "toast.activated": "Scene activated: {name}",
@@ -47,8 +46,6 @@ const TRANSLATIONS = {
     "editor.icon": "Icon (optional)",
   },
   da: {
-    "card.name": "MJ Scenekort",
-    "card.description": "Scenekort i native stil med automatisk farvegradient og farvepalet fra scenens lys.",
     "meta.lights_count": "{count} lys",
     "meta.activated": "Aktiveret",
     "toast.activated": "Scene aktiveret: {name}",
@@ -827,7 +824,7 @@ class MjSceneCard extends HTMLElement {
           )
           .join("");
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -851,13 +848,12 @@ class MjSceneCard extends HTMLElement {
           user-select: none;
           -webkit-user-select: none;
           -webkit-tap-highlight-color: transparent;
-          border-color: var(--scene-border, ${borderColor});
-          background-image: ${ambientBg};
-          --mj-ripple-color: ${rippleColor};
+          border-color: var(--scene-border);
+          background-image: var(--scene-bg);
           transition: transform 110ms ease, border-color 240ms ease, box-shadow 260ms ease;
         }
         ha-card.is-activated {
-          box-shadow: 0 0 0 1px ${glowRing}, 0 6px 18px ${glowSoft};
+          box-shadow: 0 0 0 1px var(--scene-glow-ring), 0 6px 18px var(--scene-glow-soft);
         }
         ${getNativeRippleSurfaceCss("ha-card", { hoverOpacity: "0.06", pressedOpacity: "0.14", includePosition: false })}
         ha-card:focus-visible {
@@ -880,8 +876,8 @@ class MjSceneCard extends HTMLElement {
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          background: var(--scene-icon-bg, ${iconBadgeBg});
-          color: ${iconBadgeColor};
+          background: var(--scene-icon-bg);
+          color: var(--scene-icon-color);
           flex-shrink: 0;
           transition: background-color 220ms ease, color 220ms ease, transform 220ms var(--mj-ease-decelerate, ease-out);
         }
@@ -935,12 +931,15 @@ class MjSceneCard extends HTMLElement {
           display: none;
         }
         ha-card.is-activated .scene-subtitle {
-          color: ${iconBadgeColor};
+          color: var(--scene-icon-color);
           font-weight: 500;
         }
         ${getReducedMotionCss()}
       </style>
-      <ha-card id="scene-surface" class="${this._activatedFlash ? "is-activated" : ""}" role="button" tabindex="0">
+    `;
+    const sceneVars = `--scene-border: ${borderColor}; --scene-bg: ${ambientBg}; --mj-ripple-color: ${rippleColor}; --scene-glow-ring: ${glowRing}; --scene-glow-soft: ${glowSoft}; --scene-icon-bg: ${iconBadgeBg}; --scene-icon-color: ${iconBadgeColor};`;
+    const bodyMarkup = `
+      <ha-card id="scene-surface" class="${this._activatedFlash ? "is-activated" : ""}" style="${sceneVars}" role="button" tabindex="0">
         <ha-ripple></ha-ripple>
         <div class="top-row">
           <span class="icon-badge">
@@ -954,6 +953,7 @@ class MjSceneCard extends HTMLElement {
         </div>
       </ha-card>
     `;
+    renderWithPersistentStyle(this.shadowRoot, "mj-scene-root", styleMarkup, bodyMarkup);
 
     const surfaceEl = this.shadowRoot.getElementById("scene-surface");
     if (!surfaceEl) {

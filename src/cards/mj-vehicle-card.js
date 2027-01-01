@@ -51,8 +51,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Vehicle card",
-    "card.description": "Native-look vehicle card with battery bar, direct charge-limit presets, and dynamic quick controls.",
     "status.home": "Home",
     "status.away": "Away",
     "status.charging": "Charging",
@@ -61,7 +59,6 @@ const TRANSLATIONS = {
     "status.locked": "Locked",
     "status.unlocked": "Unlocked",
     "status.limit": "Limit {percent}%",
-    "status.target_range": "{min}–{max}%",
     "status.min_limit": "Min {percent}%",
     "status.inside": "{temp} inside",
     "status.outside": "{temp} outside",
@@ -89,7 +86,6 @@ const TRANSLATIONS = {
     "toast.wake_sent": "Wake sent to {name}",
     "toast.action_failed": "Could not run action for {name}",
     "confirm.unlock": "Unlock {name}?",
-    "confirm.preheat": "Start preheating {name}?",
     "confirm.trunk_open": "Open trunk on {name}?",
     "confirm.trunk_close": "Close trunk on {name}?",
     "confirm.frunk_open": "Open frunk on {name}?",
@@ -104,8 +100,6 @@ const TRANSLATIONS = {
     "editor.navigation_path": "Navigation path (optional)",
   },
   da: {
-    "card.name": "MJ Bilkort",
-    "card.description": "Bilkort i native stil med batteribjælke, direkte ladegrænse-valg og dynamiske hurtigknapper.",
     "status.home": "Hjemme",
     "status.away": "Ude",
     "status.charging": "Lader",
@@ -114,7 +108,6 @@ const TRANSLATIONS = {
     "status.locked": "Låst",
     "status.unlocked": "Ulåst",
     "status.limit": "Grænse {percent}%",
-    "status.target_range": "{min}–{max}%",
     "status.min_limit": "Min {percent}%",
     "status.inside": "{temp} inde",
     "status.outside": "{temp} ude",
@@ -142,7 +135,6 @@ const TRANSLATIONS = {
     "toast.wake_sent": "Væk-kommando sendt til {name}",
     "toast.action_failed": "Kunne ikke udføre handling for {name}",
     "confirm.unlock": "Lås {name} op?",
-    "confirm.preheat": "Start forvarmning af {name}?",
     "confirm.trunk_open": "Åbn bagagerum på {name}?",
     "confirm.trunk_close": "Luk bagagerum på {name}?",
     "confirm.frunk_open": "Åbn frunk på {name}?",
@@ -1531,7 +1523,7 @@ class MjVehicleCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
-          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, inherit));
+          ${getMotionTokensCss()}
         }
         ha-card {
           position: relative;

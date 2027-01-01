@@ -24,6 +24,7 @@ import {
   escapeHtml,
   getDeviceHierarchy as getDeviceChain,
   navigateToDashboardPath,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   resolveDeviceDisplayName,
   stripAreaPrefix,
@@ -33,8 +34,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ System health",
-    "card.description": "Live runtime overview of pending updates, low batteries, unavailable entities, and backup health.",
     "editor.mode": "Display mode",
     "editor.mode_attention": "Needs attention",
     "editor.mode_updates": "Updates",
@@ -68,8 +67,6 @@ const TRANSLATIONS = {
     "action.view_all": "View all",
   },
   da: {
-    "card.name": "MJ Systemstatus",
-    "card.description": "Live overblik over ventende opdateringer, lave batterier, utilgængelige enheder og backupstatus.",
     "editor.mode": "Visningstilstand",
     "editor.mode_attention": "Kræver opmærksomhed",
     "editor.mode_updates": "Opdateringer",
@@ -953,7 +950,7 @@ class MjSystemHealthCard extends HTMLElement {
         `
         : "";
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -966,7 +963,9 @@ class MjSystemHealthCard extends HTMLElement {
           display: flex;
           flex-direction: column;
           gap: 8px;
-          ${this._config.compact_sidebar && showHeading ? "padding-bottom: 16px;" : ""}
+        }
+        .wrap.is-compact-sidebar.has-heading {
+          padding-bottom: 16px;
         }
         .section-heading {
           display: flex;
@@ -1016,25 +1015,20 @@ class MjSystemHealthCard extends HTMLElement {
           gap: 8px;
           align-items: start;
         }
-        ${
-          this._config.compact_sidebar
-            ? ""
-            : `
         @container (min-width: 560px) {
-          .health-grid {
+          .wrap:not(.is-compact-sidebar) .health-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
           }
         }
         @container (min-width: 860px) {
-          .health-grid {
+          .wrap:not(.is-compact-sidebar) .health-grid {
             grid-template-columns: repeat(3, minmax(0, 1fr));
           }
         }
         @container (min-width: 1180px) {
-          .health-grid {
+          .wrap:not(.is-compact-sidebar) .health-grid {
             grid-template-columns: repeat(4, minmax(0, 1fr));
           }
-        }`
         }
         .full-span {
           grid-column: 1 / -1;
@@ -1137,11 +1131,21 @@ class MjSystemHealthCard extends HTMLElement {
         ${getChevronHoverCss("ha-card.health-tile", ".tile-chevron")}
         ${getReducedMotionCss()}
       </style>
-      <div class="wrap">
+    `;
+    const wrapClasses = [
+      "wrap",
+      this._config.compact_sidebar ? "is-compact-sidebar" : "",
+      showHeading ? "has-heading" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const bodyMarkup = `
+      <div class="${wrapClasses}">
         ${headingHtml}
         ${contentHtml}
       </div>
     `;
+    renderWithPersistentStyle(this.shadowRoot, "mj-system-health-root", styleMarkup, bodyMarkup);
 
     this.shadowRoot.querySelectorAll("ha-card.health-tile").forEach((tileEl) => {
       const entityId = tileEl.getAttribute("data-entity-id");

@@ -63,8 +63,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Room context card",
-    "card.description": "Responsive room context sidebar (tabs) and mobile top-pills popup for sensors, devices, automations, and cameras.",
     "tab.sensors": "Sensors",
     "tab.devices": "Devices",
     "tab.automations": "Automations",
@@ -122,8 +120,6 @@ const TRANSLATIONS = {
     "editor.low_battery_threshold": "Low battery threshold (%)",
   },
   da: {
-    "card.name": "MJ Rum-overblikskort",
-    "card.description": "Responsivt rum-sidepanel (faner) og mobil-pills med popups til sensorer, enheder, automatiseringer og kameraer.",
     "tab.sensors": "Sensorer",
     "tab.devices": "Enheder",
     "tab.automations": "Automatiseringer",

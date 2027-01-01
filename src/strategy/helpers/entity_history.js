@@ -245,8 +245,3 @@ export function ensureEntityHistorySparklinesCached(hass, entityIds, options = {
     INFLIGHT_REQUESTS.set(entityId, requestPromise);
   }
 }
-
-export function clearEntityHistorySparklineCache() {
-  HISTORY_CACHE.clear();
-  INFLIGHT_REQUESTS.clear();
-}

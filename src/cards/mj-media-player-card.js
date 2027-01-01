@@ -46,6 +46,7 @@ import {
   markArtworkUrlFailed,
   normalizeComparableText,
   openTopLayerDropdownMenu,
+  renderWithPersistentStyle,
   resolveCardLanguage as resolveLanguage,
   triggerCardMountFade,
   triggerHaptic,
@@ -54,8 +55,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Media player card",
-    "card.description": "State-aware native-style card for TVs, smart displays, and standalone media players.",
     "state.off": "Off",
     "state.standby": "Standby",
     "state.idle": "Idle",
@@ -86,8 +85,6 @@ const TRANSLATIONS = {
     "editor.show_source_picker": "Show source selector",
   },
   da: {
-    "card.name": "MJ Medieafspiller-kort",
-    "card.description": "Tilstandsbevidst kort til TV, smart displays og medieafspillere.",
     "state.off": "Slukket",
     "state.standby": "Standby",
     "state.idle": "Inaktiv",
@@ -922,7 +919,7 @@ class MjMediaPlayerCard extends HTMLElement {
         }
       `;
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -1241,11 +1238,14 @@ class MjMediaPlayerCard extends HTMLElement {
         }
         ${getReducedMotionCss()}
       </style>
+    `;
+    const bodyMarkup = `
       <ha-card id="player-card-surface" class="${snap.isExpandedActive ? "is-active" : ""}">
         <ha-ripple></ha-ripple>
         ${cardBodyHtml}
       </ha-card>
     `;
+    renderWithPersistentStyle(this.shadowRoot, "mj-media-player-root", styleMarkup, bodyMarkup);
 
     bindFadeImages(this.shadowRoot, "img.art-img");
     this._bindEvents(snap);

@@ -42,7 +42,6 @@ const VALID_AUTOMATION_FILTERS = new Set(["by_area", "recent", "running", "disab
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ Automations card",
-    "card.description": "Filterable automations directory with area grouping, active running count, and last-run times.",
     "filter.recent": "Recent",
     "filter.by_area": "By area",
     "filter.running": "Running",
@@ -71,7 +70,6 @@ const TRANSLATIONS = {
   },
   da: {
     "card.name": "MJ Automatiseringskort",
-    "card.description": "Filtrerbar automatiseringsoversigt med rumopdeling, aktivt kørende tæller og seneste kørsel.",
     "filter.recent": "Seneste",
     "filter.by_area": "Efter rum",
     "filter.running": "Kører",

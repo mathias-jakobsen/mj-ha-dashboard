@@ -2346,3 +2346,14 @@ export function safeCallService(hass, domain, service, serviceData = {}, target 
     return Promise.resolve(false);
   }
 }
+
+/**
+ * Returns true when the user or OS has enabled `prefers-reduced-motion: reduce`.
+ */
+export function prefersReducedMotion() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}

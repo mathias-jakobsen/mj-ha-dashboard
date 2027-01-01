@@ -67,8 +67,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Weather",
-    "card.description": "Native weather overview with hourly curve, 7-day range bars, sun arc, and exact moon phases.",
     "editor.entity": "Weather entity (optional, auto-discovered)",
     "editor.mode": "Display mode",
     "editor.mode_full": "Full",
@@ -180,8 +178,6 @@ const TRANSLATIONS = {
     "cond.windy-variant": "Windy & cloudy",
   },
   da: {
-    "card.name": "MJ Vejr",
-    "card.description": "Vejroversigt i native stil med timekurve, 7-dages temperatur-bars, solbue og præcise månefaser.",
     "editor.entity": "Vejrentitet (valgfri, findes automatisk)",
     "editor.mode": "Visningstilstand",
     "editor.mode_full": "Fuld",
@@ -2003,7 +1999,7 @@ class MjWeatherCard extends HTMLElement {
         ${moonEntityId ? `<ha-ripple></ha-ripple>` : ""}
         <div class="card-header-row">
           <div class="card-header">
-            <ha-icon icon="mdi:moon-waning-crescent" style="color:#f3d98b;"></ha-icon>
+            <ha-icon icon="mdi:moon-waning-crescent" style="color:var(--amber-color, #ffa000);"></ha-icon>
             <span>${escapeHtml(translate("moon.title", language))}</span>
           </div>
           <span class="header-meta">${escapeHtml(translate("moon.illumination", language, { percent: moonAstro.illuminationPercent }))}</span>
@@ -2018,7 +2014,7 @@ class MjWeatherCard extends HTMLElement {
         <div class="moon-events ${isCompact ? "compact" : ""}">
           <div class="moon-event-row">
             <span class="moon-event-label">
-              <ha-icon icon="mdi:moon-full" style="color:#f3d98b;"></ha-icon>
+              <ha-icon icon="mdi:moon-full" style="color:var(--amber-color, #ffa000);"></ha-icon>
               <span>${escapeHtml(translate("moon.next_full", language))}</span>
             </span>
             <span class="moon-event-val">
@@ -3018,6 +3014,7 @@ class MjWeatherCard extends HTMLElement {
                 .map(
                   (sensor) => `
                     <button type="button" class="outdoor-row" data-more-info="${escapeHtml(sensor.entityId)}">
+                      <ha-ripple></ha-ripple>
                       <span class="outdoor-name">${escapeHtml(sensor.name)}</span>
                       <span class="outdoor-val">${escapeHtml(sensor.value)}</span>
                     </button>

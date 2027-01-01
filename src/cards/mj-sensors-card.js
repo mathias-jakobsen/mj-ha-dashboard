@@ -39,8 +39,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Sensors card",
-    "card.description": "Filterable sensor directory embedding native HA tile cards with trend graphs and device names.",
     "filter.all": "All",
     "filter.temperature": "Temperature",
     "filter.illuminance": "Illuminance",
@@ -49,10 +47,6 @@ const TRANSLATIONS = {
     "filter.power_energy": "Power & energy",
     "filter.battery": "Battery",
     "filter.other": "Other",
-    "sort.by_area": "By area",
-    "sort.by_value": "Highest",
-    "group.grouped": "Grouped",
-    "group.all": "All",
     "menu.toggle": "View and sort",
     "menu.section_view": "View",
     "menu.section_sort": "Sort",
@@ -73,8 +67,6 @@ const TRANSLATIONS = {
     "editor.include_vehicles": "Include vehicle sensors",
   },
   da: {
-    "card.name": "MJ Sensorkort",
-    "card.description": "Filtrerbar sensoroversigt med ægte HA tile-kort, trend-grafer og enhedsnavne.",
     "filter.all": "Alle",
     "filter.temperature": "Temperatur",
     "filter.illuminance": "Lysniveau",
@@ -83,10 +75,6 @@ const TRANSLATIONS = {
     "filter.power_energy": "Strøm & energi",
     "filter.battery": "Batteri",
     "filter.other": "Øvrige",
-    "sort.by_area": "Efter rum",
-    "sort.by_value": "Højest",
-    "group.grouped": "Grupperet",
-    "group.all": "Alle",
     "menu.toggle": "Visning og sortering",
     "menu.section_view": "Visning",
     "menu.section_sort": "Sortering",

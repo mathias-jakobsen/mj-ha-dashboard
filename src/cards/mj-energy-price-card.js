@@ -1832,7 +1832,7 @@ class MjEnergyPriceCard extends HTMLElement {
           ${rangeMinMax ? `<span class="inspect-range">${rangeMinMax}</span>` : ""}
           <span class="inspect-tag">${tagLabel}</span>
         </div>
-        <button type="button" class="reset-btn" data-reset-now="true">${translate("inspect.reset_now", language)}</button>
+        <button type="button" class="reset-btn" data-reset-now="true"><ha-ripple></ha-ripple>${translate("inspect.reset_now", language)}</button>
       `;
     }
 
@@ -1873,7 +1873,7 @@ class MjEnergyPriceCard extends HTMLElement {
       </div>
       ${
         isInspectingCustomSlot
-          ? `<button type="button" class="reset-btn" data-reset-now="true">${translate("inspect.reset_now", language)}</button>`
+          ? `<button type="button" class="reset-btn" data-reset-now="true"><ha-ripple></ha-ripple>${translate("inspect.reset_now", language)}</button>`
           : ""
       }
     `;
@@ -2540,6 +2540,7 @@ class MjEnergyPriceCard extends HTMLElement {
               }
             </div>
             <button type="button" class="planner-result" ${bestWindow ? 'data-period-id="best_window"' : "disabled"}>
+              <ha-ripple></ha-ripple>
               ${
                 bestWindow
                   ? `${bestWindowRangeLabel} (${translate("planner.average_prefix", language)} ${formatPriceValue(bestWindow.averagePrice, language, this._hass)} ${currencySuffix})`

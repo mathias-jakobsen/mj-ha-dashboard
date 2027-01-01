@@ -66,6 +66,7 @@ import {
   markArtworkUrlFailed,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
+  prefersReducedMotion,
   resolveCardLanguage as resolveLanguage,
   triggerHaptic,
   safeCallService,
@@ -82,8 +83,6 @@ import {
 
 const TRANSLATIONS = {
   en: {
-    "card.name": "MJ Navbar card",
-    "card.description": "Responsive docked bottom bar and desktop top-bar pill with live attention badges.",
     "editor.base_path": "Dashboard base path",
     "editor.desktop_position": "Desktop position",
     "editor.desktop_min_width": "Desktop breakpoint (px)",
@@ -99,7 +98,6 @@ const TRANSLATIONS = {
     "media.next": "Next track",
     "media.volume": "Volume",
     "media.mute": "Toggle mute",
-    "media.switch_player": "Switch active player",
     "media.close_volume": "Close volume controls",
     "media.minimize": "Minimize player",
     "media.expand": "Show now playing bar",
@@ -107,17 +105,6 @@ const TRANSLATIONS = {
     "media.group_close": "Close speaker group",
     "media.group_leader": "Main",
     "media.group_error": "Could not update speaker group for {name}.",
-    "nav.customize_title": "Customize navigation",
-    "nav.customize_hint": "Home and More stay pinned. Choose up to 4 shortcuts for this device.",
-    "nav.active_section": "Active menu items",
-    "nav.available_section": "Available views",
-    "nav.pinned": "Pinned",
-    "nav.move_up": "Move up",
-    "nav.move_down": "Move down",
-    "nav.remove": "Remove",
-    "nav.add": "Add",
-    "nav.reset": "Reset to default",
-    "nav.done": "Done",
     "editor.position_top": "Top bar",
     "editor.position_left": "Left rail",
     "editor.position_right": "Right rail",
@@ -126,8 +113,6 @@ const TRANSLATIONS = {
     "editor.mode_floating": "Floating pill",
   },
   da: {
-    "card.name": "MJ Navigationsbar",
-    "card.description": "Responsiv bundbar på mobil og topbjælke på desktop med live statusprik.",
     "editor.base_path": "Dashboard basissti",
     "editor.desktop_position": "Desktop-placering",
     "editor.desktop_min_width": "Desktop-skillepunkt (px)",
@@ -143,7 +128,6 @@ const TRANSLATIONS = {
     "media.next": "Næste nummer",
     "media.volume": "Lydstyrke",
     "media.mute": "Slå lyd til eller fra",
-    "media.switch_player": "Skift aktiv afspiller",
     "media.close_volume": "Luk lydstyrkekontrol",
     "media.minimize": "Minimér afspiller",
     "media.expand": "Vis afspilningsbar",
@@ -151,17 +135,6 @@ const TRANSLATIONS = {
     "media.group_close": "Luk højttalergruppe",
     "media.group_leader": "Hoved",
     "media.group_error": "Kunne ikke opdatere højttalergruppe for {name}.",
-    "nav.customize_title": "Tilpas menu",
-    "nav.customize_hint": "Hjem og Mere er altid faste. Vælg op til 4 genveje til denne enhed.",
-    "nav.active_section": "Aktive menupunkter",
-    "nav.available_section": "Tilgængelige sider",
-    "nav.pinned": "Fast",
-    "nav.move_up": "Flyt op",
-    "nav.move_down": "Flyt ned",
-    "nav.remove": "Fjern",
-    "nav.add": "Tilføj",
-    "nav.reset": "Nulstil til standard",
-    "nav.done": "Færdig",
     "editor.position_top": "Topbjælke",
     "editor.position_left": "Venstre sidebjælke",
     "editor.position_right": "Højre sidebjælke",
@@ -315,22 +288,6 @@ function scrollDashboardToTop() {
   } catch {
     // Ignore scroll errors.
   }
-}
-
-function getDeviceChainFromMap(devices, startDeviceId) {
-  const chain = [];
-  const seen = new Set();
-  let currentId = startDeviceId || null;
-  let depth = 0;
-  while (currentId && !seen.has(currentId) && depth < 6) {
-    seen.add(currentId);
-    const dev = devices?.[currentId];
-    if (!dev) break;
-    chain.push(dev);
-    currentId = dev.parent_device_id || null;
-    depth += 1;
-  }
-  return chain;
 }
 
 function evaluateSystemAttentionBadge(hass, routeConfig) {
@@ -3475,8 +3432,9 @@ const NavbarPortalManager = {
             if (!mediaPillEl) {
               return;
             }
-            mediaPillEl.style.transition =
-              "transform 240ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity 200ms ease";
+            mediaPillEl.style.transition = prefersReducedMotion()
+              ? "none"
+              : "transform 240ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity 200ms ease";
             mediaPillEl.style.transform = "";
             mediaPillEl.style.opacity = "";
           };
@@ -3672,7 +3630,7 @@ const NavbarPortalManager = {
               gestureAxis = null;
               thresholdReached = false;
               clearSwipeHint();
-              if (mediaPillEl) {
+              if (mediaPillEl && !prefersReducedMotion()) {
                 mediaPillEl.style.transition =
                   "transform 175ms cubic-bezier(0.32, 0, 0.2, 1), opacity 165ms ease";
                 mediaPillEl.style.transform = `translate3d(${fabDirectionSign * 56}px, 58px, 0) scale(0.42)`;
@@ -3703,7 +3661,7 @@ const NavbarPortalManager = {
               const step = deltaX < 0 ? 1 : -1;
               this.lastSwipeDirection = direction;
               clearSwipeHint();
-              if (mediaPillEl) {
+              if (mediaPillEl && !prefersReducedMotion()) {
                 mediaPillEl.style.transition =
                   "transform 170ms cubic-bezier(0.2, 0, 0.2, 1), opacity 160ms ease";
                 mediaPillEl.style.transform = `translate3d(${exitShift}, 0, 0)`;

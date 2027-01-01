@@ -33,6 +33,7 @@ import {
   escapeHtml,
   installBottomSheetHorizontalGuard,
   kelvinToRgb,
+  renderWithPersistentStyle,
   resolveCardLanguage,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
@@ -63,8 +64,6 @@ const TRANSLATIONS = {
     "legend.kelvin": "Color temperature",
     "legend.brightness": "Brightness",
     "legend.sleep": "Sleep",
-    "label.compare": "Compare curves",
-    "label.time_preview": "Time preview",
     "aria.chart": "Interactive 24-hour Dynamic Lighting curve chart",
     "aria.slider": "Preview time of day",
     "editor.title": "Title (optional)",
@@ -100,8 +99,6 @@ const TRANSLATIONS = {
     "legend.kelvin": "Farvetemperatur",
     "legend.brightness": "Lysstyrke",
     "legend.sleep": "Søvn",
-    "label.compare": "Sammenlign kurver",
-    "label.time_preview": "Forhåndsvisning",
     "aria.chart": "Interaktiv 24-timers Dynamic Lighting-kurve",
     "aria.slider": "Forhåndsvis tidspunkt på døgnet",
     "editor.title": "Titel (valgfrit)",
@@ -910,7 +907,7 @@ class MjDynamicLightingCard extends HTMLElement {
 
     const cardTitle = this._config.title || translate("card.title", language);
 
-    this.shadowRoot.innerHTML = `
+    const styleMarkup = `
       <style>
         :host {
           display: block;
@@ -1174,7 +1171,9 @@ class MjDynamicLightingCard extends HTMLElement {
           border-color: var(--dl-dot-color, var(--primary-color));
         }
       </style>
+    `;
 
+    const bodyMarkup = `
       <ha-card>
         <div class="dl-header">
           <div class="dl-readout">
@@ -1266,6 +1265,7 @@ class MjDynamicLightingCard extends HTMLElement {
       </ha-card>
     `;
 
+    renderWithPersistentStyle(this.shadowRoot, "mj-dl-root", styleMarkup, bodyMarkup);
     this._bindInteractions();
   }
 }
