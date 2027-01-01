@@ -210,7 +210,6 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     items.push({
       kind: "calendar",
       entities: houseCalendarEntities,
-      todo_entities: houseTodoEntities,
       navigation_path: usePopups ? "#calendar" : "calendar",
       hold_navigation_path: "calendar",
     });
@@ -220,8 +219,9 @@ function buildDynamicHomeLauncherItems(hass, options, context) {
     items.push({
       kind: "todo_list",
       entities: houseTodoEntities,
-      navigation_path: usePopups ? "#todo" : "calendar",
-      hold_navigation_path: "calendar",
+      todo_options: options?.todo || {},
+      navigation_path: usePopups ? "#todo" : "todo",
+      hold_navigation_path: "todo",
     });
   }
 

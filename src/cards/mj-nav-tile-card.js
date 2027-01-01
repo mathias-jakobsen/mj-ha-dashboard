@@ -49,9 +49,11 @@ import {
   writeBentoPrefs,
 } from "./shared/right_now_customizer.js";
 import {
+  CARD_PREFS_EVENT_NAME,
   PREFS_SYNC_EVENT_NAME,
   ensureDashboardPrefsSynced,
   isPrefsSyncedToUser,
+  readEffectiveCardPref,
   readEffectiveNavbarRoutes,
   togglePrefsSyncScope,
 } from "./shared/dashboard_prefs_sync.js";
@@ -77,6 +79,12 @@ import {
   evaluateSystemAttentionSnapshot,
   isHassAdminUser,
 } from "../strategy/helpers/system_health.js";
+import {
+  ensureTodoItemsCached,
+  markTodoItemCompletedLocally,
+  resolveTodoPreview,
+  resolveVisibleTodoEntitiesForUser,
+} from "../strategy/helpers/todo.js";
 import { setBatteriesFilterHandoff } from "../strategy/helpers/storage.js";
 import {
   collectHomeRelevantWeatherAlerts,
@@ -141,6 +149,7 @@ const TRANSLATIONS = {
     "explore.calendar_empty": "No upcoming events",
     "explore.todo_count_one": "1 task",
     "explore.todo_count_many": "{count} tasks",
+    "explore.todo_all_done": "All clear",
     "explore.sensors_count": "{count} sensors",
     "explore.automations_active": "{count} active",
     "explore.automations_running": "{count} running",
@@ -222,6 +231,7 @@ const TRANSLATIONS = {
     "explore.calendar_empty": "Ingen kommende aftaler",
     "explore.todo_count_one": "1 opgave",
     "explore.todo_count_many": "{count} opgaver",
+    "explore.todo_all_done": "Ingen opgaver",
     "explore.sensors_count": "{count} sensorer",
     "explore.automations_active": "{count} aktive",
     "explore.automations_running": "{count} kører",
@@ -507,6 +517,7 @@ class MjNavTileCard extends HTMLElement {
     window.addEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
+    window.addEventListener(CARD_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._config?.mode === "hidden_nav_grid" && this._config?.use_device_prefs === true) {
       scheduleFloatingEditDockPrewarm(this);
@@ -527,6 +538,7 @@ class MjNavTileCard extends HTMLElement {
     window.removeEventListener("mj-navbar-routes-changed", this._onNavbarRoutesChanged);
     window.removeEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
+    window.removeEventListener(CARD_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._editControllerCleanup) {
       this._editControllerCleanup();
@@ -1485,6 +1497,39 @@ class MjNavTileCard extends HTMLElement {
           todoBadge: bentoTodoBadge,
           emptyLabel: translate("explore.calendar_empty", language),
         };
+      } else if (entry.live_metric === "todo" && this._hass) {
+        const rawTodoIds = Array.isArray(entry.live_config?.entities)
+          ? entry.live_config.entities
+          : [];
+        const hiddenLists = readEffectiveCardPref("todo_hidden_lists", []);
+        const visibleTodoIds = resolveVisibleTodoEntitiesForUser(this._hass, rawTodoIds, {
+          todoOptions: entry.live_config?.todo_options,
+          hiddenListIds: hiddenLists,
+        });
+        if (visibleTodoIds.length > 0) {
+          ensureTodoItemsCached(this._hass, visibleTodoIds, {
+            onUpdate: () => {
+              if (this.isConnected && this._hass && this._config?.mode === "hidden_nav_grid") {
+                this._render(true);
+              }
+            },
+          });
+        }
+        const preview = resolveTodoPreview(this._hass, visibleTodoIds, { maxItems: 3 });
+        const countBadge =
+          preview.totalActiveCount > 0
+            ? preview.totalActiveCount === 1
+              ? translate("explore.todo_count_one", language)
+              : translate("explore.todo_count_many", language, { count: preview.totalActiveCount })
+            : "";
+        subtitle = countBadge || translate("explore.todo_all_done", language);
+        color = preview.totalActiveCount > 0 ? "primary" : "neutral";
+        bentoWidget = {
+          type: "todo_list",
+          todoIds: visibleTodoIds,
+          countBadge,
+          items: preview.items,
+        };
       } else if (entry.live_metric === "sensors" && this._hass) {
         const sensorIds = Array.isArray(entry.live_config?.entities) ? entry.live_config.entities : [];
         if (sensorIds.length > 0) {
@@ -2313,6 +2358,35 @@ class MjNavTileCard extends HTMLElement {
       btnEl.addEventListener("keydown", (ev) => {
         if (ev.key === "Enter" || ev.key === " ") {
           runToggle(ev);
+        }
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-bento-action='todo_complete']").forEach((btnEl) => {
+      const actionTarget = btnEl.getAttribute("data-bento-target") || "";
+      const runComplete = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const sepIdx = actionTarget.indexOf("||");
+        if (!this._hass || sepIdx <= 0) return;
+        const todoId = actionTarget.slice(0, sepIdx);
+        const itemKey = actionTarget.slice(sepIdx + 2);
+        const todoEntry = visibleEntries.find((entry) => entry.live_metric === "todo");
+        const todoIds = todoEntry?.bentoWidget?.todoIds || [todoId];
+        triggerHaptic("light");
+        markTodoItemCompletedLocally(todoIds, todoId, itemKey);
+        this._hass.callService("todo", "update_item", {
+          entity_id: todoId,
+          item: itemKey,
+          status: "completed",
+        });
+        this._render(true);
+      };
+      btnEl.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+      btnEl.addEventListener("click", runComplete);
+      btnEl.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          runComplete(ev);
         }
       });
     });

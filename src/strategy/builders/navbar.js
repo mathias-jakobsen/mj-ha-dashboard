@@ -124,6 +124,13 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
       url: `${basePath}/calendar`,
     },
     {
+      id: "todo",
+      icon: "mdi:checkbox-marked-outline",
+      icon_selected: "mdi:checkbox-marked",
+      label: t("views.todo", language),
+      url: `${basePath}/todo`,
+    },
+    {
       id: "sensors",
       icon: "mdi:chart-box-outline",
       icon_selected: "mdi:chart-box",
@@ -155,6 +162,7 @@ export function buildNavbarCard(options, language, featureFlags = {}) {
       "/security",
       "/sensors",
       "/calendar",
+      "/todo",
       "/automations",
       "/weather",
       "/system",

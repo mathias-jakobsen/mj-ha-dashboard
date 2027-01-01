@@ -26,9 +26,16 @@ const {
   generateClimateView,
   generateMediaView,
   generateSecurityView,
+  generateTodoView,
   generateWeatherView,
 } = await import("../src/strategy/views/secondary.js");
-const { buildEnergyPopup, buildWeatherPopup } = await import("../src/strategy/builders/popups.js");
+const {
+  buildCalendarPopup,
+  buildEnergyPopup,
+  buildTodoPopup,
+  buildWeatherPopup,
+} = await import("../src/strategy/builders/popups.js");
+const { buildHomeHeaderBadges } = await import("../src/strategy/builders/badges.js");
 const { generateSystemDetailView, generateSystemView } = await import("../src/strategy/views/system.js");
 const { generateMoreView } = await import("../src/strategy/views/more.js");
 
@@ -368,7 +375,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.equal(energyPopup?.cards?.[0]?.show_title, false);
   assert.equal(energyPopup?.sub_buttons?.[0]?.show_name, false);
 
-  // Verify Calendar view sets desktop height (rows: 10) and renders responsive mj-todo-card sections.
+  // Verify Calendar view sets desktop height (rows: 10) and stays cleanly decoupled from To-do.
   hass.entities["calendar.family"] = { entity_id: "calendar.family" };
   hass.states["calendar.family"] = { state: "off", attributes: { friendly_name: "Family" } };
   hass.entities["todo.shopping"] = { entity_id: "todo.shopping" };
@@ -378,12 +385,18 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     ?.flatMap((section) => section.cards || [])
     ?.find((card) => card.type === "calendar");
   assert.equal(calendarCard?.grid_options?.rows, 10);
-  const todoSections = calendarView.sections.filter((section) =>
+  const todoSectionsInCalendar = calendarView.sections.filter((section) =>
     (section.cards || []).some((card) => card.type === "custom:mj-todo-card")
   );
-  assert.equal(todoSections.length, 2);
-  assert.ok(todoSections.some((s) => s.column_span === 1 && s.visibility?.[0]?.media_query === "(min-width: 1280px)"));
-  assert.ok(todoSections.some((s) => s.column_span === 2 && s.visibility?.[0]?.media_query === "(max-width: 1279px)"));
+  assert.equal(todoSectionsInCalendar.length, 0);
+  const standaloneTodoView = generateTodoView(options, hass);
+  assert.ok(
+    standaloneTodoView.sections.some((section) =>
+      (section.cards || []).some(
+        (card) => card.type === "custom:mj-todo-card" && card.mode === "page"
+      )
+    )
+  );
 
   // Verify More view exposes #customize-navbar shortcut and Navbar card passes available_routes catalog.
   const moreCards = moreView.sections.flatMap((section) => section.cards || []);
@@ -695,10 +708,17 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const calendarPopup = bentoHome.sections
     .flatMap((section) => section.cards || [])
     .find((card) => card.type === "custom:mj-popup-card" && card.hash === "#calendar");
-  assert.ok(calendarPopup, "Home view must build native #calendar popup when calendar/to-do entities exist");
+  assert.ok(calendarPopup, "Home view must build native #calendar popup when calendar entities exist");
   assert.ok(
-    calendarPopup.cards.some((card) => card.type === "custom:mj-todo-card"),
-    "#calendar popup must include mj-todo-card when to-do lists exist"
+    calendarPopup.cards.some((card) => card.type === "calendar"),
+    "#calendar popup must include the native calendar card"
+  );
+  const todoPopupOnHome = bentoHome.sections
+    .flatMap((section) => section.cards || [])
+    .find((card) => card.type === "custom:mj-popup-card" && card.hash === "#todo");
+  assert.ok(
+    todoPopupOnHome?.cards?.some((card) => card.type === "custom:mj-todo-card"),
+    "Home view must build dedicated #todo popup with mj-todo-card when to-do lists exist"
   );
   const desktopLauncherCard = bentoHome.sections
     .flatMap((section) => section.cards || [])
@@ -848,6 +868,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   assert.ok(desktopKinds.includes("todo_list"), "Home Right now must emit opt-in todo_list item");
   const todoItem = (desktopLauncherCard?.items || []).find((item) => item.kind === "todo_list");
   assert.equal(todoItem?.navigation_path, "#todo", "Home todo_list tile must open dedicated #todo popup");
+  assert.equal(todoItem?.hold_navigation_path, "todo", "Home todo_list tile hold action must navigate to standalone todo view");
   const todoPopup = bentoHome.sections
     .flatMap((section) => section.cards || [])
     .find((card) => card.type === "custom:mj-popup-card" && card.hash === "#todo");
@@ -858,9 +879,10 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     "#todo popup must display only to-do lists without mixing in calendar cards"
   );
   const calendarItem = (desktopLauncherCard?.items || []).find((item) => item.kind === "calendar");
-  assert.ok(
-    Array.isArray(calendarItem?.todo_entities) && calendarItem.todo_entities.includes("todo.shopping"),
-    "Home Right now calendar item must receive todo_entities for 2x2 task badge"
+  assert.equal(
+    calendarItem?.todo_entities,
+    undefined,
+    "Home Right now calendar item stays focused on calendars now that To-do has its own view and tile"
   );
   const moreClimate = exploreGridCard?.routes_catalog?.find((r) => r.id === "climate");
   const moreSecurity = exploreGridCard?.routes_catalog?.find((r) => r.id === "security");
@@ -1324,5 +1346,80 @@ test("v2.2.0: 1280px form-factor splits, HA 2026.12 tile features, and admin vs.
     (livingHeading?.badges || []).some((b) => b.tap_action?.target?.entity_id === "switch.living_zone_hold"),
     true,
     "Zoned rooms on Lights view must expose the shared Zone Keep lights on button right beside the room's lights"
+  );
+});
+
+test("Standalone To-do view is separated from Calendar and wired across dashboard, Explore, chips, and popups", () => {
+  const hass = createMockHass();
+  hass.states["calendar.family"] = {
+    state: "off",
+    attributes: { friendly_name: "Family calendar" },
+  };
+  hass.states["todo.shopping"] = {
+    state: "2",
+    attributes: { friendly_name: "Shopping", supported_features: 127 },
+  };
+  hass.entities["calendar.family"] = { entity_id: "calendar.family" };
+  hass.entities["todo.shopping"] = { entity_id: "todo.shopping" };
+
+  const options = resolveStrategyOptions({
+    dashboard_path: "mj-home",
+    todo: {
+      list_owners: { "todo.shopping": "person.alex" },
+      default_show_completed: false,
+    },
+  });
+
+  // 1. Dashboard registers standalone `todo` view next to `calendar`.
+  const dashboard = generateDashboardConfig(options, hass);
+  const todoManifest = dashboard.views.find((v) => v.path === "todo");
+  assert.ok(todoManifest, "Dashboard manifest must include standalone todo view");
+  assert.equal(todoManifest.strategy.type, "custom:mj-home-todo");
+
+  // 2. Standalone To-do view mounts custom:mj-todo-card in full-page mode with todo_options.
+  const todoView = generateTodoView(options, hass);
+  assert.equal(todoView.path, "todo");
+  const todoCards = todoView.sections.flatMap((s) => s.cards || []);
+  const todoCard = todoCards.find((c) => c.type === "custom:mj-todo-card");
+  assert.ok(todoCard, "Standalone To-do view must mount custom:mj-todo-card");
+  assert.equal(todoCard.mode, "page");
+  assert.deepEqual(todoCard.entities, ["todo.shopping"]);
+  assert.deepEqual(todoCard.todo_options.list_owners, { "todo.shopping": "person.alex" });
+
+  // 3. Calendar view is decoupled and contains no embedded mj-todo-card.
+  const calendarView = generateCalendarView(options, hass);
+  const calendarCards = calendarView.sections.flatMap((s) => s.cards || []);
+  assert.equal(
+    calendarCards.some((c) => c.type === "custom:mj-todo-card"),
+    false,
+    "Calendar view must no longer embed mj-todo-card"
+  );
+
+  // 4. More Explore catalog includes a dedicated todo tile with navigation_path "todo" and pure calendar tile.
+  const moreView = generateMoreView(options, hass);
+  const navGridCard = moreView.sections
+    .flatMap((s) => s.cards || [])
+    .find((c) => c.type === "custom:mj-nav-tile-card" && c.mode === "hidden_nav_grid");
+  const todoExplore = navGridCard.routes_catalog.find((r) => r.id === "todo");
+  const calExplore = navGridCard.routes_catalog.find((r) => r.id === "calendar");
+  assert.ok(todoExplore, "More Explore catalog must include dedicated todo tile");
+  assert.equal(todoExplore.navigation_path, "todo");
+  assert.equal(todoExplore.live_metric, "todo");
+  assert.equal(calExplore.live_config.todo_entities, undefined);
+
+  // 5. To-do top chip links directly to standalone "todo" view; #todo popup Full view button links to "todo".
+  const homeBadges = buildHomeHeaderBadges(hass, options, "en");
+  const badgesCard = homeBadges.find((b) => b.type === "custom:mj-home-badges-card");
+  const todoBadge = badgesCard.badge_entries.find((e) => e.id === "todo");
+  assert.equal(todoBadge.tap_action.navigationPath, "todo");
+
+  const todoPopup = buildTodoPopup(hass, options, "en", ["todo.shopping"]);
+  assert.equal(todoPopup.sub_buttons[0].tap_action.navigation_path, "todo");
+
+  const calendarPopup = buildCalendarPopup(hass, options, "en", ["calendar.family"]);
+  assert.equal(
+    calendarPopup.cards.some((c) => c.type === "custom:mj-todo-card"),
+    false,
+    "#calendar popup must stay focused on calendars without embedding mj-todo-card"
   );
 });

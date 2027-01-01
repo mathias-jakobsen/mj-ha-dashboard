@@ -91,6 +91,7 @@ import {
   writeBentoPrefs,
 } from "./shared/right_now_customizer.js";
 import {
+  CARD_PREFS_EVENT_NAME,
   PREFS_SYNC_EVENT_NAME,
   ensureDashboardPrefsSynced,
   isPrefsSyncedToUser,
@@ -650,6 +651,7 @@ class MjQuickLauncherCard extends HTMLElement {
     window.addEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
+    window.addEventListener(CARD_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._config?.use_device_prefs === true) {
       scheduleFloatingEditDockPrewarm(this);
@@ -677,6 +679,7 @@ class MjQuickLauncherCard extends HTMLElement {
     window.removeEventListener(ATTENTION_SEEN_EVENT_NAME, this._onAttentionSeen);
     window.removeEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
+    window.removeEventListener(CARD_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._editControllerCleanup) {
       this._editControllerCleanup();

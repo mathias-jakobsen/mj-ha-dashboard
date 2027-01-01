@@ -53,9 +53,11 @@ import {
   writeBentoPrefs,
 } from "./shared/right_now_customizer.js";
 import {
+  CARD_PREFS_EVENT_NAME,
   PREFS_SYNC_EVENT_NAME,
   ensureDashboardPrefsSynced,
   isPrefsSyncedToUser,
+  readEffectiveCardPref,
   togglePrefsSyncScope,
 } from "./shared/dashboard_prefs_sync.js";
 import {
@@ -89,7 +91,11 @@ import {
 } from "../strategy/helpers/calendar.js";
 import { isTvAudioPassthrough } from "../strategy/helpers/media_activity.js";
 import { evaluateSystemAttentionSnapshot } from "../strategy/helpers/system_health.js";
-import { ensureTodoItemsCached, resolveTodoPreview } from "../strategy/helpers/todo.js";
+import {
+  ensureTodoItemsCached,
+  resolveTodoPreview,
+  resolveVisibleTodoEntitiesForUser,
+} from "../strategy/helpers/todo.js";
 import { resolveVehiclePlugAndChargeState } from "../strategy/helpers/vehicles.js";
 import {
   collectHomeRelevantWeatherAlerts,
@@ -447,6 +453,7 @@ class MjHomeBadgesCard extends HTMLElement {
     document.addEventListener("visibilitychange", this._onAppForeground);
     window.addEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
+    window.addEventListener(CARD_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.addEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._config?.use_device_prefs === true) {
       scheduleFloatingEditDockPrewarm(this);
@@ -461,6 +468,7 @@ class MjHomeBadgesCard extends HTMLElement {
     document.removeEventListener("visibilitychange", this._onAppForeground);
     window.removeEventListener(BENTO_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(PREFS_SYNC_EVENT_NAME, this._onBentoPrefsChanged);
+    window.removeEventListener(CARD_PREFS_EVENT_NAME, this._onBentoPrefsChanged);
     window.removeEventListener(EDIT_MODE_EVENT_NAME, this._onEditModeChanged);
     if (this._editControllerCleanup) {
       this._editControllerCleanup();
@@ -693,7 +701,14 @@ class MjHomeBadgesCard extends HTMLElement {
       } else if (entry.id === "calendar" && Array.isArray(entry.entities) && entry.entities.length > 0) {
         ensureCalendarEventsCached(hass, entry.entities, { lookaheadDays: 2, onUpdate: triggerRefresh });
       } else if (entry.id === "todo" && Array.isArray(entry.entities) && entry.entities.length > 0) {
-        ensureTodoItemsCached(hass, entry.entities, { onUpdate: triggerRefresh });
+        const hiddenLists = readEffectiveCardPref("todo_hidden_lists", []);
+        const visibleTodoIds = resolveVisibleTodoEntitiesForUser(hass, entry.entities, {
+          todoOptions: entry.todo_options,
+          hiddenListIds: hiddenLists,
+        });
+        if (visibleTodoIds.length > 0) {
+          ensureTodoItemsCached(hass, visibleTodoIds, { onUpdate: triggerRefresh });
+        }
       }
     }
   }
@@ -1079,7 +1094,15 @@ class MjHomeBadgesCard extends HTMLElement {
     }
 
     if (entry.id === "todo") {
-      const todoIds = Array.isArray(entry.entities) ? entry.entities : [];
+      const hiddenLists = readEffectiveCardPref("todo_hidden_lists", []);
+      const todoIds = resolveVisibleTodoEntitiesForUser(
+        hass,
+        Array.isArray(entry.entities) ? entry.entities : [],
+        {
+          todoOptions: entry.todo_options,
+          hiddenListIds: hiddenLists,
+        }
+      );
       if (todoIds.length === 0) {
         return [];
       }
@@ -1096,8 +1119,8 @@ class MjHomeBadgesCard extends HTMLElement {
           label,
           icon: "mdi:checkbox-marked-outline",
           tone: "primary",
-          tapAction: entry.tap_action || { type: "navigate", navigationPath: "#todo" },
-          holdAction: entry.hold_action || { type: "navigate", navigationPath: "calendar" },
+          tapAction: entry.tap_action || { type: "navigate", navigationPath: "todo" },
+          holdAction: entry.hold_action || { type: "navigate", navigationPath: "#todo" },
         },
       ];
     }

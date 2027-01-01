@@ -4931,3 +4931,239 @@ test("v2.6.0-beta12: Music card favorites sync, playlist browse parsing, queue a
     "media_player_popup.js must expose shared Sleep timer header button and favorite track sync"
   );
 });
+
+test("To-do user-scoping, batch move between lists, and completed item cleanup work safely", async () => {
+  const {
+    TODO_FEATURE_CREATE,
+    TODO_FEATURE_DELETE,
+    TODO_FEATURE_SET_DESCRIPTION,
+    TODO_FEATURE_SET_DUE_DATE,
+    TODO_FEATURE_SET_DUE_DATETIME,
+    TODO_FEATURE_UPDATE,
+    buildTodoItemServicePayload,
+    clearCompletedTodoItems,
+    discoverTodoOwnerCandidates,
+    isTodoListAccessibleToUser,
+    moveTodoItemsBetweenLists,
+    resolveTodoListAccess,
+    resolveVisibleTodoEntitiesForUser,
+    setTodoListOwnerLabels,
+  } = await import("../src/strategy/helpers/todo.js");
+
+  const baseStates = {
+    "person.alex": {
+      state: "home",
+      attributes: { friendly_name: "Alex", user_id: "uid_alex" },
+    },
+    "person.sam": {
+      state: "home",
+      attributes: { friendly_name: "Sam", user_id: "uid_sam" },
+    },
+    "todo.shared_groceries": {
+      state: "3",
+      attributes: { friendly_name: "Groceries", supported_features: 127 },
+    },
+    "todo.alex_private": {
+      state: "2",
+      attributes: { friendly_name: "Alex tasks", supported_features: 127 },
+    },
+    "todo.sam_private": {
+      state: "4",
+      attributes: { friendly_name: "Sam tasks", supported_features: 95 },
+    },
+    "todo.yaml_scoped": {
+      state: "1",
+      attributes: { friendly_name: "Work", supported_features: 95 },
+    },
+  };
+  const baseEntities = {
+    "todo.shared_groceries": { entity_id: "todo.shared_groceries", labels: [] },
+    "todo.alex_private": { entity_id: "todo.alex_private", labels: ["todo_owner_alex"] },
+    "todo.sam_private": { entity_id: "todo.sam_private", labels: ["todo_owner_sam"] },
+    "todo.yaml_scoped": { entity_id: "todo.yaml_scoped", labels: [] },
+  };
+  const allListIds = [
+    "todo.shared_groceries",
+    "todo.alex_private",
+    "todo.sam_private",
+    "todo.yaml_scoped",
+  ];
+  const todoOptions = {
+    list_owners: {
+      "todo.yaml_scoped": "person.alex",
+    },
+  };
+
+  // 1. User A (Alex) sees shared + Alex label-scoped + Alex YAML-scoped, never Sam's private list.
+  const alexHass = {
+    user: { id: "uid_alex", name: "Alex", is_admin: true },
+    states: baseStates,
+    entities: baseEntities,
+  };
+  assert.deepEqual(
+    resolveVisibleTodoEntitiesForUser(alexHass, allListIds, { todoOptions }),
+    ["todo.shared_groceries", "todo.alex_private", "todo.yaml_scoped"]
+  );
+  assert.equal(isTodoListAccessibleToUser(alexHass, "todo.sam_private", todoOptions), false);
+
+  // 2. User B (Sam) sees shared + Sam's private list, never Alex's private or YAML-scoped lists.
+  const samHass = {
+    user: { id: "uid_sam", name: "Sam", is_admin: false },
+    states: baseStates,
+    entities: baseEntities,
+  };
+  assert.deepEqual(
+    resolveVisibleTodoEntitiesForUser(samHass, allListIds, { todoOptions }),
+    ["todo.shared_groceries", "todo.sam_private"]
+  );
+
+  // 3. Per-user hidden list preference filters cleanly without mutating cross-user ownership.
+  assert.deepEqual(
+    resolveVisibleTodoEntitiesForUser(samHass, allListIds, {
+      todoOptions,
+      hiddenListIds: ["todo.shared_groceries"],
+    }),
+    ["todo.sam_private"]
+  );
+
+  // 4. Explicit YAML shared_lists overrides label privacy cleanly.
+  assert.equal(
+    resolveTodoListAccess(samHass, "todo.alex_private", {
+      shared_lists: ["todo.alex_private"],
+    }).scope,
+    "shared"
+  );
+
+  // 5. setTodoListOwnerLabels creates deterministic owner label and updates entity registry cleanly.
+  const wsCalls = [];
+  const adminHass = {
+    user: { id: "uid_alex", name: "Alex", is_admin: true },
+    states: baseStates,
+    entities: {
+      "todo.shared_groceries": { entity_id: "todo.shared_groceries", labels: ["important"] },
+    },
+    callWS: async (payload) => {
+      wsCalls.push(payload);
+      if (payload.type === "config/label_registry/list") {
+        return [];
+      }
+      if (payload.type === "config/label_registry/create") {
+        return { label_id: payload.name };
+      }
+      return {};
+    },
+  };
+  const candidates = discoverTodoOwnerCandidates(adminHass);
+  const alexCandidate = candidates.find((c) => c.personEntityId === "person.alex");
+  assert.ok(alexCandidate);
+  const updatedLabels = await setTodoListOwnerLabels(adminHass, "todo.shared_groceries", [
+    alexCandidate,
+  ]);
+  assert.deepEqual(updatedLabels, ["important", "todo_owner_alex"]);
+  assert.ok(wsCalls.some((c) => c.type === "config/label_registry/create" && c.name === "todo_owner_alex"));
+  assert.ok(wsCalls.some((c) => c.type === "config/entity_registry/update" && c.entity_id === "todo.shared_groceries"));
+
+  // Clearing owner labels restores shared access while preserving unrelated labels.
+  const restoredLabels = await setTodoListOwnerLabels(adminHass, "todo.shared_groceries", []);
+  assert.deepEqual(restoredLabels, ["important"]);
+
+  // 6. Capability-safe payload downgrades due_datetime -> due_date when target lacks SET_DUE_DATETIME.
+  const dateOnlyFeatures =
+    TODO_FEATURE_CREATE | TODO_FEATURE_DELETE | TODO_FEATURE_UPDATE | TODO_FEATURE_SET_DUE_DATE;
+  assert.deepEqual(
+    buildTodoItemServicePayload(
+      {
+        summary: "Call plumber",
+        due: "2027-02-10T14:30:00+01:00",
+        description: "Ask about radiator",
+      },
+      dateOnlyFeatures
+    ),
+    {
+      item: "Call plumber",
+      due_date: "2027-02-10",
+    }
+  );
+  const fullFeatures =
+    dateOnlyFeatures | TODO_FEATURE_SET_DUE_DATETIME | TODO_FEATURE_SET_DESCRIPTION;
+  assert.deepEqual(
+    buildTodoItemServicePayload(
+      {
+        summary: "Call plumber",
+        due: "2027-02-10T14:30:00+01:00",
+        description: "Ask about radiator",
+      },
+      fullFeatures
+    ),
+    {
+      item: "Call plumber",
+      due_datetime: "2027-02-10T14:30:00+01:00",
+      description: "Ask about radiator",
+    }
+  );
+
+  // 7. Batch move adds to target before removing from source and never deletes on add failure.
+  const serviceCalls = [];
+  const moveHass = {
+    states: baseStates,
+    callService: async (domain, service, data) => {
+      serviceCalls.push({ domain, service, data });
+      if (service === "add_item" && data.item === "Reject me") {
+        throw new Error("Target rejected item");
+      }
+    },
+  };
+  const moveResult = await moveTodoItemsBetweenLists(
+    moveHass,
+    "todo.alex_private",
+    "todo.sam_private",
+    [
+      { uid: "u1", summary: "Buy milk", due: "2027-02-12T10:00:00", description: "Whole milk" },
+      { uid: "u2", summary: "Reject me" },
+    ]
+  );
+  assert.equal(moveResult.movedCount, 1);
+  assert.equal(moveResult.failedCount, 1);
+  assert.deepEqual(
+    serviceCalls.filter((c) => c.service === "remove_item").map((c) => c.data.item),
+    ["u1"],
+    "Only successfully added items may be removed from the source list"
+  );
+  assert.equal(
+    serviceCalls[0].data.due_date,
+    "2027-02-12",
+    "Target list without SET_DUE_DATETIME receives downgraded due_date cleanly"
+  );
+
+  // 8. Completed cleanup uses bulk todo.remove_completed_items when present, else per-item remove_item.
+  const clearCalls = [];
+  const bulkHass = {
+    services: { todo: { remove_completed_items: {} } },
+    callService: async (domain, service, data) => {
+      clearCalls.push({ domain, service, data });
+    },
+  };
+  const bulkResult = await clearCompletedTodoItems(bulkHass, "todo.alex_private", [
+    { uid: "c1", summary: "Done 1" },
+  ]);
+  assert.equal(bulkResult.usedBulkService, true);
+  assert.equal(clearCalls[0].service, "remove_completed_items");
+
+  clearCalls.length = 0;
+  const fallbackHass = {
+    services: { todo: {} },
+    callService: async (domain, service, data) => {
+      clearCalls.push({ domain, service, data });
+    },
+  };
+  const fallbackResult = await clearCompletedTodoItems(fallbackHass, "todo.alex_private", [
+    { uid: "c1", summary: "Done 1" },
+    { uid: "c2", summary: "Done 2" },
+  ]);
+  assert.equal(fallbackResult.usedBulkService, false);
+  assert.equal(fallbackResult.clearedCount, 2);
+  assert.deepEqual(
+    clearCalls.map((c) => c.data.item),
+    ["c1", "c2"]
+  );
+});

@@ -398,6 +398,7 @@ const ROUTE_ACCENT_COLORS = {
   security: { fg: "var(--blue-color, #2196f3)", bg: "rgba(var(--rgb-blue-color, 33, 150, 243), 0.15)" },
   weather: { fg: "var(--info-color, #03a9f4)", bg: "rgba(var(--rgb-info-color, 3, 169, 244), 0.15)" },
   calendar: { fg: "var(--purple-color, #9c27b0)", bg: "rgba(var(--rgb-purple-color, 156, 39, 176), 0.15)" },
+  todo: { fg: "var(--primary-color, #03a9f4)", bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.15)" },
   sensors: { fg: "var(--teal-color, #26a69a)", bg: "rgba(var(--rgb-teal-color, 38, 166, 154), 0.16)" },
   automations: { fg: "var(--primary-color, #03a9f4)", bg: "rgba(var(--rgb-primary-color, 3, 169, 244), 0.15)" },
   system: { fg: "var(--green-color, var(--success-color, #4caf50))", bg: "rgba(var(--rgb-green-color, 76, 175, 80), 0.16)" },

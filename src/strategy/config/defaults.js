@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "2.6.0-beta13";
+export const STRATEGY_VERSION = "2.6.0-beta14";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -121,6 +121,11 @@ export const DEFAULT_OPTIONS = {
   },
   media: {
     tv_remotes: {},
+  },
+  todo: {
+    shared_lists: [],
+    list_owners: {},
+    default_show_completed: false,
   },
   rooms: {
     floor_order: [],

@@ -67,6 +67,7 @@ const STRATEGY_REGISTRATIONS = [
   ["ll-strategy-view-mj-home-security", (config, hass) => secondaryViews.generateSecurityView(resolveStrategyOptions(config), hass)],
   ["ll-strategy-view-mj-home-sensors", (config, hass) => secondaryViews.generateSensorsView(resolveStrategyOptions(config), hass)],
   ["ll-strategy-view-mj-home-calendar", (config, hass) => secondaryViews.generateCalendarView(resolveStrategyOptions(config), hass)],
+  ["ll-strategy-view-mj-home-todo", (config, hass) => secondaryViews.generateTodoView(resolveStrategyOptions(config), hass)],
   ["ll-strategy-view-mj-home-automations", (config, hass) => secondaryViews.generateAutomationsView(resolveStrategyOptions(config), hass)],
   ["ll-strategy-view-mj-home-weather", (config, hass) => secondaryViews.generateWeatherView(resolveStrategyOptions(config), hass)],
   ["ll-strategy-view-mj-home-system", (config, hass) => generateSystemView(resolveStrategyOptions(config), hass)],

@@ -1232,20 +1232,19 @@ export function generateSecurityView(options, hass) {
 }
 
 /**
- * Generates the Calendar & to-do lists view from discovered calendar.* and todo.* entities.
+ * Generates the Calendar view from discovered calendar.* entities.
  */
 export function generateCalendarView(options, hass) {
   const language = resolveLanguage(options, hass);
   const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
   const calendarEntities = getEntitiesByDomain(hass, "calendar", options);
-  const todoEntities = getEntitiesByDomain(hass, "todo", options);
 
   const sections = [];
 
   if (calendarEntities.length > 0) {
     sections.push({
       type: "grid",
-      column_span: todoEntities.length > 0 ? 2 : 3,
+      column_span: 3,
       cards: [
         buildSectionHeading(t("calendar.schedule", language), "mdi:calendar-month-outline"),
         {
@@ -1256,42 +1255,6 @@ export function generateCalendarView(options, hass) {
         },
       ],
     });
-  }
-
-  if (todoEntities.length > 0) {
-    const todoCardConfig = {
-      type: "custom:mj-todo-card",
-      entities: todoEntities,
-      hide_completed: true,
-      grid_options: { columns: "full" },
-    };
-    const todoHeading = buildSectionHeading(
-      t("calendar.todo_lists", language),
-      "mdi:checkbox-marked-outline"
-    );
-
-    if (calendarEntities.length > 0) {
-      // Wide desktop (>= 1280px): right 1/3 sidebar beside Calendar.
-      sections.push({
-        type: "grid",
-        column_span: 1,
-        visibility: [screenCondition("(min-width: 1280px)")],
-        cards: [todoHeading, todoCardConfig],
-      });
-      // Mobile, Fold, tablet & narrow desktop (< 1280px): full-width section below Calendar.
-      sections.push({
-        type: "grid",
-        column_span: 2,
-        visibility: [screenCondition("(max-width: 1279px)")],
-        cards: [todoHeading, todoCardConfig],
-      });
-    } else {
-      sections.push({
-        type: "grid",
-        column_span: 3,
-        cards: [todoHeading, todoCardConfig],
-      });
-    }
   }
 
   if (sections.length === 0) {
@@ -1320,6 +1283,68 @@ export function generateCalendarView(options, hass) {
     title: t("views.calendar", language),
     path: "calendar",
     icon: "mdi:calendar-month-outline",
+    ...(useNavbar ? { subview: true } : {}),
+    type: "sections",
+    max_columns: 3,
+    dense_section_placement: true,
+    sections,
+  };
+}
+
+/**
+ * Generates the standalone To-do view powered by custom:mj-todo-card with user-scoping,
+ * multi-select batch moving between lists, and completed item cleanup.
+ */
+export function generateTodoView(options, hass) {
+  const language = resolveLanguage(options, hass);
+  const { vehicles, vehicleEntityIdSet } = discoverVehicles(hass, options);
+  const todoEntities = getEntitiesByDomain(hass, "todo", options);
+  const todoOptions = options?.todo || {};
+
+  const sections = [];
+
+  if (todoEntities.length > 0) {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        {
+          type: "custom:mj-todo-card",
+          mode: "page",
+          language,
+          entities: todoEntities,
+          todo_options: todoOptions,
+          hide_completed: todoOptions.default_show_completed !== true,
+          grid_options: { columns: "full" },
+        },
+      ],
+    });
+  } else {
+    sections.push({
+      type: "grid",
+      column_span: 3,
+      cards: [
+        buildEmptyStateCard(t("todo.no_lists", language), "mdi:checkbox-marked-outline"),
+      ],
+    });
+  }
+
+  const navbarSection = buildNavbarSection(
+    options,
+    language,
+    getNavbarFlags(hass, options, vehicles, vehicleEntityIdSet),
+    3
+  );
+  if (navbarSection) {
+    sections.push(navbarSection);
+  }
+
+  const useNavbar = options?.navigation?.use_navbar !== false;
+
+  return {
+    title: t("views.todo", language),
+    path: "todo",
+    icon: "mdi:checkbox-marked-outline",
     ...(useNavbar ? { subview: true } : {}),
     type: "sections",
     max_columns: 3,

@@ -3,6 +3,7 @@
  * Extracted from `mj-quick-launcher-card.js` so all 22 live tile kinds stay modular and unit-testable.
  */
 
+import { readEffectiveCardPref } from "./dashboard_prefs_sync.js";
 import { resolveTvVolumeTarget } from "./music_playback.js";
 import {
   buildWeatherAlertFingerprint,
@@ -31,7 +32,11 @@ import {
 } from "../../strategy/helpers/system_health.js";
 import { resolveSensorEffectiveAreaId } from "../../strategy/helpers/integrations.js";
 import { localizeAreaName } from "../../strategy/helpers/localization.js";
-import { ensureTodoItemsCached, resolveTodoPreview } from "../../strategy/helpers/todo.js";
+import {
+  ensureTodoItemsCached,
+  resolveTodoPreview,
+  resolveVisibleTodoEntitiesForUser,
+} from "../../strategy/helpers/todo.js";
 import { resolveTvAppPresentation } from "../../strategy/helpers/tv_apps.js";
 import {
   evaluateVehicleClimateZoneEligibility,
@@ -1926,9 +1931,14 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
   }
 
   if (kind === "todo_list") {
-    const todoIds = (rawItem.entities || []).filter((id) =>
+    const candidateTodoIds = (rawItem.entities || []).filter((id) =>
       isEntityVisible(hass, id, excludedSet)
     );
+    const hiddenLists = readEffectiveCardPref("todo_hidden_lists", []);
+    const todoIds = resolveVisibleTodoEntitiesForUser(hass, candidateTodoIds, {
+      todoOptions: rawItem.todo_options,
+      hiddenListIds: hiddenLists,
+    });
     if (todoIds.length === 0) {
       return null;
     }
@@ -1969,7 +1979,7 @@ export function resolveQuickLauncherDynamicItem(host, rawItem, language, exclude
       },
       holdAction: {
         type: "navigate",
-        navigationPath: rawItem.hold_navigation_path || "calendar",
+        navigationPath: rawItem.hold_navigation_path || "todo",
       },
     };
   }

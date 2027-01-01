@@ -194,9 +194,26 @@ export function generateMoreView(options, hass) {
       live_metric: "calendar",
       live_config: {
         entities: houseCalendarEntities,
-        todo_entities: houseTodoEntities,
       },
     },
+    ...(houseTodoEntities.length > 0
+      ? [
+          {
+            id: "todo",
+            bento_size: "1x2",
+            title: t("views.todo", language),
+            subtitle: t("more.todo_summary", language),
+            icon: "mdi:checkbox-marked-outline",
+            color: "primary",
+            navigation_path: "todo",
+            live_metric: "todo",
+            live_config: {
+              entities: houseTodoEntities,
+              todo_options: options?.todo || {},
+            },
+          },
+        ]
+      : []),
     {
       id: "security",
       bento_size: "1x1",

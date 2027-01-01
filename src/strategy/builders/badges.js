@@ -299,7 +299,7 @@ export function buildHomeHeaderBadges(hass, options, language, sharedContext = n
     });
   }
 
-  // 11. Opt-in To-do list chip.
+  // 11. Opt-in To-do list chip (links directly to standalone To-do page; hold opens #todo popup).
   const houseTodoEntities =
     sharedContext?.houseTodoEntities ||
     getEntitiesByDomain(hass, "todo", options, {
@@ -311,10 +311,11 @@ export function buildHomeHeaderBadges(hass, options, language, sharedContext = n
       icon: "mdi:checkbox-marked-outline",
       color: "primary",
       entities: houseTodoEntities,
-      tap_action: usePopups
+      todo_options: options?.todo || {},
+      tap_action: { type: "navigate", navigationPath: "todo" },
+      hold_action: usePopups
         ? { type: "navigate", navigationPath: "#todo" }
-        : { type: "navigate", navigationPath: "calendar" },
-      hold_action: { type: "navigate", navigationPath: "calendar" },
+        : { type: "navigate", navigationPath: "todo" },
     });
   }
 

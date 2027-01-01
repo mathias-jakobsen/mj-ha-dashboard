@@ -1,7 +1,12 @@
 /**
  * MJ To-do Card
- * Wraps Home Assistant's native `todo-list` card with a clean Top-Layer dropdown list switcher
- * persisted in localStorage, preserving 100% native typography, item editing, due dates, and reordering.
+ * First-party Native Plus Home Assistant to-do list workspace supporting:
+ * - Standalone full-page 2-column workspace (`mode: "page"`) and compact popup mode (`mode: "compact"`).
+ * - Cross-user private vs. shared list scoping (YAML + native HA entity owner labels) and per-user list hiding.
+ * - Multi-select batch moving of 1 or more items between lists (preserving due dates & notes safely).
+ * - Viewing, restoring, per-item deleting, and bulk clearing of completed items directly in UI.
+ *
+ * Zero third-party dependencies, 100% generic discovery, Light/Dark theme safe, EN/DA parity.
  */
 
 import {
@@ -9,53 +14,148 @@ import {
   getCardEnterCss,
   getDropdownTriggerCss,
   getMotionTokensCss,
+  getNativeRippleSurfaceCss,
   getReducedMotionCss,
   getSharedKeyframesCss,
   getSkeletonCss,
 } from "./shared/card_styles.js";
 import {
   CARD_PREFS_EVENT_NAME,
+  PREFS_SYNC_EVENT_NAME,
   ensureDashboardPrefsSynced,
   readEffectiveCardPref,
   writeEffectiveCardPref,
 } from "./shared/dashboard_prefs_sync.js";
 import {
+  openTodoItemDialog,
+  openTodoManageListsDialog,
+} from "./shared/todo_dialogs.js";
+import {
   escapeHtml,
-  loadSharedCardHelpers,
   openTopLayerDropdownMenu,
   resolveCardLanguage as resolveLanguage,
+  showHassToast,
   triggerCardMountFade,
   triggerHaptic,
 } from "./shared/ui_helpers.js";
+import {
+  TODO_FEATURE_CREATE,
+  TODO_FEATURE_DELETE,
+  TODO_FEATURE_UPDATE,
+  clearCompletedTodoItems,
+  clearTodoItemsCache,
+  fetchTodoListItems,
+  getTodoSupportedFeatures,
+  moveTodoItemsBetweenLists,
+  resolveTodoListAccess,
+  resolveTodoListOwnerNames,
+  resolveVisibleTodoEntitiesForUser,
+} from "../strategy/helpers/todo.js";
 
 const SELECTED_LIST_STORAGE_KEY = "mj_todo_selected_list_v1";
 
 const TRANSLATIONS = {
   en: {
     "card.name": "MJ To-do list",
-    "card.description": "Native Home Assistant to-do list card with a dropdown switcher for multiple lists.",
+    "card.description":
+      "Interactive Home Assistant to-do workspace with user-scoped lists, batch move, and completed cleanup.",
     "editor.entities": "To-do lists",
-    "editor.hide_completed": "Hide completed items",
+    "editor.mode": "Layout mode",
+    "editor.mode_compact": "Compact",
+    "editor.mode_page": "Full page",
+    "editor.hide_completed": "Collapse completed items by default",
     "todo.no_lists": "No to-do lists available",
+    "todo.no_visible_lists": "All to-do lists are hidden in your view",
     "todo.switch_list": "Switch to-do list",
-    "todo.item_count_one": "1 active",
-    "todo.item_count_other": "{count} active",
+    "todo.manage_lists": "Manage lists",
+    "todo.select": "Select",
+    "todo.cancel_select": "Done",
+    "todo.select_all": "Select all",
+    "todo.selected_count": "{count} selected",
+    "todo.move_to": "Move to",
+    "todo.delete_selected": "Delete",
+    "todo.add_placeholder": "Add a task...",
+    "todo.add_aria": "Add task",
+    "todo.empty_list": "No active tasks",
+    "todo.completed_heading": "Completed ({count})",
+    "todo.clear_completed": "Clear completed",
+    "todo.clear_completed_confirm": "Confirm clear ({count})",
+    "todo.restore_item": "Mark as active",
+    "todo.complete_item": "Mark as completed",
+    "todo.delete_item": "Delete task",
+    "todo.scope_shared": "Shared",
+    "todo.scope_private": "Private",
+    "todo.group_private": "Personal",
+    "todo.group_shared": "Shared",
+    "todo.due_today": "Today",
+    "todo.due_tomorrow": "Tomorrow",
+    "todo.due_overdue": "Overdue",
+    "todo.toast_added": "Added \"{name}\"",
+    "todo.toast_completed": "Completed \"{name}\"",
+    "todo.toast_restored": "Restored \"{name}\"",
+    "todo.toast_moved_one": "Moved 1 task to {list}",
+    "todo.toast_moved_other": "Moved {count} tasks to {list}",
+    "todo.toast_moved_partial": "Moved {moved} tasks ({failed} failed)",
+    "todo.toast_deleted_one": "Deleted 1 task",
+    "todo.toast_deleted_other": "Deleted {count} tasks",
+    "todo.toast_cleared_completed": "Cleared completed tasks",
+    "todo.toast_error": "Action failed — please try again",
+    "todo.move_menu_label": "Move selected tasks to list",
+    "todo.no_move_targets": "Add another list to move tasks",
   },
   da: {
     "card.name": "MJ Opgaveliste",
-    "card.description": "Home Assistants eget opgavelistekort med dropdown-vælger mellem flere lister.",
+    "card.description":
+      "Interaktiv opgaveliste med brugeropdelte lister, masseflytning mellem lister og oprydning af fuldførte opgaver.",
     "editor.entities": "Opgavelister",
-    "editor.hide_completed": "Skjul fuldførte opgaver",
+    "editor.mode": "Visningstilstand",
+    "editor.mode_compact": "Kompakt",
+    "editor.mode_page": "Fuld side",
+    "editor.hide_completed": "Skjul fuldførte opgaver som standard",
     "todo.no_lists": "Ingen opgavelister tilgængelige",
+    "todo.no_visible_lists": "Alle opgavelister er skjult i din oversigt",
     "todo.switch_list": "Skift opgaveliste",
-    "todo.item_count_one": "1 aktiv",
-    "todo.item_count_other": "{count} aktive",
+    "todo.manage_lists": "Administrer lister",
+    "todo.select": "Vælg",
+    "todo.cancel_select": "Færdig",
+    "todo.select_all": "Vælg alle",
+    "todo.selected_count": "{count} valgt",
+    "todo.move_to": "Flyt til",
+    "todo.delete_selected": "Slet",
+    "todo.add_placeholder": "Tilføj en opgave...",
+    "todo.add_aria": "Tilføj opgave",
+    "todo.empty_list": "Ingen aktive opgaver",
+    "todo.completed_heading": "Fuldførte ({count})",
+    "todo.clear_completed": "Ryd fuldførte",
+    "todo.clear_completed_confirm": "Bekræft rydning ({count})",
+    "todo.restore_item": "Markér som aktiv",
+    "todo.complete_item": "Markér som fuldført",
+    "todo.delete_item": "Slet opgave",
+    "todo.scope_shared": "Delt",
+    "todo.scope_private": "Privat",
+    "todo.group_private": "Personlige",
+    "todo.group_shared": "Delte",
+    "todo.due_today": "I dag",
+    "todo.due_tomorrow": "I morgen",
+    "todo.due_overdue": "Overskredet",
+    "todo.toast_added": "Tilføjede \"{name}\"",
+    "todo.toast_completed": "Fuldførte \"{name}\"",
+    "todo.toast_restored": "Gendannede \"{name}\"",
+    "todo.toast_moved_one": "Flyttede 1 opgave til {list}",
+    "todo.toast_moved_other": "Flyttede {count} opgaver til {list}",
+    "todo.toast_moved_partial": "Flyttede {moved} opgaver ({failed} fejlede)",
+    "todo.toast_deleted_one": "Slettede 1 opgave",
+    "todo.toast_deleted_other": "Slettede {count} opgaver",
+    "todo.toast_cleared_completed": "Ryddede fuldførte opgaver",
+    "todo.toast_error": "Handlingen mislykkedes — prøv igen",
+    "todo.move_menu_label": "Flyt valgte opgaver til liste",
+    "todo.no_move_targets": "Tilføj en anden liste for at flytte opgaver",
   },
 };
 
-function translate(key, language, replacements = {}) {
+function translate(key, language = "en", replacements = {}) {
   const dictionary = TRANSLATIONS[language] || TRANSLATIONS.en;
-  let template = dictionary[key] || TRANSLATIONS.en[key] || key;
+  let template = dictionary[key] ?? TRANSLATIONS.en[key] ?? key;
   for (const [token, value] of Object.entries(replacements)) {
     template = template.replaceAll(`{${token}}`, String(value));
   }
@@ -78,25 +178,111 @@ function writeStoredSelectedList(entityId, hass = null) {
   writeEffectiveCardPref("todo_selected_list", entityId || null, { hass });
 }
 
-function getCardHelpers() {
-  return loadSharedCardHelpers();
+function readStoredHiddenLists() {
+  const stored = readEffectiveCardPref("todo_hidden_lists", []);
+  return Array.isArray(stored) ? stored.filter((id) => typeof id === "string" && id) : [];
+}
+
+function writeStoredHiddenLists(hiddenListIds, hass = null) {
+  const normalized = Array.isArray(hiddenListIds)
+    ? Array.from(new Set(hiddenListIds.filter((id) => typeof id === "string" && id)))
+    : [];
+  writeEffectiveCardPref("todo_hidden_lists", normalized.length > 0 ? normalized : null, { hass });
+}
+
+function getItemKey(item) {
+  return String(item?.uid || item?.summary || "").trim();
+}
+
+function getListDisplayName(hass, entityId) {
+  return String(
+    hass?.states?.[entityId]?.attributes?.friendly_name ||
+      entityId.replace(/^todo\./, "").replace(/_/g, " ")
+  ).trim();
+}
+
+function formatDueBadge(rawDue, language) {
+  const clean = String(rawDue || "").trim();
+  if (!clean) {
+    return null;
+  }
+  const hasTime = clean.includes("T") || clean.includes(" ");
+  const parsed = hasTime ? new Date(clean) : new Date(`${clean.slice(0, 10)}T23:59:59`);
+  if (Number.isNaN(parsed.getTime())) {
+    return { label: clean.slice(0, 10), tone: "neutral" };
+  }
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dueDateOnly = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+  const diffDays = Math.round((dueDateOnly.getTime() - todayStart.getTime()) / 86400000);
+  const timeText = hasTime
+    ? ` ${String(parsed.getHours()).padStart(2, "0")}:${String(parsed.getMinutes()).padStart(2, "0")}`
+    : "";
+
+  if (parsed.getTime() < now.getTime() && (hasTime || diffDays < 0)) {
+    const shortDate = dueDateOnly.toLocaleDateString(language === "da" ? "da-DK" : "en-US", {
+      day: "numeric",
+      month: "short",
+    });
+    return {
+      label: diffDays === 0 ? `${translate("todo.due_today", language)}${timeText}` : shortDate,
+      tone: "overdue",
+    };
+  }
+  if (diffDays === 0) {
+    return {
+      label: `${translate("todo.due_today", language)}${timeText}`,
+      tone: "today",
+    };
+  }
+  if (diffDays === 1) {
+    return {
+      label: `${translate("todo.due_tomorrow", language)}${timeText}`,
+      tone: "neutral",
+    };
+  }
+  const formatted = dueDateOnly.toLocaleDateString(language === "da" ? "da-DK" : "en-US", {
+    day: "numeric",
+    month: "short",
+  });
+  return { label: `${formatted}${timeText}`, tone: "neutral" };
 }
 
 class MjTodoCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._config = { entities: [], hide_completed: true };
+    this._config = { entities: [], mode: "compact", hide_completed: true, todo_options: {} };
     this._hass = null;
     this._selectedEntityId = readStoredSelectedList();
-    this._mountedEntityId = "";
-    this._mountedHideCompleted = null;
-    this._nativeCardEl = null;
-    this._mountSeq = 0;
+    this._isCompletedExpanded = false;
+    this._hasUserToggledCompleted = false;
+    this._isSelectionMode = false;
+    this._selectedItemKeys = new Set();
+    this._isConfirmingClear = false;
+    this._isBusyAction = false;
+    this._isLoadingItems = false;
+    this._itemsByEntity = new Map();
+    this._fetchedDigestByEntity = new Map();
+    this._fetchSeq = 0;
     this._shellMounted = false;
-    this._lastHeaderSig = "";
-    this._lastSelectedCount = null;
+    this._hassThrottleTimer = null;
+    this._clearConfirmTimer = null;
     this._closeMenuFn = null;
+    this._activeDialogSession = null;
+    this._draftNewTask = "";
+    this._onCardPrefsChanged = () => {
+      const nextList = readStoredSelectedList();
+      if (nextList && nextList !== this._selectedEntityId) {
+        this._selectedEntityId = nextList;
+        this._exitSelectionMode();
+      }
+      if (this.isConnected && this._hass) {
+        this._render();
+        this._ensureSelectedItemsFresh(false);
+      }
+    };
   }
 
   static getConfigForm() {
@@ -108,6 +294,18 @@ class MjTodoCard extends HTMLElement {
             entity: {
               domain: "todo",
               multiple: true,
+            },
+          },
+        },
+        {
+          name: "mode",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "compact", label: "Compact" },
+                { value: "page", label: "Full page" },
+              ],
             },
           },
         },
@@ -127,6 +325,7 @@ class MjTodoCard extends HTMLElement {
     const todoIds = entities.filter((entityId) => entityId.startsWith("todo.")).slice(0, 3);
     return {
       entities: todoIds,
+      mode: "compact",
       hide_completed: true,
     };
   }
@@ -137,62 +336,68 @@ class MjTodoCard extends HTMLElement {
       : config?.entity
         ? [config.entity]
         : [];
+    const hideCompleted = config?.hide_completed !== false;
     this._config = {
       entities: rawEntities,
-      hide_completed: config?.hide_completed !== false,
+      mode: config?.mode === "page" ? "page" : "compact",
+      hide_completed: hideCompleted,
+      todo_options:
+        config?.todo_options && typeof config.todo_options === "object" ? config.todo_options : {},
       ...(config || {}),
     };
-    this._lastHeaderSig = "";
+    if (!this._hasUserToggledCompleted) {
+      this._isCompletedExpanded = !hideCompleted;
+    }
     if (this.isConnected && this._hass) {
-      this._syncCard();
+      this._render();
+      this._ensureSelectedItemsFresh(false);
     }
   }
 
   connectedCallback() {
     triggerCardMountFade(this);
-    if (!this._boundCardPrefsSync) {
-      this._boundCardPrefsSync = () => {
-        const nextList = readStoredSelectedList();
-        if (nextList && nextList !== this._selectedEntityId) {
-          this._selectedEntityId = nextList;
-          this._lastHeaderSig = "";
-          if (this.isConnected && this._hass) {
-            this._syncCard();
-          }
-        }
-      };
-    }
-    window.addEventListener(CARD_PREFS_EVENT_NAME, this._boundCardPrefsSync);
+    window.addEventListener(CARD_PREFS_EVENT_NAME, this._onCardPrefsChanged);
+    window.addEventListener(PREFS_SYNC_EVENT_NAME, this._onCardPrefsChanged);
     if (this._hass) {
       void ensureDashboardPrefsSynced(this._hass);
-      this._syncCard();
+      this._render();
+      this._ensureSelectedItemsFresh(false);
     }
   }
 
   disconnectedCallback() {
-    if (this._boundCardPrefsSync) {
-      window.removeEventListener(CARD_PREFS_EVENT_NAME, this._boundCardPrefsSync);
-    }
+    window.removeEventListener(CARD_PREFS_EVENT_NAME, this._onCardPrefsChanged);
+    window.removeEventListener(PREFS_SYNC_EVENT_NAME, this._onCardPrefsChanged);
     if (this._hassThrottleTimer !== null) {
       window.clearTimeout(this._hassThrottleTimer);
       this._hassThrottleTimer = null;
+    }
+    if (this._clearConfirmTimer !== null) {
+      window.clearTimeout(this._clearConfirmTimer);
+      this._clearConfirmTimer = null;
     }
     if (this._closeMenuFn) {
       this._closeMenuFn();
       this._closeMenuFn = null;
     }
+    if (this._activeDialogSession) {
+      this._activeDialogSession.close({ animate: false, popHistory: false });
+      this._activeDialogSession = null;
+    }
   }
 
   set hass(hass) {
+    const isFirstHass = !this._hass && Boolean(hass);
     this._hass = hass;
-    if (this._nativeCardEl) {
-      this._nativeCardEl.hass = hass;
+    if (hass) {
+      void ensureDashboardPrefsSynced(hass);
     }
     if (!this.isConnected) {
       return;
     }
-    if (!this._lastHeaderSig) {
-      this._syncCard();
+    if (isFirstHass) {
+      this._render();
+      this._ensureSelectedItemsFresh(true);
       return;
     }
     if (this._hassThrottleTimer !== null) {
@@ -201,13 +406,14 @@ class MjTodoCard extends HTMLElement {
     this._hassThrottleTimer = window.setTimeout(() => {
       this._hassThrottleTimer = null;
       if (this.isConnected && this._hass) {
-        this._syncCard();
+        this._render();
+        this._ensureSelectedItemsFresh(false);
       }
-    }, 250);
+    }, 220);
   }
 
   getCardSize() {
-    return 6;
+    return this._config.mode === "page" ? 8 : 6;
   }
 
   getGridOptions() {
@@ -217,7 +423,7 @@ class MjTodoCard extends HTMLElement {
     };
   }
 
-  _resolveAvailableLists() {
+  _resolveAllDiscoveredLists() {
     if (!this._hass?.states) {
       return this._config.entities || [];
     }
@@ -229,25 +435,468 @@ class MjTodoCard extends HTMLElement {
     }
     const discovered = Object.keys(this._hass.states)
       .filter((entityId) => entityId.startsWith("todo."))
-      .sort((a, b) => {
-        const nameA = this._hass.states[a]?.attributes?.friendly_name || a;
-        const nameB = this._hass.states[b]?.attributes?.friendly_name || b;
-        return nameA.localeCompare(nameB);
-      });
+      .sort((left, right) =>
+        getListDisplayName(this._hass, left).localeCompare(getListDisplayName(this._hass, right))
+      );
     this._cachedTodoStatesRef = this._hass.states;
     this._cachedTodoLists = discovered;
     return discovered;
   }
 
-  _resolveSelectedEntity(availableLists) {
-    if (!availableLists.length) {
+  _resolveAccessibleLists({ includeHidden = false, includeAllForAdmin = false } = {}) {
+    const allLists = this._resolveAllDiscoveredLists();
+    if (!this._hass) {
+      return allLists;
+    }
+    return resolveVisibleTodoEntitiesForUser(this._hass, allLists, {
+      todoOptions: this._config.todo_options,
+      hiddenListIds: readStoredHiddenLists(),
+      includeHidden,
+      includeAllForAdmin,
+    });
+  }
+
+  _resolveSelectedEntity(visibleLists) {
+    if (!visibleLists.length) {
       return "";
     }
-    if (this._selectedEntityId && availableLists.includes(this._selectedEntityId)) {
+    if (this._selectedEntityId && visibleLists.includes(this._selectedEntityId)) {
       return this._selectedEntityId;
     }
-    this._selectedEntityId = availableLists[0];
+    this._selectedEntityId = visibleLists[0];
     return this._selectedEntityId;
+  }
+
+  _exitSelectionMode() {
+    this._isSelectionMode = false;
+    this._selectedItemKeys.clear();
+    this._isConfirmingClear = false;
+  }
+
+  _getEntityDigest(entityId) {
+    const stateObj = this._hass?.states?.[entityId];
+    return `${entityId}:${stateObj?.state ?? ""}:${stateObj?.last_updated || ""}`;
+  }
+
+  async _ensureSelectedItemsFresh(force = false) {
+    if (!this._hass || typeof this._hass.callWS !== "function") {
+      return;
+    }
+    const visibleLists = this._resolveAccessibleLists();
+    const selectedEntityId = this._resolveSelectedEntity(visibleLists);
+    if (!selectedEntityId) {
+      return;
+    }
+    const currentDigest = this._getEntityDigest(selectedEntityId);
+    if (!force && this._fetchedDigestByEntity.get(selectedEntityId) === currentDigest) {
+      return;
+    }
+
+    const seq = ++this._fetchSeq;
+    const isInitialLoad = !this._itemsByEntity.has(selectedEntityId);
+    if (isInitialLoad) {
+      this._isLoadingItems = true;
+      this._render();
+    }
+
+    try {
+      const payload = await fetchTodoListItems(this._hass, selectedEntityId, {
+        includeCompleted: true,
+      });
+      if (!this.isConnected || seq !== this._fetchSeq) {
+        return;
+      }
+      this._itemsByEntity.set(selectedEntityId, payload);
+      this._fetchedDigestByEntity.set(selectedEntityId, this._getEntityDigest(selectedEntityId));
+      // Prune any selected keys that no longer exist.
+      const validKeys = new Set(payload.active.map(getItemKey));
+      for (const key of Array.from(this._selectedItemKeys)) {
+        if (!validKeys.has(key)) {
+          this._selectedItemKeys.delete(key);
+        }
+      }
+      if (this._selectedItemKeys.size === 0 && payload.active.length === 0) {
+        this._isSelectionMode = false;
+      }
+    } catch {
+      // Keep previously loaded items if transient WS fetch fails.
+    } finally {
+      if (this.isConnected && seq === this._fetchSeq) {
+        this._isLoadingItems = false;
+        this._render();
+      }
+    }
+  }
+
+  _selectList(entityId) {
+    if (!entityId || entityId === this._selectedEntityId) {
+      return;
+    }
+    triggerHaptic("light");
+    this._selectedEntityId = entityId;
+    this._exitSelectionMode();
+    writeStoredSelectedList(entityId, this._hass);
+    this._render();
+    void this._ensureSelectedItemsFresh(true);
+  }
+
+  async _handleAddItem(rawSummary) {
+    const summary = String(rawSummary || "").trim();
+    const entityId = this._selectedEntityId;
+    if (!summary || !entityId || !this._hass || this._isBusyAction) {
+      return;
+    }
+    const language = resolveLanguage(this._config, this._hass);
+    triggerHaptic("light");
+    this._draftNewTask = "";
+    const addInput = this.shadowRoot?.getElementById("todo-add-input");
+    if (addInput) {
+      addInput.value = "";
+    }
+
+    // Optimistic append so the UI feels instantaneous.
+    const existing = this._itemsByEntity.get(entityId) || { active: [], completed: [] };
+    const optimisticItem = {
+      uid: "",
+      summary,
+      status: "needs_action",
+      due: "",
+      description: "",
+      todoId: entityId,
+    };
+    this._itemsByEntity.set(entityId, {
+      active: [optimisticItem, ...existing.active],
+      completed: existing.completed,
+    });
+    this._render();
+
+    try {
+      await this._hass.callService("todo", "add_item", {
+        entity_id: entityId,
+        item: summary,
+      });
+      clearTodoItemsCache();
+      showHassToast(this, translate("todo.toast_added", language, { name: summary }), 2200);
+      await this._ensureSelectedItemsFresh(true);
+    } catch {
+      showHassToast(this, translate("todo.toast_error", language), 3000);
+      await this._ensureSelectedItemsFresh(true);
+    }
+  }
+
+  async _handleToggleItemStatus(item, nextStatus) {
+    const entityId = this._selectedEntityId;
+    const itemKey = getItemKey(item);
+    if (!entityId || !itemKey || !this._hass || this._isBusyAction) {
+      return;
+    }
+    const language = resolveLanguage(this._config, this._hass);
+    triggerHaptic("light");
+
+    const existing = this._itemsByEntity.get(entityId) || { active: [], completed: [] };
+    if (nextStatus === "completed") {
+      this._itemsByEntity.set(entityId, {
+        active: existing.active.filter((entry) => getItemKey(entry) !== itemKey),
+        completed: [{ ...item, status: "completed" }, ...existing.completed],
+      });
+    } else {
+      this._itemsByEntity.set(entityId, {
+        active: [{ ...item, status: "needs_action" }, ...existing.active],
+        completed: existing.completed.filter((entry) => getItemKey(entry) !== itemKey),
+      });
+    }
+    this._render();
+
+    try {
+      await this._hass.callService("todo", "update_item", {
+        entity_id: entityId,
+        item: itemKey,
+        status: nextStatus,
+      });
+      clearTodoItemsCache();
+      showHassToast(
+        this,
+        translate(nextStatus === "completed" ? "todo.toast_completed" : "todo.toast_restored", language, {
+          name: item.summary,
+        }),
+        2200
+      );
+      await this._ensureSelectedItemsFresh(true);
+    } catch {
+      showHassToast(this, translate("todo.toast_error", language), 3000);
+      await this._ensureSelectedItemsFresh(true);
+    }
+  }
+
+  async _handleDeleteSingleItem(item) {
+    const entityId = this._selectedEntityId;
+    const itemKey = getItemKey(item);
+    if (!entityId || !itemKey || !this._hass) {
+      return;
+    }
+    const existing = this._itemsByEntity.get(entityId) || { active: [], completed: [] };
+    this._itemsByEntity.set(entityId, {
+      active: existing.active.filter((entry) => getItemKey(entry) !== itemKey),
+      completed: existing.completed.filter((entry) => getItemKey(entry) !== itemKey),
+    });
+    this._render();
+
+    await this._hass.callService("todo", "remove_item", {
+      entity_id: entityId,
+      item: itemKey,
+    });
+    clearTodoItemsCache();
+    await this._ensureSelectedItemsFresh(true);
+  }
+
+  async _handleSaveEditedItem(
+    updatedItem,
+    { originalItemKey = "", useDatetimeInput, hadDue, hadDescription }
+  ) {
+    const entityId = this._selectedEntityId;
+    const itemKey = originalItemKey || getItemKey(updatedItem);
+    if (!entityId || !itemKey || !this._hass) {
+      return;
+    }
+    const serviceData = {
+      entity_id: entityId,
+      item: itemKey,
+      rename: updatedItem.summary,
+    };
+    const features = getTodoSupportedFeatures(this._hass, entityId);
+    const cleanDue = String(updatedItem.due || "").trim();
+    if (cleanDue) {
+      if (useDatetimeInput && (features & 32) !== 0) {
+        serviceData.due_datetime = cleanDue.length === 16 ? `${cleanDue}:00` : cleanDue;
+      } else if ((features & 16) !== 0) {
+        serviceData.due_date = cleanDue.slice(0, 10);
+      }
+    } else if (hadDue && (features & 16) !== 0) {
+      serviceData.due_date = null;
+    }
+    if ((features & 64) !== 0 && (updatedItem.description || hadDescription)) {
+      serviceData.description = updatedItem.description || "";
+    }
+    await this._hass.callService("todo", "update_item", serviceData);
+    clearTodoItemsCache();
+    await this._ensureSelectedItemsFresh(true);
+  }
+
+  async _handleBatchMove(targetEntityId, itemsToMove = null) {
+    const sourceEntityId = this._selectedEntityId;
+    if (!sourceEntityId || !targetEntityId || sourceEntityId === targetEntityId || !this._hass) {
+      return;
+    }
+    const language = resolveLanguage(this._config, this._hass);
+    const existing = this._itemsByEntity.get(sourceEntityId) || { active: [], completed: [] };
+    const selectedItems =
+      Array.isArray(itemsToMove) && itemsToMove.length > 0
+        ? itemsToMove
+        : existing.active.filter((item) => this._selectedItemKeys.has(getItemKey(item)));
+    if (selectedItems.length === 0) {
+      return;
+    }
+
+    this._isBusyAction = true;
+    this._render();
+    try {
+      const result = await moveTodoItemsBetweenLists(
+        this._hass,
+        sourceEntityId,
+        targetEntityId,
+        selectedItems
+      );
+      this._fetchedDigestByEntity.delete(targetEntityId);
+      this._exitSelectionMode();
+      const targetName = getListDisplayName(this._hass, targetEntityId);
+      if (result.failedCount > 0 && result.movedCount > 0) {
+        showHassToast(
+          this,
+          translate("todo.toast_moved_partial", language, {
+            moved: result.movedCount,
+            failed: result.failedCount,
+          }),
+          3200
+        );
+      } else if (result.movedCount > 0) {
+        showHassToast(
+          this,
+          translate(
+            result.movedCount === 1 ? "todo.toast_moved_one" : "todo.toast_moved_other",
+            language,
+            { count: result.movedCount, list: targetName }
+          ),
+          2800
+        );
+      } else {
+        showHassToast(this, translate("todo.toast_error", language), 3000);
+      }
+      await this._ensureSelectedItemsFresh(true);
+    } finally {
+      this._isBusyAction = false;
+      this._render();
+    }
+  }
+
+  async _handleBatchDelete() {
+    const sourceEntityId = this._selectedEntityId;
+    if (!sourceEntityId || !this._hass || this._isBusyAction) {
+      return;
+    }
+    const language = resolveLanguage(this._config, this._hass);
+    const existing = this._itemsByEntity.get(sourceEntityId) || { active: [], completed: [] };
+    const selectedItems = existing.active.filter((item) =>
+      this._selectedItemKeys.has(getItemKey(item))
+    );
+    if (selectedItems.length === 0) {
+      return;
+    }
+
+    this._isBusyAction = true;
+    this._render();
+    let deletedCount = 0;
+    try {
+      for (const item of selectedItems) {
+        const itemKey = getItemKey(item);
+        if (!itemKey) continue;
+        try {
+          await this._hass.callService("todo", "remove_item", {
+            entity_id: sourceEntityId,
+            item: itemKey,
+          });
+          deletedCount += 1;
+        } catch {
+          // Continue deleting remaining selected items.
+        }
+      }
+      clearTodoItemsCache();
+      this._exitSelectionMode();
+      if (deletedCount > 0) {
+        showHassToast(
+          this,
+          translate(deletedCount === 1 ? "todo.toast_deleted_one" : "todo.toast_deleted_other", language, {
+            count: deletedCount,
+          }),
+          2400
+        );
+      }
+      await this._ensureSelectedItemsFresh(true);
+    } finally {
+      this._isBusyAction = false;
+      this._render();
+    }
+  }
+
+  async _handleClearCompleted() {
+    const entityId = this._selectedEntityId;
+    if (!entityId || !this._hass || this._isBusyAction) {
+      return;
+    }
+    const existing = this._itemsByEntity.get(entityId) || { active: [], completed: [] };
+    if (existing.completed.length === 0) {
+      return;
+    }
+
+    // Two-tap inline confirmation so clearing completed items is safe and effortless.
+    if (!this._isConfirmingClear) {
+      triggerHaptic("selection");
+      this._isConfirmingClear = true;
+      this._render();
+      if (this._clearConfirmTimer !== null) {
+        window.clearTimeout(this._clearConfirmTimer);
+      }
+      this._clearConfirmTimer = window.setTimeout(() => {
+        this._clearConfirmTimer = null;
+        if (this._isConfirmingClear) {
+          this._isConfirmingClear = false;
+          this._render();
+        }
+      }, 4000);
+      return;
+    }
+
+    if (this._clearConfirmTimer !== null) {
+      window.clearTimeout(this._clearConfirmTimer);
+      this._clearConfirmTimer = null;
+    }
+    this._isConfirmingClear = false;
+    this._isBusyAction = true;
+    const language = resolveLanguage(this._config, this._hass);
+    triggerHaptic("medium");
+    this._render();
+
+    try {
+      await clearCompletedTodoItems(this._hass, entityId, existing.completed);
+      this._itemsByEntity.set(entityId, {
+        active: existing.active,
+        completed: [],
+      });
+      showHassToast(this, translate("todo.toast_cleared_completed", language), 2400);
+      await this._ensureSelectedItemsFresh(true);
+    } catch {
+      showHassToast(this, translate("todo.toast_error", language), 3000);
+      await this._ensureSelectedItemsFresh(true);
+    } finally {
+      this._isBusyAction = false;
+      this._render();
+    }
+  }
+
+  _openManageListsDialog() {
+    if (!this._hass) {
+      return;
+    }
+    const language = resolveLanguage(this._config, this._hass);
+    const manageableLists = this._resolveAccessibleLists({
+      includeHidden: true,
+      includeAllForAdmin: true,
+    });
+    this._activeDialogSession = openTodoManageListsDialog({
+      hostElement: this,
+      hass: this._hass,
+      language,
+      allTodoIds: manageableLists,
+      todoOptions: this._config.todo_options,
+      hiddenListIds: readStoredHiddenLists(),
+      onToggleHidden: (nextHiddenIds) => {
+        writeStoredHiddenLists(nextHiddenIds, this._hass);
+        this._render();
+        void this._ensureSelectedItemsFresh(false);
+      },
+      onAccessChanged: () => {
+        this._render();
+        void this._ensureSelectedItemsFresh(true);
+      },
+    });
+  }
+
+  _openEditItemDialog(item, visibleLists) {
+    if (!this._hass || !this._selectedEntityId || !item) {
+      return;
+    }
+    const language = resolveLanguage(this._config, this._hass);
+    this._activeDialogSession = openTodoItemDialog({
+      hostElement: this,
+      hass: this._hass,
+      language,
+      sourceEntityId: this._selectedEntityId,
+      item,
+      targetLists: visibleLists,
+      onSave: (updatedItem, meta) =>
+        this._handleSaveEditedItem(updatedItem, {
+          ...meta,
+          originalItemKey: getItemKey(item),
+        }),
+      onMove: (updatedItem, targetEntityId) =>
+        this._handleBatchMove(targetEntityId, [
+          {
+            ...updatedItem,
+            uid: item.uid || "",
+            originalSummary: item.summary,
+          },
+        ]),
+      onDelete: (targetItem) => this._handleDeleteSingleItem(targetItem),
+    });
   }
 
   _ensureShell() {
@@ -260,21 +909,404 @@ class MjTodoCard extends HTMLElement {
         :host {
           display: block;
           container-type: inline-size;
+          font-family: ${HA_FONT_FAMILY};
+          color: var(--primary-text-color);
           ${getMotionTokensCss()}
+        }
+        * {
+          box-sizing: border-box;
         }
         ${getSharedKeyframesCss()}
         ${getCardEnterCss()}
         ${getSkeletonCss()}
-        .todo-wrapper {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-        }
-        .todo-skeleton-card {
-          padding: 16px;
+        ${getNativeRippleSurfaceCss()}
+        .todo-layout {
           display: flex;
           flex-direction: column;
           gap: 12px;
+        }
+        .todo-sidebar {
+          display: none;
+        }
+        .todo-main-column {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          min-width: 0;
+          flex: 1;
+        }
+        .todo-mobile-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .todo-mobile-bar-actions {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+        ${getDropdownTriggerCss(".list-picker-btn")}
+        .list-picker-btn {
+          box-shadow: var(--ha-card-box-shadow, none);
+          min-width: 0;
+        }
+        .todo-surface-card {
+          border-radius: var(--ha-card-border-radius, 16px);
+          overflow: hidden;
+        }
+        .todo-card-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 14px 16px 10px;
+        }
+        .todo-card-title-group {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          min-width: 0;
+        }
+        .todo-card-title {
+          font-size: 16px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .todo-scope-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          height: 22px;
+          padding: 0 8px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 600;
+          flex-shrink: 0;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 13px;
+        }
+        .todo-scope-chip.is-private {
+          background: rgba(var(--rgb-purple-color, 156, 39, 176), 0.14);
+          color: var(--purple-color, #ab47bc);
+        }
+        .todo-header-actions {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+        .todo-pill-btn {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 5px;
+          height: 32px;
+          padding: 0 12px;
+          border-radius: 999px;
+          border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.22));
+          background: var(--ha-card-background, var(--card-background-color));
+          color: var(--primary-text-color);
+          font-family: ${HA_FONT_FAMILY};
+          font-size: 12.5px;
+          font-weight: 600;
+          cursor: pointer;
+          white-space: nowrap;
+          overflow: hidden;
+          -webkit-tap-highlight-color: transparent;
+          --mdc-icon-size: 16px;
+        }
+        .todo-pill-btn.is-icon-only {
+          width: 32px;
+          padding: 0;
+        }
+        .todo-pill-btn.is-active {
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.45);
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-color, #03a9f4);
+        }
+        .todo-pill-btn.is-primary {
+          border-color: transparent;
+          background: var(--primary-color, #03a9f4);
+          color: var(--text-primary-color, #ffffff);
+        }
+        .todo-pill-btn.is-danger {
+          border-color: rgba(var(--rgb-error-color, 244, 67, 54), 0.35);
+          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.12);
+          color: var(--error-color, #f44336);
+        }
+        .todo-pill-btn:disabled {
+          opacity: 0.45;
+          cursor: default;
+        }
+        .todo-pill-btn:focus-visible,
+        .todo-add-btn:focus-visible,
+        .todo-check-btn:focus-visible,
+        .todo-row-main:focus-visible,
+        .todo-sidebar-item:focus-visible,
+        .todo-completed-toggle:focus-visible,
+        .todo-row-delete:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: -2px;
+        }
+        .todo-batch-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin: 0 12px 10px;
+          padding: 8px 12px;
+          border-radius: 12px;
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+          border: 1px solid rgba(var(--rgb-primary-color, 3, 169, 244), 0.25);
+          animation: mjFadeIn var(--mj-dur-fast, 140ms) var(--mj-ease-decelerate, ease-out);
+        }
+        .todo-batch-left,
+        .todo-batch-right {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+        .todo-batch-count {
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--primary-color, #03a9f4);
+        }
+        .todo-add-form {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 0 14px 12px;
+        }
+        .todo-add-input {
+          flex: 1;
+          min-width: 0;
+          height: 40px;
+          padding: 0 14px;
+          border-radius: 999px;
+          border: 1px solid var(--divider-color, rgba(150, 150, 150, 0.24));
+          background: var(--secondary-background-color, rgba(150, 150, 150, 0.08));
+          color: var(--primary-text-color);
+          font-family: ${HA_FONT_FAMILY};
+          font-size: 14px;
+          outline: none;
+          transition: border-color 140ms ease, background-color 140ms ease;
+        }
+        .todo-add-input:focus {
+          border-color: var(--primary-color, #03a9f4);
+          background: var(--ha-card-background, var(--card-background-color));
+        }
+        .todo-add-btn {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 40px;
+          height: 40px;
+          border-radius: 999px;
+          border: none;
+          background: var(--primary-color, #03a9f4);
+          color: var(--text-primary-color, #ffffff);
+          cursor: pointer;
+          flex-shrink: 0;
+          overflow: hidden;
+          --mdc-icon-size: 20px;
+        }
+        .todo-add-btn:disabled {
+          opacity: 0.45;
+          cursor: default;
+        }
+        .todo-items-list {
+          display: flex;
+          flex-direction: column;
+        }
+        .todo-item-row {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 4px 10px 4px 8px;
+          min-height: 48px;
+          border-top: 1px solid var(--divider-color, rgba(150, 150, 150, 0.12));
+          transition: background-color 120ms ease;
+        }
+        .todo-item-row:first-child {
+          border-top: 1px solid var(--divider-color, rgba(150, 150, 150, 0.12));
+        }
+        .todo-item-row.is-selected {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.1);
+        }
+        .todo-item-row.is-completed {
+          opacity: 0.72;
+        }
+        .todo-check-btn {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 36px;
+          height: 36px;
+          border-radius: 999px;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          cursor: pointer;
+          flex-shrink: 0;
+          overflow: hidden;
+          -webkit-tap-highlight-color: transparent;
+          --mdc-icon-size: 21px;
+        }
+        .todo-check-btn.is-checked {
+          color: var(--primary-color, #03a9f4);
+        }
+        .todo-row-main {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          gap: 2px;
+          flex: 1;
+          min-width: 0;
+          padding: 7px 6px;
+          border-radius: 10px;
+          border: none;
+          background: transparent;
+          color: inherit;
+          text-align: left;
+          font-family: ${HA_FONT_FAMILY};
+          cursor: pointer;
+          overflow: hidden;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .todo-row-top {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          min-width: 0;
+        }
+        .todo-row-summary {
+          font-size: 14.5px;
+          font-weight: 500;
+          line-height: 1.32;
+          color: var(--primary-text-color);
+          word-break: break-word;
+        }
+        .todo-item-row.is-completed .todo-row-summary {
+          text-decoration: line-through;
+          color: var(--secondary-text-color);
+        }
+        .todo-row-desc {
+          font-size: 12.5px;
+          line-height: 1.3;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .todo-due-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          height: 22px;
+          padding: 0 8px;
+          border-radius: 999px;
+          font-size: 11.5px;
+          font-weight: 600;
+          flex-shrink: 0;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
+          color: var(--secondary-text-color);
+          --mdc-icon-size: 13px;
+        }
+        .todo-due-pill.tone-today {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15);
+          color: var(--primary-color, #03a9f4);
+        }
+        .todo-due-pill.tone-overdue {
+          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.15);
+          color: var(--error-color, #f44336);
+        }
+        .todo-row-delete {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 32px;
+          height: 32px;
+          border-radius: 999px;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          cursor: pointer;
+          flex-shrink: 0;
+          overflow: hidden;
+          --mdc-icon-size: 18px;
+        }
+        .todo-row-delete:hover {
+          color: var(--error-color, #f44336);
+          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.1);
+        }
+        .todo-completed-section {
+          border-top: 1px solid var(--divider-color, rgba(150, 150, 150, 0.16));
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.025);
+        }
+        .todo-completed-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 6px 12px 6px 8px;
+        }
+        .todo-completed-toggle {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          height: 34px;
+          padding: 0 10px;
+          border-radius: 999px;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          font-family: ${HA_FONT_FAMILY};
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          overflow: hidden;
+          --mdc-icon-size: 18px;
+        }
+        .todo-completed-chevron {
+          transition: transform var(--mj-dur-fast, 160ms) var(--mj-ease-standard, ease);
+        }
+        .todo-completed-toggle.is-expanded .todo-completed-chevron {
+          transform: rotate(180deg);
+        }
+        .todo-empty-box {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 10px;
+          padding: 28px 18px;
+          text-align: center;
+          color: var(--secondary-text-color);
+          font-size: 13.5px;
+        }
+        .todo-empty-box ha-icon {
+          --mdc-icon-size: 30px;
+          opacity: 0.65;
+        }
+        .todo-skeleton-card {
+          padding: 14px 16px;
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
         }
         .todo-skeleton-row {
           display: flex;
@@ -282,9 +1314,9 @@ class MjTodoCard extends HTMLElement {
           gap: 12px;
         }
         .todo-skeleton-check {
-          width: 20px;
-          height: 20px;
-          border-radius: 6px;
+          width: 22px;
+          height: 22px;
+          border-radius: 999px;
           flex-shrink: 0;
         }
         .todo-skeleton-text {
@@ -292,229 +1324,828 @@ class MjTodoCard extends HTMLElement {
           border-radius: 999px;
           flex: 1;
         }
-        .todo-content-enter {
-          animation: mjFadeIn var(--mj-dur-base, 180ms) var(--mj-ease-decelerate, ease-out);
+
+        /* Standalone full-page 2-column desktop workspace */
+        @container (min-width: 760px) {
+          .todo-layout.is-page-mode {
+            flex-direction: row;
+            align-items: flex-start;
+            gap: 16px;
+          }
+          .todo-layout.is-page-mode .todo-mobile-bar {
+            display: none;
+          }
+          .todo-layout.is-page-mode .todo-sidebar {
+            display: flex;
+            flex-direction: column;
+            width: 272px;
+            flex-shrink: 0;
+          }
         }
-        .mj-pill-count.is-bump {
-          animation: mjDotEnter 200ms var(--mj-ease-decelerate, cubic-bezier(0.2, 0, 0, 1));
+        .todo-sidebar-card {
+          display: flex;
+          flex-direction: column;
+          padding: 12px 10px;
+          gap: 12px;
+          border-radius: var(--ha-card-border-radius, 16px);
         }
-        .switcher-bar {
+        .todo-sidebar-group {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+        .todo-sidebar-group-title {
+          padding: 2px 10px 4px;
+          font-size: 12px;
+          font-weight: 600;
+          letter-spacing: 0.01em;
+          color: var(--secondary-text-color);
+        }
+        .todo-sidebar-item {
+          position: relative;
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-        }
-        .switcher-bar[hidden] {
-          display: none;
-        }
-        ${getDropdownTriggerCss(".list-picker-btn")}
-        .list-picker-btn {
-          box-shadow: var(--ha-card-box-shadow, none);
-        }
-        #native-todo-slot {
-          display: block;
-          min-width: 0;
-        }
-        .empty-state {
-          padding: 20px;
-          text-align: center;
+          width: 100%;
+          min-height: 40px;
+          padding: 6px 10px;
+          border-radius: 12px;
+          border: none;
+          background: transparent;
+          color: var(--primary-text-color);
+          font-family: ${HA_FONT_FAMILY};
           font-size: 13.5px;
+          font-weight: 500;
+          text-align: left;
+          cursor: pointer;
+          overflow: hidden;
+          transition: background-color 120ms ease;
+        }
+        .todo-sidebar-item:hover {
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.07);
+        }
+        .todo-sidebar-item.is-active {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-color, #03a9f4);
+          font-weight: 600;
+        }
+        .todo-sidebar-item-left {
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          min-width: 0;
+          flex: 1;
+        }
+        .todo-sidebar-item-left ha-icon {
+          --mdc-icon-size: 18px;
+          flex-shrink: 0;
+        }
+        .todo-sidebar-item-label {
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .todo-sidebar-count {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 22px;
+          height: 20px;
+          padding: 0 6px;
+          border-radius: 999px;
+          font-size: 11.5px;
+          font-weight: 600;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.1);
           color: var(--secondary-text-color);
+          flex-shrink: 0;
+        }
+        .todo-sidebar-item.is-active .todo-sidebar-count {
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
+          color: var(--primary-color, #03a9f4);
+        }
+        .todo-sidebar-footer {
+          padding-top: 8px;
+          border-top: 1px solid var(--divider-color, rgba(150, 150, 150, 0.14));
+        }
+        .todo-sidebar-manage {
+          width: 100%;
+          justify-content: flex-start;
         }
         ${getReducedMotionCss()}
       </style>
-      <div class="todo-wrapper">
-        <div class="switcher-bar" id="todo-switcher-bar" hidden></div>
-        <div id="native-todo-slot"></div>
-      </div>
+      <div id="todo-mount"></div>
     `;
   }
 
-  _syncCard() {
+  _renderSidebarHtml(visibleLists, selectedEntityId, language) {
+    const privateLists = [];
+    const sharedLists = [];
+    for (const entityId of visibleLists) {
+      const access = resolveTodoListAccess(this._hass, entityId, this._config.todo_options);
+      if (access.scope === "private") {
+        privateLists.push(entityId);
+      } else {
+        sharedLists.push(entityId);
+      }
+    }
+    const showGroupHeaders = privateLists.length > 0 && sharedLists.length > 0;
+
+    const renderGroup = (ids, groupTitle, isPrivateGroup) => {
+      if (ids.length === 0) {
+        return "";
+      }
+      return `
+        <div class="todo-sidebar-group">
+          ${showGroupHeaders ? `<div class="todo-sidebar-group-title">${escapeHtml(groupTitle)}</div>` : ""}
+          ${ids
+            .map((entityId) => {
+              const name = getListDisplayName(this._hass, entityId);
+              const rawCount = Number(this._hass.states?.[entityId]?.state);
+              const countHtml =
+                Number.isFinite(rawCount) && rawCount > 0
+                  ? `<span class="todo-sidebar-count">${Math.round(rawCount)}</span>`
+                  : "";
+              const isActive = entityId === selectedEntityId;
+              return `
+                <button
+                  type="button"
+                  class="todo-sidebar-item ${isActive ? "is-active" : ""}"
+                  data-select-list="${escapeHtml(entityId)}"
+                  aria-current="${isActive ? "true" : "false"}"
+                >
+                  <ha-ripple></ha-ripple>
+                  <span class="todo-sidebar-item-left">
+                    <ha-icon icon="${isPrivateGroup ? "mdi:account-lock-outline" : "mdi:format-list-checks"}"></ha-icon>
+                    <span class="todo-sidebar-item-label">${escapeHtml(name)}</span>
+                  </span>
+                  ${countHtml}
+                </button>
+              `;
+            })
+            .join("")}
+        </div>
+      `;
+    };
+
+    return `
+      <aside class="todo-sidebar">
+        <ha-card class="todo-sidebar-card">
+          ${renderGroup(privateLists, translate("todo.group_private", language), true)}
+          ${renderGroup(sharedLists, translate("todo.group_shared", language), false)}
+          <div class="todo-sidebar-footer">
+            <button type="button" class="todo-pill-btn todo-sidebar-manage" id="todo-sidebar-manage-btn">
+              <ha-ripple></ha-ripple>
+              <ha-icon icon="mdi:tune-variant"></ha-icon>
+              <span>${escapeHtml(translate("todo.manage_lists", language))}</span>
+            </button>
+          </div>
+        </ha-card>
+      </aside>
+    `;
+  }
+
+  _render() {
     if (!this.shadowRoot || !this._hass) {
       return;
     }
     this._ensureShell();
+    const mountEl = this.shadowRoot.getElementById("todo-mount");
+    if (!mountEl) {
+      return;
+    }
+
+    // Preserve active quick-add input value & focus across live re-renders.
+    const existingInput = this.shadowRoot.getElementById("todo-add-input");
+    const wasAddInputFocused =
+      Boolean(existingInput) && this.shadowRoot.activeElement === existingInput;
+    if (existingInput) {
+      this._draftNewTask = existingInput.value;
+    }
+
     const language = resolveLanguage(this._config, this._hass);
-    const availableLists = this._resolveAvailableLists();
-    const selectedEntityId = this._resolveSelectedEntity(availableLists);
-    const switcherBar = this.shadowRoot.getElementById("todo-switcher-bar");
-    const nativeSlot = this.shadowRoot.getElementById("native-todo-slot");
+    const allDiscoveredLists = this._resolveAllDiscoveredLists();
+    const visibleLists = this._resolveAccessibleLists();
+    const selectedEntityId = this._resolveSelectedEntity(visibleLists);
+    const isPageMode = this._config.mode === "page";
 
     if (!selectedEntityId) {
-      const emptySig = `empty:${language}`;
-      if (switcherBar) switcherBar.hidden = true;
-      if (nativeSlot && this._lastHeaderSig !== emptySig) {
-        this._lastHeaderSig = emptySig;
-        nativeSlot.innerHTML = `<ha-card><div class="empty-state">${escapeHtml(translate("todo.no_lists", language))}</div></ha-card>`;
-      }
-      this._nativeCardEl = null;
-      this._mountedEntityId = "";
+      const hasHiddenOrOtherLists =
+        allDiscoveredLists.length > 0 &&
+        (readStoredHiddenLists().length > 0 || this._hass.user?.is_admin === true);
+      mountEl.innerHTML = `
+        <ha-card class="todo-surface-card">
+          <div class="todo-empty-box">
+            <ha-icon icon="mdi:checkbox-marked-outline"></ha-icon>
+            <span>${escapeHtml(
+              translate(hasHiddenOrOtherLists ? "todo.no_visible_lists" : "todo.no_lists", language)
+            )}</span>
+            ${
+              hasHiddenOrOtherLists
+                ? `
+                  <button type="button" class="todo-pill-btn is-active" id="todo-empty-manage-btn">
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:tune-variant"></ha-icon>
+                    <span>${escapeHtml(translate("todo.manage_lists", language))}</span>
+                  </button>
+                `
+                : ""
+            }
+          </div>
+        </ha-card>
+      `;
+      this.shadowRoot.getElementById("todo-empty-manage-btn")?.addEventListener("click", () => {
+        triggerHaptic("selection");
+        this._openManageListsDialog();
+      });
       return;
     }
 
-    const hideCompleted = this._config.hide_completed !== false;
-    const headerSig = [
-      language,
-      selectedEntityId,
-      availableLists.map((id) => `${id}:${this._hass.states[id]?.state || ""}:${this._hass.states[id]?.attributes?.friendly_name || ""}`).join("|"),
-    ].join("#");
+    const listName = getListDisplayName(this._hass, selectedEntityId);
+    const stateObj = this._hass.states[selectedEntityId];
+    const rawCount = Number(stateObj?.state);
+    const access = resolveTodoListAccess(this._hass, selectedEntityId, this._config.todo_options);
+    const isPrivate = access.scope === "private";
+    const ownerNames = isPrivate
+      ? resolveTodoListOwnerNames(this._hass, selectedEntityId, this._config.todo_options)
+      : [];
+    const scopeLabel = isPrivate
+      ? ownerNames.length > 0
+        ? ownerNames.join(", ")
+        : translate("todo.scope_private", language)
+      : translate("todo.scope_shared", language);
 
-    if (switcherBar && headerSig !== this._lastHeaderSig) {
-      this._lastHeaderSig = headerSig;
-      if (availableLists.length > 1) {
-        const activeStateObj = this._hass.states[selectedEntityId];
-        const activeName =
-          activeStateObj?.attributes?.friendly_name ||
-          selectedEntityId.replace(/^todo\./, "").replace(/_/g, " ");
-        const rawCount = Number(activeStateObj?.state);
-        const didCountChange =
-          Number.isFinite(rawCount) &&
-          this._lastSelectedCount !== null &&
-          this._lastSelectedCount.entityId === selectedEntityId &&
-          this._lastSelectedCount.count !== rawCount;
-        this._lastSelectedCount = Number.isFinite(rawCount)
-          ? { entityId: selectedEntityId, count: rawCount }
-          : null;
-        const countBadgeHtml = Number.isFinite(rawCount)
-          ? `<span class="mj-pill-count ${didCountChange ? "is-bump" : ""}">${rawCount}</span>`
-          : "";
+    const features = getTodoSupportedFeatures(this._hass, selectedEntityId);
+    const canCreate = (features & TODO_FEATURE_CREATE) !== 0;
+    const canDelete = (features & TODO_FEATURE_DELETE) !== 0;
+    const canUpdate = (features & TODO_FEATURE_UPDATE) !== 0;
+    const listData = this._itemsByEntity.get(selectedEntityId) || { active: [], completed: [] };
+    const activeItems = listData.active || [];
+    const completedItems = listData.completed || [];
+    const otherLists = visibleLists.filter((id) => id !== selectedEntityId);
+    const selectedCount = this._selectedItemKeys.size;
+    const allActiveSelected =
+      activeItems.length > 0 && activeItems.every((item) => this._selectedItemKeys.has(getItemKey(item)));
 
-        switcherBar.hidden = false;
-        switcherBar.innerHTML = `
+    const mobileBarHtml = `
+      <div class="todo-mobile-bar">
+        ${
+          visibleLists.length > 1
+            ? `
+              <button
+                type="button"
+                class="list-picker-btn"
+                id="todo-list-picker-btn"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                title="${escapeHtml(translate("todo.switch_list", language))}"
+                aria-label="${escapeHtml(translate("todo.switch_list", language))}"
+              >
+                <ha-ripple></ha-ripple>
+                <ha-icon icon="${isPrivate ? "mdi:account-lock-outline" : "mdi:format-list-checks"}"></ha-icon>
+                <span class="mj-dropdown-label">${escapeHtml(listName)}</span>
+                ${Number.isFinite(rawCount) ? `<span class="mj-pill-count">${Math.round(rawCount)}</span>` : ""}
+                <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
+              </button>
+            `
+            : `<span></span>`
+        }
+        <div class="todo-mobile-bar-actions">
           <button
             type="button"
-            class="list-picker-btn"
-            id="todo-list-picker-btn"
-            aria-haspopup="listbox"
-            aria-expanded="false"
-            title="${escapeHtml(translate("todo.switch_list", language))}"
-            aria-label="${escapeHtml(translate("todo.switch_list", language))}"
+            class="todo-pill-btn is-icon-only"
+            id="todo-mobile-manage-btn"
+            title="${escapeHtml(translate("todo.manage_lists", language))}"
+            aria-label="${escapeHtml(translate("todo.manage_lists", language))}"
           >
             <ha-ripple></ha-ripple>
-            <ha-icon icon="mdi:format-list-checks"></ha-icon>
-            <span class="mj-dropdown-label">${escapeHtml(activeName)}</span>
-            ${countBadgeHtml}
-            <ha-icon class="mj-dropdown-chevron" icon="mdi:chevron-down"></ha-icon>
+            <ha-icon icon="mdi:tune-variant"></ha-icon>
           </button>
-        `;
+        </div>
+      </div>
+    `;
 
-        const pickerBtn = switcherBar.querySelector("#todo-list-picker-btn");
-        pickerBtn?.addEventListener("click", (clickEvent) => {
-          clickEvent.stopPropagation();
-          triggerHaptic("selection");
-          if (this._closeMenuFn) {
-            this._closeMenuFn();
-            this._closeMenuFn = null;
-          }
-          const menuItems = availableLists.map((listEntityId) => {
-            const st = this._hass.states[listEntityId];
-            const listName =
-              st?.attributes?.friendly_name ||
-              listEntityId.replace(/^todo\./, "").replace(/_/g, " ");
-            const countNum = Number(st?.state);
-            return {
-              value: listEntityId,
-              label: listName,
-              badge: Number.isFinite(countNum) ? String(countNum) : "",
-              icon: "mdi:format-list-checks",
-            };
-          });
-          this._closeMenuFn = openTopLayerDropdownMenu({
-            hostElement: this,
-            triggerElement: pickerBtn,
-            items: menuItems,
-            selectedValue: selectedEntityId,
-            align: "left",
-            ariaLabel: translate("todo.switch_list", language),
-            onSelect: (chosenEntityId) => {
-              this._closeMenuFn = null;
-              if (!chosenEntityId || chosenEntityId === this._selectedEntityId) {
-                return;
-              }
-              triggerHaptic("light");
-              this._selectedEntityId = chosenEntityId;
-              writeStoredSelectedList(chosenEntityId, this._hass);
-              this._lastHeaderSig = "";
-              this._syncCard();
-            },
-            onClose: () => {
-              this._closeMenuFn = null;
-            },
-          });
-        });
-      } else {
-        switcherBar.hidden = true;
-        switcherBar.innerHTML = "";
-      }
-    }
+    const batchBarHtml = this._isSelectionMode
+      ? `
+        <div class="todo-batch-bar">
+          <div class="todo-batch-left">
+            <button
+              type="button"
+              class="todo-pill-btn ${allActiveSelected ? "is-active" : ""}"
+              id="todo-select-all-btn"
+              ${this._isBusyAction ? "disabled" : ""}
+            >
+              <ha-ripple></ha-ripple>
+              <ha-icon icon="${allActiveSelected ? "mdi:checkbox-marked-outline" : "mdi:checkbox-blank-outline"}"></ha-icon>
+              <span>${escapeHtml(translate("todo.select_all", language))}</span>
+            </button>
+            <span class="todo-batch-count">${escapeHtml(
+              translate("todo.selected_count", language, { count: selectedCount })
+            )}</span>
+          </div>
+          <div class="todo-batch-right">
+            ${
+              otherLists.length > 0 && canDelete
+                ? `
+                  <button
+                    type="button"
+                    class="todo-pill-btn is-primary"
+                    id="todo-batch-move-btn"
+                    aria-haspopup="listbox"
+                    aria-expanded="false"
+                    ${selectedCount === 0 || this._isBusyAction ? "disabled" : ""}
+                  >
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:folder-move-outline"></ha-icon>
+                    <span>${escapeHtml(translate("todo.move_to", language))}</span>
+                  </button>
+                `
+                : ""
+            }
+            ${
+              canDelete
+                ? `
+                  <button
+                    type="button"
+                    class="todo-pill-btn is-danger"
+                    id="todo-batch-delete-btn"
+                    ${selectedCount === 0 || this._isBusyAction ? "disabled" : ""}
+                  >
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:delete-outline"></ha-icon>
+                    <span>${escapeHtml(translate("todo.delete_selected", language))}</span>
+                  </button>
+                `
+                : ""
+            }
+          </div>
+        </div>
+      `
+      : "";
 
-    if (
-      this._mountedEntityId !== selectedEntityId ||
-      this._mountedHideCompleted !== hideCompleted ||
-      !this._nativeCardEl
-    ) {
-      this._mountNativeTodoCard(selectedEntityId, hideCompleted);
-    }
-  }
+    const addFormHtml = canCreate
+      ? `
+        <form class="todo-add-form" id="todo-add-form">
+          <input
+            type="text"
+            class="todo-add-input"
+            id="todo-add-input"
+            placeholder="${escapeHtml(translate("todo.add_placeholder", language))}"
+            value="${escapeHtml(this._draftNewTask)}"
+            autocomplete="off"
+          />
+          <button
+            type="submit"
+            class="todo-add-btn"
+            id="todo-add-submit"
+            aria-label="${escapeHtml(translate("todo.add_aria", language))}"
+            title="${escapeHtml(translate("todo.add_aria", language))}"
+          >
+            <ha-ripple></ha-ripple>
+            <ha-icon icon="mdi:plus"></ha-icon>
+          </button>
+        </form>
+      `
+      : "";
 
-  async _mountNativeTodoCard(entityId, hideCompleted) {
-    const seq = ++this._mountSeq;
-    const nativeSlot = this.shadowRoot?.getElementById("native-todo-slot");
-    if (!nativeSlot) {
-      return;
-    }
-
-    if (!this._nativeCardEl && !nativeSlot.firstElementChild) {
-      nativeSlot.innerHTML = `
-        <ha-card class="todo-skeleton-card" aria-hidden="true">
-          <div class="todo-skeleton-row"><span class="mj-skeleton todo-skeleton-check"></span><span class="mj-skeleton todo-skeleton-text" style="max-width:74%;"></span></div>
-          <div class="todo-skeleton-row"><span class="mj-skeleton todo-skeleton-check"></span><span class="mj-skeleton todo-skeleton-text" style="max-width:58%;"></span></div>
-          <div class="todo-skeleton-row"><span class="mj-skeleton todo-skeleton-check"></span><span class="mj-skeleton todo-skeleton-text" style="max-width:66%;"></span></div>
-        </ha-card>
+    let activeListBodyHtml = "";
+    if (this._isLoadingItems && !this._itemsByEntity.has(selectedEntityId)) {
+      activeListBodyHtml = `
+        <div class="todo-skeleton-card" aria-hidden="true">
+          <div class="todo-skeleton-row"><span class="mj-skeleton todo-skeleton-check"></span><span class="mj-skeleton todo-skeleton-text" style="max-width:72%;"></span></div>
+          <div class="todo-skeleton-row"><span class="mj-skeleton todo-skeleton-check"></span><span class="mj-skeleton todo-skeleton-text" style="max-width:56%;"></span></div>
+          <div class="todo-skeleton-row"><span class="mj-skeleton todo-skeleton-check"></span><span class="mj-skeleton todo-skeleton-text" style="max-width:65%;"></span></div>
+        </div>
+      `;
+    } else if (activeItems.length === 0) {
+      activeListBodyHtml = `
+        <div class="todo-empty-box">
+          <ha-icon icon="mdi:check-all"></ha-icon>
+          <span>${escapeHtml(translate("todo.empty_list", language))}</span>
+        </div>
+      `;
+    } else {
+      activeListBodyHtml = `
+        <div class="todo-items-list">
+          ${activeItems
+            .map((item, idx) => {
+              const itemKey = getItemKey(item);
+              const isSelected = this._isSelectionMode && this._selectedItemKeys.has(itemKey);
+              const dueBadge = formatDueBadge(item.due, language);
+              const checkIcon = this._isSelectionMode
+                ? isSelected
+                  ? "mdi:checkbox-marked"
+                  : "mdi:checkbox-blank-outline"
+                : "mdi:checkbox-blank-circle-outline";
+              return `
+                <div class="todo-item-row ${isSelected ? "is-selected" : ""}">
+                  <button
+                    type="button"
+                    class="todo-check-btn ${isSelected ? "is-checked" : ""}"
+                    data-item-check="${idx}"
+                    aria-label="${escapeHtml(
+                      this._isSelectionMode
+                        ? item.summary
+                        : `${translate("todo.complete_item", language)}: ${item.summary}`
+                    )}"
+                    ${!this._isSelectionMode && !canUpdate ? "disabled" : ""}
+                  >
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="${checkIcon}"></ha-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="todo-row-main"
+                    data-item-open="${idx}"
+                  >
+                    <ha-ripple></ha-ripple>
+                    <span class="todo-row-top">
+                      <span class="todo-row-summary">${escapeHtml(item.summary)}</span>
+                      ${
+                        dueBadge
+                          ? `
+                            <span class="todo-due-pill tone-${escapeHtml(dueBadge.tone)}">
+                              <ha-icon icon="mdi:calendar-outline"></ha-icon>
+                              <span>${escapeHtml(dueBadge.label)}</span>
+                            </span>
+                          `
+                          : ""
+                      }
+                    </span>
+                    ${
+                      item.description
+                        ? `<span class="todo-row-desc">${escapeHtml(item.description)}</span>`
+                        : ""
+                    }
+                  </button>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
       `;
     }
 
-    let cardEl = null;
-    try {
-      const helpers = await getCardHelpers();
-      if (helpers && typeof helpers.createCardElement === "function") {
-        cardEl = await helpers.createCardElement({
-          type: "todo-list",
-          entity: entityId,
-          hide_completed: hideCompleted,
-        });
-      }
-    } catch {
-      cardEl = null;
-    }
+    const completedSectionHtml =
+      completedItems.length > 0
+        ? `
+          <div class="todo-completed-section">
+            <div class="todo-completed-header">
+              <button
+                type="button"
+                class="todo-completed-toggle ${this._isCompletedExpanded ? "is-expanded" : ""}"
+                id="todo-completed-toggle"
+                aria-expanded="${this._isCompletedExpanded ? "true" : "false"}"
+              >
+                <ha-ripple></ha-ripple>
+                <ha-icon class="todo-completed-chevron" icon="mdi:chevron-down"></ha-icon>
+                <span>${escapeHtml(
+                  translate("todo.completed_heading", language, { count: completedItems.length })
+                )}</span>
+              </button>
+              ${
+                this._isCompletedExpanded && canDelete
+                  ? `
+                    <button
+                      type="button"
+                      class="todo-pill-btn ${this._isConfirmingClear ? "is-danger" : ""}"
+                      id="todo-clear-completed-btn"
+                      ${this._isBusyAction ? "disabled" : ""}
+                    >
+                      <ha-ripple></ha-ripple>
+                      <ha-icon icon="${this._isConfirmingClear ? "mdi:alert-outline" : "mdi:broom"}"></ha-icon>
+                      <span>${escapeHtml(
+                        translate(
+                          this._isConfirmingClear
+                            ? "todo.clear_completed_confirm"
+                            : "todo.clear_completed",
+                          language,
+                          { count: completedItems.length }
+                        )
+                      )}</span>
+                    </button>
+                  `
+                  : ""
+              }
+            </div>
+            ${
+              this._isCompletedExpanded
+                ? `
+                  <div class="todo-items-list">
+                    ${completedItems
+                      .map((item, idx) => `
+                        <div class="todo-item-row is-completed">
+                          <button
+                            type="button"
+                            class="todo-check-btn is-checked"
+                            data-completed-restore="${idx}"
+                            aria-label="${escapeHtml(`${translate("todo.restore_item", language)}: ${item.summary}`)}"
+                            title="${escapeHtml(translate("todo.restore_item", language))}"
+                            ${!canUpdate ? "disabled" : ""}
+                          >
+                            <ha-ripple></ha-ripple>
+                            <ha-icon icon="mdi:check-circle"></ha-icon>
+                          </button>
+                          <div class="todo-row-main" style="cursor:default;">
+                            <span class="todo-row-top">
+                              <span class="todo-row-summary">${escapeHtml(item.summary)}</span>
+                            </span>
+                          </div>
+                          ${
+                            canDelete
+                              ? `
+                                <button
+                                  type="button"
+                                  class="todo-row-delete"
+                                  data-completed-delete="${idx}"
+                                  aria-label="${escapeHtml(`${translate("todo.delete_item", language)}: ${item.summary}`)}"
+                                  title="${escapeHtml(translate("todo.delete_item", language))}"
+                                >
+                                  <ha-ripple></ha-ripple>
+                                  <ha-icon icon="mdi:close"></ha-icon>
+                                </button>
+                              `
+                              : ""
+                          }
+                        </div>
+                      `)
+                      .join("")}
+                  </div>
+                `
+                : ""
+            }
+          </div>
+        `
+        : "";
 
-    if (!cardEl) {
-      const ctor = customElements.get("hui-todo-list-card");
-      if (ctor) {
-        cardEl = document.createElement("hui-todo-list-card");
-        if (typeof cardEl.setConfig === "function") {
-          cardEl.setConfig({
-            type: "todo-list",
-            entity: entityId,
-            hide_completed: hideCompleted,
-          });
+    mountEl.innerHTML = `
+      <div class="todo-layout ${isPageMode ? "is-page-mode" : ""}">
+        ${isPageMode ? this._renderSidebarHtml(visibleLists, selectedEntityId, language) : ""}
+        <div class="todo-main-column">
+          ${mobileBarHtml}
+          <ha-card class="todo-surface-card">
+            <div class="todo-card-header">
+              <div class="todo-card-title-group">
+                <span class="todo-card-title">${escapeHtml(listName)}</span>
+                <span class="todo-scope-chip ${isPrivate ? "is-private" : ""}">
+                  <ha-icon icon="${isPrivate ? "mdi:account-lock-outline" : "mdi:account-group-outline"}"></ha-icon>
+                  <span>${escapeHtml(scopeLabel)}</span>
+                </span>
+              </div>
+              <div class="todo-header-actions">
+                ${
+                  activeItems.length > 0 && canDelete
+                    ? `
+                      <button
+                        type="button"
+                        class="todo-pill-btn ${this._isSelectionMode ? "is-active" : ""}"
+                        id="todo-select-mode-btn"
+                      >
+                        <ha-ripple></ha-ripple>
+                        <ha-icon icon="${this._isSelectionMode ? "mdi:check" : "mdi:checkbox-multiple-marked-outline"}"></ha-icon>
+                        <span>${escapeHtml(
+                          translate(this._isSelectionMode ? "todo.cancel_select" : "todo.select", language)
+                        )}</span>
+                      </button>
+                    `
+                    : ""
+                }
+              </div>
+            </div>
+            ${batchBarHtml}
+            ${addFormHtml}
+            ${activeListBodyHtml}
+            ${completedSectionHtml}
+          </ha-card>
+        </div>
+      </div>
+    `;
+
+    this._bindRenderedEvents({ visibleLists, otherLists, selectedEntityId, activeItems, completedItems, language });
+
+    if (wasAddInputFocused) {
+      const nextInput = this.shadowRoot.getElementById("todo-add-input");
+      if (nextInput) {
+        nextInput.focus();
+        try {
+          nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length);
+        } catch {
+          // Ignore selection range errors.
         }
       }
     }
+  }
 
-    if (!this.isConnected || seq !== this._mountSeq || !cardEl) {
-      return;
-    }
+  _bindRenderedEvents({ visibleLists, otherLists, selectedEntityId, activeItems, completedItems, language }) {
+    this.shadowRoot.querySelectorAll("[data-select-list]").forEach((btnEl) => {
+      btnEl.addEventListener("click", () => {
+        const nextEntityId = btnEl.getAttribute("data-select-list");
+        this._selectList(nextEntityId);
+      });
+    });
 
-    cardEl.hass = this._hass;
-    this._nativeCardEl = cardEl;
-    this._mountedEntityId = entityId;
-    this._mountedHideCompleted = hideCompleted;
-    nativeSlot.classList.remove("todo-content-enter");
-    nativeSlot.replaceChildren(cardEl);
-    void nativeSlot.offsetWidth;
-    nativeSlot.classList.add("todo-content-enter");
+    const pickerBtn = this.shadowRoot.getElementById("todo-list-picker-btn");
+    pickerBtn?.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
+      triggerHaptic("selection");
+      if (this._closeMenuFn) {
+        this._closeMenuFn();
+        this._closeMenuFn = null;
+      }
+      const menuItems = visibleLists.map((listEntityId) => {
+        const st = this._hass.states[listEntityId];
+        const countNum = Number(st?.state);
+        const listAccess = resolveTodoListAccess(this._hass, listEntityId, this._config.todo_options);
+        return {
+          value: listEntityId,
+          label: getListDisplayName(this._hass, listEntityId),
+          badge: Number.isFinite(countNum) ? String(Math.round(countNum)) : "",
+          icon: listAccess.scope === "private" ? "mdi:account-lock-outline" : "mdi:format-list-checks",
+        };
+      });
+      this._closeMenuFn = openTopLayerDropdownMenu({
+        hostElement: this,
+        triggerElement: pickerBtn,
+        items: menuItems,
+        selectedValue: selectedEntityId,
+        align: "left",
+        ariaLabel: translate("todo.switch_list", language),
+        onSelect: (chosenEntityId) => {
+          this._closeMenuFn = null;
+          this._selectList(chosenEntityId);
+        },
+        onClose: () => {
+          this._closeMenuFn = null;
+        },
+      });
+    });
+
+    this.shadowRoot.getElementById("todo-sidebar-manage-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._openManageListsDialog();
+    });
+    this.shadowRoot.getElementById("todo-mobile-manage-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._openManageListsDialog();
+    });
+
+    this.shadowRoot.getElementById("todo-select-mode-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      if (this._isSelectionMode) {
+        this._exitSelectionMode();
+      } else {
+        this._isSelectionMode = true;
+        this._selectedItemKeys.clear();
+      }
+      this._render();
+    });
+
+    this.shadowRoot.getElementById("todo-select-all-btn")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      const allSelected =
+        activeItems.length > 0 && activeItems.every((item) => this._selectedItemKeys.has(getItemKey(item)));
+      if (allSelected) {
+        this._selectedItemKeys.clear();
+      } else {
+        for (const item of activeItems) {
+          const key = getItemKey(item);
+          if (key) this._selectedItemKeys.add(key);
+        }
+      }
+      this._render();
+    });
+
+    const batchMoveBtn = this.shadowRoot.getElementById("todo-batch-move-btn");
+    batchMoveBtn?.addEventListener("click", (clickEvent) => {
+      clickEvent.stopPropagation();
+      if (this._selectedItemKeys.size === 0 || otherLists.length === 0) {
+        return;
+      }
+      triggerHaptic("selection");
+      if (this._closeMenuFn) {
+        this._closeMenuFn();
+        this._closeMenuFn = null;
+      }
+      const menuItems = otherLists.map((targetId) => {
+        const targetAccess = resolveTodoListAccess(this._hass, targetId, this._config.todo_options);
+        const countNum = Number(this._hass.states?.[targetId]?.state);
+        return {
+          value: targetId,
+          label: getListDisplayName(this._hass, targetId),
+          badge: Number.isFinite(countNum) ? String(Math.round(countNum)) : "",
+          icon: targetAccess.scope === "private" ? "mdi:account-lock-outline" : "mdi:folder-move-outline",
+        };
+      });
+      this._closeMenuFn = openTopLayerDropdownMenu({
+        hostElement: this,
+        triggerElement: batchMoveBtn,
+        items: menuItems,
+        selectedValue: "",
+        align: "right",
+        ariaLabel: translate("todo.move_menu_label", language),
+        onSelect: (chosenTargetId) => {
+          this._closeMenuFn = null;
+          if (chosenTargetId) {
+            void this._handleBatchMove(chosenTargetId);
+          }
+        },
+        onClose: () => {
+          this._closeMenuFn = null;
+        },
+      });
+    });
+
+    this.shadowRoot.getElementById("todo-batch-delete-btn")?.addEventListener("click", () => {
+      triggerHaptic("medium");
+      void this._handleBatchDelete();
+    });
+
+    const addForm = this.shadowRoot.getElementById("todo-add-form");
+    const addInput = this.shadowRoot.getElementById("todo-add-input");
+    addInput?.addEventListener("input", () => {
+      this._draftNewTask = addInput.value;
+    });
+    addForm?.addEventListener("submit", (submitEvent) => {
+      submitEvent.preventDefault();
+      void this._handleAddItem(addInput?.value || "");
+    });
+
+    this.shadowRoot.querySelectorAll("[data-item-check]").forEach((btnEl) => {
+      btnEl.addEventListener("click", () => {
+        const index = Number(btnEl.getAttribute("data-item-check"));
+        const item = activeItems[index];
+        if (!item) return;
+        if (this._isSelectionMode) {
+          triggerHaptic("selection");
+          const key = getItemKey(item);
+          if (this._selectedItemKeys.has(key)) {
+            this._selectedItemKeys.delete(key);
+          } else {
+            this._selectedItemKeys.add(key);
+          }
+          this._render();
+        } else {
+          void this._handleToggleItemStatus(item, "completed");
+        }
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-item-open]").forEach((btnEl) => {
+      btnEl.addEventListener("click", () => {
+        const index = Number(btnEl.getAttribute("data-item-open"));
+        const item = activeItems[index];
+        if (!item) return;
+        if (this._isSelectionMode) {
+          triggerHaptic("selection");
+          const key = getItemKey(item);
+          if (this._selectedItemKeys.has(key)) {
+            this._selectedItemKeys.delete(key);
+          } else {
+            this._selectedItemKeys.add(key);
+          }
+          this._render();
+        } else {
+          triggerHaptic("selection");
+          this._openEditItemDialog(item, visibleLists);
+        }
+      });
+    });
+
+    this.shadowRoot.getElementById("todo-completed-toggle")?.addEventListener("click", () => {
+      triggerHaptic("selection");
+      this._hasUserToggledCompleted = true;
+      this._isCompletedExpanded = !this._isCompletedExpanded;
+      this._isConfirmingClear = false;
+      this._render();
+    });
+
+    this.shadowRoot.getElementById("todo-clear-completed-btn")?.addEventListener("click", () => {
+      void this._handleClearCompleted();
+    });
+
+    this.shadowRoot.querySelectorAll("[data-completed-restore]").forEach((btnEl) => {
+      btnEl.addEventListener("click", () => {
+        const index = Number(btnEl.getAttribute("data-completed-restore"));
+        const item = completedItems[index];
+        if (!item) return;
+        void this._handleToggleItemStatus(item, "needs_action");
+      });
+    });
+
+    this.shadowRoot.querySelectorAll("[data-completed-delete]").forEach((btnEl) => {
+      btnEl.addEventListener("click", async () => {
+        const index = Number(btnEl.getAttribute("data-completed-delete"));
+        const item = completedItems[index];
+        if (!item) return;
+        triggerHaptic("light");
+        try {
+          await this._handleDeleteSingleItem(item);
+          showHassToast(this, translate("todo.toast_deleted_one", language), 2000);
+        } catch {
+          showHassToast(this, translate("todo.toast_error", language), 3000);
+        }
+      });
+    });
   }
 }
 
@@ -527,7 +2158,8 @@ if (!window.customCards.some((card) => card.type === "mj-todo-card")) {
   window.customCards.push({
     type: "mj-todo-card",
     name: "MJ To-do list",
-    description: "Native Home Assistant to-do list card with a dropdown switcher for multiple lists.",
+    description:
+      "Interactive Home Assistant to-do workspace with user-scoped lists, batch move, and completed cleanup.",
     preview: true,
   });
 }

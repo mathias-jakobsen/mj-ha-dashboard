@@ -96,6 +96,7 @@ export function generateDashboardConfig(options, hass) {
     { path: "security", titleKey: "views.security", icon: "mdi:shield-home-outline", strategyType: "custom:mj-home-security" },
     { path: "sensors", titleKey: "views.sensors", icon: "mdi:chart-box-outline", strategyType: "custom:mj-home-sensors" },
     { path: "calendar", titleKey: "views.calendar", icon: "mdi:calendar-month-outline", strategyType: "custom:mj-home-calendar" },
+    { path: "todo", titleKey: "views.todo", icon: "mdi:checkbox-marked-outline", strategyType: "custom:mj-home-todo" },
     { path: "automations", titleKey: "views.automations", icon: "mdi:robot-outline", strategyType: "custom:mj-home-automations" },
     ...(resolveWeatherEntity(hass, options)
       ? [{ path: "weather", titleKey: "views.weather", icon: "mdi:weather-partly-cloudy", strategyType: "custom:mj-home-weather" }]

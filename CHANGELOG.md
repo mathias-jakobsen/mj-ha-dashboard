@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta14] - 2027-01-01
+
+### Added
+- **Standalone To-do page separated from Calendar (`todo` view, `More`, `Navbar`, `Top chips`):** Added a dedicated `/todo` view with a responsive 2-column desktop workspace (grouped **Personal** and **Shared** sidebar + interactive main pane), a dedicated **To-do** Explore Bento tile (with inline task completion), a pinnable **To-do** Navbar shortcut, and direct navigation from the **To-do** header chip, `#todo` popup **Full view** button, and **Right now** To-do tile.
+- **User-scoped private vs. shared lists (`mj-todo-card`, `todo_dialogs`, `options.todo`):** Added **Manage lists** so admins can assign any `todo.*` list as **Shared (everyone)** or private to a specific household member (persisted globally via native Home Assistant entity labels or configured via `options.todo.list_owners` / `options.todo.shared_lists`), while every user can also show/hide lists for their own account across devices. Private lists are consistently filtered out of the To-do page, `#todo` popup, header chip, **Right now**, and **Explore** for other users.
+- **Batch move between lists and item editing (`mj-todo-card`, `todo_dialogs`):** Added multi-select mode (**Select** -> **Select all** / pick tasks -> **Move to** or **Delete**) to move one or more tasks cleanly between lists while preserving due dates and notes based on each target list's supported features (with add-before-remove safety), plus a native **Edit task** dialog supporting rename, due date/time, notes, single-item move, and delete.
+- **Completed items view and cleanup (`mj-todo-card`):** Added a collapsible **Completed** section directly inside the To-do card where users can inspect completed tasks, restore individual tasks back to active, delete individual completed items, or clear all completed items with a two-tap **Clear completed** action.
+
+### Improved
+- **Focused Calendar view and popup (`calendar`, `#calendar`):** Decoupled embedded to-do lists from the Calendar view, `#calendar` popup, and Calendar Explore tile now that To-do has its own dedicated view, tile, and popup.
+
 ## [v2.6.0-beta13] - 2027-01-01
 
 ### Added

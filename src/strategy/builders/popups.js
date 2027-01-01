@@ -1102,47 +1102,32 @@ export function buildSystemUnavailablePopup(options, language, liveHealthConfig 
 }
 
 /**
- * Builds the #calendar native quick popup showing the upcoming week agenda alongside
- * active to-do lists (when present) and a header button to jump to the full Calendar view.
+ * Builds the #calendar native quick popup showing the upcoming week agenda
+ * with a header button to jump to the full Calendar view.
  */
 export function buildCalendarPopup(
   hass,
   options,
   language,
-  calendarEntities = [],
-  todoEntities = []
+  calendarEntities = []
 ) {
   void hass;
   if (
     !isPopupsEnabled(options) ||
-    (!Array.isArray(calendarEntities) || calendarEntities.length === 0) &&
-      (!Array.isArray(todoEntities) || todoEntities.length === 0)
+    !Array.isArray(calendarEntities) ||
+    calendarEntities.length === 0
   ) {
     return null;
   }
 
-  const contentCards = [];
-  if (Array.isArray(calendarEntities) && calendarEntities.length > 0) {
-    contentCards.push({
+  const contentCards = [
+    {
       type: "calendar",
       initial_view: "listWeek",
       entities: calendarEntities,
       grid_options: { columns: "full", rows: 6 },
-    });
-  }
-  if (Array.isArray(todoEntities) && todoEntities.length > 0) {
-    contentCards.push(
-      buildSectionHeading(t("calendar.todo_lists", language), "mdi:checkbox-marked-outline", {
-        headingStyle: "subtitle",
-      }),
-      {
-        type: "custom:mj-todo-card",
-        entities: todoEntities,
-        hide_completed: true,
-        grid_options: { columns: "full" },
-      }
-    );
-  }
+    },
+  ];
 
   return buildNativeStylePopup(
     "#calendar",
@@ -1170,24 +1155,28 @@ export function buildCalendarPopup(
 }
 
 /**
- * Builds the dedicated #todo native quick popup displaying ONLY active to-do lists
- * via custom:mj-todo-card (without mixing in the calendar widget).
+ * Builds the dedicated #todo native quick popup displaying active to-do lists
+ * via custom:mj-todo-card with a header button to open the standalone To-do page.
  */
 export function buildTodoPopup(hass, options, language, todoEntities = []) {
   void hass;
   if (!isPopupsEnabled(options) || !Array.isArray(todoEntities) || todoEntities.length === 0) {
     return null;
   }
+  const todoOptions = options?.todo || {};
 
   return buildNativeStylePopup(
     "#todo",
-    t("calendar.todo_lists", language),
+    t("views.todo", language),
     "mdi:checkbox-marked-outline",
     [
       {
         type: "custom:mj-todo-card",
+        mode: "compact",
+        language,
         entities: todoEntities,
-        hide_completed: true,
+        todo_options: todoOptions,
+        hide_completed: todoOptions.default_show_completed !== true,
         grid_options: { columns: "full" },
       },
     ],
@@ -1203,7 +1192,7 @@ export function buildTodoPopup(hass, options, language, todoEntities = []) {
           show_background: true,
           tap_action: {
             action: "navigate",
-            navigation_path: "calendar",
+            navigation_path: "todo",
           },
         },
       ],
