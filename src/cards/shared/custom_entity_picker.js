@@ -1192,8 +1192,16 @@ export function mountCustomEntityPicker({
     }
   };
 
+  const resetParentScroll = () => {
+    const scrollHost = container.closest?.(".sheet-panel-slot");
+    if (scrollHost) {
+      scrollHost.scrollTop = 0;
+    }
+  };
+
   const renderConfigView = () => {
     closeActiveDropdown();
+    resetParentScroll();
     const draft = state.editingDraft;
     if (!draft) {
       renderBrowseShell();
@@ -1982,6 +1990,7 @@ export function mountCustomEntityPicker({
 
   const renderBrowseShell = () => {
     closeActiveDropdown();
+    resetParentScroll();
     container.innerHTML = `
       <div class="cep-root">
         <div class="cep-search-box">

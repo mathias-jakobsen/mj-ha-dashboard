@@ -4598,4 +4598,21 @@ test("v2.6.0-beta05: Danish translations, area prefix stripping, media deduplica
     energySrc.includes('"breakdown.system_transmission": "System & transport"'),
     "Danish energy breakdown must translate 'System & transmission' to 'System & transport'"
   );
+
+  // 7. Tabbed Add sheet uses a persistent shell with locked height (zero tab-switch jump) and
+  //    floating Edit dock reserves icon dimensions & skips identical HTML teardown.
+  const customizerSrc = fs.readFileSync(path.join(cardsDir, "shared/right_now_customizer.js"), "utf8");
+  assert.ok(
+    customizerSrc.includes(".sheet-body.is-tabbed") &&
+      customizerSrc.includes("data-sheet-panel-slot") &&
+      customizerSrc.includes("isShellMounted"),
+    "right_now_customizer.js must keep a persistent tabbed shell with stable height across Built-in and Custom entity tabs"
+  );
+  const editorSrc = fs.readFileSync(path.join(cardsDir, "shared/bento_editor.js"), "utf8");
+  assert.ok(
+    editorSrc.includes("width: var(--mdc-icon-size, 16px);") &&
+      editorSrc.includes("editDockLastHtml") &&
+      editorSrc.includes("createDockCallbackProxy"),
+    "bento_editor.js must reserve explicit ha-icon dimensions and skip innerHTML rebuilds when toolbar HTML is unchanged"
+  );
 });

@@ -788,7 +788,7 @@ export function openAddItemsDialog(options = {}) {
   let didPushHistory = false;
   let activePickerCleanup = null;
   const customPickerState = {};
-  let previousSheetTabRect = null;
+  let isShellMounted = false;
   let activeTab =
     !supportsCustomEntities
       ? "builtin"
@@ -958,7 +958,7 @@ export function openAddItemsDialog(options = {}) {
     </button>
   `;
 
-  const renderDialogBody = () => {
+  const renderDialogBody = ({ animatePanel = false } = {}) => {
     if (typeof activePickerCleanup === "function") {
       activePickerCleanup();
       activePickerCleanup = null;
@@ -1023,218 +1023,282 @@ export function openAddItemsDialog(options = {}) {
         ? "dialog.add_badges_hint"
         : "dialog.add_tiles_hint";
 
-    shadow.innerHTML = `
-      <style>
-        :host {
-          display: block;
-          ${getMotionTokensCss()}
-          font-family: ${HA_FONT_FAMILY};
-          color: var(--primary-text-color);
-        }
-        .sheet-body {
-          display: flex;
-          flex-direction: column;
-          gap: 14px;
-          padding: 4px 16px 20px;
-          box-sizing: border-box;
-        }
-        ${getSegmentedTabsCss(".sheet-tabs", ".sheet-tab-btn")}
-        .sheet-tabs {
-          grid-template-columns: 1fr 1fr;
-        }
-        .sheet-tab-btn {
-          height: 34px;
-          font-size: 13px;
-          --mdc-icon-size: 16px;
-        }
-        .sheet-tab-count {
-          font-size: 11px;
-          padding: 1px 6px;
-          border-radius: 999px;
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
-          color: var(--primary-color, #03a9f4);
-          font-variant-numeric: tabular-nums;
-        }
-        .sheet-hint {
-          font-size: 13px;
-          line-height: 1.4;
-          color: var(--secondary-text-color);
-          margin: 0;
-        }
-        .cat-group {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-        .cat-label {
-          font-size: 12px;
-          font-weight: 600;
-          letter-spacing: 0.01em;
-          color: var(--secondary-text-color);
-          padding-left: 2px;
-        }
-        .items-list {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-        .add-item-row {
-          position: relative;
-          overflow: hidden;
-          appearance: none;
-          width: 100%;
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          min-height: 54px;
-          padding: 6px 10px;
-          box-sizing: border-box;
-          border-radius: 14px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
-          border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
-          color: var(--primary-text-color);
-          font-family: inherit;
-          text-align: left;
-          cursor: pointer;
-          -webkit-tap-highlight-color: transparent;
-          transition: transform 90ms ease;
-        }
-        ${getNativeRippleSurfaceCss(".add-item-row", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
-        .add-item-row:active {
-          transform: scale(0.985);
-        }
-        .row-icon {
-          width: 36px;
-          height: 36px;
-          border-radius: 50%;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          --mdc-icon-size: 19px;
-        }
-        .row-label {
-          flex: 1 1 auto;
-          min-width: 0;
-          font-size: 14px;
-          font-weight: 500;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        .row-add-pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          height: 28px;
-          padding: 0 10px 0 8px;
-          border-radius: 999px;
-          font-size: 12px;
-          font-weight: 600;
-          line-height: 1;
-          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
-          color: var(--primary-color, #03a9f4);
-          --mdc-icon-size: 15px;
-          flex-shrink: 0;
-        }
-        .empty-state {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 8px;
-          padding: 28px 16px;
-          border-radius: 14px;
-          background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.035);
-          color: var(--secondary-text-color);
-          font-size: 13px;
-          text-align: center;
-          --mdc-icon-size: 28px;
-        }
-        .empty-state ha-icon {
-          color: var(--success-color, #4caf50);
-          opacity: 0.85;
-        }
-        ${getCustomEntityPickerCss()}
-        ${getReducedMotionCss()}
-      </style>
-      <div class="sheet-body">
-        ${
-          showTabStrip
-            ? `
-              <div class="sheet-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  class="sheet-tab-btn ${activeTab === "builtin" ? "active" : ""}"
-                  aria-selected="${activeTab === "builtin" ? "true" : "false"}"
-                  data-sheet-tab="builtin"
-                >
-                  <ha-ripple></ha-ripple>
-                  <ha-icon icon="mdi:view-grid-plus-outline"></ha-icon>
-                  <span>${escapeHtml(translate("dialog.tab_builtin", language))}</span>
-                  ${hiddenItems.length > 0 ? `<span class="sheet-tab-count">${hiddenItems.length}</span>` : ""}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  class="sheet-tab-btn ${activeTab === "custom" ? "active" : ""}"
-                  aria-selected="${activeTab === "custom" ? "true" : "false"}"
-                  data-sheet-tab="custom"
-                >
-                  <ha-ripple></ha-ripple>
-                  <ha-icon icon="mdi:magnify-plus-outline"></ha-icon>
-                  <span>${escapeHtml(translate("dialog.tab_custom", language))}</span>
-                </button>
-              </div>
-            `
-            : ""
-        }
-        ${
-          activeTab === "custom"
-            ? `<div id="custom-picker-slot"></div>`
-            : `<p class="sheet-hint">${escapeHtml(translate(hintKey, language))}</p>${listHtml}`
-        }
-      </div>
-    `;
-
-    const sheetTabsTrack = shadow.querySelector(".sheet-tabs");
-    const activeSheetTabBtn = sheetTabsTrack?.querySelector(".sheet-tab-btn.active");
-    if (sheetTabsTrack && activeSheetTabBtn) {
-      const fromRect = previousSheetTabRect;
-      previousSheetTabRect = null;
-      const didSync = syncSegmentedTabIndicator(sheetTabsTrack, activeSheetTabBtn, {
-        animate: Boolean(fromRect),
-        fromRect,
-      });
-      if (!didSync && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-        window.requestAnimationFrame(() => {
-          if (sheetTabsTrack.isConnected) {
-            syncSegmentedTabIndicator(sheetTabsTrack, activeSheetTabBtn, {
-              animate: Boolean(fromRect),
-              fromRect,
-            });
+    if (!isShellMounted) {
+      shadow.innerHTML = `
+        <style>
+          :host {
+            display: block;
+            ${getMotionTokensCss()}
+            font-family: ${HA_FONT_FAMILY};
+            color: var(--primary-text-color);
           }
+          .sheet-body {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            padding: 4px 16px 20px;
+            box-sizing: border-box;
+          }
+          .sheet-body.is-tabbed {
+            height: min(620px, calc(100dvh - 180px));
+            padding-bottom: 0;
+          }
+          @media (max-width: 599px) {
+            .sheet-body.is-tabbed {
+              height: min(72dvh, 580px);
+            }
+          }
+          ${getSegmentedTabsCss(".sheet-tabs", ".sheet-tab-btn")}
+          .sheet-tabs {
+            grid-template-columns: 1fr 1fr;
+            flex-shrink: 0;
+          }
+          .sheet-tab-btn {
+            height: 34px;
+            font-size: 13px;
+            --mdc-icon-size: 16px;
+          }
+          .sheet-tab-count {
+            font-size: 11px;
+            padding: 1px 6px;
+            border-radius: 999px;
+            background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+            color: var(--primary-color, #03a9f4);
+            font-variant-numeric: tabular-nums;
+          }
+          .sheet-tab-count[hidden] {
+            display: none;
+          }
+          .sheet-panel-slot {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            min-height: 0;
+          }
+          .sheet-body.is-tabbed .sheet-panel-slot {
+            flex: 1 1 auto;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            padding-bottom: 20px;
+            scrollbar-width: thin;
+          }
+          @keyframes mjSheetPanelIn {
+            from {
+              opacity: 0;
+              transform: translateY(4px);
+            }
+            to {
+              opacity: 1;
+              transform: translateY(0);
+            }
+          }
+          .sheet-panel-content {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+          }
+          .sheet-panel-content.is-entering {
+            animation: mjSheetPanelIn 160ms var(--mj-ease-decelerate, cubic-bezier(0.2, 0.85, 0.25, 1));
+          }
+          .sheet-hint {
+            font-size: 13px;
+            line-height: 1.4;
+            color: var(--secondary-text-color);
+            margin: 0;
+          }
+          .cat-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+          }
+          .cat-label {
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+            color: var(--secondary-text-color);
+            padding-left: 2px;
+          }
+          .items-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+          }
+          .add-item-row {
+            position: relative;
+            overflow: hidden;
+            appearance: none;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-height: 54px;
+            padding: 6px 10px;
+            box-sizing: border-box;
+            border-radius: 14px;
+            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.045);
+            border: 1px solid var(--ha-card-border-color, var(--divider-color, rgba(127, 127, 127, 0.16)));
+            color: var(--primary-text-color);
+            font-family: inherit;
+            text-align: left;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+            transition: transform 90ms ease;
+          }
+          ${getNativeRippleSurfaceCss(".add-item-row", { hoverOpacity: "0.05", pressedOpacity: "0.12", includePosition: false })}
+          .add-item-row:active {
+            transform: scale(0.985);
+          }
+          .row-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            --mdc-icon-size: 19px;
+          }
+          .row-label {
+            flex: 1 1 auto;
+            min-width: 0;
+            font-size: 14px;
+            font-weight: 500;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .row-add-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            height: 28px;
+            padding: 0 10px 0 8px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1;
+            background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+            color: var(--primary-color, #03a9f4);
+            --mdc-icon-size: 15px;
+            flex-shrink: 0;
+          }
+          .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 28px 16px;
+            border-radius: 14px;
+            background: rgba(var(--rgb-primary-text-color, 127, 127, 127), 0.035);
+            color: var(--secondary-text-color);
+            font-size: 13px;
+            text-align: center;
+            --mdc-icon-size: 28px;
+          }
+          .empty-state ha-icon {
+            color: var(--success-color, #4caf50);
+            opacity: 0.85;
+          }
+          ${getCustomEntityPickerCss()}
+          ${getReducedMotionCss()}
+        </style>
+        <div class="sheet-body ${showTabStrip ? "is-tabbed" : ""}">
+          ${
+            showTabStrip
+              ? `
+                <div class="sheet-tabs" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    class="sheet-tab-btn"
+                    aria-selected="false"
+                    data-sheet-tab="builtin"
+                  >
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:view-grid-plus-outline"></ha-icon>
+                    <span>${escapeHtml(translate("dialog.tab_builtin", language))}</span>
+                    <span class="sheet-tab-count" data-sheet-builtin-count hidden></span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="sheet-tab-btn"
+                    aria-selected="false"
+                    data-sheet-tab="custom"
+                  >
+                    <ha-ripple></ha-ripple>
+                    <ha-icon icon="mdi:magnify-plus-outline"></ha-icon>
+                    <span>${escapeHtml(translate("dialog.tab_custom", language))}</span>
+                  </button>
+                </div>
+              `
+              : ""
+          }
+          <div class="sheet-panel-slot" data-sheet-panel-slot></div>
+        </div>
+      `;
+      isShellMounted = true;
+
+      shadow.querySelectorAll("[data-sheet-tab]").forEach((tabBtn) => {
+        tabBtn.addEventListener("click", () => {
+          const nextTab = tabBtn.getAttribute("data-sheet-tab");
+          if (!nextTab || nextTab === activeTab) return;
+          triggerHaptic("selection");
+          activeTab = nextTab;
+          renderDialogBody({ animatePanel: true });
         });
+      });
+    }
+
+    const builtinCountEl = shadow.querySelector("[data-sheet-builtin-count]");
+    if (builtinCountEl) {
+      if (hiddenItems.length > 0) {
+        builtinCountEl.textContent = String(hiddenItems.length);
+        builtinCountEl.hidden = false;
+      } else {
+        builtinCountEl.textContent = "";
+        builtinCountEl.hidden = true;
       }
     }
 
-    shadow.querySelectorAll("[data-sheet-tab]").forEach((tabBtn) => {
-      tabBtn.addEventListener("click", () => {
-        const nextTab = tabBtn.getAttribute("data-sheet-tab");
-        if (!nextTab || nextTab === activeTab) return;
-        const currentActiveBtn = sheetTabsTrack?.querySelector(".sheet-tab-btn.active");
-        if (currentActiveBtn && currentActiveBtn.offsetWidth > 0) {
-          previousSheetTabRect = {
-            left: currentActiveBtn.offsetLeft,
-            width: currentActiveBtn.offsetWidth,
-          };
-        }
-        triggerHaptic("selection");
-        activeTab = nextTab;
-        renderDialogBody();
+    const sheetTabsTrack = shadow.querySelector(".sheet-tabs");
+    if (sheetTabsTrack) {
+      sheetTabsTrack.querySelectorAll("[data-sheet-tab]").forEach((btn) => {
+        const isMatch = btn.getAttribute("data-sheet-tab") === activeTab;
+        btn.classList.toggle("active", isMatch);
+        btn.setAttribute("aria-selected", isMatch ? "true" : "false");
       });
-    });
+      const activeSheetTabBtn = sheetTabsTrack.querySelector(".sheet-tab-btn.active");
+      if (activeSheetTabBtn) {
+        const didSync = syncSegmentedTabIndicator(sheetTabsTrack, activeSheetTabBtn, {
+          animate: animatePanel,
+        });
+        if (!didSync && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(() => {
+            if (sheetTabsTrack.isConnected) {
+              const liveActiveBtn = sheetTabsTrack.querySelector(".sheet-tab-btn.active");
+              if (liveActiveBtn) {
+                syncSegmentedTabIndicator(sheetTabsTrack, liveActiveBtn, { animate: false });
+              }
+            }
+          });
+        }
+      }
+    }
+
+    const panelSlot = shadow.querySelector("[data-sheet-panel-slot]");
+    if (!panelSlot) {
+      return;
+    }
+    if (animatePanel) {
+      panelSlot.scrollTop = 0;
+    }
+    const enteringClass = animatePanel ? "is-entering" : "";
+    panelSlot.innerHTML =
+      activeTab === "custom"
+        ? `<div class="sheet-panel-content ${enteringClass}" id="custom-picker-slot"></div>`
+        : `<div class="sheet-panel-content ${enteringClass}"><p class="sheet-hint">${escapeHtml(translate(hintKey, language))}</p>${listHtml}</div>`;
 
     if (activeTab === "custom") {
       const pickerSlot = shadow.getElementById("custom-picker-slot");

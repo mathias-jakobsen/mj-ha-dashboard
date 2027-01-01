@@ -1343,6 +1343,16 @@ export function getBentoEditorCss({ tileSelector = ".launcher-tile", chipSelecto
     .filter-chip.mj-edit-pill:has(> ha-icon:first-child) {
       padding: 0 12px 0 9px;
     }
+    .mj-edit-packing-trigger ha-icon,
+    .filter-chip.mj-edit-pill ha-icon,
+    .mj-edit-icon-btn ha-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: var(--mdc-icon-size, 16px);
+      height: var(--mdc-icon-size, 16px);
+      flex-shrink: 0;
+    }
     .filter-chip.mj-edit-pill ha-icon {
       --mdc-icon-size: 16px;
     }
@@ -1935,6 +1945,41 @@ let editDockPrewarmTimerId = null;
 let editDockPrewarmIdleId = null;
 let editDockLastThemeKey = "";
 let editDockActiveScope = null;
+let editDockLastHtml = "";
+let editDockActiveCallbacks = {};
+
+function createDockCallbackProxy(portalEl) {
+  return {
+    hostElement: portalEl,
+    onStyleChange: (...args) => editDockActiveCallbacks.onStyleChange?.(...args),
+    onPackingChange: (...args) => editDockActiveCallbacks.onPackingChange?.(...args),
+    onToggleStandby: (...args) => editDockActiveCallbacks.onToggleStandby?.(...args),
+    onToggleScenes: (...args) => editDockActiveCallbacks.onToggleScenes?.(...args),
+    onToggleSyncScope: (...args) => {
+      if (typeof editDockActiveCallbacks.onToggleSyncScope === "function") {
+        editDockActiveCallbacks.onToggleSyncScope(...args);
+      } else {
+        togglePrefsSyncScope(lastEditHass);
+      }
+    },
+    onOpenAdd: (...args) => editDockActiveCallbacks.onOpenAdd?.(...args),
+    onUndo: (...args) => {
+      if (typeof editDockActiveCallbacks.onUndo === "function") {
+        editDockActiveCallbacks.onUndo(...args);
+      } else {
+        undoLastEditStep();
+      }
+    },
+    onReset: (...args) => editDockActiveCallbacks.onReset?.(...args),
+    onDone: (...args) => {
+      if (typeof editDockActiveCallbacks.onDone === "function") {
+        editDockActiveCallbacks.onDone(...args);
+      } else {
+        commitEditMode();
+      }
+    },
+  };
+}
 
 function getFloatingEditDockCss() {
   return `
@@ -2237,16 +2282,21 @@ export function syncFloatingEditDock({ scope, hostElement = null, toolbarHtml = 
       : null;
 
   editDockActiveScope = normalizedScope;
+  editDockActiveCallbacks = callbacks || {};
   syncDockThemeVars(hostElement, dock.portalEl);
   dock.shellEl.setAttribute("data-edit-dock-scope", normalizedScope);
   dock.shellEl.setAttribute("aria-hidden", "false");
-  dock.contentEl.innerHTML = toolbarHtml;
-  bindEditToolbar(dock.contentEl, {
-    ...callbacks,
-    hostElement: dock.portalEl,
-  });
+
+  const isHtmlUnchanged =
+    wasSameOpenDock && toolbarHtml === editDockLastHtml && dock.contentEl.innerHTML !== "";
+  if (!isHtmlUnchanged) {
+    editDockLastHtml = toolbarHtml;
+    dock.contentEl.innerHTML = toolbarHtml;
+    bindEditToolbar(dock.contentEl, createDockCallbackProxy(dock.portalEl));
+  }
 
   if (
+    !isHtmlUnchanged &&
     wasSameOpenDock &&
     prevDockRect &&
     prevDockRect.width > 0 &&
@@ -2341,6 +2391,8 @@ export function hideFloatingEditDock(expectedScope = null) {
     }
     if (!editDockActiveScope && editDockContentEl) {
       editDockContentEl.innerHTML = "";
+      editDockLastHtml = "";
+      editDockActiveCallbacks = {};
     }
   };
 
@@ -2391,6 +2443,8 @@ export function teardownFloatingEditDock() {
   editDockShellEl = null;
   editDockContentEl = null;
   editDockLastThemeKey = "";
+  editDockLastHtml = "";
+  editDockActiveCallbacks = {};
 }
 
 // ---------------------------------------------------------------------------

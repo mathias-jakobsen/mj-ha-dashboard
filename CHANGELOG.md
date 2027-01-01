@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.6.0-beta07] - 2027-01-01
+
+### Improved
+- **Stable tabbed height in Add dialog (`Right now` and `Top chips`):** Kept the **Add** dialog shell and tab bar persistent with a consistent tabbed height (`min(620px, calc(100dvh - 180px))` on desktop, `min(72dvh, 580px)` on mobile) and an independently scrollable content pane with a soft fade-in, eliminating abrupt dialog height jumps when switching between **Built-in**, **Custom entity**, and entity configuration.
+
+### Fixed
+- **Desktop Edit bar momentarily shrinking when adding or removing custom entities:** Reserved explicit intrinsic icon dimensions (`width`/`height`) on Edit bar `<ha-icon>` buttons so synchronous dock width measurement never collapses before Lit renders SVG icons, and skipped redundant dock DOM rebuilds via live callback delegation when toolbar HTML is unchanged.
+
 ## [v2.6.0-beta06] - 2027-01-01
 
 ### Improved
