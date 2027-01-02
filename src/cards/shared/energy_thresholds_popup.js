@@ -19,9 +19,9 @@ import {
   getSharedKeyframesCss,
   renderNativeSliderHtml,
 } from "./card_styles.js";
+import { openAnchoredTopLayerPopover } from "./dialog_host.js";
 import {
   bindAxisLockedSlider,
-  copyThemeVars as copySharedThemeVars,
   escapeHtml,
   prefersReducedMotion,
   triggerHaptic,
@@ -117,10 +117,6 @@ const ENERGY_THEME_EXTRA_VARS = [
   "--energy-tier-extreme",
 ];
 
-function copyThemeVars(hostElement, targetElement) {
-  copySharedThemeVars(hostElement, targetElement, ENERGY_THEME_EXTRA_VARS);
-}
-
 /**
  * Opens an anchored Top-Layer popover for adjusting energy price thresholds.
  * Returns `{ close(), syncHass(nextHass) }`.
@@ -214,26 +210,60 @@ export function openEnergyThresholdsPopover({
     liveValues.set(item.entityId, item.value);
   }
 
-  const popoverElement = document.createElement("div");
-  const supportsPopoverApi = typeof popoverElement.showPopover === "function";
-  if (supportsPopoverApi) {
-    popoverElement.setAttribute("popover", "manual");
-    popoverElement.style.cssText =
-      "position:fixed;inset:auto;margin:0;padding:0;border:none;background:transparent;overflow:visible;z-index:9999;";
-  } else {
-    popoverElement.style.cssText =
-      "position:fixed;inset:auto;margin:0;padding:0;border:none;background:transparent;overflow:visible;z-index:10000;";
-  }
-  copyThemeVars(hostElement, popoverElement);
+  const syncTriggerOpenClass = (isOpen) => {
+    triggerElement.classList?.toggle("active", isOpen);
+    triggerElement.setAttribute?.("aria-expanded", isOpen ? "true" : "false");
+    hostElement?.shadowRoot?.querySelectorAll("[data-open-thresholds]").forEach((btn) => {
+      btn.classList?.toggle("active", isOpen);
+      btn.setAttribute?.("aria-expanded", isOpen ? "true" : "false");
+    });
+  };
 
-  const popShadow = popoverElement.attachShadow({ mode: "open" });
+  const isTriggerInPath = (path) => {
+    if (path.includes(triggerElement)) {
+      return true;
+    }
+    return path.some(
+      (node) =>
+        node &&
+        typeof node.getAttribute === "function" &&
+        node.getAttribute("data-open-thresholds") === "true" &&
+        (!hostElement || path.includes(hostElement))
+    );
+  };
 
-  const triggerRect = triggerElement.getBoundingClientRect();
   const viewportWidth = Number(window.innerWidth) || 390;
   const viewportHeight = Number(window.innerHeight) || 800;
   const popWidth = Math.min(308, Math.max(248, Math.round(viewportWidth - 24)));
+  const triggerRect = triggerElement.getBoundingClientRect();
   const estimatedHeight = 46 + initialSnapshots.length * 76 + 16;
   const fitsBelow = triggerRect.bottom + 8 + estimatedHeight <= viewportHeight - 12;
+
+  const popover = openAnchoredTopLayerPopover({
+    hostElement,
+    triggerElement,
+    extraThemeVars: ENERGY_THEME_EXTRA_VARS,
+    minWidth: popWidth,
+    maxWidth: popWidth,
+    preferredPlacement: "below",
+    exitDurationMs: prefersReducedMotion() ? 0 : 105,
+    closeOnResize: true,
+    isTriggerTarget: isTriggerInPath,
+    onClose: () => {
+      if (isClosed) {
+        return;
+      }
+      isClosed = true;
+      syncTriggerOpenClass(false);
+      if (typeof onClose === "function") {
+        onClose();
+      }
+    },
+  });
+  if (!popover) {
+    return null;
+  }
+  const popShadow = popover.shadowRoot;
 
   const rowsHtml = initialSnapshots
     .map((item) => {
@@ -296,6 +326,8 @@ export function openEnergyThresholdsPopover({
       }
       ${getSharedKeyframesCss()}
       .etp-popover {
+        position: fixed;
+        pointer-events: auto;
         width: ${popWidth}px;
         box-sizing: border-box;
         padding: 12px 12px 13px;
@@ -312,6 +344,13 @@ export function openEnergyThresholdsPopover({
         --mj-popover-offset: ${fitsBelow ? "-5px" : "5px"};
         transform-origin: ${fitsBelow ? "top" : "bottom"} right;
         animation: mjPopoverIn 140ms var(--mj-ease-decelerate, cubic-bezier(0.2, 0.9, 0.3, 1));
+      }
+      @media (pointer: coarse) {
+        .etp-popover {
+          background: var(--ha-card-background, var(--card-background-color, #ffffff));
+          -webkit-backdrop-filter: none;
+          backdrop-filter: none;
+        }
       }
       .etp-popover.is-closing {
         pointer-events: none;
@@ -423,35 +462,8 @@ export function openEnergyThresholdsPopover({
     </div>
   `;
 
-  document.body.appendChild(popoverElement);
-  if (supportsPopoverApi) {
-    try {
-      popoverElement.showPopover();
-    } catch {
-      popoverElement.removeAttribute("popover");
-    }
-  }
-
-  const measuredHeight = popoverElement.getBoundingClientRect().height || estimatedHeight;
-  const clampedLeft = Math.max(
-    12,
-    Math.min(viewportWidth - popWidth - 12, Math.round(triggerRect.right - popWidth))
-  );
-  const clampedTop =
-    triggerRect.bottom + 8 + measuredHeight <= viewportHeight - 12
-      ? Math.round(triggerRect.bottom + 8)
-      : Math.max(12, Math.round(triggerRect.top - measuredHeight - 8));
-  popoverElement.style.left = `${clampedLeft}px`;
-  popoverElement.style.top = `${clampedTop}px`;
-
-  const syncTriggerOpenClass = (isOpen) => {
-    triggerElement.classList?.toggle("active", isOpen);
-    triggerElement.setAttribute?.("aria-expanded", isOpen ? "true" : "false");
-    hostElement?.shadowRoot?.querySelectorAll("[data-open-thresholds]").forEach((btn) => {
-      btn.classList?.toggle("active", isOpen);
-      btn.setAttribute?.("aria-expanded", isOpen ? "true" : "false");
-    });
-  };
+  const panelEl = popShadow.querySelector(".etp-popover");
+  popover.positionPanel(panelEl, { align: "right", gap: 8 });
   syncTriggerOpenClass(true);
 
   const updateRowUi = (item) => {
@@ -552,86 +564,8 @@ export function openEnergyThresholdsPopover({
     });
   });
 
-  const isTriggerInPath = (path) => {
-    if (path.includes(triggerElement)) {
-      return true;
-    }
-    return path.some(
-      (node) =>
-        node &&
-        typeof node.getAttribute === "function" &&
-        node.getAttribute("data-open-thresholds") === "true" &&
-        (!hostElement || path.includes(hostElement))
-    );
-  };
-
-  const handleOutsidePointerDown = (pointerEvent) => {
-    const path = typeof pointerEvent.composedPath === "function" ? pointerEvent.composedPath() : [];
-    if (path.includes(popoverElement) || isTriggerInPath(path)) {
-      return;
-    }
-    close();
-  };
-
-  const handleKeyDown = (keyEvent) => {
-    if (keyEvent.key === "Escape") {
-      close();
-    }
-  };
-
-  const handleImmediateClose = () => close(true);
-
-  let closeTimerId = null;
-
   const close = (immediate = false) => {
-    if (isClosed) {
-      if (immediate && closeTimerId !== null) {
-        window.clearTimeout(closeTimerId);
-        closeTimerId = null;
-        if (supportsPopoverApi) {
-          try {
-            popoverElement.hidePopover();
-          } catch {
-            // Ignore hide errors.
-          }
-        }
-        popoverElement.remove();
-      }
-      return;
-    }
-    isClosed = true;
-    syncTriggerOpenClass(false);
-    window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
-    window.removeEventListener("keydown", handleKeyDown, true);
-    window.removeEventListener("resize", handleImmediateClose);
-    window.removeEventListener("location-changed", handleImmediateClose);
-    window.removeEventListener("hashchange", handleImmediateClose);
-
-    const finalizeRemoval = () => {
-      if (closeTimerId !== null) {
-        window.clearTimeout(closeTimerId);
-        closeTimerId = null;
-      }
-      if (supportsPopoverApi) {
-        try {
-          popoverElement.hidePopover();
-        } catch {
-          // Ignore hide errors.
-        }
-      }
-      popoverElement.remove();
-    };
-
-    const popCard = popShadow.querySelector(".etp-popover");
-    if (!immediate && popCard && !prefersReducedMotion()) {
-      popCard.classList.add("is-closing");
-      closeTimerId = window.setTimeout(finalizeRemoval, 105);
-    } else {
-      finalizeRemoval();
-    }
-    if (typeof onClose === "function") {
-      onClose();
-    }
+    popover.close({ immediate: Boolean(immediate) });
   };
 
   const syncHass = (nextHass) => {
@@ -652,12 +586,6 @@ export function openEnergyThresholdsPopover({
       updateRowUi(item);
     }
   };
-
-  window.addEventListener("pointerdown", handleOutsidePointerDown, true);
-  window.addEventListener("keydown", handleKeyDown, true);
-  window.addEventListener("resize", handleImmediateClose);
-  window.addEventListener("location-changed", handleImmediateClose);
-  window.addEventListener("hashchange", handleImmediateClose);
 
   return { close, syncHass };
 }

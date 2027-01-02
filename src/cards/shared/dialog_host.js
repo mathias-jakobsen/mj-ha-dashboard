@@ -22,23 +22,10 @@ import {
   detectNativeDialogTag,
 } from "./ui_helpers.js";
 
-export const NESTED_DIALOG_STATE_EVENT = "mj-nested-dialog-state";
 export const MODAL_OVERLAY_STATE_EVENT = "mj-modal-overlay-state";
 
-let activeAdaptiveDialogCount = 0;
 const activeModalOverlayOwners = new Set();
 let nextModalOwnerId = 0;
-
-/**
- * Returns the number of currently open imperative adaptive dialog sessions
- * (such as Edit task or Manage lists) so underlying full-height popups can
- * pause dynamic viewport resizing while obscured.
- *
- * @returns {number}
- */
-export function getActiveAdaptiveDialogCount() {
-  return activeAdaptiveDialogCount;
-}
 
 /**
  * Returns the number of currently open full-screen/bottom-sheet modals across
@@ -86,21 +73,6 @@ export function acquireModalOverlayLock(label = "modal") {
       notifyModalOverlayStateChanged();
     }
   };
-}
-
-function notifyNestedDialogStateChanged() {
-  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") {
-    return;
-  }
-  try {
-    window.dispatchEvent(
-      new CustomEvent(NESTED_DIALOG_STATE_EVENT, {
-        detail: { openCount: activeAdaptiveDialogCount },
-      })
-    );
-  } catch {
-    // Ignore in restricted environments without CustomEvent support.
-  }
 }
 
 /**
@@ -188,6 +160,8 @@ export function createAdaptiveDialogSession({
   mountTarget,
   historyStateKey = "__mjAdaptiveDialogToken",
   width = "medium",
+  maxWidth = "",
+  contentPadding = "",
   flexcontent = true,
   allowModeChange = true,
   preferDialogTag = null,
@@ -197,6 +171,7 @@ export function createAdaptiveDialogSession({
   hostElementForTheme = null,
   extraThemeVars = [],
   onClosed = null,
+  onDismissedExternally = null,
   onFallbackOpen = null,
   onFallbackClose = null,
 } = {}) {
@@ -208,17 +183,10 @@ export function createAdaptiveDialogSession({
   let hasHistoryEntry = false;
   let activeHistoryToken = "";
   let isUsingFallback = false;
-  let hasCountedActiveSession = false;
   let releaseModalOverlayLock = null;
 
   const setSessionCounted = (nextActive) => {
     const normalized = Boolean(nextActive);
-    if (hasCountedActiveSession === normalized) {
-      return;
-    }
-    hasCountedActiveSession = normalized;
-    activeAdaptiveDialogCount = Math.max(0, activeAdaptiveDialogCount + (normalized ? 1 : -1));
-    notifyNestedDialogStateChanged();
     if (normalized) {
       if (!releaseModalOverlayLock) {
         releaseModalOverlayLock = acquireModalOverlayLock(historyStateKey);
@@ -341,6 +309,7 @@ export function createAdaptiveDialogSession({
     }
     hasHistoryEntry = false;
     activeHistoryToken = "";
+    onDismissedExternally?.("popstate");
     close({ animate: true, popHistory: false });
   }
 
@@ -350,6 +319,7 @@ export function createAdaptiveDialogSession({
     }
     hasHistoryEntry = false;
     activeHistoryToken = "";
+    onDismissedExternally?.("location-changed");
     close({ animate: false, popHistory: false });
   }
 
@@ -381,6 +351,8 @@ export function createAdaptiveDialogSession({
     subtitle = headerSubtitle,
     subtitlePosition = headerSubtitlePosition,
     dialogWidth = width,
+    dialogMaxWidth = maxWidth,
+    dialogContentPadding = contentPadding,
     useFlexcontent = flexcontent,
     useAllowModeChange = allowModeChange,
     preferredTag = preferDialogTag,
@@ -454,13 +426,12 @@ export function createAdaptiveDialogSession({
     if (hostElementForTheme || resolvedMount === document.body) {
       copyThemeVars(hostElementForTheme, nextDialog, extraThemeVars);
     }
-    // Use GPU-composited alpha dimming (mathematically equivalent to HA's brightness(68%)
-    // backdrop-filter) so Android WebView avoids full-screen backdrop readbacks during
-    // virtual keyboard resize animations.
-    nextDialog.style?.setProperty("--ha-bottom-sheet-scrim-backdrop-filter", "none");
-    nextDialog.style?.setProperty("--ha-dialog-scrim-backdrop-filter", "none");
-    nextDialog.style?.setProperty("--ha-bottom-sheet-scrim-color", "rgba(0, 0, 0, 0.32)");
-    nextDialog.style?.setProperty("--mdc-dialog-scrim-color", "rgba(0, 0, 0, 0.32)");
+    if (dialogMaxWidth) {
+      nextDialog.style?.setProperty("--ha-dialog-max-width", dialogMaxWidth);
+    }
+    if (dialogContentPadding !== "") {
+      nextDialog.style?.setProperty("--dialog-content-padding", dialogContentPadding);
+    }
 
     if (headerActionsNode) {
       headerActionsNode.setAttribute("slot", "headerActionItems");
@@ -551,6 +522,7 @@ export function openAnchoredTopLayerPopover({
   maxWidth = 340,
   preferredPlacement = "below",
   exitDurationMs = 105,
+  closeOnResize = false,
   isTriggerTarget = null,
   onClose = null,
 } = {}) {
@@ -646,7 +618,25 @@ export function openAnchoredTopLayerPopover({
   };
 
   const close = ({ immediate = false } = {}) => {
+    const finalizeRemove = () => {
+      if (exitTimerId !== null) {
+        window.clearTimeout(exitTimerId);
+        exitTimerId = null;
+      }
+      if (supportsPopoverApi) {
+        try {
+          portalElement.hidePopover();
+        } catch {
+          // Ignore already hidden popover.
+        }
+      }
+      portalElement.remove();
+    };
+
     if (closed) {
+      if (immediate && exitTimerId !== null) {
+        finalizeRemove();
+      }
       return;
     }
     closed = true;
@@ -656,24 +646,14 @@ export function openAnchoredTopLayerPopover({
       exitTimerId = null;
     }
 
-    const finalizeRemove = () => {
-      if (supportsPopoverApi) {
-        try {
-          portalElement.hidePopover();
-        } catch {
-          // Ignore already hidden popover.
-        }
-      }
-      portalElement.remove();
-      onClose?.();
-    };
-
     if (immediate || !panelElementRef || exitDurationMs <= 0) {
       finalizeRemove();
+      onClose?.();
       return;
     }
 
     panelElementRef.classList.add("is-closing");
+    onClose?.();
     exitTimerId = window.setTimeout(() => {
       exitTimerId = null;
       finalizeRemove();
@@ -712,7 +692,14 @@ export function openAnchoredTopLayerPopover({
   };
 
   const handleViewportChange = () => {
-    if (!closed && panelElementRef) {
+    if (closed) {
+      return;
+    }
+    if (closeOnResize) {
+      close({ immediate: true });
+      return;
+    }
+    if (panelElementRef) {
       positionPanel(panelElementRef);
     }
   };

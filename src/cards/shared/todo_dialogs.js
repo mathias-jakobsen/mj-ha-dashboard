@@ -554,6 +554,10 @@ function getSharedDialogStyles() {
       display: block;
       width: 100%;
     }
+    .todo-field ha-textarea {
+      min-height: 76px;
+      --ha-textarea-padding-bottom: 0;
+    }
     .todo-fallback-input,
     .todo-fallback-textarea {
       width: 100%;
@@ -1257,9 +1261,10 @@ function createTodoItemEditorSurface({
       textAreaEl.value = draftDescription;
       textAreaEl.placeholder = translateDialog("item.description_placeholder", language);
       textAreaEl.rows = 2;
-      textAreaEl.resize = "auto";
-      textAreaEl.setAttribute("resize", "auto");
-      if ("autogrow" in textAreaEl) {
+      if ("resize" in textAreaEl) {
+        textAreaEl.resize = "auto";
+        textAreaEl.setAttribute("resize", "auto");
+      } else if ("autogrow" in textAreaEl) {
         textAreaEl.autogrow = true;
       }
       textAreaEl.disabled = !canEditFields;

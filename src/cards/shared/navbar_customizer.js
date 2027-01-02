@@ -3,6 +3,7 @@
  * Extracted from `mj-navbar-card.js` to keep the portal runtime lean and cleanly modular.
  */
 
+import { acquireModalOverlayLock } from "./dialog_host.js";
 import {
   bindNativeDialogClose,
   blurDeepActiveElementIfPointer,
@@ -115,8 +116,16 @@ export function teardownNavbarCustomizerDialog(portal, animate = false) {
     window.clearTimeout(portal.customizerCloseTimer);
     portal.customizerCloseTimer = null;
   }
+  const releaseLock = () => {
+    if (typeof portal.releaseCustomizerModalLock === "function") {
+      const release = portal.releaseCustomizerModalLock;
+      portal.releaseCustomizerModalLock = null;
+      release();
+    }
+  };
   const dialogEl = portal.customizerDialogEl;
   if (!dialogEl) {
+    releaseLock();
     if (portal.customizerLayerEl) {
       portal.customizerLayerEl.innerHTML = "";
     }
@@ -131,12 +140,14 @@ export function teardownNavbarCustomizerDialog(portal, animate = false) {
         dialogEl.remove();
         portal.customizerDialogEl = null;
         portal.customizerBodyEl = null;
+        releaseLock();
       }
-    }, 360);
+    }, 380);
   } else {
     dialogEl.remove();
     portal.customizerDialogEl = null;
     portal.customizerBodyEl = null;
+    releaseLock();
   }
 }
 
@@ -179,7 +190,7 @@ export function syncNavbarCustomizerDialog(
 
     if (hasAdaptiveDialog) {
       const dialogEl = document.createElement("ha-adaptive-dialog");
-      configureAdaptiveDialog(dialogEl, { tagName: "ha-adaptive-dialog" });
+      configureAdaptiveDialog(dialogEl, { tagName: "ha-adaptive-dialog", allowModeChange: false });
       dialogEl.setAttribute("width", "medium");
       dialogEl.setAttribute("flexcontent", "");
       dialogEl.setAttribute("header-title", titleText);
@@ -267,6 +278,11 @@ export function syncNavbarCustomizerDialog(
         dialogEl.remove();
         portal.customizerDialogEl = null;
         portal.customizerBodyEl = null;
+        if (typeof portal.releaseCustomizerModalLock === "function") {
+          const release = portal.releaseCustomizerModalLock;
+          portal.releaseCustomizerModalLock = null;
+          release();
+        }
         portal.render(true);
       };
       bindNativeDialogClose(dialogEl, onNativeClosed, { tagName: "ha-adaptive-dialog" });
@@ -275,6 +291,9 @@ export function syncNavbarCustomizerDialog(
       portal.customizerLayerEl.appendChild(dialogEl);
       portal.customizerDialogEl = dialogEl;
       portal.customizerBodyEl = bodyEl;
+      if (!portal.releaseCustomizerModalLock) {
+        portal.releaseCustomizerModalLock = acquireModalOverlayLock("navbar_customizer");
+      }
 
       window.requestAnimationFrame(() => {
         if (portal.customizerDialogEl === dialogEl && portal.customizerOpen) {

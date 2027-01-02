@@ -3,10 +3,8 @@ import test from "node:test";
 
 import {
   MODAL_OVERLAY_STATE_EVENT,
-  NESTED_DIALOG_STATE_EVENT,
   acquireModalOverlayLock,
   createAdaptiveDialogSession,
-  getActiveAdaptiveDialogCount,
   getActiveModalOverlayCount,
 } from "../src/cards/shared/dialog_host.js";
 import {
@@ -65,7 +63,7 @@ test("hasObservedElementWidthChanged ignores height-only ResizeObserver ticks", 
   );
 });
 
-test("createAdaptiveDialogSession emits nested dialog count and sets GPU-friendly scrim tokens", () => {
+test("createAdaptiveDialogSession manages modal lock, maxWidth/contentPadding, and GPU-friendly scrim tokens", () => {
   const originalWindow = globalThis.window;
   const originalDocument = globalThis.document;
   const originalCustomElements = globalThis.customElements;
@@ -153,21 +151,18 @@ test("createAdaptiveDialogSession emits nested dialog count and sets GPU-friendl
   };
 
   try {
-    assert.equal(getActiveAdaptiveDialogCount(), 0);
+    assert.equal(getActiveModalOverlayCount(), 0);
     const session = createAdaptiveDialogSession({
       mountTarget,
+      maxWidth: "540px",
+      contentPadding: "0",
       flexcontent: false,
       allowModeChange: false,
     });
 
     const opened = session.open({ title: "Edit task", pushHistory: false });
     assert.equal(opened, true);
-    assert.equal(getActiveAdaptiveDialogCount(), 1);
     assert.equal(getActiveModalOverlayCount(), 1);
-    assert.equal(
-      dispatchedEvents.some((ev) => ev?.type === NESTED_DIALOG_STATE_EVENT && ev?.detail?.openCount === 1),
-      true
-    );
     assert.equal(
       dispatchedEvents.some((ev) => ev?.type === MODAL_OVERLAY_STATE_EVENT && ev?.detail?.openCount === 1),
       true
@@ -177,12 +172,13 @@ test("createAdaptiveDialogSession emits nested dialog count and sets GPU-friendl
     assert.equal(dialogEl._styles.get("--ha-bottom-sheet-scrim-backdrop-filter"), "none");
     assert.equal(dialogEl._styles.get("--ha-dialog-scrim-backdrop-filter"), "none");
     assert.equal(dialogEl._styles.get("--ha-bottom-sheet-scrim-color"), "rgba(0, 0, 0, 0.32)");
+    assert.equal(dialogEl._styles.get("--ha-dialog-max-width"), "540px");
+    assert.equal(dialogEl._styles.get("--dialog-content-padding"), "0");
 
     session.close({ animate: false, popHistory: false });
-    assert.equal(getActiveAdaptiveDialogCount(), 0);
     assert.equal(getActiveModalOverlayCount(), 0);
     assert.equal(
-      dispatchedEvents.some((ev) => ev?.type === NESTED_DIALOG_STATE_EVENT && ev?.detail?.openCount === 0),
+      dispatchedEvents.some((ev) => ev?.type === MODAL_OVERLAY_STATE_EVENT && ev?.detail?.openCount === 0),
       true
     );
   } finally {

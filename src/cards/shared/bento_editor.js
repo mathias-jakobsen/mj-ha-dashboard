@@ -68,11 +68,11 @@ import {
   isPrefsSyncedToUser,
   togglePrefsSyncScope,
 } from "./dashboard_prefs_sync.js";
+import { createAdaptiveDialogSession } from "./dialog_host.js";
 import {
-  bindNativeDialogClose,
-  configureAdaptiveDialog,
   consumeHistoryEntryWithBack,
   copyThemeVars,
+  detectNativeDialogTag,
   escapeHtml,
   navigateToDashboardPath,
   openTopLayerDropdownMenu,
@@ -388,13 +388,7 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
   if (activeUnsavedDialog) {
     return;
   }
-  const dialogTag = customElements.get("ha-adaptive-dialog")
-    ? "ha-adaptive-dialog"
-    : customElements.get("ha-dialog")
-      ? "ha-dialog"
-      : null;
-
-  if (!dialogTag) {
+  if (!detectNativeDialogTag()) {
     commitEditMode({ fromPopState: shouldSkipHistoryBack });
     onProceed?.();
     onResolved?.("save");
@@ -407,16 +401,6 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
   const keepEditingText = translateEditor("unsaved.keep_editing", language);
   const discardText = translateEditor("unsaved.discard", language);
   const saveText = translateEditor("unsaved.save", language);
-
-  const dialogElement = document.createElement(dialogTag);
-  configureAdaptiveDialog(dialogElement, { tagName: dialogTag, allowModeChange: true });
-  if (lastEditHass) {
-    dialogElement.hass = lastEditHass;
-  }
-  dialogElement.headerTitle = titleText;
-  dialogElement.setAttribute("header-title", titleText);
-  dialogElement.style.setProperty("--ha-dialog-max-width", "440px");
-  dialogElement.style.setProperty("--dialog-content-padding", "0");
 
   const hostElement = document.createElement("div");
   hostElement.style.display = "block";
@@ -521,65 +505,26 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
     </div>
   `;
 
-  dialogElement.appendChild(hostElement);
-
-  let isClosing = false;
-  let cleanupTimer = null;
-  let didPushPromptHistory = false;
-
-  const finalizeRemoval = () => {
-    if (cleanupTimer !== null) {
-      window.clearTimeout(cleanupTimer);
-      cleanupTimer = null;
-    }
-    window.removeEventListener("popstate", onPromptPopState, true);
-    window.removeEventListener("location-changed", onPromptLocationChanged);
-    if (didPushPromptHistory && window.history.state?.mjUnsavedPrompt) {
-      didPushPromptHistory = false;
-      consumeHistoryEntryWithBack();
-    }
-    if (dialogElement.parentNode) {
-      dialogElement.parentNode.removeChild(dialogElement);
-    }
-    if (activeUnsavedDialog === dialogElement) {
-      activeUnsavedDialog = null;
-      activeUnsavedDialogClose = null;
-    }
-  };
+  const session = createAdaptiveDialogSession({
+    historyStateKey: "mjUnsavedPrompt",
+    width: "small",
+    maxWidth: "440px",
+    contentPadding: "0",
+    flexcontent: false,
+    allowModeChange: false,
+    onDismissedExternally: () => {
+      onResolved?.("keep");
+    },
+    onClosed: () => {
+      if (activeUnsavedDialog === session) {
+        activeUnsavedDialog = null;
+        activeUnsavedDialogClose = null;
+      }
+    },
+  });
 
   const closePrompt = (fromPopState = false) => {
-    if (isClosing) {
-      return;
-    }
-    isClosing = true;
-    try {
-      dialogElement.open = false;
-    } catch {
-      // Ignore closed state errors.
-    }
-    if (!fromPopState && didPushPromptHistory && window.history.state?.mjUnsavedPrompt) {
-      didPushPromptHistory = false;
-      consumeHistoryEntryWithBack();
-    }
-    cleanupTimer = window.setTimeout(finalizeRemoval, 320);
-  };
-
-  const onPromptPopState = (popEvent) => {
-    if (!isClosing && didPushPromptHistory && !window.history.state?.mjUnsavedPrompt) {
-      didPushPromptHistory = false;
-      if (typeof popEvent?.stopImmediatePropagation === "function") {
-        popEvent.stopImmediatePropagation();
-      }
-      closePrompt(true);
-      onResolved?.("keep");
-    }
-  };
-
-  const onPromptLocationChanged = () => {
-    if (!isClosing) {
-      closePrompt(true);
-      onResolved?.("keep");
-    }
+    session.close({ animate: true, popHistory: !fromPopState });
   };
 
   shadow.getElementById("unsaved-keep-btn")?.addEventListener("click", () => {
@@ -604,27 +549,16 @@ function openUnsavedChangesDialog({ isFromNavigation = false, onProceed = null, 
     onResolved?.("save");
   });
 
-  bindNativeDialogClose(dialogElement, finalizeRemoval, { tagName: dialogTag });
-  document.body.appendChild(dialogElement);
-  if (!shouldSkipHistoryBack) {
-    try {
-      window.history.pushState({ mjUnsavedPrompt: true }, "");
-      didPushPromptHistory = true;
-    } catch {
-      didPushPromptHistory = false;
-    }
-  }
-  window.addEventListener("popstate", onPromptPopState, true);
-  window.addEventListener("location-changed", onPromptLocationChanged);
-  activeUnsavedDialog = dialogElement;
-  activeUnsavedDialogClose = closePrompt;
-  window.requestAnimationFrame(() => {
-    try {
-      dialogElement.open = true;
-    } catch {
-      // Ignore disconnected dialog.
-    }
+  const opened = session.open({
+    hass: lastEditHass || null,
+    title: titleText,
+    contentNode: hostElement,
+    pushHistory: !shouldSkipHistoryBack,
   });
+  if (opened) {
+    activeUnsavedDialog = session;
+    activeUnsavedDialogClose = closePrompt;
+  }
 }
 
 /**

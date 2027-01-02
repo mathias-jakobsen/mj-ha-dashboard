@@ -3757,11 +3757,13 @@ test("back-swipe & history consistency: shared consumeHistoryEntryWithBack and c
   const mediaPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "media_player_popup.js"), "utf8");
   const tvPopupSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "tv_remote_popup.js"), "utf8");
 
-  // All dialogs and Edit Mode reuse consumeHistoryEntryWithBack from ui_helpers.js.
+  const dialogHostSource = fs.readFileSync(path.join(CARDS_DIR, "shared", "dialog_host.js"), "utf8");
+
+  // All dialogs and Edit Mode reuse consumeHistoryEntryWithBack (directly or via dialog_host.js).
   for (const [label, source] of [
+    ["dialog_host.js", dialogHostSource],
     ["mj-navbar-card.js", navbarSource],
     ["bento_editor.js", editorSource],
-    ["right_now_customizer.js", customizerSource],
     ["mj-popup-card.js", popupCardSource],
     ["media_player_popup.js", mediaPopupSource],
     ["tv_remote_popup.js", tvPopupSource],
@@ -3775,15 +3777,17 @@ test("back-swipe & history consistency: shared consumeHistoryEntryWithBack and c
   // Edit Mode captures popstate and dismisses Unsaved layout changes cleanly on second back-swipe.
   assert.ok(
     editorSource.includes('window.addEventListener("popstate", handleGlobalPopState, true)') &&
-      editorSource.includes("activeUnsavedDialogClose?.()"),
-    "bento_editor.js must handle popstate in capture phase and close activeUnsavedDialog on back-swipe"
+      editorSource.includes("activeUnsavedDialogClose?.()") &&
+      editorSource.includes("createAdaptiveDialogSession("),
+    "bento_editor.js must handle popstate in capture phase and delegate its unsaved dialog to createAdaptiveDialogSession"
   );
 
-  // + Add sheet captures popstate and pops its own history entry even on native swipe-down dismissal.
+  // + Add sheet delegates dialog lifecycle & capture-phase popstate isolation to createAdaptiveDialogSession.
   assert.ok(
-    customizerSource.includes('window.addEventListener("popstate", onPopState, true)') &&
-      customizerSource.includes("stopImmediatePropagation"),
-    "right_now_customizer.js must isolate popstate in capture phase"
+    customizerSource.includes("createAdaptiveDialogSession(") &&
+      dialogHostSource.includes('window.addEventListener("popstate", handlePopState, true)') &&
+      dialogHostSource.includes("stopImmediatePropagation"),
+    "right_now_customizer.js must delegate capture-phase popstate & history lifecycle to dialog_host.js"
   );
 
   // Customize navigation tracks history mode for both #customize-navbar and More long-press,

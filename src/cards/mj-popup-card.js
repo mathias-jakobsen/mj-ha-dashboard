@@ -13,11 +13,7 @@
  * - Lazy child card creation via `window.loadCardHelpers()` with live HA visibility evaluation.
  */
 
-import {
-  NESTED_DIALOG_STATE_EVENT,
-  acquireModalOverlayLock,
-  getActiveAdaptiveDialogCount,
-} from "./shared/dialog_host.js";
+import { acquireModalOverlayLock } from "./shared/dialog_host.js";
 import {
   getDialogHeaderActionCss,
   getMotionTokensCss,
@@ -265,14 +261,9 @@ class MjPopupCard extends HTMLElement {
     this._prewarmDetachTimer = null;
     this._previousBodyOverflow = "";
     this._ownsHistoryEntry = false;
-    this._hasLockedHeightForNestedDialog = false;
     this._releaseModalOverlayLock = null;
 
     this._boundHashCheck = () => this._syncWithLocationHash({ isInitialSync: false });
-    this._boundNestedDialogState = (nestedEvent) => {
-      const openCount = Number(nestedEvent?.detail?.openCount ?? getActiveAdaptiveDialogCount());
-      this._syncNestedDialogViewportLock(openCount);
-    };
     this._boundPopState = (popEvent) => {
       if (this._isOpen && this._config?.hash && window.location.hash !== this._config.hash) {
         if (!window.location.hash && typeof popEvent?.stopImmediatePropagation === "function") {
@@ -353,7 +344,6 @@ class MjPopupCard extends HTMLElement {
     window.addEventListener("location-changed", this._boundHashCheck);
     window.addEventListener("mj-open-popup", this._boundDirectOpen);
     window.addEventListener("keydown", this._boundKeyDown);
-    window.addEventListener(NESTED_DIALOG_STATE_EVENT, this._boundNestedDialogState);
     this._syncWithLocationHash({ isInitialSync: true });
     this._scheduleIdlePrewarm();
   }
@@ -364,38 +354,8 @@ class MjPopupCard extends HTMLElement {
     window.removeEventListener("location-changed", this._boundHashCheck);
     window.removeEventListener("mj-open-popup", this._boundDirectOpen);
     window.removeEventListener("keydown", this._boundKeyDown);
-    window.removeEventListener(NESTED_DIALOG_STATE_EVENT, this._boundNestedDialogState);
     this._cancelIdlePrewarm();
     this._teardownAll();
-  }
-
-  _syncNestedDialogViewportLock(openCount) {
-    if (!this._activeDialogEl?.style) {
-      this._hasLockedHeightForNestedDialog = false;
-      return;
-    }
-    if (this._isOpen && openCount > 0) {
-      if (!this._hasLockedHeightForNestedDialog) {
-        const lockedViewportPx = Math.round(window.innerHeight || 0);
-        if (lockedViewportPx > 0) {
-          this._activeDialogEl.style.setProperty(
-            "--ha-dynamic-viewport-height",
-            `${lockedViewportPx}px`
-          );
-          this._activeDialogEl.style.setProperty(
-            "--ha-bottom-sheet-height",
-            `calc(${lockedViewportPx}px - var(--safe-area-inset-top, 0px))`
-          );
-          this._hasLockedHeightForNestedDialog = true;
-        }
-      }
-      return;
-    }
-    if (this._hasLockedHeightForNestedDialog) {
-      this._activeDialogEl.style.removeProperty("--ha-dynamic-viewport-height");
-      this._activeDialogEl.style.removeProperty("--ha-bottom-sheet-height");
-      this._hasLockedHeightForNestedDialog = false;
-    }
   }
 
   set hass(hass) {
@@ -941,7 +901,6 @@ class MjPopupCard extends HTMLElement {
       }
       this._activeDialogEl = null;
     }
-    this._hasLockedHeightForNestedDialog = false;
     if (this._releaseModalOverlayLock) {
       const release = this._releaseModalOverlayLock;
       this._releaseModalOverlayLock = null;

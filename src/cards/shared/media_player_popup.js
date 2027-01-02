@@ -81,7 +81,10 @@ import {
   triggerHaptic,
   safeCallService,
 } from "./ui_helpers.js";
-import { observeHomeAssistantUpdates } from "./dialog_host.js";
+import {
+  acquireModalOverlayLock,
+  observeHomeAssistantUpdates,
+} from "./dialog_host.js";
 import { openTvRemotePopup } from "./tv_remote_popup.js";
 
 const {
@@ -1283,6 +1286,11 @@ class MjMediaPlayerDialogElement extends HTMLElement {
       }
       this._fallbackPortal = null;
     }
+    if (this._releaseModalOverlayLock) {
+      const release = this._releaseModalOverlayLock;
+      this._releaseModalOverlayLock = null;
+      release();
+    }
   }
 
   _closeDropdown() {
@@ -1972,6 +1980,9 @@ class MjMediaPlayerDialogElement extends HTMLElement {
 
     mountEl.appendChild(dialogEl);
     this._activeDialogEl = dialogEl;
+    if (!this._releaseModalOverlayLock) {
+      this._releaseModalOverlayLock = acquireModalOverlayLock("media_player_popup");
+    }
 
     window.requestAnimationFrame(() => {
       if (token === this._openToken && this._activeDialogEl === dialogEl && this._isOpen) {
@@ -2032,6 +2043,9 @@ class MjMediaPlayerDialogElement extends HTMLElement {
     });
     mountEl.appendChild(wrapper);
     this._fallbackPortal = wrapper;
+    if (!this._releaseModalOverlayLock) {
+      this._releaseModalOverlayLock = acquireModalOverlayLock("media_player_popup_fallback");
+    }
   }
 
   _showToast(message) {

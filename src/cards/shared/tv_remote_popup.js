@@ -62,7 +62,10 @@ import {
   triggerHaptic,
   safeCallService,
 } from "./ui_helpers.js";
-import { observeHomeAssistantUpdates } from "./dialog_host.js";
+import {
+  acquireModalOverlayLock,
+  observeHomeAssistantUpdates,
+} from "./dialog_host.js";
 
 const {
   PAUSE: FEATURE_PAUSE,
@@ -553,6 +556,11 @@ class MjTvRemoteDialogElement extends HTMLElement {
         this._activeDialogEl.parentNode.removeChild(this._activeDialogEl);
       }
       this._activeDialogEl = null;
+    }
+    if (this._releaseModalOverlayLock) {
+      const release = this._releaseModalOverlayLock;
+      this._releaseModalOverlayLock = null;
+      release();
     }
     if (this._fallbackPortal) {
       document.body.style.overflow = this._previousBodyOverflow;
@@ -2619,6 +2627,9 @@ class MjTvRemoteDialogElement extends HTMLElement {
 
     mountEl.appendChild(dialogEl);
     this._activeDialogEl = dialogEl;
+    if (!this._releaseModalOverlayLock) {
+      this._releaseModalOverlayLock = acquireModalOverlayLock("tv_remote_popup");
+    }
 
     window.requestAnimationFrame(() => {
       if (token === this._openToken && this._activeDialogEl === dialogEl && this._isOpen) {

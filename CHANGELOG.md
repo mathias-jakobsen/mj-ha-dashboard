@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.8.0-beta05] - 2027-01-02
+
+### Improved
+- **Unified dialog and Top-Layer popover architecture (`dialog_host`, `bento_editor`, `right_now_customizer`, `navbar_customizer`, `media_player_popup`, `tv_remote_popup`, `energy_thresholds_popup`, `mj-vehicle-card`, `mj-popup-card`):** Consolidated remaining custom dialog lifecycles (`bento_editor` unsaved prompt and `right_now_customizer` `+ Add` sheet) onto `createAdaptiveDialogSession()`, unified `energy_thresholds_popup` and `mj-vehicle-card`'s charge-limit popover onto `openAnchoredTopLayerPopover()`, added `acquireModalOverlayLock()` across `navbar_customizer`, `media_player_popup`, and `tv_remote_popup` so mobile navbar blur pauses behind every modal, and removed redundant nested-viewport height locking (~330 lines of duplicated overlay plumbing eliminated).
+- **Touch-friendly dropdown and popover surfaces (`ui_helpers`, `energy_thresholds_popup`):** Disabled expensive `backdrop-filter: blur(20px)` on coarse-pointer touch devices in Top-Layer dropdown menus and energy threshold popovers for smoother mobile rendering.
+
+### Fixed
+- **Stabilized To-do notes field on mobile keyboard close (`todo_dialogs`):** Locked a clean minimum height on `<ha-textarea>` and avoided setting legacy `autogrow` alongside Web Awesome's native `resize="auto"`, eliminating the brief flicker in task descriptions when closing the Android keyboard.
+
 ## [v2.8.0-beta04] - 2027-01-02
 
 ### Improved

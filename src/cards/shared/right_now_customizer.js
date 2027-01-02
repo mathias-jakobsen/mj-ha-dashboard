@@ -33,7 +33,7 @@ import {
   normalizeCustomEntityList,
   normalizeCustomEntityRecord,
 } from "./custom_entities.js";
-import { acquireModalOverlayLock } from "./dialog_host.js";
+import { createAdaptiveDialogSession } from "./dialog_host.js";
 import { getCustomEntityPickerCss, mountCustomEntityPicker } from "./custom_entity_picker.js";
 import {
   BENTO_PREFS_EVENT_NAME,
@@ -41,10 +41,7 @@ import {
   writeEffectiveBentoPrefs,
 } from "./dashboard_prefs_sync.js";
 import {
-  bindNativeDialogClose,
-  blurDeepActiveElementIfPointer,
-  configureAdaptiveDialog,
-  consumeHistoryEntryWithBack,
+  detectNativeDialogTag,
   escapeHtml,
   resolveCardLanguage,
   syncSegmentedTabIndicator,
@@ -747,13 +744,7 @@ export function openAddItemsDialog(options = {}) {
       ? options.availableBadges
       : lastKnownCustomizerContext.availableBadges;
 
-  const dialogTag = customElements.get("ha-adaptive-dialog")
-    ? "ha-adaptive-dialog"
-    : customElements.get("ha-dialog")
-      ? "ha-dialog"
-      : null;
-
-  if (!dialogTag) {
+  if (!detectNativeDialogTag()) {
     clearCustomizerHashIfPresent();
     return;
   }
@@ -768,13 +759,6 @@ export function openAddItemsDialog(options = {}) {
         ? "dialog.add_badges_title"
         : "dialog.add_right_now_title";
   const dialogTitle = translate(dialogTitleKey, language);
-  const dialogElement = document.createElement(dialogTag);
-  configureAdaptiveDialog(dialogElement, { tagName: dialogTag, allowModeChange: false });
-  dialogElement.hass = hass;
-  dialogElement.headerTitle = dialogTitle;
-  dialogElement.setAttribute("header-title", dialogTitle);
-  dialogElement.style.setProperty("--ha-dialog-max-width", "540px");
-  dialogElement.style.setProperty("--dialog-content-padding", "0");
 
   // Header action slot (Done) matching native popup header actions.
   const headerActionsHost = document.createElement("div");
@@ -786,13 +770,6 @@ export function openAddItemsDialog(options = {}) {
   hostElement.style.contain = "layout style";
   const shadow = hostElement.attachShadow({ mode: "open" });
 
-  dialogElement.appendChild(headerActionsHost);
-  dialogElement.appendChild(hostElement);
-
-  const releaseModalOverlayLock = acquireModalOverlayLock("right_now_customizer");
-  let isClosing = false;
-  let cleanupTimer = null;
-  let didPushHistory = false;
   let activePickerCleanup = null;
   const customPickerState = {};
   let isShellMounted = false;
@@ -803,63 +780,27 @@ export function openAddItemsDialog(options = {}) {
         ? "custom"
         : null;
 
-  const finalizeRemoval = () => {
-    if (typeof activePickerCleanup === "function") {
-      activePickerCleanup();
-      activePickerCleanup = null;
-    }
-    if (cleanupTimer !== null) {
-      window.clearTimeout(cleanupTimer);
-      cleanupTimer = null;
-    }
-    window.removeEventListener("popstate", onPopState, true);
-    window.removeEventListener("location-changed", onLocationChanged);
-    if (didPushHistory && window.history.state?.mjRightNowAddSheet) {
-      didPushHistory = false;
-      consumeHistoryEntryWithBack();
-    }
-    if (dialogElement.parentNode) {
-      dialogElement.parentNode.removeChild(dialogElement);
-    }
-    releaseModalOverlayLock();
-    if (activeDialogState?.dialogElement === dialogElement) {
-      activeDialogState = null;
-    }
-    clearCustomizerHashIfPresent();
-    blurDeepActiveElementIfPointer();
-  };
+  const session = createAdaptiveDialogSession({
+    historyStateKey: "mjRightNowAddSheet",
+    width: "medium",
+    maxWidth: "540px",
+    contentPadding: "0",
+    flexcontent: false,
+    allowModeChange: false,
+    onClosed: () => {
+      if (typeof activePickerCleanup === "function") {
+        activePickerCleanup();
+        activePickerCleanup = null;
+      }
+      if (activeDialogState?.session === session) {
+        activeDialogState = null;
+      }
+      clearCustomizerHashIfPresent();
+    },
+  });
 
   const closeDialog = (fromPopState = false) => {
-    if (isClosing) {
-      return;
-    }
-    isClosing = true;
-    try {
-      dialogElement.open = false;
-    } catch {
-      // Ignore closed state errors.
-    }
-    if (!fromPopState && didPushHistory && window.history.state?.mjRightNowAddSheet) {
-      didPushHistory = false;
-      consumeHistoryEntryWithBack();
-    }
-    cleanupTimer = window.setTimeout(finalizeRemoval, 360);
-  };
-
-  const onPopState = (popEvent) => {
-    if (!isClosing && didPushHistory && !window.history.state?.mjRightNowAddSheet) {
-      didPushHistory = false;
-      if (typeof popEvent?.stopImmediatePropagation === "function") {
-        popEvent.stopImmediatePropagation();
-      }
-      closeDialog(true);
-    }
-  };
-
-  const onLocationChanged = () => {
-    if (!isClosing) {
-      closeDialog(true);
-    }
+    session.close({ animate: true, popHistory: !fromPopState });
   };
 
   const doneLabel = translate("dialog.done", language);
@@ -1406,28 +1347,17 @@ export function openAddItemsDialog(options = {}) {
     });
   };
 
-  bindNativeDialogClose(dialogElement, finalizeRemoval, { tagName: dialogTag });
-
   renderDialogBody();
-  document.body.appendChild(dialogElement);
-
-  try {
-    window.history.pushState({ mjRightNowAddSheet: true }, "");
-    didPushHistory = true;
-  } catch {
-    didPushHistory = false;
-  }
-  window.addEventListener("popstate", onPopState, true);
-  window.addEventListener("location-changed", onLocationChanged);
-
-  activeDialogState = { dialogElement, closeDialog };
-  window.requestAnimationFrame(() => {
-    try {
-      dialogElement.open = true;
-    } catch {
-      // Ignore if element disconnected early.
-    }
+  const opened = session.open({
+    hass,
+    title: dialogTitle,
+    headerActionsNode: headerActionsHost,
+    contentNode: hostElement,
+    pushHistory: true,
   });
+  if (opened) {
+    activeDialogState = { session, closeDialog };
+  }
 }
 
 /**

@@ -19,6 +19,7 @@ import {
   resolveVehiclePlugAndChargeState,
   resolveVehiclePreheatCapabilities,
 } from "../strategy/helpers/vehicles.js";
+import { openAnchoredTopLayerPopover } from "./shared/dialog_host.js";
 import { openVehiclePreheatDialog } from "./shared/vehicle_preheat_dialog.js";
 import {
   TOUCH_EDGE_SWIPE_GUARD_PX,
@@ -542,34 +543,46 @@ class MjVehicleCard extends HTMLElement {
       }
     };
 
-    const popoverEl = document.createElement("div");
-    popoverEl.setAttribute("popover", "manual");
-    popoverEl.style.cssText =
-      "position:fixed;inset:auto;margin:0;padding:0;border:none;background:transparent;overflow:visible;z-index:9999;";
-    const popShadow = popoverEl.attachShadow({ mode: "open" });
-
-    // Copy active HA theme tokens onto the Top-Layer popover so dark/light themes match 100%.
-    const computedHost = window.getComputedStyle(this);
-    const themeTokens = [
-      "--ha-card-background",
-      "--card-background-color",
-      "--primary-background-color",
-      "--secondary-background-color",
-      "--primary-text-color",
-      "--secondary-text-color",
-      "--divider-color",
-      "--ha-card-border-color",
-      "--primary-color",
-      "--rgb-primary-color",
-      "--rgb-primary-text-color",
-      "--ha-card-border-radius",
-    ];
-    for (const token of themeTokens) {
-      const val = computedHost.getPropertyValue(token).trim();
-      if (val) {
-        popoverEl.style.setProperty(token, val);
+    const isSameLimitTriggerInPath = (path) => {
+      if (path.includes(triggerElement)) {
+        return true;
       }
+      return path.some(
+        (node) =>
+          node &&
+          typeof node.getAttribute === "function" &&
+          node.getAttribute("data-limit-entity") === entityId
+      );
+    };
+
+    const resetTriggerState = () => {
+      triggerElement.classList?.remove("is-open");
+      triggerElement.setAttribute?.("aria-expanded", "false");
+      this.shadowRoot?.querySelectorAll(".limit-pill.is-open").forEach((pillNode) => {
+        if (pillNode.getAttribute("data-limit-entity") === entityId) {
+          pillNode.classList.remove("is-open");
+          pillNode.setAttribute?.("aria-expanded", "false");
+        }
+      });
+      this._closeLimitMenu = null;
+      this._openLimitEntityId = null;
+    };
+
+    const popover = openAnchoredTopLayerPopover({
+      hostElement: this,
+      triggerElement,
+      minWidth: 256,
+      maxWidth: 256,
+      preferredPlacement: "below",
+      exitDurationMs: prefersReducedMotion() ? 0 : 105,
+      isTriggerTarget: isSameLimitTriggerInPath,
+      onClose: resetTriggerState,
+    });
+    if (!popover) {
+      return;
     }
+    const popShadow = popover.shadowRoot;
+    const cleanupPopover = () => popover.close();
 
     const initialRatio =
       clampedMax > clampedMin
@@ -586,6 +599,8 @@ class MjVehicleCard extends HTMLElement {
         ${getSharedKeyframesCss()}
         ${getReducedMotionCss()}
         .limit-popover {
+          position: fixed;
+          pointer-events: auto;
           width: 256px;
           box-sizing: border-box;
           padding: 12px 12px 6px;
@@ -731,95 +746,11 @@ class MjVehicleCard extends HTMLElement {
       </div>
     `;
 
-    document.body.appendChild(popoverEl);
-    try {
-      popoverEl.showPopover?.();
-    } catch {
-      // Fallback if Popover API unavailable
-    }
-
-    const triggerRect = triggerElement.getBoundingClientRect();
-    const popWidth = 248;
-    const popHeight = popoverEl.getBoundingClientRect().height || 176;
-    const left = Math.max(
-      10,
-      Math.min(window.innerWidth - popWidth - 10, triggerRect.right - popWidth)
-    );
-    const fitsBelow = triggerRect.bottom + 8 + popHeight <= window.innerHeight - 10;
-    const top = fitsBelow
-      ? triggerRect.bottom + 8
-      : Math.max(10, triggerRect.top - popHeight - 8);
-    popoverEl.style.left = `${Math.round(left)}px`;
-    popoverEl.style.top = `${Math.round(top)}px`;
-
+    const panelEl = popShadow.querySelector(".limit-popover");
+    popover.positionPanel(panelEl, { align: "right", gap: 8 });
     triggerElement.classList?.add("is-open");
     triggerElement.setAttribute?.("aria-expanded", "true");
     triggerHaptic("selection");
-
-    let isClosed = false;
-    const isSameLimitTriggerInPath = (path) => {
-      if (path.includes(triggerElement)) {
-        return true;
-      }
-      return path.some(
-        (node) =>
-          node &&
-          typeof node.getAttribute === "function" &&
-          node.getAttribute("data-limit-entity") === entityId
-      );
-    };
-    const handleOutsidePointerDown = (evt) => {
-      const path = typeof evt.composedPath === "function" ? evt.composedPath() : [];
-      if (path.includes(popoverEl) || isSameLimitTriggerInPath(path)) {
-        return;
-      }
-      // Dismiss cleanly without blocking or swallowing the tap so clicking another pill,
-      // button, or navigation item executes immediately on the very first click.
-      cleanupPopover();
-    };
-    const handleKeyDown = (evt) => {
-      if (evt.key === "Escape") {
-        cleanupPopover();
-      }
-    };
-    const cleanupPopover = () => {
-      if (isClosed) return;
-      isClosed = true;
-      triggerElement.classList?.remove("is-open");
-      triggerElement.setAttribute?.("aria-expanded", "false");
-      this.shadowRoot?.querySelectorAll(".limit-pill.is-open").forEach((pillNode) => {
-        if (pillNode.getAttribute("data-limit-entity") === entityId) {
-          pillNode.classList.remove("is-open");
-          pillNode.setAttribute?.("aria-expanded", "false");
-        }
-      });
-      window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
-      window.removeEventListener("keydown", handleKeyDown, true);
-      window.removeEventListener("location-changed", cleanupPopover);
-      window.removeEventListener("hashchange", cleanupPopover);
-      this._closeLimitMenu = null;
-      this._openLimitEntityId = null;
-      const finishTeardown = () => {
-        try {
-          popoverEl.hidePopover?.();
-        } catch {
-          // Ignore
-        }
-        popoverEl.remove();
-      };
-      const panelNode = popShadow.querySelector(".limit-popover");
-      if (panelNode && !prefersReducedMotion()) {
-        panelNode.classList.add("is-closing");
-        window.setTimeout(finishTeardown, 105);
-      } else {
-        finishTeardown();
-      }
-    };
-
-    window.addEventListener("pointerdown", handleOutsidePointerDown, true);
-    window.addEventListener("keydown", handleKeyDown, true);
-    window.addEventListener("location-changed", cleanupPopover);
-    window.addEventListener("hashchange", cleanupPopover);
 
     const valLabel = popShadow.getElementById("pop-val-label");
     const sliderEl = popShadow.getElementById("pop-limit-slider");

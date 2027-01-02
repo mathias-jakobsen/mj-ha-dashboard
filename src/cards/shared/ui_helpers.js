@@ -744,6 +744,13 @@ export function openTopLayerDropdownMenu({
         transform-origin: ${shouldOpenUpward ? "bottom" : "top"} ${originHorizontal};
         animation: mjDropdownMenuIn 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
       }
+      @media (pointer: coarse) {
+        .dropdown-menu {
+          background-color: var(--card-background-color, var(--ha-card-background));
+          -webkit-backdrop-filter: none;
+          backdrop-filter: none;
+        }
+      }
       @keyframes mjDropdownMenuIn {
         from {
           opacity: 0;
