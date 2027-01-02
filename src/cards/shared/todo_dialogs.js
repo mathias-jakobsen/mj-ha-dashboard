@@ -543,6 +543,7 @@ function getSharedDialogStyles() {
       font-weight: 500;
       color: var(--secondary-text-color);
     }
+    .todo-field ha-input,
     .todo-field ha-textfield,
     .todo-field ha-textarea {
       display: block;
@@ -850,6 +851,85 @@ function getSharedDialogStyles() {
   `;
 }
 
+function getDialogFooterStyles() {
+  return `
+    :host {
+      display: block;
+      width: 100%;
+      font-family: ${HA_FONT_FAMILY};
+      color: var(--primary-text-color);
+      ${getMotionTokensCss()}
+    }
+    * {
+      box-sizing: border-box;
+    }
+    .todo-dlg-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+    }
+    .todo-dlg-actions-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+    }
+    .todo-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 40px;
+      padding: 0 18px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--primary-text-color);
+      font-family: ${HA_FONT_FAMILY};
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .todo-btn ha-icon {
+      --mdc-icon-size: 18px;
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .todo-btn.is-secondary {
+      background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+      border-color: var(--divider-color, rgba(150, 150, 150, 0.22));
+    }
+    .todo-btn.is-primary {
+      background: var(--primary-color, #03a9f4);
+      color: var(--text-primary-color, #ffffff);
+      font-weight: 600;
+    }
+    .todo-btn.is-danger {
+      color: var(--error-color, #f44336);
+      background: rgba(var(--rgb-error-color, 244, 67, 54), 0.12);
+    }
+    .todo-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .todo-btn:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: -2px;
+    }
+    ${getNativeRippleSurfaceCss()}
+    ${getReducedMotionCss()}
+  `;
+}
+
 /**
  * Opens a native adaptive dialog to edit a single to-do item using native HA inputs
  * (`<ha-textfield>`, `<ha-textarea>`, Material 3 Top-Layer calendar picker) and instant
@@ -905,6 +985,7 @@ export function openTodoItemDialog({
   footerHost.style.width = "100%";
   const footerShadow = footerHost.attachShadow({ mode: "open" });
   let focusScrollTimer = null;
+  let clearPendingFocusReveal = () => {};
 
   const session = createAdaptiveDialogSession({
     historyStateKey: "__mjTodoItemDialog",
@@ -913,6 +994,7 @@ export function openTodoItemDialog({
     flexcontent: false,
     allowModeChange: false,
     onClosed: () => {
+      clearPendingFocusReveal();
       if (focusScrollTimer !== null) {
         window.clearTimeout(focusScrollTimer);
         focusScrollTimer = null;
@@ -1092,7 +1174,7 @@ export function openTodoItemDialog({
   `;
 
   footerShadow.innerHTML = `
-    <style>${getSharedDialogStyles()}</style>
+    <style>${getDialogFooterStyles()}</style>
     <div class="todo-dlg-actions">
       ${
         canDelete
@@ -1120,14 +1202,16 @@ export function openTodoItemDialog({
     </div>
   `;
 
-  // Mount native <ha-textfield> for summary (falling back cleanly to Material-filled input).
+  // Mount native <ha-input> (HA 2026/2027) or legacy <ha-textfield> for summary.
   const summarySlot = shadow.getElementById("todo-summary-slot");
   let summaryEl = null;
+  const hasNativeInput =
+    typeof customElements !== "undefined" && Boolean(customElements.get("ha-input"));
   const hasNativeTextField =
     typeof customElements !== "undefined" && Boolean(customElements.get("ha-textfield"));
   if (summarySlot) {
-    if (hasNativeTextField) {
-      summaryEl = document.createElement("ha-textfield");
+    if (hasNativeInput || hasNativeTextField) {
+      summaryEl = document.createElement(hasNativeInput ? "ha-input" : "ha-textfield");
       summaryEl.value = draftSummary;
       if (isCreateMode) {
         summaryEl.placeholder = translateDialog("item.summary_placeholder", language);
@@ -1165,7 +1249,11 @@ export function openTodoItemDialog({
       textAreaEl.value = draftDescription;
       textAreaEl.placeholder = translateDialog("item.description_placeholder", language);
       textAreaEl.rows = 2;
-      textAreaEl.autogrow = true;
+      textAreaEl.resize = "auto";
+      textAreaEl.setAttribute("resize", "auto");
+      if ("autogrow" in textAreaEl) {
+        textAreaEl.autogrow = true;
+      }
       textAreaEl.disabled = !canEditFields;
       textAreaEl.addEventListener("input", (ev) => {
         draftDescription = String(ev.target?.value || "");
@@ -1288,20 +1376,57 @@ export function openTodoItemDialog({
       return;
     }
     const tagName = String(focusedEl.tagName || "").toUpperCase();
-    if (!["HA-TEXTFIELD", "HA-TEXTAREA", "INPUT", "TEXTAREA"].includes(tagName)) {
+    if (!["HA-INPUT", "HA-TEXTFIELD", "HA-TEXTAREA", "INPUT", "TEXTAREA"].includes(tagName)) {
       return;
     }
-    if (focusScrollTimer !== null) {
-      window.clearTimeout(focusScrollTimer);
-    }
-    const isReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    focusScrollTimer = window.setTimeout(() => {
-      focusScrollTimer = null;
-      focusedEl.scrollIntoView({
-        block: "nearest",
-        behavior: isReduced ? "auto" : "smooth",
-      });
-    }, 180);
+    clearPendingFocusReveal();
+
+    // Wait for the mobile virtual keyboard animation to settle instead of fighting it
+    // mid-flight with a smooth scroll, then nudge instantly only if the field is clipped.
+    const revealIfClipped = () => {
+      clearPendingFocusReveal();
+      if (!focusedEl.isConnected) {
+        return;
+      }
+      const rect = focusedEl.getBoundingClientRect?.();
+      const footerRect = footerHost.getBoundingClientRect?.();
+      const viewportHeight = window.visualViewport?.height || window.innerHeight || 0;
+      const visibleBottom =
+        footerRect && footerRect.top > 0
+          ? Math.min(viewportHeight, footerRect.top)
+          : viewportHeight;
+      if (rect && (rect.bottom > visibleBottom - 8 || rect.top < 56)) {
+        focusedEl.scrollIntoView({
+          block: "nearest",
+          behavior: "auto",
+        });
+      }
+    };
+
+    const viewport = window.visualViewport;
+    const onViewportResize = () => {
+      if (focusScrollTimer !== null) {
+        window.clearTimeout(focusScrollTimer);
+      }
+      focusScrollTimer = window.setTimeout(revealIfClipped, 90);
+    };
+    const onFocusOut = () => {
+      clearPendingFocusReveal();
+    };
+
+    clearPendingFocusReveal = () => {
+      if (focusScrollTimer !== null) {
+        window.clearTimeout(focusScrollTimer);
+        focusScrollTimer = null;
+      }
+      viewport?.removeEventListener?.("resize", onViewportResize);
+      shadow.removeEventListener("focusout", onFocusOut);
+      clearPendingFocusReveal = () => {};
+    };
+
+    viewport?.addEventListener?.("resize", onViewportResize);
+    shadow.addEventListener("focusout", onFocusOut, { once: true });
+    focusScrollTimer = window.setTimeout(revealIfClipped, 360);
   });
 
   footerShadow.getElementById("todo-cancel-btn")?.addEventListener("click", () => {

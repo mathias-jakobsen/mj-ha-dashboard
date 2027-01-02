@@ -91,6 +91,8 @@ import {
   findLovelacePanelElement,
   getRouteAccentStyle,
   hasLoadedHassStates,
+  hasObservedElementWidthChanged,
+  isHorizontalViewportResize,
   isRouteSelected,
   measureTextContentRightEdge,
   readStoredCustomRouteIds,
@@ -125,9 +127,13 @@ const NavbarPortalManager = {
   colorSchemeMediaQuery: null,
   observedPanel: null,
   observedElements: new Set(),
+  observedEntryWidths: new WeakMap(),
   transitionBoundElements: new Set(),
   layoutTrackRafId: null,
   layoutTrackUntil: 0,
+  lastViewportWidth: Math.round(window.innerWidth || 0),
+  lastWrittenPanelLeft: null,
+  lastWrittenPanelWidth: null,
   listenersInstalled: false,
   lastNavRenderSignature: "",
   lastMediaRenderSignature: "",
@@ -659,6 +665,18 @@ const NavbarPortalManager = {
       const onLocationOrResize = (event) => {
         const isResize =
           event?.type === "resize" || event?.type === "orientationchange";
+        // Pure vertical viewport resizes (Android/iOS virtual keyboard slide-in/out or
+        // mobile browser URL bar changes) never alter horizontal navbar bounds; skip all
+        // synchronous layout measurement, renders, and the 320ms rAF tracking loop.
+        if (event?.type === "resize") {
+          const currentViewportWidth = Math.round(window.innerWidth || 0);
+          if (!isHorizontalViewportResize(this.lastViewportWidth, currentViewportWidth)) {
+            return;
+          }
+          this.lastViewportWidth = currentViewportWidth;
+        } else if (event?.type === "orientationchange") {
+          this.lastViewportWidth = Math.round(window.innerWidth || 0);
+        }
         const currentPathname = window.location.pathname || "/";
         const currentHash = window.location.hash || "";
         // Pure same-view hash changes (e.g. #customize-right-now, #customize-explore, #popup)
@@ -861,12 +879,16 @@ const NavbarPortalManager = {
         this.resizeObserver.disconnect();
       }
       this.observedElements.clear();
+      this.observedEntryWidths = new WeakMap();
       this.observedPanel = panel;
     }
 
     if (typeof ResizeObserver === "function") {
       if (!this.resizeObserver) {
-        this.resizeObserver = new ResizeObserver(() => {
+        this.resizeObserver = new ResizeObserver((entries) => {
+          if (!hasObservedElementWidthChanged(entries, this.observedEntryWidths)) {
+            return;
+          }
           const prevLeft = this.panelRect.left;
           const prevWidth = this.panelRect.width;
           this.measurePanelBounds();
@@ -1150,9 +1172,19 @@ const NavbarPortalManager = {
     } else {
       this.panelRect = { left: 0, width: window.innerWidth };
     }
-    if (typeof document !== "undefined" && document.documentElement?.style) {
+    if (
+      typeof document !== "undefined" &&
+      document.documentElement?.style &&
+      (this.panelRect.left !== this.lastWrittenPanelLeft ||
+        this.panelRect.width !== this.lastWrittenPanelWidth)
+    ) {
+      this.lastWrittenPanelLeft = this.panelRect.left;
+      this.lastWrittenPanelWidth = this.panelRect.width;
       document.documentElement.style.setProperty("--mj-panel-left", `${this.panelRect.left}px`);
       document.documentElement.style.setProperty("--mj-panel-width", `${this.panelRect.width}px`);
+      // Discard our own style attribute mutation so themeMutationObserver does not mistake
+      // panel-width updates for a Home Assistant theme change.
+      this.themeMutationObserver?.takeRecords?.();
     }
   },
 
@@ -1520,6 +1552,7 @@ const NavbarPortalManager = {
             this.resizeObserver = null;
             this.observedPanel = null;
             this.observedElements.clear();
+            this.observedEntryWidths = new WeakMap();
           }
           if (this.sidebarMutationObserver) {
             this.sidebarMutationObserver.disconnect();

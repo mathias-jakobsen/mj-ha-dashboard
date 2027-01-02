@@ -413,5 +413,62 @@ export function hasLoadedHassStates(hass) {
 }
 
 /**
+ * Returns true when a viewport resize changes horizontal width (layout breakpoint,
+ * sidebar, orientation, or fold state) and false for pure vertical height changes
+ * such as mobile virtual keyboard or browser address bar animations.
+ *
+ * @param {number} previousWidth - Previously recorded integer viewport width.
+ * @param {number} currentWidth - Current viewport width in CSS pixels.
+ * @returns {boolean}
+ */
+export function isHorizontalViewportResize(previousWidth, currentWidth) {
+  const normalizedPrev = Math.round(Number(previousWidth) || 0);
+  const normalizedNext = Math.round(Number(currentWidth) || 0);
+  if (normalizedNext <= 0) {
+    return false;
+  }
+  if (normalizedPrev <= 0) {
+    return true;
+  }
+  return normalizedPrev !== normalizedNext;
+}
+
+/**
+ * Inspects ResizeObserver entries and returns true only when at least one observed
+ * element's inline width changed (ignoring pure vertical height changes caused by
+ * mobile virtual keyboards).
+ *
+ * @param {Array<ResizeObserverEntry>} entries - ResizeObserver callback entries.
+ * @param {WeakMap<object, number>|Map<object, number>} widthCache - Last width per target.
+ * @returns {boolean}
+ */
+export function hasObservedElementWidthChanged(entries, widthCache) {
+  if (!Array.isArray(entries) || entries.length === 0 || !widthCache) {
+    return false;
+  }
+  let hasWidthChange = false;
+  for (const entry of entries) {
+    const target = entry?.target;
+    if (!target) {
+      continue;
+    }
+    const rawWidth =
+      entry.borderBoxSize?.[0]?.inlineSize ??
+      entry.contentRect?.width ??
+      0;
+    const nextWidth = Math.round(Number(rawWidth) || 0);
+    const prevWidth = widthCache.get(target);
+    if (prevWidth === undefined) {
+      widthCache.set(target, nextWidth);
+      hasWidthChange = true;
+    } else if (prevWidth !== nextWidth) {
+      widthCache.set(target, nextWidth);
+      hasWidthChange = true;
+    }
+  }
+  return hasWidthChange;
+}
+
+/**
  * Shared singleton viewport portal so switching views inside the dashboard never flashes or duplicates the bar.
  */

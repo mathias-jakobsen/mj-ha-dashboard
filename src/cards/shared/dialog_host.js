@@ -22,6 +22,36 @@ import {
   detectNativeDialogTag,
 } from "./ui_helpers.js";
 
+export const NESTED_DIALOG_STATE_EVENT = "mj-nested-dialog-state";
+
+let activeAdaptiveDialogCount = 0;
+
+/**
+ * Returns the number of currently open imperative adaptive dialog sessions
+ * (such as Edit task or Manage lists) so underlying full-height popups can
+ * pause dynamic viewport resizing while obscured.
+ *
+ * @returns {number}
+ */
+export function getActiveAdaptiveDialogCount() {
+  return activeAdaptiveDialogCount;
+}
+
+function notifyNestedDialogStateChanged() {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") {
+    return;
+  }
+  try {
+    window.dispatchEvent(
+      new CustomEvent(NESTED_DIALOG_STATE_EVENT, {
+        detail: { openCount: activeAdaptiveDialogCount },
+      })
+    );
+  } catch {
+    // Ignore in restricted environments without CustomEvent support.
+  }
+}
+
 /**
  * Observes live `<home-assistant>.hass` reference updates while an imperative dialog is open
  * without opening a duplicate global WebSocket `state_changed` subscription.
@@ -126,6 +156,17 @@ export function createAdaptiveDialogSession({
   let hasHistoryEntry = false;
   let activeHistoryToken = "";
   let isUsingFallback = false;
+  let hasCountedActiveSession = false;
+
+  const setSessionCounted = (nextActive) => {
+    const normalized = Boolean(nextActive);
+    if (hasCountedActiveSession === normalized) {
+      return;
+    }
+    hasCountedActiveSession = normalized;
+    activeAdaptiveDialogCount = Math.max(0, activeAdaptiveDialogCount + (normalized ? 1 : -1));
+    notifyNestedDialogStateChanged();
+  };
 
   const removeWindowListeners = () => {
     window.removeEventListener("popstate", handlePopState, true);
@@ -167,6 +208,7 @@ export function createAdaptiveDialogSession({
     isOpen = false;
     dialogEl = null;
     popoverHostEl = null;
+    setSessionCounted(false);
 
     if (isUsingFallback) {
       isUsingFallback = false;
@@ -297,6 +339,7 @@ export function createAdaptiveDialogSession({
       if (typeof onFallbackOpen === "function") {
         isOpen = true;
         isUsingFallback = true;
+        setSessionCounted(true);
         if (pushHistory) {
           pushScopedHistory();
         }
@@ -341,6 +384,13 @@ export function createAdaptiveDialogSession({
     if (hostElementForTheme || resolvedMount === document.body) {
       copyThemeVars(hostElementForTheme, nextDialog, extraThemeVars);
     }
+    // Use GPU-composited alpha dimming (mathematically equivalent to HA's brightness(68%)
+    // backdrop-filter) so Android WebView avoids full-screen backdrop readbacks during
+    // virtual keyboard resize animations.
+    nextDialog.style?.setProperty("--ha-bottom-sheet-scrim-backdrop-filter", "none");
+    nextDialog.style?.setProperty("--ha-dialog-scrim-backdrop-filter", "none");
+    nextDialog.style?.setProperty("--ha-bottom-sheet-scrim-color", "rgba(0, 0, 0, 0.32)");
+    nextDialog.style?.setProperty("--mdc-dialog-scrim-color", "rgba(0, 0, 0, 0.32)");
 
     if (headerActionsNode) {
       headerActionsNode.setAttribute("slot", "headerActionItems");
@@ -377,6 +427,7 @@ export function createAdaptiveDialogSession({
     dialogEl = nextDialog;
     isOpen = true;
     isUsingFallback = false;
+    setSessionCounted(true);
 
     if (pushHistory) {
       pushScopedHistory();

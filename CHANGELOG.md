@@ -4,6 +4,11 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.8.0-beta02] - 2027-01-02
+
+### Fixed
+- **Smooth Android virtual keyboard animations in Edit task and To-do popups (`mj-navbar-card`, `navbar_helpers`, `dialog_host`, `mj-popup-card`, `todo_dialogs`):** Eliminated severe frame drops when the Android touch keyboard opens and closes by stopping vertical-only viewport resizes from triggering the navbar's `ResizeObserver`, `document.documentElement` style mutations, `themeMutationObserver`, and 320ms layout-tracking loop; replacing stacked full-screen `backdrop-filter: brightness(68%)` dialog scrims with GPU-composited `rgba(0, 0, 0, 0.32)` dimming; freezing obscured parent `#todo` popup height while a nested dialog is open; upgrading task summary and notes fields to native `<ha-input>` and `<ha-textarea resize="auto">`; and removing mid-animation smooth `scrollIntoView` fighting during keyboard slide-in.
+
 ## [v2.8.0-beta01] - 2027-01-02
 
 ### Added

@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  NESTED_DIALOG_STATE_EVENT,
+  createAdaptiveDialogSession,
+  getActiveAdaptiveDialogCount,
+} from "../src/cards/shared/dialog_host.js";
+import {
+  hasObservedElementWidthChanged,
+  isHorizontalViewportResize,
+} from "../src/cards/shared/navbar_helpers.js";
+
+test("isHorizontalViewportResize ignores pure vertical keyboard resizes", () => {
+  assert.equal(isHorizontalViewportResize(412, 412), false);
+  assert.equal(isHorizontalViewportResize(412, 412.2), false);
+  assert.equal(isHorizontalViewportResize(412, 840), true);
+  assert.equal(isHorizontalViewportResize(0, 412), true);
+  assert.equal(isHorizontalViewportResize(412, 0), false);
+});
+
+test("hasObservedElementWidthChanged ignores height-only ResizeObserver ticks", () => {
+  const widthCache = new WeakMap();
+  const panelEl = { id: "panel" };
+
+  // Initial observation records the element's width
+  assert.equal(
+    hasObservedElementWidthChanged(
+      [{ target: panelEl, contentRect: { width: 412, height: 915 } }],
+      widthCache
+    ),
+    true
+  );
+
+  // Android virtual keyboard shrinks panel height while width stays 412px -> ignored
+  assert.equal(
+    hasObservedElementWidthChanged(
+      [{ target: panelEl, contentRect: { width: 412, height: 540 } }],
+      widthCache
+    ),
+    false
+  );
+
+  // Keyboard closes and height grows back to 915px -> still ignored
+  assert.equal(
+    hasObservedElementWidthChanged(
+      [{ target: panelEl, contentRect: { width: 412, height: 915 } }],
+      widthCache
+    ),
+    false
+  );
+
+  // Sidebar toggle or fold/unfold changes width -> handled
+  assert.equal(
+    hasObservedElementWidthChanged(
+      [{ target: panelEl, contentRect: { width: 840, height: 915 } }],
+      widthCache
+    ),
+    true
+  );
+});
+
+test("createAdaptiveDialogSession emits nested dialog count and sets GPU-friendly scrim tokens", () => {
+  const originalWindow = globalThis.window;
+  const originalDocument = globalThis.document;
+  const originalCustomElements = globalThis.customElements;
+
+  const dispatchedEvents = [];
+  const createdDialogs = [];
+
+  const createMockElement = (tagName) => {
+    const attrs = new Map();
+    const styles = new Map();
+    const listeners = new Map();
+    return {
+      tagName: tagName.toUpperCase(),
+      children: [],
+      style: {
+        setProperty(name, value) {
+          styles.set(name, value);
+        },
+        getPropertyValue(name) {
+          return styles.get(name) || "";
+        },
+        removeProperty(name) {
+          styles.delete(name);
+        },
+      },
+      setAttribute(name, value) {
+        attrs.set(name, String(value));
+      },
+      hasAttribute(name) {
+        return attrs.has(name);
+      },
+      appendChild(child) {
+        this.children.push(child);
+        return child;
+      },
+      addEventListener(type, fn) {
+        listeners.set(type, fn);
+      },
+      removeEventListener(type) {
+        listeners.delete(type);
+      },
+      remove() {
+        this.removed = true;
+      },
+      _styles: styles,
+      _listeners: listeners,
+    };
+  };
+
+  const mountTarget = createMockElement("div");
+
+  globalThis.customElements = {
+    get(tagName) {
+      return tagName === "ha-adaptive-dialog" ? class {} : undefined;
+    },
+  };
+  globalThis.document = {
+    body: mountTarget,
+    createElement(tagName) {
+      const element = createMockElement(tagName);
+      if (tagName === "ha-adaptive-dialog") {
+        createdDialogs.push(element);
+      }
+      return element;
+    },
+  };
+  globalThis.window = {
+    location: { href: "https://example.local/dashboard" },
+    history: {
+      state: {},
+      pushState() {},
+      back() {},
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame() {
+      return 1;
+    },
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+    dispatchEvent(event) {
+      dispatchedEvents.push(event);
+      return true;
+    },
+  };
+
+  try {
+    assert.equal(getActiveAdaptiveDialogCount(), 0);
+    const session = createAdaptiveDialogSession({
+      mountTarget,
+      flexcontent: false,
+      allowModeChange: false,
+    });
+
+    const opened = session.open({ title: "Edit task", pushHistory: false });
+    assert.equal(opened, true);
+    assert.equal(getActiveAdaptiveDialogCount(), 1);
+    assert.equal(dispatchedEvents.at(-1)?.type, NESTED_DIALOG_STATE_EVENT);
+    assert.equal(dispatchedEvents.at(-1)?.detail?.openCount, 1);
+
+    const dialogEl = createdDialogs[0];
+    assert.equal(dialogEl._styles.get("--ha-bottom-sheet-scrim-backdrop-filter"), "none");
+    assert.equal(dialogEl._styles.get("--ha-dialog-scrim-backdrop-filter"), "none");
+    assert.equal(dialogEl._styles.get("--ha-bottom-sheet-scrim-color"), "rgba(0, 0, 0, 0.32)");
+
+    session.close({ animate: false, popHistory: false });
+    assert.equal(getActiveAdaptiveDialogCount(), 0);
+    assert.equal(dispatchedEvents.at(-1)?.type, NESTED_DIALOG_STATE_EVENT);
+    assert.equal(dispatchedEvents.at(-1)?.detail?.openCount, 0);
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.document = originalDocument;
+    globalThis.customElements = originalCustomElements;
+  }
+});
