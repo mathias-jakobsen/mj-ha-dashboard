@@ -23,8 +23,11 @@ import {
 } from "./ui_helpers.js";
 
 export const NESTED_DIALOG_STATE_EVENT = "mj-nested-dialog-state";
+export const MODAL_OVERLAY_STATE_EVENT = "mj-modal-overlay-state";
 
 let activeAdaptiveDialogCount = 0;
+const activeModalOverlayOwners = new Set();
+let nextModalOwnerId = 0;
 
 /**
  * Returns the number of currently open imperative adaptive dialog sessions
@@ -35,6 +38,54 @@ let activeAdaptiveDialogCount = 0;
  */
 export function getActiveAdaptiveDialogCount() {
   return activeAdaptiveDialogCount;
+}
+
+/**
+ * Returns the number of currently open full-screen/bottom-sheet modals across
+ * `mj-popup-card` and `createAdaptiveDialogSession` so mobile fixed chrome
+ * (such as the blurred bottom navbar) can pause layout and GPU blur while obscured.
+ *
+ * @returns {number}
+ */
+export function getActiveModalOverlayCount() {
+  return activeModalOverlayOwners.size;
+}
+
+function notifyModalOverlayStateChanged() {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") {
+    return;
+  }
+  try {
+    window.dispatchEvent(
+      new CustomEvent(MODAL_OVERLAY_STATE_EVENT, {
+        detail: { openCount: activeModalOverlayOwners.size },
+      })
+    );
+  } catch {
+    // Ignore in restricted environments without CustomEvent support.
+  }
+}
+
+/**
+ * Acquires an idempotent modal-overlay lock and returns a release callback.
+ *
+ * @param {string} [label="modal"] - Optional diagnostic label for the lock owner.
+ * @returns {Function} Idempotent release function.
+ */
+export function acquireModalOverlayLock(label = "modal") {
+  const ownerToken = `${label}_${++nextModalOwnerId}`;
+  activeModalOverlayOwners.add(ownerToken);
+  notifyModalOverlayStateChanged();
+  let isReleased = false;
+  return () => {
+    if (isReleased) {
+      return;
+    }
+    isReleased = true;
+    if (activeModalOverlayOwners.delete(ownerToken)) {
+      notifyModalOverlayStateChanged();
+    }
+  };
 }
 
 function notifyNestedDialogStateChanged() {
@@ -139,6 +190,7 @@ export function createAdaptiveDialogSession({
   width = "medium",
   flexcontent = true,
   allowModeChange = true,
+  preferDialogTag = null,
   headerTitle = "",
   headerSubtitle = "",
   headerSubtitlePosition = "above",
@@ -157,6 +209,7 @@ export function createAdaptiveDialogSession({
   let activeHistoryToken = "";
   let isUsingFallback = false;
   let hasCountedActiveSession = false;
+  let releaseModalOverlayLock = null;
 
   const setSessionCounted = (nextActive) => {
     const normalized = Boolean(nextActive);
@@ -166,6 +219,15 @@ export function createAdaptiveDialogSession({
     hasCountedActiveSession = normalized;
     activeAdaptiveDialogCount = Math.max(0, activeAdaptiveDialogCount + (normalized ? 1 : -1));
     notifyNestedDialogStateChanged();
+    if (normalized) {
+      if (!releaseModalOverlayLock) {
+        releaseModalOverlayLock = acquireModalOverlayLock(historyStateKey);
+      }
+    } else if (releaseModalOverlayLock) {
+      const release = releaseModalOverlayLock;
+      releaseModalOverlayLock = null;
+      release();
+    }
   };
 
   const removeWindowListeners = () => {
@@ -321,6 +383,7 @@ export function createAdaptiveDialogSession({
     dialogWidth = width,
     useFlexcontent = flexcontent,
     useAllowModeChange = allowModeChange,
+    preferredTag = preferDialogTag,
     contentNode = null,
     headerActionsNode = null,
     footerNode = null,
@@ -333,7 +396,14 @@ export function createAdaptiveDialogSession({
     }
 
     const token = ++openToken;
-    const tagName = detectNativeDialogTag();
+    const requestedTag =
+      typeof preferredTag === "string" &&
+      preferredTag &&
+      typeof customElements !== "undefined" &&
+      customElements.get(preferredTag)
+        ? preferredTag
+        : null;
+    const tagName = requestedTag || detectNativeDialogTag();
 
     if (!tagName) {
       if (typeof onFallbackOpen === "function") {

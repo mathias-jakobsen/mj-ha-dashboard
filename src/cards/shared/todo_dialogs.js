@@ -66,6 +66,7 @@ const DIALOG_TRANSLATIONS = {
     "item.delete": "Delete",
     "item.cancel": "Cancel",
     "item.save": "Save",
+    "item.back": "Back",
     "item.saved_toast": "Task updated",
     "item.deleted_toast": "Task deleted",
     "item.moved_toast": "Moved to {list}",
@@ -113,6 +114,7 @@ const DIALOG_TRANSLATIONS = {
     "item.delete": "Slet",
     "item.cancel": "Annuller",
     "item.save": "Gem",
+    "item.back": "Tilbage",
     "item.saved_toast": "Opgave opdateret",
     "item.deleted_toast": "Opgave slettet",
     "item.moved_toast": "Flyttet til {list}",
@@ -528,6 +530,9 @@ function getSharedDialogStyles() {
       font-family: ${HA_FONT_FAMILY};
       color: var(--primary-text-color);
     }
+    .todo-dlg-root.is-inline {
+      padding: 4px 0 8px;
+    }
     .todo-dlg-hint {
       font-size: 13.5px;
       line-height: 1.45;
@@ -937,7 +942,12 @@ function getDialogFooterStyles() {
  *
  * @param {Object} params - Dialog options and callbacks.
  */
-export function openTodoItemDialog({
+/**
+ * Builds the shared Shadow DOM form body + footer controls for creating or editing a to-do item.
+ * Reused identically by both `openTodoItemDialog` (`<ha-dialog>` on standalone `/todo` page)
+ * and `mountTodoItemInlineEditor` (in-place editor inside `#todo` popup to eliminate stacked sheets).
+ */
+function createTodoItemEditorSurface({
   hostElement,
   hass,
   language = "en",
@@ -945,14 +955,13 @@ export function openTodoItemDialog({
   sourceEntityId,
   item,
   targetLists = [],
+  isInline = false,
+  getPopoverMountContainer = null,
   onSave,
   onMove,
   onDelete,
+  onDismiss,
 }) {
-  if (!hass || !sourceEntityId || !item) {
-    return null;
-  }
-
   const isCreateMode = mode === "create";
   const features = getTodoSupportedFeatures(hass, sourceEntityId);
   const canCreate = (features & TODO_FEATURE_CREATE) !== 0;
@@ -983,32 +992,31 @@ export function openTodoItemDialog({
 
   const footerHost = document.createElement("div");
   footerHost.style.width = "100%";
+  footerHost.style.boxSizing = "border-box";
   const footerShadow = footerHost.attachShadow({ mode: "open" });
   let focusScrollTimer = null;
   let clearPendingFocusReveal = () => {};
 
-  const session = createAdaptiveDialogSession({
-    historyStateKey: "__mjTodoItemDialog",
-    hostElementForTheme: hostElement,
-    width: "medium",
-    flexcontent: false,
-    allowModeChange: false,
-    onClosed: () => {
-      clearPendingFocusReveal();
-      if (focusScrollTimer !== null) {
-        window.clearTimeout(focusScrollTimer);
-        focusScrollTimer = null;
-      }
-      if (closeDropdownFn) {
-        closeDropdownFn();
-        closeDropdownFn = null;
-      }
-      if (activeDatePopover) {
-        activeDatePopover.close({ immediate: true });
-        activeDatePopover = null;
-      }
-    },
-  });
+  const resolvePopoverMount = () => {
+    const resolved = typeof getPopoverMountContainer === "function" ? getPopoverMountContainer() : null;
+    return resolved || document.body;
+  };
+
+  const destroy = () => {
+    clearPendingFocusReveal();
+    if (focusScrollTimer !== null) {
+      window.clearTimeout(focusScrollTimer);
+      focusScrollTimer = null;
+    }
+    if (closeDropdownFn) {
+      closeDropdownFn();
+      closeDropdownFn = null;
+    }
+    if (activeDatePopover) {
+      activeDatePopover.close({ immediate: true });
+      activeDatePopover = null;
+    }
+  };
 
   const todayIso = addDaysToTodayIso(0);
   const tomorrowIso = addDaysToTodayIso(1);
@@ -1053,7 +1061,7 @@ export function openTodoItemDialog({
 
   shadow.innerHTML = `
     <style>${getSharedDialogStyles()}</style>
-    <div class="todo-dlg-root">
+    <div class="todo-dlg-root ${isInline ? "is-inline" : ""}">
       <div class="todo-field">
         <span class="todo-field-label">${escapeHtml(translateDialog("item.summary", language))}</span>
         <div id="todo-summary-slot"></div>
@@ -1285,7 +1293,7 @@ export function openTodoItemDialog({
     }
     activeDatePopover = openMaterialDatePickerPopover({
       hostElement: contentHost,
-      mountContainer: session.getPopoverHost() || document.body,
+      mountContainer: resolvePopoverMount(),
       triggerElement: dateTrigger,
       selectedDateIso: draftDatePart,
       language,
@@ -1344,7 +1352,7 @@ export function openTodoItemDialog({
     ];
     closeDropdownFn = openTopLayerDropdownMenu({
       hostElement: contentHost,
-      mountContainer: session.getPopoverHost(),
+      mountContainer: resolvePopoverMount(),
       triggerElement: moveTrigger,
       items: menuItems,
       selectedValue: selectedTargetEntityId,
@@ -1431,7 +1439,7 @@ export function openTodoItemDialog({
 
   footerShadow.getElementById("todo-cancel-btn")?.addEventListener("click", () => {
     triggerHaptic("selection");
-    session.close();
+    onDismiss?.();
   });
 
   footerShadow.getElementById("todo-delete-btn")?.addEventListener("click", () => {
@@ -1440,7 +1448,7 @@ export function openTodoItemDialog({
     }
     isSubmitted = true;
     triggerHaptic("light");
-    session.close();
+    onDismiss?.();
     showHassToast(hostElement, translateDialog("item.deleted_toast", language), 2400);
     Promise.resolve(onDelete?.(item)).catch(() => {
       showHassToast(hostElement, translateDialog("item.save_error", language), 3000);
@@ -1472,7 +1480,7 @@ export function openTodoItemDialog({
     };
 
     // Optimistic close immediately so the UI feels instant; backend call runs asynchronously.
-    session.close();
+    onDismiss?.();
 
     if (!isCreateMode && selectedTargetEntityId !== sourceEntityId && typeof onMove === "function") {
       showHassToast(
@@ -1510,23 +1518,195 @@ export function openTodoItemDialog({
     }
   });
 
-  session.open({
-    hass,
+  return {
     title: translateDialog(isCreateMode ? "item.create_title" : "item.edit_title", language),
     subtitle: sourceListName,
+    contentHost,
+    footerHost,
+    summaryEl,
+    isCreateMode,
+    draftSummary,
+    destroy,
+  };
+}
+
+/**
+ * Opens a native `<ha-dialog>` (matching Home Assistant's own `dialog-todo-item-editor`,
+ * top-anchored full-screen on mobile `<= 450px` and centered modal on desktop) to create
+ * or edit a single to-do item from the standalone `/todo` page.
+ *
+ * @param {Object} params - Dialog options and callbacks.
+ */
+export function openTodoItemDialog({
+  hostElement,
+  hass,
+  language = "en",
+  mode = "edit",
+  sourceEntityId,
+  item,
+  targetLists = [],
+  onSave,
+  onMove,
+  onDelete,
+}) {
+  if (!hass || !sourceEntityId || !item) {
+    return null;
+  }
+
+  let surface = null;
+  const session = createAdaptiveDialogSession({
+    historyStateKey: "__mjTodoItemDialog",
+    hostElementForTheme: hostElement,
+    width: "medium",
+    flexcontent: false,
+    allowModeChange: false,
+    preferDialogTag: "ha-dialog",
+    onClosed: () => {
+      surface?.destroy();
+    },
+  });
+
+  surface = createTodoItemEditorSurface({
+    hostElement,
+    hass,
+    language,
+    mode,
+    sourceEntityId,
+    item,
+    targetLists,
+    isInline: false,
+    getPopoverMountContainer: () => session.getPopoverHost() || document.body,
+    onSave,
+    onMove,
+    onDelete,
+    onDismiss: () => session.close(),
+  });
+
+  session.open({
+    hass,
+    title: surface.title,
+    subtitle: surface.subtitle,
     dialogWidth: "medium",
     useFlexcontent: false,
     useAllowModeChange: false,
-    contentNode: contentHost,
-    footerNode: footerHost,
+    preferredTag: "ha-dialog",
+    contentNode: surface.contentHost,
+    footerNode: surface.footerHost,
   });
   session.getDialogElement()?.style?.setProperty("--dialog-content-padding", "0");
-  if (isCreateMode && !draftSummary && !window.matchMedia?.("(pointer: coarse)")?.matches) {
+  if (surface.isCreateMode && !surface.draftSummary && !window.matchMedia?.("(pointer: coarse)")?.matches) {
     window.requestAnimationFrame?.(() => {
-      summaryEl?.focus?.();
+      surface.summaryEl?.focus?.();
     });
   }
   return session;
+}
+
+/**
+ * Mounts the shared to-do item editor in-place inside an existing `#todo` popup container
+ * so editing a task never opens a second stacked `<ha-bottom-sheet>` on mobile.
+ *
+ * @param {Object} params - Inline editor options and callbacks.
+ * @returns {{ destroy: Function }|null}
+ */
+export function mountTodoItemInlineEditor({
+  containerElement,
+  hostElement,
+  hass,
+  language = "en",
+  mode = "edit",
+  sourceEntityId,
+  item,
+  targetLists = [],
+  onSave,
+  onMove,
+  onDelete,
+  onClose,
+}) {
+  if (!containerElement || !hass || !sourceEntityId || !item) {
+    return null;
+  }
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "todo-inline-editor-shell";
+
+  const popoverHost = document.createElement("div");
+  popoverHost.setAttribute("data-mj-popover-host", "");
+
+  let isDestroyed = false;
+  const handleDismiss = () => {
+    if (isDestroyed) {
+      return;
+    }
+    onClose?.();
+  };
+
+  const surface = createTodoItemEditorSurface({
+    hostElement,
+    hass,
+    language,
+    mode,
+    sourceEntityId,
+    item,
+    targetLists,
+    isInline: true,
+    getPopoverMountContainer: () => popoverHost,
+    onSave,
+    onMove,
+    onDelete,
+    onDismiss: handleDismiss,
+  });
+
+  const headerEl = document.createElement("div");
+  headerEl.className = "todo-inline-header";
+  headerEl.innerHTML = `
+    <button
+      type="button"
+      class="todo-inline-back-btn"
+      id="todo-inline-back-btn"
+      aria-label="${escapeHtml(translateDialog("item.back", language))}"
+      title="${escapeHtml(translateDialog("item.back", language))}"
+    >
+      <ha-ripple></ha-ripple>
+      <ha-icon icon="mdi:arrow-left"></ha-icon>
+    </button>
+    <div class="todo-inline-titles">
+      <span class="todo-inline-subtitle">${escapeHtml(surface.subtitle)}</span>
+      <span class="todo-inline-title">${escapeHtml(surface.title)}</span>
+    </div>
+  `;
+  headerEl.querySelector("#todo-inline-back-btn")?.addEventListener("click", () => {
+    triggerHaptic("selection");
+    handleDismiss();
+  });
+
+  const footerWrap = document.createElement("div");
+  footerWrap.className = "todo-inline-footer";
+  footerWrap.appendChild(surface.footerHost);
+
+  wrapper.appendChild(headerEl);
+  wrapper.appendChild(surface.contentHost);
+  wrapper.appendChild(footerWrap);
+  wrapper.appendChild(popoverHost);
+
+  containerElement.replaceChildren(wrapper);
+
+  if (surface.isCreateMode && !surface.draftSummary && !window.matchMedia?.("(pointer: coarse)")?.matches) {
+    window.requestAnimationFrame?.(() => {
+      surface.summaryEl?.focus?.();
+    });
+  }
+
+  return {
+    destroy() {
+      if (isDestroyed) {
+        return;
+      }
+      isDestroyed = true;
+      surface.destroy();
+      containerElement.replaceChildren();
+    },
+  };
 }
 
 /**

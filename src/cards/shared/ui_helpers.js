@@ -434,6 +434,7 @@ export function navigateToDashboardPath(
 export function consumeHistoryEntryWithBack({
   suppressHashchange = false,
   timeoutMs = 260,
+  delta = -1,
   onAfterPop = null,
 } = {}) {
   if (typeof window === "undefined" || typeof window.history?.back !== "function") {
@@ -496,7 +497,12 @@ export function consumeHistoryEntryWithBack({
   }
   fallbackTimer = globalThis.setTimeout(finish, timeoutMs);
   try {
-    window.history.back();
+    const normalizedDelta = Number.isInteger(delta) && delta < -1 ? delta : -1;
+    if (normalizedDelta < -1 && typeof window.history?.go === "function") {
+      window.history.go(normalizedDelta);
+    } else {
+      window.history.back();
+    }
   } catch {
     finish();
   }

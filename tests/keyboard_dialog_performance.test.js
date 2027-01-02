@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  MODAL_OVERLAY_STATE_EVENT,
   NESTED_DIALOG_STATE_EVENT,
+  acquireModalOverlayLock,
   createAdaptiveDialogSession,
   getActiveAdaptiveDialogCount,
+  getActiveModalOverlayCount,
 } from "../src/cards/shared/dialog_host.js";
 import {
   hasObservedElementWidthChanged,
@@ -158,8 +161,15 @@ test("createAdaptiveDialogSession emits nested dialog count and sets GPU-friendl
     const opened = session.open({ title: "Edit task", pushHistory: false });
     assert.equal(opened, true);
     assert.equal(getActiveAdaptiveDialogCount(), 1);
-    assert.equal(dispatchedEvents.at(-1)?.type, NESTED_DIALOG_STATE_EVENT);
-    assert.equal(dispatchedEvents.at(-1)?.detail?.openCount, 1);
+    assert.equal(getActiveModalOverlayCount(), 1);
+    assert.equal(
+      dispatchedEvents.some((ev) => ev?.type === NESTED_DIALOG_STATE_EVENT && ev?.detail?.openCount === 1),
+      true
+    );
+    assert.equal(
+      dispatchedEvents.some((ev) => ev?.type === MODAL_OVERLAY_STATE_EVENT && ev?.detail?.openCount === 1),
+      true
+    );
 
     const dialogEl = createdDialogs[0];
     assert.equal(dialogEl._styles.get("--ha-bottom-sheet-scrim-backdrop-filter"), "none");
@@ -168,8 +178,91 @@ test("createAdaptiveDialogSession emits nested dialog count and sets GPU-friendl
 
     session.close({ animate: false, popHistory: false });
     assert.equal(getActiveAdaptiveDialogCount(), 0);
-    assert.equal(dispatchedEvents.at(-1)?.type, NESTED_DIALOG_STATE_EVENT);
-    assert.equal(dispatchedEvents.at(-1)?.detail?.openCount, 0);
+    assert.equal(getActiveModalOverlayCount(), 0);
+    assert.equal(
+      dispatchedEvents.some((ev) => ev?.type === NESTED_DIALOG_STATE_EVENT && ev?.detail?.openCount === 0),
+      true
+    );
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.document = originalDocument;
+    globalThis.customElements = originalCustomElements;
+  }
+});
+
+test("acquireModalOverlayLock is idempotent and preferDialogTag mounts ha-dialog when available", () => {
+  const originalWindow = globalThis.window;
+  const originalDocument = globalThis.document;
+  const originalCustomElements = globalThis.customElements;
+
+  const events = [];
+  const createdTags = [];
+
+  globalThis.window = {
+    location: { href: "https://example.local/todo" },
+    history: { state: {}, pushState() {}, back() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame() {
+      return 1;
+    },
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+    dispatchEvent(event) {
+      events.push(event);
+      return true;
+    },
+  };
+
+  const makeEl = (tagName) => ({
+    tagName: tagName.toUpperCase(),
+    style: { setProperty() {}, removeProperty() {} },
+    setAttribute() {},
+    hasAttribute: () => false,
+    appendChild() {},
+    addEventListener() {},
+    removeEventListener() {},
+    remove() {},
+  });
+
+  const mountTarget = makeEl("div");
+  globalThis.document = {
+    body: mountTarget,
+    createElement(tagName) {
+      createdTags.push(tagName);
+      return makeEl(tagName);
+    },
+  };
+  globalThis.customElements = {
+    get(tagName) {
+      return tagName === "ha-dialog" || tagName === "ha-adaptive-dialog" ? class {} : undefined;
+    },
+  };
+
+  try {
+    const releaseA = acquireModalOverlayLock("popup:#todo");
+    const releaseB = acquireModalOverlayLock("dialog:edit");
+    assert.equal(getActiveModalOverlayCount(), 2);
+    releaseA();
+    releaseA(); // idempotent double release
+    assert.equal(getActiveModalOverlayCount(), 1);
+    releaseB();
+    assert.equal(getActiveModalOverlayCount(), 0);
+    assert.equal(events.at(-1)?.type, MODAL_OVERLAY_STATE_EVENT);
+    assert.equal(events.at(-1)?.detail?.openCount, 0);
+
+    const dialogSession = createAdaptiveDialogSession({
+      mountTarget,
+      preferDialogTag: "ha-dialog",
+      flexcontent: false,
+      allowModeChange: false,
+    });
+    assert.equal(dialogSession.open({ title: "Edit task", pushHistory: false }), true);
+    assert.equal(createdTags.includes("ha-dialog"), true);
+    assert.equal(createdTags.includes("ha-adaptive-dialog"), false);
+    assert.equal(getActiveModalOverlayCount(), 1);
+    dialogSession.close({ animate: false, popHistory: false });
+    assert.equal(getActiveModalOverlayCount(), 0);
   } finally {
     globalThis.window = originalWindow;
     globalThis.document = originalDocument;

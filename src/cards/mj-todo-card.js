@@ -19,11 +19,13 @@ import {
   writeEffectiveCardPref,
 } from "./shared/dashboard_prefs_sync.js";
 import {
+  mountTodoItemInlineEditor,
   openTodoItemDialog,
   openTodoManageListsDialog,
 } from "./shared/todo_dialogs.js";
 import {
   animateHeightReveal,
+  consumeHistoryEntryWithBack,
   escapeHtml,
   openTopLayerDropdownMenu,
   prefersReducedMotion,
@@ -298,6 +300,30 @@ class MjTodoCard extends HTMLElement {
     this._clearConfirmTimer = null;
     this._closeMenuFn = null;
     this._activeDialogSession = null;
+    this._inlineEditorHandle = null;
+    this._inlineHistoryToken = "";
+    this._hasInlineHistoryEntry = false;
+    this._boundInlinePopState = (popEvent) => {
+      if (!this._inlineEditorHandle) {
+        return;
+      }
+      if (this._inlineHistoryToken && window.history.state?.__mjTodoInlineEditor === this._inlineHistoryToken) {
+        return;
+      }
+      if (typeof popEvent?.stopImmediatePropagation === "function") {
+        popEvent.stopImmediatePropagation();
+      }
+      this._hasInlineHistoryEntry = false;
+      this._inlineHistoryToken = "";
+      this._closeInlineItemEditor({ popHistory: false, rerender: true });
+    };
+    this._boundInlineKeyDown = (keyEvent) => {
+      if (this._inlineEditorHandle && keyEvent.key === "Escape") {
+        keyEvent.preventDefault();
+        keyEvent.stopPropagation();
+        this._closeInlineItemEditor({ popHistory: true, rerender: true });
+      }
+    };
     this._draftNewTask = "";
     this._pendingItemsFade = false;
     this._activeAnimations = new Map();
@@ -449,6 +475,7 @@ class MjTodoCard extends HTMLElement {
       this._activeDialogSession.close({ animate: false, popHistory: false });
       this._activeDialogSession = null;
     }
+    this._closeInlineItemEditor({ popHistory: false, rerender: false });
     if (this._activeDragCleanup) {
       this._activeDragCleanup();
       this._activeDragCleanup = null;
@@ -1528,10 +1555,132 @@ class MjTodoCard extends HTMLElement {
     });
   }
 
+  _openInlineItemEditor({ mode = "edit", item, visibleLists, onSave, onMove, onDelete }) {
+    if (!this._hass || !this._selectedEntityId || !item) {
+      return;
+    }
+    this._ensureShell();
+    if (!this._inlineEditorMountEl || !this._mountEl) {
+      return;
+    }
+    this._closeInlineItemEditor({ popHistory: true, rerender: false });
+
+    const language = resolveLanguage(this._config, this._hass);
+    this._mountEl.hidden = true;
+    this._inlineEditorMountEl.hidden = false;
+
+    const handle = mountTodoItemInlineEditor({
+      containerElement: this._inlineEditorMountEl,
+      hostElement: this,
+      hass: this._hass,
+      language,
+      mode,
+      sourceEntityId: this._selectedEntityId,
+      item,
+      targetLists: visibleLists,
+      onSave,
+      onMove,
+      onDelete,
+      onClose: () => {
+        this._closeInlineItemEditor({ popHistory: true, rerender: true });
+      },
+    });
+    if (!handle) {
+      this._inlineEditorMountEl.hidden = true;
+      this._mountEl.hidden = false;
+      return;
+    }
+    this._inlineEditorHandle = handle;
+
+    // Scroll parent popup body to top so the inline header & Task input sit cleanly at the top.
+    const scrollContainer = findComposedScrollContainer(this);
+    if (scrollContainer) {
+      scrollContainer.scrollTop = 0;
+    }
+
+    try {
+      const nextToken = `__mjTodoInline_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const prevSubDepth = Math.max(0, Number(window.history.state?.__mjPopupSubDepth) || 0);
+      window.history.pushState(
+        {
+          ...(window.history.state || {}),
+          __mjTodoInlineEditor: nextToken,
+          __mjPopupSubDepth: prevSubDepth + 1,
+        },
+        "",
+        window.location.href
+      );
+      this._inlineHistoryToken = nextToken;
+      this._hasInlineHistoryEntry = true;
+    } catch {
+      this._inlineHistoryToken = "";
+      this._hasInlineHistoryEntry = false;
+    }
+
+    window.addEventListener("popstate", this._boundInlinePopState, true);
+    window.addEventListener("keydown", this._boundInlineKeyDown, true);
+  }
+
+  _closeInlineItemEditor({ popHistory = true, rerender = true } = {}) {
+    window.removeEventListener("popstate", this._boundInlinePopState, true);
+    window.removeEventListener("keydown", this._boundInlineKeyDown, true);
+
+    const hadHandle = Boolean(this._inlineEditorHandle);
+    if (this._inlineEditorHandle) {
+      const handle = this._inlineEditorHandle;
+      this._inlineEditorHandle = null;
+      handle.destroy();
+    }
+
+    const shouldPop = popHistory && this._hasInlineHistoryEntry;
+    const expectedToken = this._inlineHistoryToken;
+    this._hasInlineHistoryEntry = false;
+    this._inlineHistoryToken = "";
+    if (shouldPop) {
+      try {
+        if (!expectedToken || window.history.state?.__mjTodoInlineEditor === expectedToken) {
+          consumeHistoryEntryWithBack();
+        }
+      } catch {
+        // Ignore history restrictions.
+      }
+    }
+
+    if (this._inlineEditorMountEl) {
+      this._inlineEditorMountEl.hidden = true;
+    }
+    if (this._mountEl) {
+      this._mountEl.hidden = false;
+    }
+    if (hadHandle && rerender && this.isConnected && this._hass) {
+      this._render();
+    }
+  }
+
   _openCreateItemDialog(visibleLists) {
     if (!this._hass || !this._selectedEntityId) {
       return;
     }
+    const createItemDraft = {
+      summary: this._draftNewTask || "",
+      due: "",
+      description: "",
+    };
+    const onSave = (createdItem, meta) =>
+      this._handleAddItem(createdItem, meta?.targetEntityId || this._selectedEntityId);
+
+    // Inside the #todo popup (compact mode), edit in-place so Android never renders two
+    // stacked bottom sheets fighting the virtual keyboard.
+    if (this._config.mode !== "page") {
+      this._openInlineItemEditor({
+        mode: "create",
+        item: createItemDraft,
+        visibleLists,
+        onSave,
+      });
+      return;
+    }
+
     const language = resolveLanguage(this._config, this._hass);
     this._activeDialogSession = openTodoItemDialog({
       hostElement: this,
@@ -1539,14 +1688,9 @@ class MjTodoCard extends HTMLElement {
       language,
       mode: "create",
       sourceEntityId: this._selectedEntityId,
-      item: {
-        summary: this._draftNewTask || "",
-        due: "",
-        description: "",
-      },
+      item: createItemDraft,
       targetLists: visibleLists,
-      onSave: (createdItem, meta) =>
-        this._handleAddItem(createdItem, meta?.targetEntityId || this._selectedEntityId),
+      onSave,
     });
   }
 
@@ -1554,6 +1698,39 @@ class MjTodoCard extends HTMLElement {
     if (!this._hass || !this._selectedEntityId || !item) {
       return;
     }
+    const onSave = (updatedItem, meta) =>
+      this._handleSaveEditedItem(updatedItem, {
+        ...meta,
+        originalItemKey: getItemKey(item),
+      });
+    const onMove = (updatedItem, targetEntityId) =>
+      this._handleBatchMove(
+        targetEntityId,
+        [
+          {
+            ...updatedItem,
+            uid: item.uid || "",
+            originalSummary: item.summary,
+          },
+        ],
+        { silentToast: true }
+      );
+    const onDelete = (targetItem) => this._handleDeleteSingleItem(targetItem);
+
+    // Inside the #todo popup (compact mode), switch in-place so the task list is hidden
+    // with zero layout/paint cost and no second bottom sheet stacks above #todo.
+    if (this._config.mode !== "page") {
+      this._openInlineItemEditor({
+        mode: "edit",
+        item,
+        visibleLists,
+        onSave,
+        onMove,
+        onDelete,
+      });
+      return;
+    }
+
     const language = resolveLanguage(this._config, this._hass);
     this._activeDialogSession = openTodoItemDialog({
       hostElement: this,
@@ -1562,24 +1739,9 @@ class MjTodoCard extends HTMLElement {
       sourceEntityId: this._selectedEntityId,
       item,
       targetLists: visibleLists,
-      onSave: (updatedItem, meta) =>
-        this._handleSaveEditedItem(updatedItem, {
-          ...meta,
-          originalItemKey: getItemKey(item),
-        }),
-      onMove: (updatedItem, targetEntityId) =>
-        this._handleBatchMove(
-          targetEntityId,
-          [
-            {
-              ...updatedItem,
-              uid: item.uid || "",
-              originalSummary: item.summary,
-            },
-          ],
-          { silentToast: true }
-        ),
-      onDelete: (targetItem) => this._handleDeleteSingleItem(targetItem),
+      onSave,
+      onMove,
+      onDelete,
     });
   }
 
@@ -1592,10 +1754,15 @@ class MjTodoCard extends HTMLElement {
     styleEl.textContent = getTodoCardStylesCss();
     const mountEl = document.createElement("div");
     mountEl.id = "todo-mount";
+    const inlineEditorMountEl = document.createElement("div");
+    inlineEditorMountEl.id = "todo-inline-editor-mount";
+    inlineEditorMountEl.hidden = true;
     this.shadowRoot.innerHTML = "";
     this.shadowRoot.appendChild(styleEl);
     this.shadowRoot.appendChild(mountEl);
+    this.shadowRoot.appendChild(inlineEditorMountEl);
     this._mountEl = mountEl;
+    this._inlineEditorMountEl = inlineEditorMountEl;
   }
 
   _renderSidebarHtml(visibleLists, selectedEntityId, language) {
@@ -1669,6 +1836,10 @@ class MjTodoCard extends HTMLElement {
 
   _render() {
     if (!this.shadowRoot || !this._hass) {
+      return;
+    }
+    // Keep the hidden task list untouched while editing a task in-place inside #todo popup.
+    if (this._inlineEditorHandle) {
       return;
     }
     this._ensureShell();

@@ -724,6 +724,70 @@ export function getTodoCardStylesCss() {
           padding-top: 8px;
           border-top: 1px solid var(--divider-color, rgba(150, 150, 150, 0.14));
         }
+        #todo-mount[hidden],
+        #todo-inline-editor-mount[hidden] {
+          display: none !important;
+        }
+        .todo-inline-editor-shell {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          animation: mjFadeIn var(--mj-dur-fast, 140ms) var(--mj-ease-decelerate, ease-out);
+        }
+        .todo-inline-header {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding-bottom: 10px;
+          border-bottom: 1px solid var(--divider-color, rgba(150, 150, 150, 0.16));
+        }
+        .todo-inline-back-btn {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 38px;
+          height: 38px;
+          border-radius: 999px;
+          border: none;
+          background: rgba(var(--rgb-primary-text-color, 150, 150, 150), 0.08);
+          color: var(--primary-text-color);
+          cursor: pointer;
+          flex-shrink: 0;
+          overflow: hidden;
+          --mdc-icon-size: 20px;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .todo-inline-back-btn:focus-visible {
+          outline: 2px solid var(--primary-color, #03a9f4);
+          outline-offset: -2px;
+        }
+        .todo-inline-titles {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+          gap: 1px;
+        }
+        .todo-inline-subtitle {
+          font-size: 12px;
+          font-weight: 500;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .todo-inline-title {
+          font-size: 16px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .todo-inline-footer {
+          padding-top: 12px;
+          border-top: 1px solid var(--divider-color, rgba(150, 150, 150, 0.16));
+        }
         ${getReducedMotionCss()}
   `;
 }

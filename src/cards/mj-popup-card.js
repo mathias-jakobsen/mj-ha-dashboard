@@ -15,6 +15,7 @@
 
 import {
   NESTED_DIALOG_STATE_EVENT,
+  acquireModalOverlayLock,
   getActiveAdaptiveDialogCount,
 } from "./shared/dialog_host.js";
 import {
@@ -265,6 +266,7 @@ class MjPopupCard extends HTMLElement {
     this._previousBodyOverflow = "";
     this._ownsHistoryEntry = false;
     this._hasLockedHeightForNestedDialog = false;
+    this._releaseModalOverlayLock = null;
 
     this._boundHashCheck = () => this._syncWithLocationHash({ isInitialSync: false });
     this._boundNestedDialogState = (nestedEvent) => {
@@ -749,6 +751,9 @@ class MjPopupCard extends HTMLElement {
 
     mountEl.appendChild(dialogEl);
     this._activeDialogEl = dialogEl;
+    if (!this._releaseModalOverlayLock) {
+      this._releaseModalOverlayLock = acquireModalOverlayLock(`popup:${this._config?.hash || "dialog"}`);
+    }
 
     // Trigger Lit open transition on the next frame so animations always play cleanly.
     window.requestAnimationFrame(() => {
@@ -859,6 +864,9 @@ class MjPopupCard extends HTMLElement {
     });
     this._fallbackRoot.getElementById("close-btn")?.addEventListener("click", () => this.close());
     document.body.appendChild(this._fallbackPortal);
+    if (!this._releaseModalOverlayLock) {
+      this._releaseModalOverlayLock = acquireModalOverlayLock(`popup:${this._config?.hash || "fallback"}`);
+    }
     window.requestAnimationFrame(() => {
       if (this._isOpen) {
         this._syncPopupTabsIndicator(false);
@@ -879,7 +887,11 @@ class MjPopupCard extends HTMLElement {
     const shouldPopHistory = this._ownsHistoryEntry;
     this._ownsHistoryEntry = false;
     if (shouldPopHistory) {
-      consumeHistoryEntryWithBack({ suppressHashchange: true });
+      const subDepth = Math.max(0, Number(window.history.state?.__mjPopupSubDepth) || 0);
+      consumeHistoryEntryWithBack({
+        suppressHashchange: true,
+        delta: -(1 + subDepth),
+      });
       return;
     }
     const cleanUrl = `${window.location.pathname}${window.location.search}`;
@@ -930,6 +942,11 @@ class MjPopupCard extends HTMLElement {
       this._activeDialogEl = null;
     }
     this._hasLockedHeightForNestedDialog = false;
+    if (this._releaseModalOverlayLock) {
+      const release = this._releaseModalOverlayLock;
+      this._releaseModalOverlayLock = null;
+      release();
+    }
     this._subButtonEntries = [];
     if (this._fallbackPortal) {
       document.body.style.overflow = this._previousBodyOverflow;

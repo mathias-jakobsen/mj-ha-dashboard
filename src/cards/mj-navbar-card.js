@@ -77,6 +77,10 @@ import {
   writeEffectiveNavbarRoutes,
 } from "./shared/dashboard_prefs_sync.js";
 import {
+  MODAL_OVERLAY_STATE_EVENT,
+  getActiveModalOverlayCount,
+} from "./shared/dialog_host.js";
+import {
   EDIT_MODE_EVENT_NAME,
   getActiveEditScope,
 } from "./shared/bento_editor.js";
@@ -789,6 +793,9 @@ const NavbarPortalManager = {
       const onEditModeChanged = () => {
         this.syncEditModeSuppression();
       };
+      const onModalOverlayChanged = () => {
+        this.syncEditModeSuppression();
+      };
       window.addEventListener("location-changed", onLocationOrResize, true);
       window.addEventListener("popstate", onLocationOrResize, true);
       window.addEventListener("hashchange", onLocationOrResize, true);
@@ -796,6 +803,7 @@ const NavbarPortalManager = {
       window.addEventListener("orientationchange", onLocationOrResize);
       window.visualViewport?.addEventListener?.("resize", onLocationOrResize);
       window.addEventListener(EDIT_MODE_EVENT_NAME, onEditModeChanged);
+      window.addEventListener(MODAL_OVERLAY_STATE_EVENT, onModalOverlayChanged);
       window.__mjSyncTopLevelHeader = (targetPath) => {
         if (!this.lastBasePath) {
           return;
@@ -1193,14 +1201,22 @@ const NavbarPortalManager = {
     desktopPosition = this.lastDesktopPosition
   ) {
     const isEditing = Boolean(getActiveEditScope());
-    const shouldSuppressNav = isEditing && (!isDesktop || desktopPosition === "bottom");
+    const isMobileModalOverlayOpen = !isDesktop && getActiveModalOverlayCount() > 0;
+    const shouldSuppressNav =
+      (isEditing && (!isDesktop || desktopPosition === "bottom")) || isMobileModalOverlayOpen;
+    const shouldSuppressMedia = isEditing || isMobileModalOverlayOpen;
     if (this.navLayerEl) {
       this.navLayerEl.classList.toggle("is-edit-mode-suppressed", shouldSuppressNav);
+      this.navLayerEl.style.display = isMobileModalOverlayOpen ? "none" : "";
     }
     if (this.mediaLayerEl) {
-      this.mediaLayerEl.classList.toggle("is-edit-mode-suppressed", isEditing);
+      this.mediaLayerEl.classList.toggle("is-edit-mode-suppressed", shouldSuppressMedia);
+      this.mediaLayerEl.style.display = isMobileModalOverlayOpen ? "none" : "";
     }
-    if (isEditing && this.groupOpen) {
+    if (this.drawerLayerEl) {
+      this.drawerLayerEl.style.display = isMobileModalOverlayOpen ? "none" : "";
+    }
+    if ((isEditing || isMobileModalOverlayOpen) && this.groupOpen) {
       this.dismissGroupDrawerInPlace();
     }
   },

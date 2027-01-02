@@ -4,6 +4,14 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.8.0-beta03] - 2027-01-02
+
+### Improved
+- **In-place task editor inside `#todo` popup and top-anchored native `<ha-dialog>` on `/todo` (`mj-todo-card`, `todo_dialogs`, `todo_card_styles`, `dialog_host`, `ui_helpers`):** Eliminated stacked bottom sheets on mobile by switching `#todo` popup task creation and editing to an in-place view (hiding the underlying task list with zero layout/paint overhead and supporting clean Back-button/Android swipe return), and switched the standalone `/todo` page task dialog to Home Assistant's native `<ha-dialog>` so the header and task field stay anchored at the top on mobile while the keyboard animates.
+
+### Fixed
+- **Suppressed mobile navbar blur behind open popups and dialogs (`mj-navbar-card`, `mj-popup-card`, `dialog_host`):** Added a shared modal-overlay lock that hides the fixed-bottom mobile navbar, media pill, and speaker drawer (`display: none`) while any popup or dialog is open on mobile, removing invisible `backdrop-filter: blur(12px)` GPU blur passes and fixed-bottom movement during Android virtual keyboard animations.
+
 ## [v2.8.0-beta02] - 2027-01-02
 
 ### Fixed
