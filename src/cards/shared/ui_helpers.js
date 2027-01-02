@@ -1193,12 +1193,49 @@ export function guardHorizontalTouchGesture(
   };
 }
 
+const NATIVE_WINDOW_TRACKED_SLIDER_TAGS = new Set([
+  "HA-CONTROL-SLIDER",
+  "HA-CONTROL-CIRCULAR-SLIDER",
+  "HA-SLIDER",
+  "MD-SLIDER",
+  "WA-SLIDER",
+]);
+
 /**
- * Installs a direction-aware horizontal gesture shield on the slotted content container
- * of an `<ha-adaptive-dialog>` / `<ha-bottom-sheet>` popup. Vertical swipes continue to
- * bubble normally (preserving swipe-down-to-close), while horizontal drags (such as native
- * brightness sliders or horizontal carousels inside child cards) are blocked from sliding
- * the bottom sheet.
+ * Returns true when a touch/pointer event originates inside a native Home Assistant or browser
+ * range slider whose drag tracking listens on `window` (for example `<ha-control-slider>` via
+ * Hammer.js). Stopping horizontal propagation on an ancestor breaks live dragging for these.
+ */
+export function isNativeWindowTrackedSliderEvent(domEvent) {
+  if (!domEvent || typeof domEvent.composedPath !== "function") {
+    return false;
+  }
+  const path = domEvent.composedPath();
+  if (!Array.isArray(path)) {
+    return false;
+  }
+  for (const node of path) {
+    if (!node || typeof node !== "object") {
+      continue;
+    }
+    const tagName = String(node.tagName || "").toUpperCase();
+    if (!tagName) {
+      continue;
+    }
+    if (NATIVE_WINDOW_TRACKED_SLIDER_TAGS.has(tagName)) {
+      return true;
+    }
+    if (tagName === "INPUT" && String(node.type || "").toLowerCase() === "range") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Guards horizontal touch/pointer drags inside a bottom sheet content root so custom
+ * horizontal carousels or chart scrubbers do not slide the sheet, while letting native
+ * window-tracked HA sliders (`<ha-control-slider>`) bubble move events cleanly to `window`.
  */
 export function installBottomSheetHorizontalGuard(contentElement) {
   if (!contentElement) {
@@ -1216,8 +1253,9 @@ export function installBottomSheetHorizontalGuard(contentElement) {
 
   const onTouchStart = (touchEvent) => {
     const firstTouch = touchEvent.touches?.[0];
-    if (!firstTouch) {
+    if (!firstTouch || isNativeWindowTrackedSliderEvent(touchEvent)) {
       isTrackingTouch = false;
+      touchLockedAxis = null;
       return;
     }
     isTrackingTouch = true;
@@ -1250,7 +1288,9 @@ export function installBottomSheetHorizontalGuard(contentElement) {
   };
 
   const onPointerDown = (pointerEvent) => {
-    if (pointerEvent.pointerType === "mouse") {
+    if (pointerEvent.pointerType === "mouse" || isNativeWindowTrackedSliderEvent(pointerEvent)) {
+      activePointerId = null;
+      pointerLockedAxis = null;
       return;
     }
     activePointerId = pointerEvent.pointerId;

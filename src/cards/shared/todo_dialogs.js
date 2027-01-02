@@ -523,6 +523,8 @@ function getSharedDialogStyles() {
       flex-direction: column;
       gap: 16px;
       padding: ${DIALOG_CONTENT_PADDING};
+      scroll-padding-bottom: 24px;
+      contain: layout style;
       font-family: ${HA_FONT_FAMILY};
       color: var(--primary-text-color);
     }
@@ -690,9 +692,7 @@ function getSharedDialogStyles() {
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      margin-top: 4px;
-      padding-top: 14px;
-      border-top: 1px solid var(--divider-color, rgba(150, 150, 150, 0.16));
+      width: 100%;
     }
     .todo-dlg-actions-right {
       display: flex;
@@ -901,11 +901,22 @@ export function openTodoItemDialog({
   const contentHost = document.createElement("div");
   const shadow = contentHost.attachShadow({ mode: "open" });
 
+  const footerHost = document.createElement("div");
+  footerHost.style.width = "100%";
+  const footerShadow = footerHost.attachShadow({ mode: "open" });
+  let focusScrollTimer = null;
+
   const session = createAdaptiveDialogSession({
     historyStateKey: "__mjTodoItemDialog",
     hostElementForTheme: hostElement,
     width: "medium",
+    flexcontent: false,
+    allowModeChange: false,
     onClosed: () => {
+      if (focusScrollTimer !== null) {
+        window.clearTimeout(focusScrollTimer);
+        focusScrollTimer = null;
+      }
       if (closeDropdownFn) {
         closeDropdownFn();
         closeDropdownFn = null;
@@ -1077,30 +1088,34 @@ export function openTodoItemDialog({
           `
           : ""
       }
-      <div class="todo-dlg-actions">
-        ${
-          canDelete
-            ? `
-              <button type="button" class="todo-btn is-danger" id="todo-delete-btn">
-                <ha-ripple></ha-ripple>
-                <ha-icon icon="mdi:delete-outline"></ha-icon>
-                <span>${escapeHtml(translateDialog("item.delete", language))}</span>
-              </button>
-            `
-            : `<span></span>`
-        }
-        <div class="todo-dlg-actions-right">
-          <button type="button" class="todo-btn is-secondary" id="todo-cancel-btn">
-            <ha-ripple></ha-ripple>
-            <span>${escapeHtml(translateDialog("item.cancel", language))}</span>
-          </button>
-          <button type="button" class="todo-btn is-primary" id="todo-save-btn">
-            <ha-ripple></ha-ripple>
-            <span>${escapeHtml(
-              translateDialog(isCreateMode ? "item.create_action" : "item.save", language)
-            )}</span>
-          </button>
-        </div>
+    </div>
+  `;
+
+  footerShadow.innerHTML = `
+    <style>${getSharedDialogStyles()}</style>
+    <div class="todo-dlg-actions">
+      ${
+        canDelete
+          ? `
+            <button type="button" class="todo-btn is-danger" id="todo-delete-btn">
+              <ha-ripple></ha-ripple>
+              <ha-icon icon="mdi:delete-outline"></ha-icon>
+              <span>${escapeHtml(translateDialog("item.delete", language))}</span>
+            </button>
+          `
+          : `<span></span>`
+      }
+      <div class="todo-dlg-actions-right">
+        <button type="button" class="todo-btn is-secondary" id="todo-cancel-btn">
+          <ha-ripple></ha-ripple>
+          <span>${escapeHtml(translateDialog("item.cancel", language))}</span>
+        </button>
+        <button type="button" class="todo-btn is-primary" id="todo-save-btn">
+          <ha-ripple></ha-ripple>
+          <span>${escapeHtml(
+            translateDialog(isCreateMode ? "item.create_action" : "item.save", language)
+          )}</span>
+        </button>
       </div>
     </div>
   `;
@@ -1149,7 +1164,7 @@ export function openTodoItemDialog({
       const textAreaEl = document.createElement("ha-textarea");
       textAreaEl.value = draftDescription;
       textAreaEl.placeholder = translateDialog("item.description_placeholder", language);
-      textAreaEl.rows = 4;
+      textAreaEl.rows = 2;
       textAreaEl.autogrow = true;
       textAreaEl.disabled = !canEditFields;
       textAreaEl.addEventListener("input", (ev) => {
@@ -1267,12 +1282,34 @@ export function openTodoItemDialog({
     });
   });
 
-  shadow.getElementById("todo-cancel-btn")?.addEventListener("click", () => {
+  shadow.addEventListener("focusin", (focusEvent) => {
+    const focusedEl = focusEvent.target;
+    if (!focusedEl || typeof focusedEl.scrollIntoView !== "function") {
+      return;
+    }
+    const tagName = String(focusedEl.tagName || "").toUpperCase();
+    if (!["HA-TEXTFIELD", "HA-TEXTAREA", "INPUT", "TEXTAREA"].includes(tagName)) {
+      return;
+    }
+    if (focusScrollTimer !== null) {
+      window.clearTimeout(focusScrollTimer);
+    }
+    const isReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    focusScrollTimer = window.setTimeout(() => {
+      focusScrollTimer = null;
+      focusedEl.scrollIntoView({
+        block: "nearest",
+        behavior: isReduced ? "auto" : "smooth",
+      });
+    }, 180);
+  });
+
+  footerShadow.getElementById("todo-cancel-btn")?.addEventListener("click", () => {
     triggerHaptic("selection");
     session.close();
   });
 
-  shadow.getElementById("todo-delete-btn")?.addEventListener("click", () => {
+  footerShadow.getElementById("todo-delete-btn")?.addEventListener("click", () => {
     if (isSubmitted) {
       return;
     }
@@ -1340,7 +1377,7 @@ export function openTodoItemDialog({
     }
   };
 
-  shadow.getElementById("todo-save-btn")?.addEventListener("click", handleSave);
+  footerShadow.getElementById("todo-save-btn")?.addEventListener("click", handleSave);
   summaryEl?.addEventListener("keydown", (keyEvent) => {
     if (keyEvent.key === "Enter") {
       keyEvent.preventDefault();
@@ -1353,7 +1390,10 @@ export function openTodoItemDialog({
     title: translateDialog(isCreateMode ? "item.create_title" : "item.edit_title", language),
     subtitle: sourceListName,
     dialogWidth: "medium",
+    useFlexcontent: false,
+    useAllowModeChange: false,
     contentNode: contentHost,
+    footerNode: footerHost,
   });
   session.getDialogElement()?.style?.setProperty("--dialog-content-padding", "0");
   if (isCreateMode && !draftSummary && !window.matchMedia?.("(pointer: coarse)")?.matches) {
@@ -1397,6 +1437,8 @@ export function openTodoManageListsDialog({
     historyStateKey: "__mjTodoManageListsDialog",
     hostElementForTheme: hostElement,
     width: "medium",
+    flexcontent: false,
+    allowModeChange: false,
     onClosed: () => {
       if (closeDropdownFn) {
         closeDropdownFn();
@@ -1618,6 +1660,8 @@ export function openTodoManageListsDialog({
     hass,
     title: translateDialog("manage.title", language),
     dialogWidth: "medium",
+    useFlexcontent: false,
+    useAllowModeChange: false,
     contentNode: contentHost,
     headerActionsNode,
   });

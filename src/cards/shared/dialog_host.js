@@ -108,6 +108,7 @@ export function createAdaptiveDialogSession({
   historyStateKey = "__mjAdaptiveDialogToken",
   width = "medium",
   flexcontent = true,
+  allowModeChange = true,
   headerTitle = "",
   headerSubtitle = "",
   headerSubtitlePosition = "above",
@@ -277,8 +278,10 @@ export function createAdaptiveDialogSession({
     subtitlePosition = headerSubtitlePosition,
     dialogWidth = width,
     useFlexcontent = flexcontent,
+    useAllowModeChange = allowModeChange,
     contentNode = null,
     headerActionsNode = null,
+    footerNode = null,
     pushHistory = true,
   } = {}) => {
     // Discard any prior closing instance cleanly without double-popping history.
@@ -300,7 +303,7 @@ export function createAdaptiveDialogSession({
         window.addEventListener("popstate", handlePopState, true);
         window.addEventListener("location-changed", handleLocationChanged);
         window.addEventListener("keydown", handleKeyDown);
-        onFallbackOpen({ title, subtitle, contentNode, headerActionsNode, close });
+        onFallbackOpen({ title, subtitle, contentNode, headerActionsNode, footerNode, close });
         return true;
       }
       return false;
@@ -313,7 +316,7 @@ export function createAdaptiveDialogSession({
     }
 
     const nextDialog = document.createElement(tagName);
-    configureAdaptiveDialog(nextDialog, { tagName });
+    configureAdaptiveDialog(nextDialog, { tagName, allowModeChange: useAllowModeChange });
     nextDialog.setAttribute("width", dialogWidth);
     nextDialog.width = dialogWidth;
     if (useFlexcontent) {
@@ -345,6 +348,10 @@ export function createAdaptiveDialogSession({
     }
     if (contentNode) {
       nextDialog.appendChild(contentNode);
+    }
+    if (footerNode) {
+      footerNode.setAttribute("slot", "footer");
+      nextDialog.appendChild(footerNode);
     }
 
     popoverHostEl = document.createElement("div");

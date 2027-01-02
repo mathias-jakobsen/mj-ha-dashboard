@@ -619,7 +619,8 @@ export function generateRoomView(options, hass, areaId) {
   const isCompactTwoColumnRoom = hasLeftColumn && hasRightColumn && !hasWideLeftGroup;
   const viewMaxColumns = isCompactTwoColumnRoom ? 2 : 3;
 
-  // Mobile, Fold & tablet (< 1280px): compact top pills opening native popups (zero Overview section at bottom).
+  // Mobile, Fold & tablet (< 1280px): compact top pills (live status chips + category popups).
+  // Desktop (>= 1280px): calm-when-idle live status chips strip (collapses completely when idle).
   if (sharedRoomContextConfig) {
     sections.push({
       type: "grid",
@@ -633,6 +634,20 @@ export function generateRoomView(options, hass, areaId) {
         },
       ],
     });
+    if (visibleStatusBinaryEntities.length > 0) {
+      sections.push({
+        type: "grid",
+        column_span: viewMaxColumns,
+        visibility: [screenCondition("(min-width: 1280px)")],
+        cards: [
+          {
+            ...sharedRoomContextConfig,
+            layout: "live_chips",
+            grid_options: { columns: "full" },
+          },
+        ],
+      });
+    }
   }
 
   if (hasLeftColumn) {

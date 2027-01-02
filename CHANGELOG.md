@@ -4,6 +4,17 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.8.0-beta01] - 2027-01-02
+
+### Added
+- **Room live status chips and Sensors status dot (`mj-room-context-card`, `room_live_status`, `room`):** Added calm-when-idle active status chips (safety alerts with pulsing indicator, open doors and windows, and active occupancy or motion prioritizing Dynamic Areas) ahead of a subtle divider and the `Sensors`, `Devices`, `Automations`, and `Cameras` pills on mobile/tablet (and as a collapsible top strip on desktop), plus a matching semantic status dot on the `Sensors` pill and desktop tab. Tapping a live chip opens native `more-info` for a single sensor or the `Sensors` popup pre-filtered to `Status` when multiple sensors are active.
+
+### Improved
+- **Edit task dialog scroll and pinned footer on mobile (`todo_dialogs`, `dialog_host`):** Switched To-do task and manage-lists dialogs to native bottom-sheet scrolling (`flexcontent: false`), pinned the Delete, Cancel, and Save action bar into the dialog's native `slot="footer"` above the mobile keyboard, disabled mid-typing dialog/sheet mode switching (`allowModeChange: false`), reduced initial description height to 2 auto-growing rows, and added smooth `scrollIntoView` on input focus.
+
+### Fixed
+- **Active lights popup live brightness sliding (`ui_helpers`):** Bypassed `installBottomSheetHorizontalGuard` for touch and pointer gestures originating inside native Home Assistant sliders (`<ha-control-slider>`, `<ha-slider>`, range inputs) so Hammer.js `window` listeners receive live move events and animate smoothly while dragging instead of jumping only on release.
+
 ## [v2.7.0] - 2027-01-01
 
 ### Added

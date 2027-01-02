@@ -52,6 +52,7 @@ import {
   triggerHaptic,
 } from "./shared/ui_helpers.js";
 import { createAdaptiveDialogSession } from "./shared/dialog_host.js";
+import { computeRoomLiveStatus } from "./shared/room_live_status.js";
 import {
   localizeCommonSensorLabel,
   localizeEntityName,
@@ -116,6 +117,7 @@ const TRANSLATIONS = {
     "editor.layout": "Layout",
     "editor.layout_tabs": "Tabs (sidebar)",
     "editor.layout_pills": "Pills (popup triggers)",
+    "editor.layout_live_chips": "Live status chips only",
     "editor.default_tab": "Default tab",
     "editor.low_battery_threshold": "Low battery threshold (%)",
   },
@@ -173,6 +175,7 @@ const TRANSLATIONS = {
     "editor.layout": "Layout",
     "editor.layout_tabs": "Faner (sidepanel)",
     "editor.layout_pills": "Piller (popup-knapper)",
+    "editor.layout_live_chips": "Kun aktive status-chips",
     "editor.default_tab": "Standardfane",
     "editor.low_battery_threshold": "Grænse for lavt batteri (%)",
   },
@@ -437,6 +440,7 @@ class MjRoomContextCard extends HTMLElement {
               options: [
                 { value: "tabs", label: translate("editor.layout_tabs", editorLang) },
                 { value: "pills", label: translate("editor.layout_pills", editorLang) },
+                { value: "live_chips", label: translate("editor.layout_live_chips", editorLang) },
               ],
             },
           },
@@ -571,12 +575,16 @@ class MjRoomContextCard extends HTMLElement {
   }
 
   getCardSize() {
-    return this._config?.layout === "pills" ? 1 : 5;
+    const isStrip =
+      this._config?.layout === "pills" || this._config?.layout === "live_chips";
+    return isStrip ? 1 : 5;
   }
 
   getGridOptions() {
+    const isStrip =
+      this._config?.layout === "pills" || this._config?.layout === "live_chips";
     return {
-      columns: this._config?.layout === "pills" ? "full" : 12,
+      columns: isStrip ? "full" : 12,
       min_columns: 6,
       rows: "auto",
     };
@@ -1010,11 +1018,62 @@ class MjRoomContextCard extends HTMLElement {
           border-radius: 50%;
           flex-shrink: 0;
         }
-        .tab-dot.amber {
+        .tab-dot.amber,
+        .tab-dot.orange {
           background: var(--warning-color, #ff9800);
         }
         .tab-dot.green {
           background: var(--success-color, #4caf50);
+        }
+        .tab-dot.primary {
+          background: var(--primary-color, #03a9f4);
+        }
+        .tab-dot.danger {
+          background: var(--error-color, #f44336);
+          animation: mjRoomStatusPulse 1.8s ease-in-out infinite;
+        }
+        @keyframes mjRoomStatusPulse {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50% { opacity: 0.45; transform: scale(0.82); }
+        }
+        .pill-strip-divider {
+          width: 1px;
+          height: 18px;
+          flex-shrink: 0;
+          background: var(--divider-color, rgba(127, 127, 127, 0.28));
+          margin: 0 2px;
+        }
+        .live-status-pill {
+          font-weight: 600;
+        }
+        .live-status-pill.tone-danger {
+          border-color: rgba(var(--rgb-error-color, 244, 67, 54), 0.42);
+          background: rgba(var(--rgb-error-color, 244, 67, 54), 0.14);
+          color: var(--error-color, #f44336);
+        }
+        .live-status-pill.tone-danger ha-icon {
+          color: var(--error-color, #f44336);
+        }
+        .live-status-pill.tone-orange {
+          border-color: rgba(var(--rgb-warning-color, 255, 152, 0), 0.42);
+          background: rgba(var(--rgb-warning-color, 255, 152, 0), 0.14);
+          color: var(--warning-color, #ff9800);
+        }
+        .live-status-pill.tone-orange ha-icon {
+          color: var(--warning-color, #ff9800);
+        }
+        .live-status-pill.tone-primary {
+          border-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.42);
+          background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+          color: var(--primary-color, #03a9f4);
+        }
+        .live-status-pill.tone-primary ha-icon {
+          color: var(--primary-color, #03a9f4);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .tab-dot.danger {
+            animation: none;
+          }
         }
 
         /* Mobile & tablet top-pill launcher strip */
@@ -1636,7 +1695,7 @@ class MjRoomContextCard extends HTMLElement {
     hostEl,
     sensorCollection,
     language,
-    { isPopup = false, liveChildren = null } = {}
+    { isPopup = false, liveChildren = null, initialFilter = "all" } = {}
   ) {
     const specs = this._buildSensorTileSpecs(sensorCollection, language);
     const countsByCategory = new Map();
@@ -1647,8 +1706,12 @@ class MjRoomContextCard extends HTMLElement {
       (cat) => cat !== "all" && (countsByCategory.get(cat) || 0) > 0
     );
     const showToolbar = presentCategories.length >= 2 || specs.length > 4;
+    const resolvedInitialFilter =
+      initialFilter !== "all" && (countsByCategory.get(initialFilter) || 0) > 0
+        ? initialFilter
+        : "all";
     const state = isPopup
-      ? { filter: "all", searchOpen: false, searchQuery: "", stripCleanup: null }
+      ? { filter: resolvedInitialFilter, searchOpen: false, searchQuery: "", stripCleanup: null }
       : {
           get filter() {
             return this._owner._sensorFilter;
@@ -2006,7 +2069,14 @@ class MjRoomContextCard extends HTMLElement {
     this._mountInteractiveSensorsContainer(pane, sensorCollection, language, { isPopup: false });
   }
 
-  _openCategoryPopup(tabId, tabLabel, sensorCollection, deviceCount, language) {
+  _openCategoryPopup(
+    tabId,
+    tabLabel,
+    sensorCollection,
+    deviceCount,
+    language,
+    { initialFilter = "all" } = {}
+  ) {
     this._closePopup({ popHistory: false, animate: false });
     const popupHost = this.shadowRoot?.getElementById("popup-host");
     if (!popupHost || !this._hass) {
@@ -2025,6 +2095,7 @@ class MjRoomContextCard extends HTMLElement {
       this._mountInteractiveSensorsContainer(bodyEl, sensorCollection, language, {
         isPopup: true,
         liveChildren,
+        initialFilter,
       });
     } else if (tabId === "devices") {
       const devicesEl = document.createElement("mj-devices-card");
@@ -2156,6 +2227,7 @@ class MjRoomContextCard extends HTMLElement {
     this._ensureShell();
     const language = resolveLanguage(this._config, this._hass);
     const isPillsMode = this._config.layout === "pills";
+    const isLiveChipsOnlyMode = this._config.layout === "live_chips";
 
     const showSystemAdmin = canViewSystemAdmin(this._hass, this._config);
     const sensorCollection = this._collectAreaSensorEntities();
@@ -2164,11 +2236,13 @@ class MjRoomContextCard extends HTMLElement {
       sensorCollection.sensors,
       { collapsed: true }
     ).visibleEntityIds.length;
-    const visibleBinariesCount = collapseAggregateSensors(
+    const visibleBinaryIds = collapseAggregateSensors(
       this._hass,
       sensorCollection.binaries,
       { collapsed: true }
-    ).visibleEntityIds.length;
+    ).visibleEntityIds;
+    const visibleBinariesCount = visibleBinaryIds.length;
+    const liveStatus = computeRoomLiveStatus(this._hass, visibleBinaryIds, language);
     const sensorCount =
       visibleSensorsCount +
       visibleBinariesCount +
@@ -2189,7 +2263,7 @@ class MjRoomContextCard extends HTMLElement {
         id: "sensors",
         icon: "mdi:chart-line",
         label: translate("tab.sensors", language),
-        dotTone: "",
+        dotTone: liveStatus.sensorsDotTone,
       });
     }
     if (deviceSummary.count > 0) {
@@ -2217,6 +2291,91 @@ class MjRoomContextCard extends HTMLElement {
       });
     }
 
+    // Desktop live-chips-only mode: stays collapsed (zero height) at rest, appears only while
+    // safety alerts, open doors/windows, or active occupancy/motion exist in the room.
+    if (isLiveChipsOnlyMode) {
+      if (liveStatus.chips.length === 0) {
+        this._lastTabSignature = "live_chips|empty";
+        const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
+        if (tabsSlot) {
+          tabsSlot.innerHTML = "";
+        }
+        this.style.display = "none";
+        this._syncVisiblePane(null, 0, language, false, false);
+        const emptyPane = this.shadowRoot.getElementById("pane-empty");
+        if (emptyPane) {
+          emptyPane.hidden = true;
+        }
+        return;
+      }
+
+      this.style.display = "";
+      const liveSig = `live_chips|${language}|${liveStatus.signature}`;
+      if (force || liveSig !== this._lastTabSignature) {
+        this._lastTabSignature = liveSig;
+        if (this._stripOverflowCleanup) {
+          this._stripOverflowCleanup();
+          this._stripOverflowCleanup = null;
+        }
+        const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
+        if (tabsSlot) {
+          tabsSlot.innerHTML = `
+            <div class="pill-strip" id="room-context-pills">
+              ${liveStatus.chips
+                .map(
+                  (chip) => `
+                    <button
+                      type="button"
+                      class="context-pill live-status-pill tone-${escapeHtml(chip.tone)}"
+                      data-live-chip="${escapeHtml(chip.id)}"
+                      aria-label="${escapeHtml(chip.label)}"
+                    >
+                      <ha-ripple></ha-ripple>
+                      <ha-icon icon="${escapeHtml(chip.icon)}"></ha-icon>
+                      <span>${escapeHtml(chip.label)}</span>
+                      ${chip.isPulsing ? `<span class="tab-dot danger"></span>` : ""}
+                    </button>
+                  `
+                )
+                .join("")}
+            </div>
+          `;
+          const stripEl = tabsSlot.querySelector("#room-context-pills");
+          if (stripEl) {
+            this._stripOverflowCleanup = attachStripOverflowFade(stripEl);
+          }
+          tabsSlot.querySelectorAll("[data-live-chip]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const chipId = btn.getAttribute("data-live-chip");
+              const chip = liveStatus.chips.find((item) => item.id === chipId);
+              if (!chip) {
+                return;
+              }
+              triggerHaptic("selection");
+              if (chip.entityIds.length === 1 && chip.primaryEntityId) {
+                openMoreInfo(this, chip.primaryEntityId);
+              } else {
+                this._openCategoryPopup(
+                  "sensors",
+                  translate("tab.sensors", language),
+                  this._collectAreaSensorEntities(),
+                  this._collectAreaDeviceSummary().count,
+                  language,
+                  { initialFilter: "binary" }
+                );
+              }
+            });
+          });
+        }
+      }
+      this._syncVisiblePane(null, 0, language, false, false);
+      const emptyPane = this.shadowRoot.getElementById("pane-empty");
+      if (emptyPane) {
+        emptyPane.hidden = true;
+      }
+      return;
+    }
+
     if (availableTabs.length === 0) {
       this._activeTab = null;
       const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
@@ -2238,11 +2397,13 @@ class MjRoomContextCard extends HTMLElement {
 
     this.style.display = "";
 
-    // Mobile & tablet pills mode: render compact top pills that open native dialogs on tap.
+    // Mobile & tablet pills mode: render active live status chips first (when active),
+    // followed by a subtle divider and compact category pills opening native dialogs on tap.
     if (isPillsMode) {
       const pillSig = [
         "pills",
         language,
+        liveStatus.signature,
         ...availableTabs.map((tab) => `${tab.id}:${tab.dotTone}`),
       ].join("|");
 
@@ -2254,8 +2415,31 @@ class MjRoomContextCard extends HTMLElement {
         }
         const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
         if (tabsSlot) {
+          const liveChipsHtml = liveStatus.chips
+            .map(
+              (chip) => `
+                <button
+                  type="button"
+                  class="context-pill live-status-pill tone-${escapeHtml(chip.tone)}"
+                  data-live-chip="${escapeHtml(chip.id)}"
+                  aria-label="${escapeHtml(chip.label)}"
+                >
+                  <ha-ripple></ha-ripple>
+                  <ha-icon icon="${escapeHtml(chip.icon)}"></ha-icon>
+                  <span>${escapeHtml(chip.label)}</span>
+                  ${chip.isPulsing ? `<span class="tab-dot danger"></span>` : ""}
+                </button>
+              `
+            )
+            .join("");
+          const dividerHtml =
+            liveStatus.chips.length > 0 && availableTabs.length > 0
+              ? `<span class="pill-strip-divider" aria-hidden="true"></span>`
+              : "";
           tabsSlot.innerHTML = `
             <div class="pill-strip" id="room-context-pills">
+              ${liveChipsHtml}
+              ${dividerHtml}
               ${availableTabs
                 .map(
                   (tab) => `
@@ -2279,6 +2463,28 @@ class MjRoomContextCard extends HTMLElement {
           if (stripEl) {
             this._stripOverflowCleanup = attachStripOverflowFade(stripEl);
           }
+          tabsSlot.querySelectorAll("[data-live-chip]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const chipId = btn.getAttribute("data-live-chip");
+              const chip = liveStatus.chips.find((item) => item.id === chipId);
+              if (!chip) {
+                return;
+              }
+              triggerHaptic("selection");
+              if (chip.entityIds.length === 1 && chip.primaryEntityId) {
+                openMoreInfo(this, chip.primaryEntityId);
+              } else {
+                this._openCategoryPopup(
+                  "sensors",
+                  translate("tab.sensors", language),
+                  this._collectAreaSensorEntities(),
+                  this._collectAreaDeviceSummary().count,
+                  language,
+                  { initialFilter: "binary" }
+                );
+              }
+            });
+          });
           tabsSlot.querySelectorAll("[data-pill-tab]").forEach((btn) => {
             btn.addEventListener("click", () => {
               const targetTabId = btn.getAttribute("data-pill-tab");
