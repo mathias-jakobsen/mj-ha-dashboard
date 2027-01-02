@@ -74,6 +74,7 @@ import {
   isArtworkUrlFailed,
   markArtworkUrlFailed,
   navigateToDashboardPath,
+  normalizeComparableText,
   openMoreInfo,
   openTopLayerDropdownMenu,
   resolveCardLanguage,

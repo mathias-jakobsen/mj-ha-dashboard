@@ -6,6 +6,101 @@
 
 import { kelvinToRgb, safeCallService } from "./ui_helpers.js";
 
+function rgbToHsl(r, g, b) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) {
+    return [0, 0, l];
+  }
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) {
+    h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+  } else if (max === gn) {
+    h = ((bn - rn) / d + 2) / 6;
+  } else {
+    h = ((rn - gn) / d + 4) / 6;
+  }
+  return [h * 360, s, l];
+}
+
+function hslToRgb(hDeg, s, l) {
+  const h = (((hDeg % 360) + 360) % 360) / 360;
+  if (s === 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const hue2rgb = (p, q, t) => {
+    let tn = t;
+    if (tn < 0) tn += 1;
+    if (tn > 1) tn -= 1;
+    if (tn < 1 / 6) return p + (q - p) * 6 * tn;
+    if (tn < 1 / 2) return q;
+    if (tn < 2 / 3) return p + (q - p) * (2 / 3 - tn) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+    Math.round(hue2rgb(p, q, h) * 255),
+    Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
+  ];
+}
+
+/**
+ * Adapts a circadian Kelvin RGB tuple into contrast-safe accent/tint/border CSS values
+ * for both Light mode and Dark mode. Pale daytime Kelvin colors (e.g. 4000 K peach) are
+ * deepened and saturated in Light mode so icons, badges, and card borders stay legible
+ * on white surfaces while Dark mode preserves the luminous Kelvin glow.
+ *
+ * @param {number[]} kelvinRgb - `[r, g, b]` tuple in 0..255.
+ * @param {boolean} [isDarkMode=true] - Whether the active Home Assistant theme is dark.
+ * @returns {{ rgb: number[], accentRgb: string, tintStart: string, tintEnd: string, borderColor: string, iconBg: string, iconColor: string }}
+ */
+export function resolveDynamicLightingTileTone(kelvinRgb = [255, 200, 130], isDarkMode = true) {
+  const safeRgb =
+    Array.isArray(kelvinRgb) && kelvinRgb.length === 3
+      ? kelvinRgb.map((v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0))))
+      : [255, 200, 130];
+
+  if (isDarkMode) {
+    const accentRgb = `${safeRgb[0]}, ${safeRgb[1]}, ${safeRgb[2]}`;
+    return {
+      rgb: safeRgb,
+      accentRgb,
+      tintStart: `rgba(${accentRgb}, 0.12)`,
+      tintEnd: `rgba(${accentRgb}, 0.02)`,
+      borderColor: `rgba(${accentRgb}, 0.26)`,
+      iconBg: `rgba(${accentRgb}, 0.22)`,
+      iconColor: `rgb(${accentRgb})`,
+    };
+  }
+
+  const [rawH, rawS, rawL] = rgbToHsl(safeRgb[0], safeRgb[1], safeRgb[2]);
+  const isCool = safeRgb[2] > safeRgb[0] + 6;
+  const targetH = rawS < 0.22 ? (isCool ? 208 : 36) : isCool ? 208 : Math.min(44, Math.max(22, rawH));
+  const targetS = rawS < 0.22 ? 0.72 : Math.min(0.88, Math.max(0.74, rawS));
+  const targetL = Math.min(0.44, Math.max(0.36, rawL * 0.55));
+  const adapted = hslToRgb(targetH, targetS, targetL);
+  const accentRgb = `${adapted[0]}, ${adapted[1]}, ${adapted[2]}`;
+
+  return {
+    rgb: adapted,
+    accentRgb,
+    tintStart: `rgba(${accentRgb}, 0.14)`,
+    tintEnd: `rgba(${accentRgb}, 0.04)`,
+    borderColor: `color-mix(in srgb, rgb(${accentRgb}) 34%, var(--ha-card-border-color, var(--divider-color, rgba(0, 0, 0, 0.16))))`,
+    iconBg: `rgba(${accentRgb}, 0.2)`,
+    iconColor: `rgb(${accentRgb})`,
+  };
+}
+
 export const CURVE_SHAPES = ["sinusoidal", "sigmoid", "linear", "logarithmic", "quintic"];
 export const CALCULATION_MODES = ["time", "hybrid_winter", "sun"];
 

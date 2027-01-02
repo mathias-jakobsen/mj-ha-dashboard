@@ -810,6 +810,7 @@ export function setEditModeScope(nextScope, options = {}) {
   } else if (!normalizedScope && previousScope) {
     setNavigationGuard(null);
     clearEditSessionHistory();
+    clearEditFocusBackdrop();
     hideFloatingEditDock();
   }
 
@@ -888,6 +889,289 @@ let editDockPrewarmTimerId = null;
 let editDockPrewarmIdleId = null;
 let editDockLastThemeKey = "";
 let editDockActiveScope = null;
+
+// ---------------------------------------------------------------------------
+// Edit Mode Shadow-DOM Focus/Blur Spotlight Backdrop
+// ---------------------------------------------------------------------------
+
+const FOCUS_NON_VISUAL_TAGS = new Set([
+  "STYLE",
+  "LINK",
+  "SCRIPT",
+  "SLOT",
+  "TEMPLATE",
+  "META",
+]);
+const FOCUS_VIEW_STOP_TAGS = new Set([
+  "HUI-SECTIONS-VIEW",
+  "HUI-MASONRY-VIEW",
+  "HUI-PANEL-VIEW",
+  "HUI-SIDEBAR-VIEW",
+]);
+const FOCUS_OVERLAY_SELECTOR =
+  "mj-navbar-card, mj-popup-card, ha-dialog, ha-adaptive-dialog, wa-drawer";
+const FOCUS_HEADING_SELECTOR = "hui-heading-card, .header, .section-header";
+
+const dimmedFocusTargets = new Map();
+let activeFocusHostEl = null;
+
+function isOverlayTagName(tagName) {
+  return (
+    tagName === "MJ-NAVBAR-CARD" ||
+    tagName === "MJ-POPUP-CARD" ||
+    tagName === "HA-DIALOG" ||
+    tagName === "HA-ADAPTIVE-DIALOG" ||
+    tagName === "WA-DRAWER"
+  );
+}
+
+function containsOverlayHost(element, depth = 0) {
+  if (!element || depth > 4) {
+    return false;
+  }
+  const tagName = String(element.tagName || "").toUpperCase();
+  if (isOverlayTagName(tagName)) {
+    return true;
+  }
+  if (typeof element.querySelector === "function" && element.querySelector(FOCUS_OVERLAY_SELECTOR)) {
+    return true;
+  }
+  const shadow = element.shadowRoot;
+  if (shadow) {
+    if (typeof shadow.querySelector === "function" && shadow.querySelector(FOCUS_OVERLAY_SELECTOR)) {
+      return true;
+    }
+    const shadowChildren = shadow.children || [];
+    for (let i = 0; i < shadowChildren.length; i += 1) {
+      if (containsOverlayHost(shadowChildren[i], depth + 1)) {
+        return true;
+      }
+    }
+  }
+  const children = element.children || [];
+  for (let i = 0; i < children.length; i += 1) {
+    if (containsOverlayHost(children[i], depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isHeadingContainer(element) {
+  if (!element) {
+    return false;
+  }
+  const tagName = String(element.tagName || "").toUpperCase();
+  if (tagName === "HUI-HEADING-CARD") {
+    return true;
+  }
+  if (element.classList?.contains?.("header") || element.classList?.contains?.("section-header")) {
+    return true;
+  }
+  if (typeof element.querySelector === "function" && element.querySelector(FOCUS_HEADING_SELECTOR)) {
+    return true;
+  }
+  if (
+    element.shadowRoot &&
+    typeof element.shadowRoot.querySelector === "function" &&
+    element.shadowRoot.querySelector(FOCUS_HEADING_SELECTOR)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function collectFocusDimTargets(hostElement) {
+  const targets = [];
+  if (!hostElement) {
+    return targets;
+  }
+  const seen = new Set();
+  let current = hostElement;
+  let steps = 0;
+
+  while (current && steps < 18) {
+    steps += 1;
+    const parent = current.parentElement;
+    if (parent && parent.children) {
+      const parentTag = String(parent.tagName || "").toUpperCase();
+      const children = parent.children;
+      for (let i = 0; i < children.length; i += 1) {
+        const sibling = children[i];
+        if (!sibling || sibling === current || seen.has(sibling)) {
+          continue;
+        }
+        const siblingTag = String(sibling.tagName || "").toUpperCase();
+        if (FOCUS_NON_VISUAL_TAGS.has(siblingTag)) {
+          continue;
+        }
+        if (sibling.hidden || sibling.getAttribute?.("aria-hidden") === "true") {
+          continue;
+        }
+        if (
+          sibling === current.previousElementSibling &&
+          isHeadingContainer(sibling)
+        ) {
+          continue;
+        }
+        if (
+          (parentTag === "HUI-GRID-SECTION" || parentTag === "HUI-SECTION") &&
+          isHeadingContainer(sibling)
+        ) {
+          continue;
+        }
+        if (containsOverlayHost(sibling)) {
+          continue;
+        }
+        seen.add(sibling);
+        targets.push(sibling);
+      }
+      if (FOCUS_VIEW_STOP_TAGS.has(parentTag)) {
+        break;
+      }
+      current = parent;
+      continue;
+    }
+
+    const rootNode = typeof current.getRootNode === "function" ? current.getRootNode() : null;
+    const shadowHost = rootNode && rootNode !== current ? rootNode.host : null;
+    if (!shadowHost) {
+      break;
+    }
+    const hostTag = String(shadowHost.tagName || "").toUpperCase();
+    // Dim non-path siblings directly inside the shadow root (e.g. .badges vs .container in hui-sections-view).
+    if (rootNode.children) {
+      const rootChildren = rootNode.children;
+      for (let i = 0; i < rootChildren.length; i += 1) {
+        const sibling = rootChildren[i];
+        if (!sibling || sibling === current || seen.has(sibling)) {
+          continue;
+        }
+        const siblingTag = String(sibling.tagName || "").toUpperCase();
+        if (FOCUS_NON_VISUAL_TAGS.has(siblingTag)) {
+          continue;
+        }
+        if (sibling.hidden || sibling.getAttribute?.("aria-hidden") === "true") {
+          continue;
+        }
+        if (
+          (hostTag === "HUI-GRID-SECTION" || hostTag === "HUI-SECTION") &&
+          isHeadingContainer(sibling)
+        ) {
+          continue;
+        }
+        if (containsOverlayHost(sibling)) {
+          continue;
+        }
+        seen.add(sibling);
+        targets.push(sibling);
+      }
+    }
+    if (FOCUS_VIEW_STOP_TAGS.has(hostTag)) {
+      break;
+    }
+    current = shadowHost;
+  }
+
+  return targets;
+}
+
+/**
+ * Clears all Edit Mode focus/blur spotlight styles and restores original inline properties.
+ */
+export function clearEditFocusBackdrop() {
+  activeFocusHostEl = null;
+  if (dimmedFocusTargets.size === 0) {
+    return;
+  }
+  const reduced = prefersReducedMotion();
+  for (const [el, saved] of dimmedFocusTargets.entries()) {
+    if (!el || !el.style) {
+      continue;
+    }
+    el.removeAttribute?.("data-mj-edit-dimmed");
+    el.style.pointerEvents = saved.pointerEvents;
+    el.style.userSelect = saved.userSelect;
+    el.style.filter = saved.filter;
+    el.style.opacity = saved.opacity;
+    if (reduced || typeof window === "undefined") {
+      el.style.transition = saved.transition;
+    } else {
+      const savedTransition = saved.transition;
+      window.setTimeout(() => {
+        if (!dimmedFocusTargets.has(el) && el.style) {
+          el.style.transition = savedTransition;
+        }
+      }, 240);
+    }
+  }
+  dimmedFocusTargets.clear();
+}
+
+/**
+ * Applies a soft, reversible blur/dim spotlight to all non-edited sibling cards and sections
+ * inside the active Lovelace view while keeping the active edited host (and its heading +
+ * floating Edit Dock) razor-sharp and interactive.
+ *
+ * @param {HTMLElement|null} hostElement - Currently edited card host element.
+ * @returns {number} Count of sibling elements dimmed.
+ */
+export function syncEditFocusBackdrop(hostElement) {
+  if (!hostElement || !activeEditScope) {
+    clearEditFocusBackdrop();
+    return 0;
+  }
+  if (hostElement === activeFocusHostEl && dimmedFocusTargets.size > 0) {
+    return dimmedFocusTargets.size;
+  }
+  clearEditFocusBackdrop();
+  activeFocusHostEl = hostElement;
+
+  const targets = collectFocusDimTargets(hostElement);
+  if (targets.length === 0) {
+    return 0;
+  }
+
+  const reduced = prefersReducedMotion();
+  const isCoarsePointer =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+  const blurValue = reduced
+    ? "none"
+    : isCoarsePointer
+      ? "blur(2.5px) saturate(0.88)"
+      : "blur(4px) saturate(0.85)";
+  const opacityValue = reduced ? "0.48" : "0.42";
+  const transitionValue = reduced
+    ? ""
+    : "filter 220ms cubic-bezier(0.2, 0, 0, 1), opacity 220ms cubic-bezier(0.2, 0, 0, 1)";
+
+  for (const el of targets) {
+    if (!el || !el.style) {
+      continue;
+    }
+    dimmedFocusTargets.set(el, {
+      filter: el.style.filter || "",
+      opacity: el.style.opacity || "",
+      pointerEvents: el.style.pointerEvents || "",
+      transition: el.style.transition || "",
+      userSelect: el.style.userSelect || "",
+    });
+    el.setAttribute?.("data-mj-edit-dimmed", "true");
+    if (transitionValue) {
+      el.style.transition = el.style.transition
+        ? `${el.style.transition}, ${transitionValue}`
+        : transitionValue;
+    }
+    el.style.filter = blurValue;
+    el.style.opacity = opacityValue;
+    el.style.pointerEvents = "none";
+    el.style.userSelect = "none";
+  }
+
+  return dimmedFocusTargets.size;
+}
 let editDockLastHtml = "";
 let editDockActiveCallbacks = {};
 
@@ -1106,6 +1390,7 @@ export function syncFloatingEditDock({ scope, hostElement = null, toolbarHtml = 
   editDockActiveScope = normalizedScope;
   editDockActiveCallbacks = callbacks || {};
   syncDockThemeVars(hostElement, dock.portalEl);
+  syncEditFocusBackdrop(hostElement);
   dock.shellEl.setAttribute("data-edit-dock-scope", normalizedScope);
   dock.shellEl.setAttribute("aria-hidden", "false");
 
@@ -1195,6 +1480,7 @@ export function hideFloatingEditDock(expectedScope = null) {
     return;
   }
   editDockActiveScope = null;
+  clearEditFocusBackdrop();
   if (editDockOpenRafId !== null && typeof window !== "undefined") {
     window.cancelAnimationFrame(editDockOpenRafId);
     editDockOpenRafId = null;

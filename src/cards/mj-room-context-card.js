@@ -989,6 +989,10 @@ class MjRoomContextCard extends HTMLElement {
           gap: 12px;
           min-width: 0;
         }
+        #tabs-slot[hidden],
+        .panel-pane[hidden] {
+          display: none !important;
+        }
         ${getSegmentedTabsCss(".context-tabs", ".context-tab", {
           accentVar: "var(--primary-color, #03a9f4)",
         })}
@@ -2320,6 +2324,7 @@ class MjRoomContextCard extends HTMLElement {
         }
         const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
         if (tabsSlot) {
+          tabsSlot.hidden = false;
           tabsSlot.innerHTML = `
             <div class="pill-strip" id="room-context-pills">
               ${liveStatus.chips
@@ -2437,6 +2442,7 @@ class MjRoomContextCard extends HTMLElement {
             liveStatus.chips.length > 0 && availableTabs.length > 0
               ? `<span class="pill-strip-divider" aria-hidden="true"></span>`
               : "";
+          tabsSlot.hidden = false;
           tabsSlot.innerHTML = `
             <div class="pill-strip" id="room-context-pills">
               ${liveChipsHtml}
@@ -2539,8 +2545,10 @@ class MjRoomContextCard extends HTMLElement {
       const tabsSlot = this.shadowRoot.getElementById("tabs-slot");
       if (tabsSlot) {
         if (availableTabs.length <= 1) {
+          tabsSlot.hidden = true;
           tabsSlot.innerHTML = "";
         } else {
+          tabsSlot.hidden = false;
           const existingTrack = tabsSlot.querySelector?.(".context-tabs");
           if (!existingTrack || structureChanged) {
             tabsSlot.innerHTML = `

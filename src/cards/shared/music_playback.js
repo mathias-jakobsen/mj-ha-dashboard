@@ -688,6 +688,79 @@ export function findSpeakerQueueControlSwitches(hass, mediaPlayerEntityId, fallb
 }
 
 /**
+ * Toggles a Music Assistant queue switch (`autoplay` or `crossfade`) safely.
+ * Music Assistant rejects turning on `autoplay` while `repeat` is active (`all` / `one`),
+ * so when enabling `autoplay` we automatically set `media_player.repeat_set` to `off` first.
+ *
+ * @param {Object} hass - Home Assistant object.
+ * @param {Object} options - Toggle options.
+ * @param {string} options.switchEntityId - Switch entity ID (`switch.*`).
+ * @param {string} [options.kind=""] - Switch kind (`"autoplay"` | `"crossfade"`).
+ * @param {string|null} [options.playerEntityId=null] - Target player/leader entity ID.
+ * @param {string|null} [options.fallbackPlayerEntityId=null] - Secondary player entity ID.
+ * @returns {Promise<{ ok: boolean, nextOn: boolean, disabledRepeat: boolean, error?: Error }>}
+ */
+export async function toggleSpeakerQueueSwitch(
+  hass,
+  { switchEntityId, kind = "", playerEntityId = null, fallbackPlayerEntityId = null } = {}
+) {
+  if (!hass?.callService || !switchEntityId) {
+    return { ok: false, nextOn: false, disabledRepeat: false };
+  }
+  const currentOn = hass.states?.[switchEntityId]?.state === "on";
+  const nextOn = !currentOn;
+  let disabledRepeat = false;
+
+  const repeatCandidateIds = Array.from(
+    new Set([playerEntityId, fallbackPlayerEntityId].filter(Boolean))
+  );
+  const disableActiveRepeat = async () => {
+    let changed = false;
+    for (const targetId of repeatCandidateIds) {
+      const repeatMode = String(hass.states?.[targetId]?.attributes?.repeat || "off").toLowerCase();
+      if (repeatMode === "all" || repeatMode === "one") {
+        await hass.callService("media_player", "repeat_set", {
+          entity_id: targetId,
+          repeat: "off",
+        });
+        changed = true;
+      }
+    }
+    return changed;
+  };
+
+  try {
+    if (nextOn && kind === "autoplay") {
+      disabledRepeat = await disableActiveRepeat();
+    }
+    await hass.callService("switch", nextOn ? "turn_on" : "turn_off", {
+      entity_id: switchEntityId,
+    });
+    return { ok: true, nextOn, disabledRepeat };
+  } catch (err) {
+    const message = String(err?.message || err || "").toLowerCase();
+    if (nextOn && kind === "autoplay" && message.includes("repeat") && repeatCandidateIds.length > 0) {
+      try {
+        for (const targetId of repeatCandidateIds) {
+          await hass.callService("media_player", "repeat_set", {
+            entity_id: targetId,
+            repeat: "off",
+          });
+        }
+        disabledRepeat = true;
+        await hass.callService("switch", "turn_on", {
+          entity_id: switchEntityId,
+        });
+        return { ok: true, nextOn: true, disabledRepeat };
+      } catch (retryErr) {
+        return { ok: false, nextOn: currentOn, disabledRepeat, error: retryErr };
+      }
+    }
+    return { ok: false, nextOn: currentOn, disabledRepeat, error: err };
+  }
+}
+
+/**
  * Checks whether the running Home Assistant Music Assistant integration exposes a
  * favorite mutation service (such as `remove_favorite` / `set_favorite`).
  */

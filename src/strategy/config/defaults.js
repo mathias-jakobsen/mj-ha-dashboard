@@ -3,7 +3,7 @@
  * Contains zero hardcoded home-specific entity IDs so the strategy can be shared cleanly.
  */
 
-export const STRATEGY_VERSION = "2.8.0-beta05";
+export const STRATEGY_VERSION = "2.8.0";
 
 export const DEFAULT_OPTIONS = {
   dashboard_path: null,
@@ -117,6 +117,7 @@ export const DEFAULT_OPTIONS = {
   },
   vehicles: {
     label: "vehicle",
+    map_persons: "me",
     items: [],
   },
   media: {
@@ -130,6 +131,8 @@ export const DEFAULT_OPTIONS = {
   rooms: {
     floor_order: [],
     show_device_shortcut: true,
+    include_scripts_in_scenes: false,
+    scene_script_label: "scene",
   },
   security: {
     label: "security",

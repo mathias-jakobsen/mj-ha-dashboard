@@ -1967,7 +1967,7 @@ export function syncSegmentedTabIndicator(
     return true;
   }
   const wasReady = indicatorEl.classList.contains("is-ready");
-  const shouldSnap = !animate || !wasReady || prefersReducedMotion;
+  const shouldSnap = !animate || !wasReady || prefersReducedMotion();
   if (shouldSnap) {
     indicatorEl.classList.add("no-anim");
   } else {

@@ -16,6 +16,7 @@ import {
   playQueueTrack,
   recordLastPlayedMusic,
   removeQueueItem,
+  toggleSpeakerQueueSwitch,
 } from "./music_playback.js";
 import {
   bindAxisLockedSlider,
@@ -949,6 +950,7 @@ export function renderMusicQueueTab(slot, language) {
       const crossfadeOn =
         queueControlSwitches.crossfade &&
         this._hass?.states?.[queueControlSwitches.crossfade]?.state === "on";
+      this._lastQueueSwitchesSig = `${queueControlSwitches.autoplay || ""}:${autoplayOn ? "on" : "off"}|${queueControlSwitches.crossfade || ""}:${crossfadeOn ? "on" : "off"}`;
       const loadMoreHtml =
         remainingToLoad > 0
           ? `
@@ -975,7 +977,7 @@ export function renderMusicQueueTab(slot, language) {
               ${
                 queueControlSwitches.autoplay
                   ? `
-                    <button type="button" class="filter-chip ${autoplayOn ? "active" : ""}" data-queue-switch="${escapeHtml(queueControlSwitches.autoplay)}" aria-pressed="${autoplayOn ? "true" : "false"}">
+                    <button type="button" class="filter-chip ${autoplayOn ? "active" : ""}" data-queue-switch="${escapeHtml(queueControlSwitches.autoplay)}" data-queue-switch-kind="autoplay" aria-pressed="${autoplayOn ? "true" : "false"}">
                       <ha-ripple></ha-ripple>
                       <ha-icon icon="mdi:infinity"></ha-icon>
                       <span>${escapeHtml(translate("queue.autoplay", language))}</span>
@@ -986,7 +988,7 @@ export function renderMusicQueueTab(slot, language) {
               ${
                 queueControlSwitches.crossfade
                   ? `
-                    <button type="button" class="filter-chip ${crossfadeOn ? "active" : ""}" data-queue-switch="${escapeHtml(queueControlSwitches.crossfade)}" aria-pressed="${crossfadeOn ? "true" : "false"}">
+                    <button type="button" class="filter-chip ${crossfadeOn ? "active" : ""}" data-queue-switch="${escapeHtml(queueControlSwitches.crossfade)}" data-queue-switch-kind="crossfade" aria-pressed="${crossfadeOn ? "true" : "false"}">
                       <ha-ripple></ha-ripple>
                       <ha-icon icon="mdi:transition"></ha-icon>
                       <span>${escapeHtml(translate("queue.crossfade", language))}</span>
@@ -1028,11 +1030,30 @@ export function renderMusicQueueTab(slot, language) {
       this._loadQueue(true);
     });
     slot.querySelectorAll("[data-queue-switch]").forEach((switchBtn) => {
-      switchBtn.addEventListener("click", () => {
+      switchBtn.addEventListener("click", async () => {
         const switchId = switchBtn.getAttribute("data-queue-switch");
+        const switchKind = switchBtn.getAttribute("data-queue-switch-kind") || "";
         if (!switchId || !this._hass) return;
         triggerHaptic("selection");
-        void safeCallService(this._hass, "switch", "toggle", { entity_id: switchId });
+        const wasOn = this._hass.states?.[switchId]?.state === "on";
+        const optimisticOn = !wasOn;
+        switchBtn.classList.toggle("active", optimisticOn);
+        switchBtn.setAttribute("aria-pressed", optimisticOn ? "true" : "false");
+        const result = await toggleSpeakerQueueSwitch(this._hass, {
+          switchEntityId: switchId,
+          kind: switchKind,
+          playerEntityId: activeSpeaker?.groupLeaderId || activeSpeaker?.entityId || null,
+          fallbackPlayerEntityId: activeSpeaker?.entityId || null,
+        });
+        if (result.ok) {
+          if (result.disabledRepeat) {
+            this._showToast(translate("toast.autoplay_repeat_disabled", language));
+          }
+        } else {
+          switchBtn.classList.toggle("active", wasOn);
+          switchBtn.setAttribute("aria-pressed", wasOn ? "true" : "false");
+          this._showToast(translate("toast.queue_switch_error", language));
+        }
       });
     });
     slot.querySelector("#queue-clear-btn")?.addEventListener("click", async () => {

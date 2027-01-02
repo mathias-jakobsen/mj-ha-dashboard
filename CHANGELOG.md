@@ -4,6 +4,25 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.8.0] - 2027-01-02
+
+### Added
+- **Live vehicle map card with person visibility toggle and single-car popup maps (`mj-vehicle-map-card`, `vehicles`, `defaults`):** Added `custom:mj-vehicle-map-card` wrapping Home Assistant's native `map` card with a live, device-persisted segmented toggle (**Cars** / **Me** / **All**, default `options.vehicles.map_persons: "me"`) synced across the Vehicles fleet map and each vehicle's `#vehicle-<slug>` control popup (which now opens with a dedicated `16:9` single-car map at the top).
+- **Edit Mode focus/blur spotlight (`bento_editor`):** Softly blurs and dims non-edited sibling sections (`pointer-events: none`) when editing **Top chips**, **Right now**, or **Explore** while keeping the active edited card, its preceding section heading, fixed overlays (`mj-navbar-card`, `mj-popup-card`), and the floating Edit Mode dock sharp and responsive (with lighter blur on touch devices and opacity-only dimming under `prefers-reduced-motion`).
+- **Room live status chips and Sensors status dot (`mj-room-context-card`, `room_live_status`, `room`):** Added calm-when-idle active status chips (safety alerts with pulsing indicator, open doors and windows, and active occupancy/motion prioritizing Dynamic Areas) with a subtle divider ahead of the `Sensors`, `Devices`, `Automations`, and `Cameras` pills on mobile/tablet (and as a collapsible top strip on desktop), plus a matching semantic status dot on the `Sensors` pill and desktop tab.
+
+### Improved
+- **Zero-jank mobile keyboard handling and unified popup/popover architecture (`dialog_host`, `mj-navbar-card`, `mj-todo-card`, `todo_dialogs`, `bento_editor`, `right_now_customizer`, `energy_thresholds_popup`, `mj-vehicle-card`, `ui_helpers`):** Replaced stacked bottom sheets in `#todo` with an in-place task editor and switched standalone `/todo` dialogs to native `<ha-dialog>`; paused mobile bottom navbar blur and suppressed vertical-only keyboard resize loops during open modals and text-input focus; consolidated dialogs onto `createAdaptiveDialogSession()` and anchored popovers onto `openAnchoredTopLayerPopover()` with GPU-composited scrims and touch-friendly popover surfaces.
+- **Light-mode Dynamic Lighting contrast (`dynamic_lighting_math`, `mj-integrations-settings-card`):** Added `resolveDynamicLightingTileTone()` to deepen and saturate pale daytime Kelvin colors (such as 4000 K peach) and blend card borders with `--ha-card-border-color` in Light mode while preserving the luminous Kelvin glow in Dark mode.
+- **Cleaner room Scenes filtering (`room`, `defaults`):** Restricted room **Scenes** to `scene.*` entities by default (matching the **Lights** view) so internal helper scripts no longer clutter room scenes, with explicit opt-in via `options.rooms.include_scripts_in_scenes` (`false`) or `options.rooms.scene_script_label` (`"scene"`), while routing room `input_boolean` and `adaptive_lighting` switches to **Controls**.
+
+### Fixed
+- **Media player popup crash (`media_player_popup`):** Restored the missing `normalizeComparableText` import from `ui_helpers.js` that caused `openMediaPlayerPopup()` to fail with a `ReferenceError`.
+- **Dashboard-wide segmented tab sliding animations (`ui_helpers`):** Fixed the missing `()` invocation on `prefersReducedMotion()` inside `syncSegmentedTabIndicator()`, restoring smooth 220 ms sliding indicator animations across **Music**, **Room Overview**, **Energy**, **Media player popup**, **TV remote popup**, **Right now customizer**, and **Edit Mode** tabs.
+- **Music Assistant Queue Autoplay conflict and Crossfade live sync (`music_playback`, `mj-music-card`, `music_card_speakers_queue_views`, `music_card_helpers`):** Automatically turns off active `media_player` `repeat` (`all` / `one`) before enabling **Autoplay** with localized toast feedback, and tracks live queue switch signatures so **Autoplay** and **Crossfade** chips update immediately without scroll jumps.
+- **Room `Overview` single-tab vertical alignment (`mj-room-context-card`):** Hid empty `#tabs-slot` when `availableTabs.length <= 1` so single-category rooms align flush with the adjacent **Lights** column.
+- **Active lights popup live brightness sliding (`ui_helpers`):** Bypassed `installBottomSheetHorizontalGuard` for native Home Assistant sliders so brightness dragging animates continuously instead of jumping on release.
+
 ## [v2.8.0-beta05] - 2027-01-02
 
 ### Improved

@@ -155,7 +155,7 @@ for (const fileName of cardFiles) {
 }
 
 test("custom cards: every mj-*-card registers cleanly and exposes valid getConfigForm, getStubConfig, and getGridOptions", () => {
-  assert.equal(cardFiles.length, 24, `Expected 24 card files, found ${cardFiles.length}`);
+  assert.equal(cardFiles.length, 25, `Expected 25 card files, found ${cardFiles.length}`);
 
   const sampleHass = {
     language: "en",

@@ -24,6 +24,7 @@ import {
   buildManualOverridesSignature,
   resetDynamicLightingManualOverride,
   resolveDynamicLightingManualOverrides,
+  resolveDynamicLightingTileTone,
 } from "./shared/dynamic_lighting_math.js";
 import {
   CARD_PREFS_EVENT_NAME,
@@ -296,6 +297,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
     }
 
     if (mode === "dynamic_lighting_bar") {
+      const isDarkMode = Boolean(hass?.themes?.darkMode ?? true);
       const eco = discoverEcosystemIntegrations(hass, opts);
       const profiles = eco.dynamicLighting.enabled ? eco.dynamicLighting.profiles : [];
       const sig = profiles
@@ -312,7 +314,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           return `${p.deviceId}:${ids.map((id) => hass?.states?.[id]?.state || "").join(",")}:${overridesSig}`;
         })
         .join("|");
-      return `${mode}|${lang}|${isAdmin}|${sig}`;
+      return `${mode}|${lang}|${isAdmin}|${isDarkMode ? 1 : 0}|${sig}`;
     }
 
     const eco = discoverEcosystemIntegrations(hass, opts);
@@ -654,16 +656,16 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           border-color: rgba(var(--rgb-amber-color, 255, 193, 7), 0.24);
         }
         .tile-strip-card.is-dl-active {
-          --mj-ripple-color: rgb(var(--dl-accent-rgb, 255, 200, 130));
+          --mj-ripple-color: var(--dl-icon-color, rgb(var(--dl-accent-rgb, 255, 200, 130)));
           background:
             linear-gradient(
               135deg,
-              rgba(var(--dl-accent-rgb, 255, 200, 130), 0.1) 0%,
-              rgba(var(--dl-accent-rgb, 255, 200, 130), 0.02) 55%,
+              var(--dl-tint-start, rgba(var(--dl-accent-rgb, 255, 200, 130), 0.12)) 0%,
+              var(--dl-tint-end, rgba(var(--dl-accent-rgb, 255, 200, 130), 0.02)) 58%,
               transparent 100%
             ),
             var(--ha-card-background, var(--card-background-color));
-          border-color: rgba(var(--dl-accent-rgb, 255, 200, 130), 0.22);
+          border-color: var(--dl-border-color, rgba(var(--dl-accent-rgb, 255, 200, 130), 0.28));
         }
         .tile-strip-card.is-off {
           opacity: 0.7;
@@ -704,8 +706,8 @@ class MjIntegrationsSettingsCard extends HTMLElement {
           color: var(--amber-color, #e6a800);
         }
         .tile-icon-btn.is-dl {
-          background: rgba(var(--dl-accent-rgb, 255, 200, 130), 0.22);
-          color: rgb(var(--dl-accent-rgb, 255, 200, 130));
+          background: var(--dl-icon-bg, rgba(var(--dl-accent-rgb, 255, 200, 130), 0.22));
+          color: var(--dl-icon-color, rgb(var(--dl-accent-rgb, 255, 200, 130)));
         }
         .tile-icon-btn.is-sleep {
           background: rgba(var(--rgb-indigo-color, 63, 81, 181), 0.2);
@@ -1216,8 +1218,9 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         const activeScenes = (profile.dynamicScenes || []).filter(
           (scene) => scene.activeBinarySensor && hass.states?.[scene.activeBinarySensor]?.state === "on"
         );
+        const isDarkMode = Boolean(hass?.themes?.darkMode ?? true);
         const rgb = Number.isFinite(kelvinRaw) ? kelvinToRgb(kelvinRaw) : [255, 200, 130];
-        const accentRgb = `${rgb[0]}, ${rgb[1]}, ${rgb[2]}`;
+        const tone = resolveDynamicLightingTileTone(rgb, isDarkMode);
         const metaParts = [
           Number.isFinite(kelvinRaw) ? `${Math.round(kelvinRaw)} K` : "",
           Number.isFinite(brightnessRaw) ? `${Math.round(brightnessRaw)}%` : "",
@@ -1234,7 +1237,7 @@ class MjIntegrationsSettingsCard extends HTMLElement {
         return `
           <ha-card
             class="tile-strip-card ${isEnabled ? "is-dl-active" : "is-off"} ${hasSettingsPopup ? "is-interactive" : ""}"
-            style="--dl-accent-rgb: ${accentRgb};"
+            style="--dl-accent-rgb: ${tone.accentRgb}; --dl-tint-start: ${tone.tintStart}; --dl-tint-end: ${tone.tintEnd}; --dl-border-color: ${tone.borderColor}; --dl-icon-bg: ${tone.iconBg}; --dl-icon-color: ${tone.iconColor};"
             data-dl-profile="${escapeHtml(profile.deviceId)}"
             ${hasSettingsPopup ? `role="button" tabindex="0" data-open-hash="#dl-profile-${idx}" aria-label="${escapeHtml(`${profile.name} — ${translate("dl.settings", lang)}`)}"` : ""}
           >

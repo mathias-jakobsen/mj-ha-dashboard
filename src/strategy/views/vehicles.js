@@ -348,15 +348,47 @@ function buildVehicleControlSections(hass, options, language, vehicleRecord) {
   return controlSections;
 }
 
+function buildVehicleMapCardConfig(options, entities, mapOptions = {}) {
+  const defaultPersonsMode = String(options?.vehicles?.map_persons || "me").trim().toLowerCase();
+  const {
+    defaultZoom = 12,
+    hoursToShow = 24,
+    aspectRatio = null,
+    gridOptions = { columns: "full" },
+  } = mapOptions;
+  return {
+    type: "custom:mj-vehicle-map-card",
+    entities,
+    default_persons_mode: defaultPersonsMode,
+    default_zoom: defaultZoom,
+    hours_to_show: hoursToShow,
+    ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+    grid_options: gridOptions,
+  };
+}
+
 /**
  * Builds a native `#vehicle-<slug>` control popup (`custom:mj-popup-card`) displaying the
- * vehicle's live status card + strictly non-empty control sections.
+ * vehicle's single-car map (when location is tracked), live status card, and strictly
+ * non-empty control sections.
  */
 function buildVehicleControlPopup(hass, options, language, vehicleRecord) {
+  const slots = vehicleRecord.slots || {};
   const controlSections = buildVehicleControlSections(hass, options, language, vehicleRecord);
-  const popupCards = [
-    buildVehicleCardConfig(hass, vehicleRecord, { showDetails: true }),
-  ];
+  const popupCards = [];
+
+  if (slots.location && hass?.states?.[slots.location]) {
+    popupCards.push(
+      buildVehicleMapCardConfig(options, [slots.location], {
+        defaultZoom: 15,
+        hoursToShow: 24,
+        aspectRatio: "16:9",
+        gridOptions: { columns: "full" },
+      })
+    );
+  }
+
+  popupCards.push(buildVehicleCardConfig(hass, vehicleRecord, { showDetails: true }));
 
   for (const section of controlSections) {
     popupCards.push(
@@ -452,25 +484,21 @@ export function generateVehiclesView(options, hass) {
     });
   } else if (hasMap) {
     const desktopMapRows = Math.min(11, Math.max(7, vehicleCards.length * 4));
-    const desktopMapCard = {
-      type: "map",
-      entities: fleetTrackers,
-      default_zoom: 12,
-      hours_to_show: 24,
-      grid_options: { columns: "full", rows: desktopMapRows },
-    };
+    const desktopMapCard = buildVehicleMapCardConfig(options, fleetTrackers, {
+      defaultZoom: 12,
+      hoursToShow: 24,
+      gridOptions: { columns: "full", rows: desktopMapRows },
+    });
     const isSingleVehicle = vehicleCards.length === 1;
     const mobileTabletVehicleCards = vehicleCards.map((card) => ({
       ...card,
       grid_options: { columns: 12 },
     }));
-    const mobileMapCard = {
-      type: "map",
-      entities: fleetTrackers,
-      default_zoom: 12,
-      hours_to_show: 24,
-      grid_options: { columns: isSingleVehicle ? 12 : "full", rows: 5 },
-    };
+    const mobileMapCard = buildVehicleMapCardConfig(options, fleetTrackers, {
+      defaultZoom: 12,
+      hoursToShow: 24,
+      gridOptions: { columns: isSingleVehicle ? 12 : "full", rows: 5 },
+    });
 
     // Mobile (12 sub-cols -> 1 car/row) & Fold/tablet/narrow desktop (< 1280px, 24 sub-cols -> 2 cars/row):
     // Vehicle cards first, Fleet map directly underneath (or 50/50 beside a single vehicle on 2-col).
@@ -589,14 +617,12 @@ export function generateVehicleDetailView(options, hass, vehicleSlug) {
       type: "grid",
       column_span: 1,
       cards: [
-        {
-          type: "map",
-          entities: [slots.location],
-          aspect_ratio: "16:11",
-          default_zoom: 15,
-          hours_to_show: 24,
-          grid_options: { columns: "full" },
-        },
+        buildVehicleMapCardConfig(options, [slots.location], {
+          defaultZoom: 15,
+          hoursToShow: 24,
+          aspectRatio: "16:11",
+          gridOptions: { columns: "full" },
+        }),
       ],
     });
   }

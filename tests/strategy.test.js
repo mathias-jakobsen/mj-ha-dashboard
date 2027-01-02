@@ -574,13 +574,13 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
   const vehiclesView = generateVehiclesView(options, hass);
   assert.equal(vehiclesView.max_columns, 3);
   const desktopMapSection = vehiclesView.sections.find(
-    (s) => s.column_span === 2 && s.cards?.some((c) => c.type === "map")
+    (s) => s.column_span === 2 && s.cards?.some((c) => c.type === "custom:mj-vehicle-map-card")
   );
   const desktopCarsSection = vehiclesView.sections.find(
     (s) => s.column_span === 1 && s.cards?.some((c) => c.type === "custom:mj-vehicle-card")
   );
   assert.ok(desktopMapSection, "Vehicles desktop view must include 2/3 map section");
-  const desktopMapCard = desktopMapSection.cards.find((c) => c.type === "map");
+  const desktopMapCard = desktopMapSection.cards.find((c) => c.type === "custom:mj-vehicle-map-card");
   assert.ok(
     Number(desktopMapCard?.grid_options?.rows) >= 7,
     "Vehicles desktop map must set explicit grid_options.rows to match stacked vehicle cards height"
@@ -598,7 +598,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     "Single vehicle card must use 12 sub-columns so it pairs beside the map on tablet and stacks on mobile"
   );
   assert.equal(
-    singleMobileSection.cards.find((c) => c.type === "map")?.grid_options?.columns,
+    singleMobileSection.cards.find((c) => c.type === "custom:mj-vehicle-map-card")?.grid_options?.columns,
     12,
     "Single vehicle map must use 12 sub-columns so vehicle + map pair 50/50 on tablet"
   );
@@ -630,7 +630,7 @@ test("strategy smoke tests: builds dashboard, home, room, media, system, and mor
     "Multi-vehicle tablet/mobile cards must each use 12 sub-columns (2 per row on 24-col tablet, 1 per row on 12-col mobile)"
   );
   assert.equal(
-    multiMobileSection?.cards?.find((c) => c.type === "map")?.grid_options?.columns,
+    multiMobileSection?.cards?.find((c) => c.type === "custom:mj-vehicle-map-card")?.grid_options?.columns,
     "full",
     "Multi-vehicle map must span full width underneath the 2-column tablet vehicle cards"
   );

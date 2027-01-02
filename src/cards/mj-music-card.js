@@ -176,6 +176,7 @@ class MjMusicCard extends HTMLElement {
       : [];
 
     this._activeTab = "library";
+    this._lastQueueSwitchesSig = "";
     this._reorderMode = false;
     this._isDraggingSpeaker = false;
     this._activeSpeakerDragCleanup = null;
@@ -1998,6 +1999,34 @@ class MjMusicCard extends HTMLElement {
         this._loadQueue(false);
         if (force) {
           this._renderActivePanel();
+        } else {
+          const queueSwitches = findSpeakerQueueControlSwitches(
+            this._hass,
+            activeSpeaker.groupLeaderId || activeSpeaker.entityId,
+            activeSpeaker.entityId
+          );
+          const autoplayState = queueSwitches.autoplay
+            ? this._hass?.states?.[queueSwitches.autoplay]?.state === "on"
+              ? "on"
+              : "off"
+            : "off";
+          const crossfadeState = queueSwitches.crossfade
+            ? this._hass?.states?.[queueSwitches.crossfade]?.state === "on"
+              ? "on"
+              : "off"
+            : "off";
+          const switchesSig = `${queueSwitches.autoplay || ""}:${autoplayState}|${queueSwitches.crossfade || ""}:${crossfadeState}`;
+          if (switchesSig !== this._lastQueueSwitchesSig) {
+            this._lastQueueSwitchesSig = switchesSig;
+            const panelSlot = this.shadowRoot?.getElementById("panel-slot");
+            panelSlot?.querySelectorAll("[data-queue-switch]").forEach((btn) => {
+              const entityId = btn.getAttribute("data-queue-switch");
+              if (!entityId) return;
+              const isOn = this._hass?.states?.[entityId]?.state === "on";
+              btn.classList.toggle("active", isOn);
+              btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+            });
+          }
         }
       } else if (this._activeTab === "speakers") {
         if (this._isDraggingSpeaker) {

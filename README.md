@@ -207,6 +207,7 @@ strategy:
 
     vehicles:
       label: vehicle # HA label used to auto-discover EV / vehicle devices
+      map_persons: me # me | all | none (default person visibility on vehicle maps; toggleable live)
       items: [] # Optional manual vehicle definitions
 
     media:
@@ -220,6 +221,8 @@ strategy:
     rooms:
       floor_order: [] # Optional explicit floor_id ordering
       show_device_shortcut: true
+      include_scripts_in_scenes: false # Set true to include all room scripts under Scenes (otherwise only scene.* or labeled scripts)
+      scene_script_label: scene # HA label to opt-in individual room scripts under Scenes
 
     security:
       label: security # HA label to force-include extra entities/devices in Security
@@ -335,10 +338,10 @@ Resolution priority (highest first):
 
 ## Included custom cards
 
-All 24 custom cards are bundled automatically and can also be used standalone on any Home Assistant dashboard:
+All 25 custom cards are bundled automatically and can also be used standalone on any Home Assistant dashboard:
 
 <details>
-<summary>View all 24 bundled custom cards</summary>
+<summary>View all 25 bundled custom cards</summary>
 
 - `custom:mj-activity-card` — Compact active / all floor -> area sensor overview for Indoor activity, Outdoor activity, and Perimeter safety popups
 - `custom:mj-area-card` — Room summary card with multi-badge indicators and horizontal brightness slide
@@ -363,6 +366,7 @@ All 24 custom cards are bundled automatically and can also be used standalone on
 - `custom:mj-todo-card` — Standalone interactive to-do workspace with Personal/Shared list scoping, drag-and-drop reordering, floating multi-select batch move/delete bar, native Edit task dialog with Material 3 calendar picker, and collapsible Completed cleanup
 - `custom:mj-tv-card` — State-aware TV controller with passthrough soundbar volume, expandable tactile D-pad remote, and categorized Sources & apps browser
 - `custom:mj-vehicle-card` — Generic EV and vehicle status card with interactive charge-limit slider popover, preheat target temperature controls, and dynamic quick controls
+- `custom:mj-vehicle-map-card` — Native Home Assistant map wrapper with live vehicle and person visibility toggle (`Cars` / `Me` / `All`)
 - `custom:mj-weather-card` — Current weather, 24-hour curve, 7-day temperature bars, sun arc, exact moon phases, Dynamic Weather refresh, and hybrid rain forecast/radar
 
 </details>

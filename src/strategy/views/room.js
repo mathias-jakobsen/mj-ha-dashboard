@@ -33,6 +33,7 @@ import {
   getAreaEntities,
   getDevicesByArea,
   getEntityDomain,
+  getEntityLabels,
   getEntityRegistryEntry,
   hasEnergyView,
   isRoomGraphSensor,
@@ -113,19 +114,24 @@ export function generateRoomView(options, hass, areaId) {
   const buttonEntities = [];
   const controlEntities = [];
 
+  const includeScriptsInScenes = Boolean(options?.rooms?.include_scripts_in_scenes);
+  const sceneScriptLabel = String(options?.rooms?.scene_script_label || "scene")
+    .trim()
+    .toLowerCase();
+
   for (const entityId of areaEntities) {
     const domain = getEntityDomain(entityId);
-    const lowerId = entityId.toLowerCase();
 
     if (domain === "light") {
       lightEntities.push(entityId);
-    } else if (
-      domain === "scene" ||
-      domain === "script" ||
-      domain === "input_boolean" ||
-      (domain === "switch" && lowerId.includes("adaptive_lighting"))
-    ) {
+    } else if (domain === "scene") {
       sceneAndModeEntities.push(entityId);
+    } else if (domain === "script") {
+      const hasSceneLabel =
+        Boolean(sceneScriptLabel) && getEntityLabels(hass, entityId, false).has(sceneScriptLabel);
+      if (includeScriptsInScenes || hasSceneLabel) {
+        sceneAndModeEntities.push(entityId);
+      }
     } else if (domain === "climate" || domain === "humidifier" || domain === "water_heater") {
       climateEntities.push(entityId);
     } else if (domain === "cover") {
@@ -144,6 +150,7 @@ export function generateRoomView(options, hass, areaId) {
       statusBinaryEntities.push(entityId);
     } else if (
       domain === "switch" ||
+      domain === "input_boolean" ||
       domain === "lock" ||
       domain === "valve" ||
       domain === "vacuum" ||
