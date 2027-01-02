@@ -2135,6 +2135,7 @@ class MjRoomContextCard extends HTMLElement {
         historyStateKey: "__mjRoomContextPopupToken",
         width: "medium",
         flexcontent: true,
+        allowModeChange: false,
         headerSubtitlePosition: "above",
         onClosed: () => {
           if (typeof this._popupSensorFilterStripCleanup === "function") {

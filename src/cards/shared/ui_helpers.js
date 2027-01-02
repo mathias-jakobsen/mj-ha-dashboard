@@ -547,6 +547,15 @@ export function configureAdaptiveDialog(dialogEl, { tagName = "", allowModeChang
     }
     dialogEl.allowModeChange = true;
   }
+  // Use GPU-composited alpha dimming (mathematically equivalent to HA's brightness(68%)
+  // backdrop-filter) so Android WebView avoids full-screen backdrop readbacks during
+  // sheet transitions and virtual keyboard animations across all dialogs and popups.
+  if (dialogEl.style?.setProperty) {
+    dialogEl.style.setProperty("--ha-bottom-sheet-scrim-backdrop-filter", "none");
+    dialogEl.style.setProperty("--ha-dialog-scrim-backdrop-filter", "none");
+    dialogEl.style.setProperty("--ha-bottom-sheet-scrim-color", "rgba(0, 0, 0, 0.32)");
+    dialogEl.style.setProperty("--mdc-dialog-scrim-color", "rgba(0, 0, 0, 0.32)");
+  }
   return dialogEl;
 }
 

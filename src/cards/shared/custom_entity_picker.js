@@ -718,6 +718,7 @@ export function getCustomEntityPickerCss() {
       font-weight: 600;
       color: var(--secondary-text-color);
     }
+    .cep-field ha-input,
     .cep-field ha-textfield,
     .cep-field ha-icon-picker {
       display: block;
@@ -1229,8 +1230,11 @@ export function mountCustomEntityPicker({
     const defaults = resolveCustomEntityDefaults(hass, draft.entity_id);
     const hasNativeIconPicker =
       typeof customElements !== "undefined" && Boolean(customElements.get("ha-icon-picker"));
+    const hasNativeInput =
+      typeof customElements !== "undefined" && Boolean(customElements.get("ha-input"));
     const hasNativeTextField =
       typeof customElements !== "undefined" && Boolean(customElements.get("ha-textfield"));
+    const nativeTextTag = hasNativeInput ? "ha-input" : hasNativeTextField ? "ha-textfield" : null;
 
     const actionOptions = [
       { id: "smart", label: translatePicker("config.action_smart", language) },
@@ -1440,11 +1444,11 @@ export function mountCustomEntityPicker({
     };
     syncPreviewSwitcherIndicator(false);
 
-    // Mount native <ha-textfield> (or Material-matched fallback input) for Display name.
+    // Mount native <ha-input> (HA 2026/2027) or legacy <ha-textfield> for Display name.
     const nameSlot = container.querySelector("[data-cep-name-slot]");
     if (nameSlot) {
-      if (hasNativeTextField) {
-        const nameFieldEl = document.createElement("ha-textfield");
+      if (nativeTextTag) {
+        const nameFieldEl = document.createElement(nativeTextTag);
         nameFieldEl.id = "cep-name-input";
         nameFieldEl.value = draft.name || "";
         nameFieldEl.placeholder = defaults.name || translatePicker("config.name_placeholder", language);
@@ -1470,12 +1474,12 @@ export function mountCustomEntityPicker({
       }
     }
 
-    // Mount native <ha-textfield> (or Material-matched fallback input) for Active condition value.
+    // Mount native <ha-input> (HA 2026/2027) or legacy <ha-textfield> for Active condition value.
     const ruleValSlot = container.querySelector("[data-cep-rule-val-slot]");
     let ruleValInputEl = null;
     if (ruleValSlot) {
-      if (hasNativeTextField) {
-        ruleValInputEl = document.createElement("ha-textfield");
+      if (nativeTextTag) {
+        ruleValInputEl = document.createElement(nativeTextTag);
         ruleValInputEl.id = "cep-rule-val";
         ruleValInputEl.value = draft.rule_value || "";
         ruleValInputEl.placeholder = translatePicker("config.rule_value_placeholder", language);

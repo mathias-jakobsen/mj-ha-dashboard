@@ -98,6 +98,7 @@ import {
   hasObservedElementWidthChanged,
   isHorizontalViewportResize,
   isRouteSelected,
+  isTextEntryFocusEvent,
   measureTextContentRightEdge,
   readStoredCustomRouteIds,
   readStoredMediaMinimized,
@@ -155,6 +156,9 @@ const NavbarPortalManager = {
   isDraggingVolume: false,
   isSwipingMedia: false,
   isDraggingCustomizer: false,
+  isMobileTextInputFocused: false,
+  isMobilePortalSuppressed: false,
+  keyboardRestoreTimer: null,
   pendingDeferredRender: false,
   activeSwipeCleanup: null,
   activeCustomizerDragCleanup: null,
@@ -796,6 +800,34 @@ const NavbarPortalManager = {
       const onModalOverlayChanged = () => {
         this.syncEditModeSuppression();
       };
+      const onDocumentFocusIn = (focusEvent) => {
+        if (!isTextEntryFocusEvent(focusEvent)) {
+          return;
+        }
+        if (this.keyboardRestoreTimer !== null) {
+          window.clearTimeout(this.keyboardRestoreTimer);
+          this.keyboardRestoreTimer = null;
+        }
+        if (!this.isMobileTextInputFocused) {
+          this.isMobileTextInputFocused = true;
+          this.syncEditModeSuppression();
+        }
+      };
+      const onDocumentFocusOut = () => {
+        if (!this.isMobileTextInputFocused) {
+          return;
+        }
+        if (this.keyboardRestoreTimer !== null) {
+          window.clearTimeout(this.keyboardRestoreTimer);
+        }
+        // Delay restoration until after Android finishes retracting the virtual keyboard
+        // so the blurred bottom navbar does not jump onto the retracting keyboard.
+        this.keyboardRestoreTimer = window.setTimeout(() => {
+          this.keyboardRestoreTimer = null;
+          this.isMobileTextInputFocused = false;
+          this.syncEditModeSuppression();
+        }, 260);
+      };
       window.addEventListener("location-changed", onLocationOrResize, true);
       window.addEventListener("popstate", onLocationOrResize, true);
       window.addEventListener("hashchange", onLocationOrResize, true);
@@ -804,6 +836,8 @@ const NavbarPortalManager = {
       window.visualViewport?.addEventListener?.("resize", onLocationOrResize);
       window.addEventListener(EDIT_MODE_EVENT_NAME, onEditModeChanged);
       window.addEventListener(MODAL_OVERLAY_STATE_EVENT, onModalOverlayChanged);
+      document.addEventListener("focusin", onDocumentFocusIn, true);
+      document.addEventListener("focusout", onDocumentFocusOut, true);
       window.__mjSyncTopLevelHeader = (targetPath) => {
         if (!this.lastBasePath) {
           return;
@@ -1201,23 +1235,30 @@ const NavbarPortalManager = {
     desktopPosition = this.lastDesktopPosition
   ) {
     const isEditing = Boolean(getActiveEditScope());
-    const isMobileModalOverlayOpen = !isDesktop && getActiveModalOverlayCount() > 0;
+    const isMobileOverlayOrKeyboard =
+      !isDesktop && (getActiveModalOverlayCount() > 0 || this.isMobileTextInputFocused);
+    const wasSuppressed = this.isMobilePortalSuppressed;
+    this.isMobilePortalSuppressed = isMobileOverlayOrKeyboard;
     const shouldSuppressNav =
-      (isEditing && (!isDesktop || desktopPosition === "bottom")) || isMobileModalOverlayOpen;
-    const shouldSuppressMedia = isEditing || isMobileModalOverlayOpen;
+      (isEditing && (!isDesktop || desktopPosition === "bottom")) || isMobileOverlayOrKeyboard;
+    const shouldSuppressMedia = isEditing || isMobileOverlayOrKeyboard;
     if (this.navLayerEl) {
       this.navLayerEl.classList.toggle("is-edit-mode-suppressed", shouldSuppressNav);
-      this.navLayerEl.style.display = isMobileModalOverlayOpen ? "none" : "";
+      this.navLayerEl.style.display = isMobileOverlayOrKeyboard ? "none" : "";
     }
     if (this.mediaLayerEl) {
       this.mediaLayerEl.classList.toggle("is-edit-mode-suppressed", shouldSuppressMedia);
-      this.mediaLayerEl.style.display = isMobileModalOverlayOpen ? "none" : "";
+      this.mediaLayerEl.style.display = isMobileOverlayOrKeyboard ? "none" : "";
     }
     if (this.drawerLayerEl) {
-      this.drawerLayerEl.style.display = isMobileModalOverlayOpen ? "none" : "";
+      this.drawerLayerEl.style.display = isMobileOverlayOrKeyboard ? "none" : "";
     }
-    if ((isEditing || isMobileModalOverlayOpen) && this.groupOpen) {
+    if ((isEditing || isMobileOverlayOrKeyboard) && this.groupOpen) {
       this.dismissGroupDrawerInPlace();
+    }
+    if (wasSuppressed && !isMobileOverlayOrKeyboard && this.pendingDeferredRender) {
+      this.pendingDeferredRender = false;
+      this.render(false);
     }
   },
 
@@ -1561,6 +1602,12 @@ const NavbarPortalManager = {
           this.wasGroupDrawerOpen = false;
           this.clearExitLayer();
           this.clearMediaTimers();
+          if (this.keyboardRestoreTimer !== null) {
+            window.clearTimeout(this.keyboardRestoreTimer);
+            this.keyboardRestoreTimer = null;
+          }
+          this.isMobileTextInputFocused = false;
+          this.isMobilePortalSuppressed = false;
           this.stopLayoutTransitionTracking();
           this.disconnectNavShellObserver();
           if (this.resizeObserver) {
@@ -1597,7 +1644,15 @@ const NavbarPortalManager = {
     if (!this.portalEl || !this.shadowRoot || !this.currentHost) {
       return;
     }
-    if ((this.isDraggingVolume || this.isSwipingMedia || this.isDraggingCustomizer) && !force) {
+    if (
+      !force &&
+      (this.isDraggingVolume ||
+        this.isSwipingMedia ||
+        this.isDraggingCustomizer ||
+        (this.isMobilePortalSuppressed &&
+          !this.customizerOpen &&
+          (window.location.pathname || "/") === this.lastRenderedPathname))
+    ) {
       this.pendingDeferredRender = true;
       return;
     }

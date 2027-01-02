@@ -728,11 +728,22 @@ export function getTodoCardStylesCss() {
         #todo-inline-editor-mount[hidden] {
           display: none !important;
         }
+        @keyframes todoInlineSlideIn {
+          from {
+            opacity: 0;
+            transform: translate3d(12px, 0, 0);
+          }
+          to {
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
+          }
+        }
         .todo-inline-editor-shell {
           display: flex;
           flex-direction: column;
           gap: 12px;
-          animation: mjFadeIn var(--mj-dur-fast, 140ms) var(--mj-ease-decelerate, ease-out);
+          contain: layout style;
+          animation: todoInlineSlideIn 160ms var(--mj-ease-decelerate, cubic-bezier(0.05, 0.7, 0.1, 1));
         }
         .todo-inline-header {
           display: flex;

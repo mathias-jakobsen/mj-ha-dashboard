@@ -4,6 +4,15 @@ All notable changes to MJ Home Dashboard are documented in this file.
 
 The format follows a Sentence case adaptation of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release sections are published automatically to GitHub Releases and HACS.
 
+## [v2.8.0-beta04] - 2027-01-02
+
+### Improved
+- **Zero-jank mobile keyboard suppression across all search and text inputs (`mj-navbar-card`, `navbar_helpers`):** Automatically hides the mobile bottom navbar, floating media pill, and speaker drawer the instant a text or search field receives focus (and delays restoration by 260ms on blur until the keyboard finishes retracting), while deferring background `hass` navbar renders while suppressed so typing in Music search, Devices/Automations/Sensors search, or To-do quick-add stays fluid with more vertical space.
+- **Unified GPU-friendly dialog scrims and smoother in-place `#todo` transitions (`ui_helpers`, `mj-todo-card`, `todo_dialogs`, `todo_card_styles`):** Centralized GPU-composited scrim dimming inside `configureAdaptiveDialog` across all popups and dialogs, eliminated redundant task-list rebuilds when closing the in-place `#todo` editor (zero rebuilds on Cancel/Back and single optimistic rebuild on Save/Delete), blurred focused inputs before detaching for cleaner keyboard retraction, and added a compositor-only slide-in transition.
+
+### Fixed
+- **Customizer, custom entity picker, and room popup keyboard stability (`right_now_customizer`, `custom_entity_picker`, `mj-room-context-card`):** Disabled mid-typing `allowModeChange` switching on the Right now / Top chips / Explore `+ Add` dialog and Room popups, registered the customizer dialog with `acquireModalOverlayLock` to hide mobile navbar blur behind it, and upgraded custom entity name and rule fields to prefer native `<ha-input>`.
+
 ## [v2.8.0-beta03] - 2027-01-02
 
 ### Improved

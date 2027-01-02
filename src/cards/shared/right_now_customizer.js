@@ -33,6 +33,7 @@ import {
   normalizeCustomEntityList,
   normalizeCustomEntityRecord,
 } from "./custom_entities.js";
+import { acquireModalOverlayLock } from "./dialog_host.js";
 import { getCustomEntityPickerCss, mountCustomEntityPicker } from "./custom_entity_picker.js";
 import {
   BENTO_PREFS_EVENT_NAME,
@@ -768,7 +769,7 @@ export function openAddItemsDialog(options = {}) {
         : "dialog.add_right_now_title";
   const dialogTitle = translate(dialogTitleKey, language);
   const dialogElement = document.createElement(dialogTag);
-  configureAdaptiveDialog(dialogElement, { tagName: dialogTag, allowModeChange: true });
+  configureAdaptiveDialog(dialogElement, { tagName: dialogTag, allowModeChange: false });
   dialogElement.hass = hass;
   dialogElement.headerTitle = dialogTitle;
   dialogElement.setAttribute("header-title", dialogTitle);
@@ -782,11 +783,13 @@ export function openAddItemsDialog(options = {}) {
 
   const hostElement = document.createElement("div");
   hostElement.style.display = "block";
+  hostElement.style.contain = "layout style";
   const shadow = hostElement.attachShadow({ mode: "open" });
 
   dialogElement.appendChild(headerActionsHost);
   dialogElement.appendChild(hostElement);
 
+  const releaseModalOverlayLock = acquireModalOverlayLock("right_now_customizer");
   let isClosing = false;
   let cleanupTimer = null;
   let didPushHistory = false;
@@ -818,6 +821,7 @@ export function openAddItemsDialog(options = {}) {
     if (dialogElement.parentNode) {
       dialogElement.parentNode.removeChild(dialogElement);
     }
+    releaseModalOverlayLock();
     if (activeDialogState?.dialogElement === dialogElement) {
       activeDialogState = null;
     }

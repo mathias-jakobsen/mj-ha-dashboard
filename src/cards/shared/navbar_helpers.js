@@ -469,6 +469,69 @@ export function hasObservedElementWidthChanged(entries, widthCache) {
   return hasWidthChange;
 }
 
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
+
+const TEXT_ENTRY_HOST_TAGS = new Set([
+  "TEXTAREA",
+  "HA-INPUT",
+  "HA-TEXTFIELD",
+  "HA-TEXTAREA",
+  "WA-INPUT",
+  "WA-TEXTAREA",
+]);
+
+/**
+ * Returns true when a `focusin` event targets a text-entry control that triggers
+ * the mobile virtual keyboard (traversing `composedPath()` across Shadow DOM boundaries).
+ *
+ * @param {FocusEvent|Event} focusEvent - Browser focus event.
+ * @returns {boolean}
+ */
+export function isTextEntryFocusEvent(focusEvent) {
+  if (!focusEvent) {
+    return false;
+  }
+  const nodes =
+    typeof focusEvent.composedPath === "function"
+      ? focusEvent.composedPath()
+      : focusEvent.target
+        ? [focusEvent.target]
+        : [];
+  for (const node of nodes) {
+    if (!node || typeof node !== "object") {
+      continue;
+    }
+    if (node.isContentEditable === true) {
+      return true;
+    }
+    const tagName = String(node.tagName || "").toUpperCase();
+    if (!tagName) {
+      continue;
+    }
+    if (TEXT_ENTRY_HOST_TAGS.has(tagName)) {
+      return true;
+    }
+    if (tagName === "INPUT") {
+      const inputType = String(node.type || "text").toLowerCase();
+      if (!NON_TEXT_INPUT_TYPES.has(inputType)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Shared singleton viewport portal so switching views inside the dashboard never flashes or duplicates the bar.
  */

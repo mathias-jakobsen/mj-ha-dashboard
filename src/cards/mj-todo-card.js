@@ -301,6 +301,7 @@ class MjTodoCard extends HTMLElement {
     this._closeMenuFn = null;
     this._activeDialogSession = null;
     this._inlineEditorHandle = null;
+    this._needsRenderAfterInlineClose = false;
     this._inlineHistoryToken = "";
     this._hasInlineHistoryEntry = false;
     this._boundInlinePopState = (popEvent) => {
@@ -315,13 +316,13 @@ class MjTodoCard extends HTMLElement {
       }
       this._hasInlineHistoryEntry = false;
       this._inlineHistoryToken = "";
-      this._closeInlineItemEditor({ popHistory: false, rerender: true });
+      this._closeInlineItemEditor({ popHistory: false, rerender: this._needsRenderAfterInlineClose });
     };
     this._boundInlineKeyDown = (keyEvent) => {
       if (this._inlineEditorHandle && keyEvent.key === "Escape") {
         keyEvent.preventDefault();
         keyEvent.stopPropagation();
-        this._closeInlineItemEditor({ popHistory: true, rerender: true });
+        this._closeInlineItemEditor({ popHistory: true, rerender: this._needsRenderAfterInlineClose });
       }
     };
     this._draftNewTask = "";
@@ -1566,6 +1567,7 @@ class MjTodoCard extends HTMLElement {
     this._closeInlineItemEditor({ popHistory: true, rerender: false });
 
     const language = resolveLanguage(this._config, this._hass);
+    this._needsRenderAfterInlineClose = false;
     this._mountEl.hidden = true;
     this._inlineEditorMountEl.hidden = false;
 
@@ -1581,8 +1583,14 @@ class MjTodoCard extends HTMLElement {
       onSave,
       onMove,
       onDelete,
-      onClose: () => {
-        this._closeInlineItemEditor({ popHistory: true, rerender: true });
+      onClose: (meta) => {
+        // Save/delete/move handlers immediately trigger their own optimistic _render();
+        // Cancel/Back only needs a re-render if background mutations arrived while editing.
+        const isMutationSubmit = meta?.reason === "save" || meta?.reason === "delete";
+        this._closeInlineItemEditor({
+          popHistory: true,
+          rerender: !isMutationSubmit && this._needsRenderAfterInlineClose,
+        });
       },
     });
     if (!handle) {
@@ -1627,10 +1635,21 @@ class MjTodoCard extends HTMLElement {
 
     const hadHandle = Boolean(this._inlineEditorHandle);
     if (this._inlineEditorHandle) {
+      // Blur focused input cleanly before detaching so mobile keyboards retract smoothly.
+      try {
+        const activeEl = document.activeElement;
+        if (activeEl && typeof activeEl.blur === "function") {
+          activeEl.blur();
+        }
+      } catch {
+        // Ignore blur errors.
+      }
       const handle = this._inlineEditorHandle;
       this._inlineEditorHandle = null;
       handle.destroy();
     }
+    const hadDeferredRender = this._needsRenderAfterInlineClose;
+    this._needsRenderAfterInlineClose = false;
 
     const shouldPop = popHistory && this._hasInlineHistoryEntry;
     const expectedToken = this._inlineHistoryToken;
@@ -1652,7 +1671,7 @@ class MjTodoCard extends HTMLElement {
     if (this._mountEl) {
       this._mountEl.hidden = false;
     }
-    if (hadHandle && rerender && this.isConnected && this._hass) {
+    if (hadHandle && (rerender || hadDeferredRender) && rerender !== false && this.isConnected && this._hass) {
       this._render();
     }
   }
@@ -1840,6 +1859,7 @@ class MjTodoCard extends HTMLElement {
     }
     // Keep the hidden task list untouched while editing a task in-place inside #todo popup.
     if (this._inlineEditorHandle) {
+      this._needsRenderAfterInlineClose = true;
       return;
     }
     this._ensureShell();

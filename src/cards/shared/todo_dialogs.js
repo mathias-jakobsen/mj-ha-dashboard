@@ -1439,7 +1439,7 @@ function createTodoItemEditorSurface({
 
   footerShadow.getElementById("todo-cancel-btn")?.addEventListener("click", () => {
     triggerHaptic("selection");
-    onDismiss?.();
+    onDismiss?.({ reason: "cancel" });
   });
 
   footerShadow.getElementById("todo-delete-btn")?.addEventListener("click", () => {
@@ -1448,7 +1448,7 @@ function createTodoItemEditorSurface({
     }
     isSubmitted = true;
     triggerHaptic("light");
-    onDismiss?.();
+    onDismiss?.({ reason: "delete" });
     showHassToast(hostElement, translateDialog("item.deleted_toast", language), 2400);
     Promise.resolve(onDelete?.(item)).catch(() => {
       showHassToast(hostElement, translateDialog("item.save_error", language), 3000);
@@ -1480,7 +1480,7 @@ function createTodoItemEditorSurface({
     };
 
     // Optimistic close immediately so the UI feels instant; backend call runs asynchronously.
-    onDismiss?.();
+    onDismiss?.({ reason: "save" });
 
     if (!isCreateMode && selectedTargetEntityId !== sourceEntityId && typeof onMove === "function") {
       showHassToast(
@@ -1634,11 +1634,11 @@ export function mountTodoItemInlineEditor({
   popoverHost.setAttribute("data-mj-popover-host", "");
 
   let isDestroyed = false;
-  const handleDismiss = () => {
+  const handleDismiss = (meta = { reason: "cancel" }) => {
     if (isDestroyed) {
       return;
     }
-    onClose?.();
+    onClose?.(meta);
   };
 
   const surface = createTodoItemEditorSurface({
@@ -1677,7 +1677,7 @@ export function mountTodoItemInlineEditor({
   `;
   headerEl.querySelector("#todo-inline-back-btn")?.addEventListener("click", () => {
     triggerHaptic("selection");
-    handleDismiss();
+    handleDismiss({ reason: "back" });
   });
 
   const footerWrap = document.createElement("div");

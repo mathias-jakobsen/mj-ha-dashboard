@@ -12,7 +12,9 @@ import {
 import {
   hasObservedElementWidthChanged,
   isHorizontalViewportResize,
+  isTextEntryFocusEvent,
 } from "../src/cards/shared/navbar_helpers.js";
+import { configureAdaptiveDialog } from "../src/cards/shared/ui_helpers.js";
 
 test("isHorizontalViewportResize ignores pure vertical keyboard resizes", () => {
   assert.equal(isHorizontalViewportResize(412, 412), false);
@@ -268,4 +270,58 @@ test("acquireModalOverlayLock is idempotent and preferDialogTag mounts ha-dialog
     globalThis.document = originalDocument;
     globalThis.customElements = originalCustomElements;
   }
+});
+
+test("isTextEntryFocusEvent detects text/search/HA inputs and ignores buttons/checkboxes/sliders", () => {
+  assert.equal(
+    isTextEntryFocusEvent({ composedPath: () => [{ tagName: "INPUT", type: "search" }] }),
+    true
+  );
+  assert.equal(
+    isTextEntryFocusEvent({ composedPath: () => [{ tagName: "INPUT", type: "text" }] }),
+    true
+  );
+  assert.equal(
+    isTextEntryFocusEvent({ composedPath: () => [{ tagName: "HA-INPUT" }] }),
+    true
+  );
+  assert.equal(
+    isTextEntryFocusEvent({ composedPath: () => [{ tagName: "TEXTAREA" }] }),
+    true
+  );
+  assert.equal(
+    isTextEntryFocusEvent({ composedPath: () => [{ tagName: "DIV", isContentEditable: true }] }),
+    true
+  );
+  assert.equal(
+    isTextEntryFocusEvent({ composedPath: () => [{ tagName: "INPUT", type: "range" }] }),
+    false
+  );
+  assert.equal(
+    isTextEntryFocusEvent({ composedPath: () => [{ tagName: "INPUT", type: "checkbox" }] }),
+    false
+  );
+  assert.equal(
+    isTextEntryFocusEvent({ composedPath: () => [{ tagName: "BUTTON" }] }),
+    false
+  );
+});
+
+test("configureAdaptiveDialog applies GPU-friendly scrim tokens uniformly", () => {
+  const styles = new Map();
+  const mockDialog = {
+    tagName: "HA-ADAPTIVE-DIALOG",
+    setAttribute() {},
+    style: {
+      setProperty(k, v) {
+        styles.set(k, v);
+      },
+    },
+  };
+  configureAdaptiveDialog(mockDialog, { allowModeChange: false });
+  assert.equal(mockDialog.allowModeChange, undefined);
+  assert.equal(styles.get("--ha-bottom-sheet-scrim-backdrop-filter"), "none");
+  assert.equal(styles.get("--ha-dialog-scrim-backdrop-filter"), "none");
+  assert.equal(styles.get("--ha-bottom-sheet-scrim-color"), "rgba(0, 0, 0, 0.32)");
+  assert.equal(styles.get("--mdc-dialog-scrim-color"), "rgba(0, 0, 0, 0.32)");
 });
